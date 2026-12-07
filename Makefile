@@ -75,9 +75,10 @@ test-go:
 
 test-ts:
 	pnpm --dir sdk/ts typecheck
+	pnpm --dir sdk/ts test
 
 test-java:
-	mvn -f sdk/java/pom.xml -B test-compile
+	mvn -f sdk/java/pom.xml -B test
 
 test: test-go test-ts test-java
 

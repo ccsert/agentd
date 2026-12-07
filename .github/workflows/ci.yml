@@ -64,10 +64,10 @@ jobs:
       - name: Go Tests (-race, including Micro-Kernel AST Guardrails)
         run: go test -race -count=1 ./...
 
-      - name: TypeScript SDK Typecheck
+      - name: TypeScript SDK Typecheck & Wire Conformance
         run: make test-ts
 
-      - name: Java 17 gRPC SDK Compile
+      - name: Java 17 gRPC SDK Compile & Wire Conformance
         run: make test-java
 
       - name: Cross-Platform Static Binary Check (CGO_ENABLED=0)
