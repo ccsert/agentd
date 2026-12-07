@@ -295,3 +295,64 @@ func TestSQLQuerySafety(t *testing.T) {
 		}
 	}
 }
+
+// TestVersionConsistencyAndPre1Guard enforces a single VERSION source of truth,
+// keeps Go / TypeScript / Java manifests in sync, and blocks accidental >= 1.0.0 bumps
+// until explicit human confirmation.
+func TestVersionConsistencyAndPre1Guard(t *testing.T) {
+	repoRoot, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatalf("resolve repo root: %v", err)
+	}
+	rawVersion, err := os.ReadFile(filepath.Join(repoRoot, "VERSION"))
+	if err != nil {
+		t.Fatalf("read VERSION: %v", err)
+	}
+	ver := strings.TrimSpace(string(rawVersion))
+	preOneRe := regexp.MustCompile(`^0\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$`)
+	if !preOneRe.MatchString(ver) {
+		t.Fatalf("VERSION GUARD VIOLATION: VERSION=%q must stay strictly pre-1.0 (0.MINOR.PATCH[-pre]) until explicit human confirmation", ver)
+	}
+
+	checks := []struct {
+		relPath string
+		pattern *regexp.Regexp
+	}{
+		{
+			relPath: "internal/version/version.go",
+			pattern: regexp.MustCompile(`(?m)^\s*Version\s*=\s*"([^"]+)"$`),
+		},
+		{
+			relPath: "sdk/ts/package.json",
+			pattern: regexp.MustCompile(`(?m)^\s*"version":\s*"([^"]+)",?$`),
+		},
+		{
+			relPath: "sdk/java/pom.xml",
+			pattern: regexp.MustCompile(`<artifactId>agentd-sdk-java</artifactId>\s*<version>([^<]+)</version>`),
+		},
+		{
+			relPath: "examples/java-direct-client/pom.xml",
+			pattern: regexp.MustCompile(`<artifactId>agentd-java-direct-client</artifactId>\s*<version>([^<]+)</version>`),
+		},
+		{
+			relPath: "examples/java-direct-client/pom.xml",
+			pattern: regexp.MustCompile(`<artifactId>agentd-sdk-java</artifactId>\s*<version>([^<]+)</version>`),
+		},
+	}
+
+	for _, chk := range checks {
+		raw, err := os.ReadFile(filepath.Join(repoRoot, filepath.FromSlash(chk.relPath)))
+		if err != nil {
+			t.Errorf("read %s: %v", chk.relPath, err)
+			continue
+		}
+		m := chk.pattern.FindStringSubmatch(string(raw))
+		if m == nil {
+			t.Errorf("VERSION DRIFT in %s: version marker not found", chk.relPath)
+			continue
+		}
+		if m[1] != ver {
+			t.Errorf("VERSION DRIFT in %s: got %q, want %q (run 'make version-sync')", chk.relPath, m[1], ver)
+		}
+	}
+}

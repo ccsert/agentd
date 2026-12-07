@@ -75,11 +75,22 @@
 
 ---
 
-## 6. Git 提交与 PR 检查清单
+## 6. 版本管理与 Pre-1.0 锁定规则
+
+1. **单一版本事实源**：仓库根目录 [`VERSION`](../VERSION) 是唯一版本事实源，通过 `scripts/version` 自动同步到 `internal/version/version.go`、`sdk/ts/package.json`、`sdk/java/pom.xml`、`examples/java-direct-client/pom.xml` 与 `make build` 的 `-ldflags`。
+2. **自动升级命令**：
+   - `make version-check`：校验版本一致性（已纳入 `make verify` 与 `internal/archtest`）；
+   - `make version-bump PART=patch|minor|dev|release`：自动递增版本号并同步全部清单；
+   - `make version-sync`：按 `VERSION` 强制对齐全部清单。
+3. **Pre-1.0 强保护**：在用户明确确认发布 GA 前，版本号**严禁升级至 `>= 1.0.0`**（`scripts/version` 与 `internal/archtest.TestVersionConsistencyAndPre1Guard` 均会硬拦截 `major >= 1`）。
+
+---
+
+## 7. Git 提交与 PR 检查清单
 
 - 提交信息遵循 Conventional Commits：`feat(codex): ...`、`fix(sqlite): ...`、`proto(v1): ...`、`docs(arch): ...`、`test(chaos): ...`。
 - 单次 PR 聚焦单一主题；修改 `.proto` 或 `db/` 必须附带 `make generate` 生成物。
 - PR 合并前自检：
   1. 是否引入了 `internal/archtest` 例外或删减？——**必须为否**。
-  2. 是否跑通 `make lint-proto && make generate && make test && make build`？——**必须为是**。
+  2. 是否跑通 `make verify && make build`（含 `lint-proto`、`version-check`、`check-drift`、`test`）？——**必须为是**。
   3. 是否存在未跟踪的 `go func()` 或未通过 `procgroup` 回收的子进程？——**必须为否**。

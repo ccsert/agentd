@@ -20,6 +20,11 @@ sdk/ts/.turbo/
 sdk/java/target/
 sdk/java/.gradle/
 sdk/java/build/
+examples/java-direct-client/target/
+
+# Python plugins
+__pycache__/
+*.py[cod]
 
 # IDE & OS
 .DS_Store
