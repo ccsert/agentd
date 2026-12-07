@@ -15,6 +15,7 @@ import (
 	"connectrpc.com/connect"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 type dispatchRequest struct {
@@ -35,9 +36,10 @@ type dispatchResponse struct {
 
 type machineView struct {
 	*pb.MachineDescriptor
-	Mode     string    `json:"mode"`
-	LastSeen time.Time `json:"last_seen"`
-	Online   bool      `json:"online"`
+	Mode                    string    `json:"mode"`
+	LastSeen                time.Time `json:"last_seen"`
+	Online                  bool      `json:"online"`
+	CapabilityBundleVersion string    `json:"capability_bundle_version,omitempty"`
 }
 
 type runView struct {
@@ -45,17 +47,25 @@ type runView struct {
 	RuntimeID           string                 `json:"runtime_id"`
 	MachineID           string                 `json:"machine_id,omitempty"`
 	State               string                 `json:"state"`
+	Origin              string                 `json:"origin"`
+	CollaborationMode   string                 `json:"collaboration_mode,omitempty"`
+	LocalSyncMode       string                 `json:"local_sync_mode,omitempty"`
 	Streams             map[string]uint64      `json:"streams"`
 	NativeSessionHandle string                 `json:"native_session_handle,omitempty"`
+	WorkspaceSummary    *pb.WorkspaceSummary   `json:"workspace_summary,omitempty"`
+	FinalSummary        string                 `json:"final_summary,omitempty"`
+	Usage               *pb.UsageMetrics       `json:"usage,omitempty"`
+	Failure             *pb.FailureDetail      `json:"failure,omitempty"`
 	Completion          *pb.CompleteRunRequest `json:"completion,omitempty"`
 }
 
 type commandRequest struct {
-	Content string `json:"content"`
-	Mode    string `json:"mode"`
-	Reason  string `json:"reason"`
-	Force   bool   `json:"force_kill"`
-	InputID string `json:"input_id"`
+	Content string       `json:"content"`
+	Mode    string       `json:"mode"`
+	Reason  string       `json:"reason"`
+	Force   bool         `json:"force_kill"`
+	InputID string       `json:"input_id"`
+	Sender  *pb.ActorRef `json:"sender"`
 	*pb.AnswerInteractionCommand
 }
 
@@ -81,6 +91,8 @@ func (m *minimalCP) handler() http.Handler {
 	mux.HandleFunc("GET /admin/runs/{id}/events", m.adminEvents)
 	mux.HandleFunc("POST /admin/runs/{id}/{action}", m.adminCommand)
 	mux.HandleFunc("GET /admin/commands/{id}", m.adminReceipt)
+	mux.HandleFunc("GET /admin/capabilities", m.adminGetCapabilities)
+	mux.HandleFunc("PUT /admin/capabilities", m.adminPutCapabilities)
 	return mux
 }
 
@@ -95,7 +107,8 @@ func (m *minimalCP) machineViews() []machineView {
 		}
 		result = append(result, machineView{
 			MachineDescriptor: peer.descriptor, Mode: mode, LastSeen: peer.lastSeen,
-			Online: peer.attached != nil || time.Since(peer.lastSeen) < 15*time.Second,
+			Online:                  peer.attached != nil || time.Since(peer.lastSeen) < 15*time.Second,
+			CapabilityBundleVersion: peer.capabilityBundleVersion,
 		})
 	}
 	slices.SortFunc(result, func(a, b machineView) int { return strings.Compare(a.GetMachineId(), b.GetMachineId()) })
@@ -112,15 +125,26 @@ func (m *minimalCP) runViews() []runView {
 		for id, stream := range r.streams {
 			streams[id] = stream.acked
 		}
-		views = append(views, runView{
+		view := runView{
 			dispatchResponse: r.identity(), RuntimeID: r.spec.GetRuntimeId(), MachineID: r.owner,
 			State: r.state.String(), NativeSessionHandle: r.native, Streams: streams, Completion: r.completion,
-		})
+			Origin: pb.RunOrigin_RUN_ORIGIN_CONTROL_PLANE.String(),
+		}
+		if local := r.local; local != nil {
+			view.RuntimeID, view.Origin = local.GetRuntimeId(), local.GetOrigin().String()
+			view.CollaborationMode, view.LocalSyncMode = local.GetCollaborationMode().String(), local.GetLocalSyncMode().String()
+			view.WorkspaceSummary, view.FinalSummary = local.GetWorkspaceSummary(), r.finalSummary
+			view.Usage, view.Failure = local.GetUsage(), local.GetFailure()
+		}
+		views = append(views, view)
 	}
 	return views
 }
 
 func (r *runRecord) identity() dispatchResponse {
+	if r.local != nil {
+		return dispatchResponse{RunID: r.local.GetRunId(), SessionID: r.local.GetSessionId()}
+	}
 	return dispatchResponse{RunID: r.spec.GetRunId(), SessionID: r.spec.GetSessionId(), LeaseEpoch: r.epoch}
 }
 
@@ -157,6 +181,9 @@ func (m *minimalCP) fence(id string) (dispatchResponse, error) {
 	r := m.runs[id]
 	if r == nil {
 		return dispatchResponse{}, notFound("run")
+	}
+	if r.local != nil {
+		return dispatchResponse{}, connect.NewError(connect.CodeFailedPrecondition, errors.New("local run has no lease to fence"))
 	}
 	if r.completion == nil {
 		m.retire(r, pb.RunState_RUN_STATE_CANCELLED, pb.FailureCode_FAILURE_CODE_FENCING_REJECTED, "lease fenced by admin")
@@ -251,6 +278,7 @@ func (m *minimalCP) adminCommand(w http.ResponseWriter, req *http.Request) {
 		writeError(w, err)
 		return
 	}
+	cmd.Sender = input.Sender
 	commandID, err := m.queueCommand(id, cmd)
 	if err != nil {
 		writeError(w, err)
@@ -304,6 +332,43 @@ func (m *minimalCP) adminReceipt(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, commandResponse{CommandID: id, Result: result})
+}
+
+func (m *minimalCP) adminGetCapabilities(w http.ResponseWriter, _ *http.Request) {
+	m.mu.Lock()
+	bundle := m.bundle
+	m.mu.Unlock()
+	data, err := protojson.Marshal(bundle)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, json.RawMessage(data))
+}
+
+func (m *minimalCP) adminPutCapabilities(w http.ResponseWriter, req *http.Request) {
+	var input json.RawMessage
+	if !readJSON(w, req, &input, false) {
+		return
+	}
+	bundle := &pb.CapabilityBundle{}
+	if err := protojson.Unmarshal(input, bundle); err != nil {
+		writeError(w, invalid("invalid capability bundle: "+err.Error()))
+		return
+	}
+	if bundle.GetUpdatedAt() == nil {
+		bundle.UpdatedAt = timestamppb.Now()
+	}
+	data, err := protojson.Marshal(bundle)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	m.mu.Lock()
+	m.bundle = bundle
+	m.notify()
+	m.mu.Unlock()
+	writeJSON(w, http.StatusOK, json.RawMessage(data))
 }
 
 func readJSON(w http.ResponseWriter, req *http.Request, out any, optional bool) bool {

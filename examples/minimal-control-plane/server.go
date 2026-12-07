@@ -9,7 +9,6 @@ import (
 	"time"
 
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
-	"agentd.dev/agentd/sdk/go/agentd/v1/agentdv1connect"
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -22,8 +21,6 @@ const (
 )
 
 type minimalCP struct {
-	agentdv1connect.UnimplementedControlPlaneServiceHandler
-
 	mu       sync.Mutex
 	changed  chan struct{}
 	machines map[string]*machine
@@ -31,32 +28,36 @@ type minimalCP struct {
 	runOrder []*runRecord
 	streams  map[string]*eventStream
 	commands map[string]*queuedCommand
+	bundle   *pb.CapabilityBundle
 	pollOnly bool
 	logger   *slog.Logger
 }
 
 type machine struct {
-	descriptor *pb.MachineDescriptor
-	lastSeen   time.Time
-	attached   *attachment
+	descriptor              *pb.MachineDescriptor
+	lastSeen                time.Time
+	attached                *attachment
+	capabilityBundleVersion string
 }
 
 type runRecord struct {
-	spec       *pb.RunSpec
-	target     string
-	owner      string
-	epoch      int64
-	expires    time.Time
-	lastClaim  time.Time
-	assignedOn *attachment
-	confirmed  bool
-	state      pb.RunState
-	completion *pb.CompleteRunRequest
-	ended      bool
-	native     string
-	streams    map[string]*eventStream
-	records    []*pb.RecordEnvelope
-	commands   []*queuedCommand
+	spec         *pb.RunSpec
+	local        *pb.RunSummary
+	finalSummary string
+	target       string
+	owner        string
+	epoch        int64
+	expires      time.Time
+	lastClaim    time.Time
+	assignedOn   *attachment
+	confirmed    bool
+	state        pb.RunState
+	completion   *pb.CompleteRunRequest
+	ended        bool
+	native       string
+	streams      map[string]*eventStream
+	records      []*pb.RecordEnvelope
+	commands     []*queuedCommand
 }
 
 type eventStream struct {
@@ -122,18 +123,23 @@ func (m *minimalCP) Heartbeat(_ context.Context, req *connect.Request[pb.Heartbe
 
 func (m *minimalCP) heartbeat(id string, req *pb.HeartbeatRequest) *pb.HeartbeatResponse {
 	now := time.Now()
+	resp := &pb.HeartbeatResponse{
+		ServerTime: timestamppb.New(now), CapabilityBundleVersion: m.bundle.GetBundleVersion(),
+	}
 	peer := m.machines[id]
 	if peer == nil {
-		return &pb.HeartbeatResponse{ServerTime: timestamppb.New(now), ReRegisterRequired: true}
+		resp.ReRegisterRequired = true
+		return resp
 	}
 	peer.lastSeen = now
+	peer.capabilityBundleVersion = req.GetCapabilityBundleVersion()
 	if req.GetRuntimes() != nil {
 		desc := proto.CloneOf(peer.descriptor)
 		desc.Runtimes = req.GetRuntimes()
 		peer.descriptor = desc
 	}
 	m.reconcile(id, req.GetHeldRunIds(), now)
-	return &pb.HeartbeatResponse{ServerTime: timestamppb.New(now)}
+	return resp
 }
 
 func (m *minimalCP) reconcile(owner string, held []string, now time.Time) []string {
@@ -203,7 +209,7 @@ func (m *minimalCP) assign(peer *machine, stream *attachment, limit int, now tim
 		if available <= 0 {
 			break
 		}
-		if r.state == pb.RunState_RUN_STATE_QUEUED && (r.target == "" || r.target == id) &&
+		if r.local == nil && r.state == pb.RunState_RUN_STATE_QUEUED && (r.target == "" || r.target == id) &&
 			slices.ContainsFunc(peer.descriptor.GetRuntimes(), func(d *pb.RuntimeDescriptor) bool {
 				return d.GetRuntimeId() == r.spec.GetRuntimeId() && d.GetInstalled()
 			}) {
@@ -226,7 +232,7 @@ func (r *runRecord) lease() *pb.LeaseRef {
 }
 
 func (r *runRecord) active(owner string, now time.Time) bool {
-	return r != nil && r.owner == owner && r.completion == nil && now.Before(r.expires)
+	return r != nil && r.epoch > 0 && r.owner == owner && r.completion == nil && now.Before(r.expires)
 }
 
 func (r *runRecord) confirm() {

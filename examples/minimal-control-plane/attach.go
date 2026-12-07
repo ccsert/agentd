@@ -154,7 +154,7 @@ func (m *minimalCP) sendAttach(ctx context.Context, peer *machine, conn *attachm
 		runs := m.assign(peer, conn, max(1, int(peer.descriptor.GetMaxConcurrentRuns())), now)
 		var commands []*pb.CommandEnvelope
 		for _, r := range m.runOrder {
-			if r.active(peer.descriptor.GetMachineId(), now) {
+			if m.canCommand(r, peer.descriptor.GetMachineId(), now) {
 				commands = append(commands, r.pendingCommands(conn)...)
 			}
 		}

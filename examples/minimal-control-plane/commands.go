@@ -18,10 +18,14 @@ func (m *minimalCP) queueCommand(id string, cmd *pb.CommandEnvelope) (string, er
 	if r == nil {
 		return "", notFound("run")
 	}
-	if !r.active(r.owner, time.Now()) {
-		return "", connect.NewError(connect.CodeFailedPrecondition, errors.New("run has no active lease"))
+	if !m.canCommand(r, r.owner, time.Now()) {
+		reason := "run has no active lease"
+		if r.local != nil {
+			reason = "local run must be active, shared and fully synced with collaboration allowed by policy"
+		}
+		return "", connect.NewError(connect.CodeFailedPrecondition, errors.New(reason))
 	}
-	cmd.RunId, cmd.SessionId = id, r.spec.GetSessionId()
+	cmd.RunId, cmd.SessionId = id, r.identity().SessionID
 	cmd.CommandId, cmd.IssuedAt = uuid.NewString(), timestamppb.Now()
 	entry := &queuedCommand{envelope: cmd, epoch: r.epoch}
 	r.commands = append(r.commands, entry)
@@ -45,7 +49,7 @@ func (m *minimalCP) PollCommands(ctx context.Context, req *connect.Request[pb.Po
 		if peer.attached == nil {
 			for _, runID := range req.Msg.GetActiveRunIds() {
 				r := m.runs[runID]
-				if r.active(id, now) {
+				if m.canCommand(r, id, now) {
 					resp.Commands = append(resp.Commands, r.pendingCommands(nil)...)
 				}
 			}
@@ -63,6 +67,16 @@ func (m *minimalCP) PollCommands(ctx context.Context, req *connect.Request[pb.Po
 			return connect.NewResponse(resp), nil
 		}
 	}
+}
+
+// canCommand runs under m.mu and keeps local command routing separate from
+// lease reconciliation and assignment.
+func (m *minimalCP) canCommand(r *runRecord, owner string, now time.Time) bool {
+	if r == nil || r.local == nil {
+		return r.active(owner, now)
+	}
+	return r.owner == owner && r.sharesLocalRun() && m.allowsLocalCollaboration() &&
+		(r.state == pb.RunState_RUN_STATE_RUNNING || r.state == pb.RunState_RUN_STATE_WAITING_INTERACTION)
 }
 
 // Polling can redeliver until acknowledged. A live Attach delivers once per
@@ -87,7 +101,14 @@ func (m *minimalCP) ack(id string, result *pb.CommandResult) bool {
 	defer m.mu.Unlock()
 	cmd := m.commands[result.GetCommandId()]
 	r := m.runs[result.GetRunId()]
-	if cmd == nil || cmd.envelope.GetRunId() != result.GetRunId() || !r.accepts(id, cmd.epoch, time.Now()) {
+	if cmd == nil || r == nil || cmd.envelope.GetRunId() != result.GetRunId() {
+		return false
+	}
+	if r.local != nil {
+		if r.owner != id {
+			return false
+		}
+	} else if !r.accepts(id, cmd.epoch, time.Now()) {
 		return false
 	}
 	if cmd.result == nil {

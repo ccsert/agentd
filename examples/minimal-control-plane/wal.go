@@ -27,29 +27,38 @@ func (m *minimalCP) pushEvents(req *pb.PushEventsRequest) (*pb.PushEventsRespons
 	if !r.accepts(req.GetMachineId(), req.GetLeaseEpoch(), now) {
 		return &pb.PushEventsResponse{Fenced: true}, nil
 	}
-	id := req.GetStreamId()
+	acked, err := m.ingestEvents(r, req.GetRunId(), req.GetStreamId(), req.GetRecords())
+	if err != nil {
+		return nil, err
+	}
+	r.confirm()
+	return &pb.PushEventsResponse{AckedSeq: acked}, nil
+}
+
+// ingestEvents publishes only a contiguous prefix of a stream. The caller
+// holds m.mu and has already checked that the machine can write to the run.
+func (m *minimalCP) ingestEvents(r *runRecord, runID, id string, records []*pb.RecordEnvelope) (uint64, error) {
 	if id == "" {
-		return nil, invalid("stream_id is required")
+		return 0, invalid("stream_id is required")
 	}
 	stream := m.streams[id]
-	if stream != nil && stream.runID != req.GetRunId() {
-		return nil, invalid("stream_id belongs to another run")
+	if stream != nil && stream.runID != runID {
+		return 0, invalid("stream_id belongs to another run")
 	}
-	for _, record := range req.GetRecords() {
-		if record.GetRunId() != req.GetRunId() || record.GetStreamId() != id || record.GetSeq() == 0 {
-			return nil, invalid("record must match the run and stream and have a positive sequence")
+	for _, record := range records {
+		if record.GetRunId() != runID || record.GetStreamId() != id || record.GetSeq() == 0 {
+			return 0, invalid("record must match the run and stream and have a positive sequence")
 		}
 	}
 	if stream == nil {
-		stream = &eventStream{runID: req.GetRunId(), records: make(map[uint64]*pb.RecordEnvelope)}
+		stream = &eventStream{runID: runID, records: make(map[uint64]*pb.RecordEnvelope)}
 		m.streams[id], r.streams[id] = stream, stream
 	}
-	for _, record := range req.GetRecords() {
+	for _, record := range records {
 		if stream.records[record.GetSeq()] == nil {
 			stream.records[record.GetSeq()] = record
 		}
 	}
-	r.confirm()
 	before := stream.acked
 	for stream.acked < ^uint64(0) {
 		record := stream.records[stream.acked+1]
@@ -58,7 +67,7 @@ func (m *minimalCP) pushEvents(req *pb.PushEventsRequest) (*pb.PushEventsRespons
 		}
 		stream.acked++
 		r.records = append(r.records, record)
-		if native := record.GetNativeSessionId(); native != "" {
+		if native := record.GetNativeSessionId(); native != "" && r.local.GetNativeSessionHandle() == "" {
 			r.native = native
 		}
 		if record.GetControlEvent().GetKind() == pb.ControlEventKind_CONTROL_EVENT_KIND_RUN_TERMINAL {
@@ -68,7 +77,7 @@ func (m *minimalCP) pushEvents(req *pb.PushEventsRequest) (*pb.PushEventsRespons
 	if stream.acked != before {
 		m.notify()
 	}
-	return &pb.PushEventsResponse{AckedSeq: stream.acked}, nil
+	return stream.acked, nil
 }
 
 func (r *runRecord) accepts(owner string, epoch int64, now time.Time) bool {
@@ -118,6 +127,9 @@ func (m *minimalCP) finish(r *runRecord, result *pb.CompleteRunRequest) {
 // The driver can emit its own terminal frame before the kernel finishes
 // cleanup. The kernel's final WAL envelope uses the completion timestamp.
 func (r *runRecord) finishedWAL() bool {
+	if r.local != nil {
+		return r.localWALFinished()
+	}
 	if r.ended {
 		return true
 	}

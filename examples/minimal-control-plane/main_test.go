@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -82,9 +83,12 @@ func TestTunnelReferencePlane(t *testing.T) {
 			}
 			session.emitText("hello")
 			events := "/admin/runs/" + run.RunID + "/events"
-			eventually(t, "history contains the first WAL record", func() bool {
+			eventually(t, "history contains the assistant text delta", func() bool {
 				records := adminJSON[[]json.RawMessage](t, ctx, server.URL, "GET", events, "", http.StatusOK)
-				return len(records) == 1 && decodeRecord(t, records[0]).GetSemanticEvent().GetText() == "hello"
+				return slices.ContainsFunc(records, func(data json.RawMessage) bool {
+					event := decodeRecord(t, data).GetSemanticEvent()
+					return event.GetKind() == pb.SemanticEventKind_SEMANTIC_EVENT_KIND_ASSISTANT_TEXT_DELTA && event.GetText() == "hello"
+				})
 			})
 
 			watch := adminRequest(t, ctx, server.URL, "GET", events+"?follow=1", "", http.StatusOK)
@@ -97,8 +101,16 @@ func TestTunnelReferencePlane(t *testing.T) {
 				}
 				return decodeRecord(t, data)
 			}
-			if got := readRecord().GetSemanticEvent().GetText(); got != "hello" {
-				t.Fatalf("watch history = %q", got)
+			readAssistantText := func() string {
+				for {
+					event := readRecord().GetSemanticEvent()
+					if event.GetKind() == pb.SemanticEventKind_SEMANTIC_EVENT_KIND_ASSISTANT_TEXT_DELTA {
+						return event.GetText()
+					}
+				}
+			}
+			if got := readAssistantText(); got != "hello" {
+				t.Fatalf("watch assistant history = %q", got)
 			}
 			cmd := adminJSON[commandResponse](t, ctx, server.URL, "POST", "/admin/runs/"+run.RunID+"/steer",
 				`{"content":" follow-up","mode":"now"}`, http.StatusAccepted)
@@ -115,13 +127,8 @@ func TestTunnelReferencePlane(t *testing.T) {
 				return got.Result.GetAccepted() && got.Result.GetDeliveryStatus() == pb.DeliveryStatus_DELIVERY_STATUS_INJECTED
 			})
 			session.emitText(" follow-up")
-			for {
-				if got := readRecord().GetSemanticEvent().GetText(); got != "" {
-					if got != " follow-up" {
-						t.Fatalf("live event = %q", got)
-					}
-					break
-				}
+			if got := readAssistantText(); got != " follow-up" {
+				t.Fatalf("live assistant event = %q", got)
 			}
 			session.succeed()
 			for {

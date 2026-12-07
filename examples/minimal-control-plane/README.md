@@ -60,6 +60,16 @@ Set `command_id` from the command response. The receipt gains a `result` once th
 
 Event history is a JSON array of Protobuf records. Follow returns one record per NDJSON line, starting from the beginning. For a daemon-reported completion, it waits for the terminal WAL record as well as the completion receipt. A duplicate sequence keeps the original record, and a missing sequence holds back the stream cursor. A lost assignment can be replayed with the same lease. Expiry and explicit fencing retire the run.
 
+Runs synced from a daemon appear in the same run list and event endpoints with origin `RUN_ORIGIN_LOCAL`. For a completed local run in `full_redacted` mode, follow waits until the control plane receives the records through the final reported sequence. Active local runs can receive commands when they are shared, sync in `full_redacted` mode, and allow collaboration under the active policy. Command requests can include a `sender` object with `actor_id`, `display_name`, and `kind`.
+
+`GET /admin/capabilities` returns the active capability bundle as Protobuf JSON or an empty object before the first update. Use `PUT /admin/capabilities` to replace it. Change `bundleVersion` on each update so daemons refresh it after their next heartbeat. The server fills in `updatedAt` when omitted.
+
+```sh
+curl -sS -X PUT "$base/admin/capabilities" -H 'Content-Type: application/json' \
+  -d '{"bundleVersion":"1","policy":{"allowSharedLocalCollaboration":true}}'
+curl -sS "$base/admin/capabilities"
+```
+
 ## Direct client interop
 
 With `bin/agentd daemon run --local` running, the Go, TypeScript, and Java examples can query the same daemon and compare the machine ID and probed runtimes.
