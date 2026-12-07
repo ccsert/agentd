@@ -1,0 +1,191 @@
+package acp
+
+import (
+	"context"
+	"errors"
+	"sync"
+
+	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
+	acpsdk "github.com/coder/acp-go-sdk"
+	"google.golang.org/protobuf/proto"
+)
+
+var errSessionClosed = errors.New("ACP session is closed")
+
+type promptInput struct {
+	id     string
+	sender *agentdv1.ActorRef
+	text   string
+}
+
+type promptTurn struct {
+	promptInput
+	sent         chan struct{}
+	done         chan struct{}
+	interactions chan struct{}
+}
+
+type acpSession struct {
+	conn          *acpsdk.ClientSideConnection
+	streamID      string
+	hostQuestions bool
+	records       *recordStream
+	cancel        context.CancelFunc
+	stopping      chan struct{}
+	finished      chan struct{}
+	wake          chan struct{}
+
+	mu              sync.Mutex
+	nativeID        acpsdk.SessionId
+	caps            *agentdv1.RuntimeCapabilities
+	closing         bool
+	force           bool
+	cleanup         agentdv1.CleanupState
+	runState        agentdv1.RunState
+	failure         *agentdv1.FailureDetail
+	active          *promptTurn
+	transition      bool
+	action          chan struct{}
+	queue           []promptInput
+	interactions    map[string]*pendingInteraction
+	children        map[acpsdk.SessionId]childSession
+	tools           map[toolKey]toolState
+	notificationEnd <-chan struct{}
+
+	lifecycle sync.WaitGroup
+	process   sync.WaitGroup
+}
+
+func (s *acpSession) StreamID() string { return s.streamID }
+func (s *acpSession) NativeSessionHandle() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return string(s.nativeID)
+}
+func (s *acpSession) EffectiveCapabilities() *agentdv1.RuntimeCapabilities {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return proto.CloneOf(s.caps)
+}
+func (s *acpSession) Events() <-chan *agentdv1.RecordEnvelope { return s.records.events() }
+
+func (s *acpSession) controlLocked(event *agentdv1.ControlEvent) {
+	s.recordLocked(&agentdv1.RecordEnvelope{Payload: &agentdv1.RecordEnvelope_ControlEvent{ControlEvent: event}})
+}
+
+func (s *acpSession) recordLocked(env *agentdv1.RecordEnvelope) {
+	if env.NativeSessionId == "" {
+		env.NativeSessionId = string(s.nativeID)
+	}
+	s.records.append(env)
+}
+
+func (s *acpSession) capabilitiesUpdatedLocked() {
+	s.controlLocked(&agentdv1.ControlEvent{
+		Kind:         agentdv1.ControlEventKind_CONTROL_EVENT_KIND_CAPABILITIES_UPDATED,
+		Capabilities: proto.CloneOf(s.caps),
+	})
+}
+
+func (s *acpSession) enqueueLocked(input promptInput) {
+	s.queue = append(s.queue, input)
+	s.startNextLocked()
+}
+
+func (s *acpSession) startNextLocked() {
+	if s.closing || s.transition || s.active != nil || len(s.queue) == 0 {
+		return
+	}
+	input := s.queue[0]
+	s.queue[0] = promptInput{}
+	s.queue = s.queue[1:]
+	s.startLocked(input)
+}
+
+func (s *acpSession) startLocked(input promptInput) {
+	s.active = &promptTurn{
+		promptInput:  input,
+		sent:         make(chan struct{}),
+		done:         make(chan struct{}),
+		interactions: make(chan struct{}),
+	}
+	s.wake <- struct{}{}
+}
+
+func (s *acpSession) runPrompts(ctx context.Context) {
+	defer s.lifecycle.Done()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-s.wake:
+			s.mu.Lock()
+			if s.closing {
+				s.mu.Unlock()
+				return
+			}
+			turn, nativeID := s.active, s.nativeID
+			s.userInputLocked(turn.promptInput)
+			s.controlLocked(&agentdv1.ControlEvent{
+				Kind:    agentdv1.ControlEventKind_CONTROL_EVENT_KIND_TURN_STARTED,
+				InputId: turn.id,
+				Sender:  turn.sender,
+			})
+			s.mu.Unlock()
+			s.runPrompt(ctx, nativeID, turn)
+		}
+	}
+}
+
+func (s *acpSession) userInputLocked(input promptInput) {
+	s.recordLocked(&agentdv1.RecordEnvelope{
+		Payload: &agentdv1.RecordEnvelope_SemanticEvent{SemanticEvent: &agentdv1.SemanticEvent{
+			Kind:   agentdv1.SemanticEventKind_SEMANTIC_EVENT_KIND_USER_INPUT,
+			Text:   input.text,
+			Sender: input.sender,
+		}},
+	})
+}
+
+func (s *acpSession) runPrompt(ctx context.Context, nativeID acpsdk.SessionId, turn *promptTurn) {
+	resp, err := s.conn.Prompt(ctx, acpsdk.PromptRequest{
+		SessionId: nativeID,
+		Prompt:    []acpsdk.ContentBlock{acpsdk.TextBlock(turn.text)},
+	})
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.runState, s.failure = agentdv1.RunState_RUN_STATE_SUCCEEDED, nil
+	switch {
+	case ctx.Err() != nil || resp.StopReason == acpsdk.StopReasonCancelled || rpcErrorCode(err, -32800):
+		s.runState = agentdv1.RunState_RUN_STATE_CANCELLED
+		s.failure = &agentdv1.FailureDetail{Code: agentdv1.FailureCode_FAILURE_CODE_CANCELLED, Message: "ACP prompt cancelled"}
+	case err != nil:
+		s.runState = agentdv1.RunState_RUN_STATE_FAILED
+		s.failure = &agentdv1.FailureDetail{Code: agentdv1.FailureCode_FAILURE_CODE_INTERNAL, Message: safeRPCError(err).Error()}
+	}
+	s.controlLocked(&agentdv1.ControlEvent{
+		Kind:    agentdv1.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED,
+		InputId: turn.id,
+		Failure: proto.CloneOf(s.failure),
+		Message: string(resp.StopReason),
+	})
+	turn.cancelInteractions()
+	s.active = nil
+	close(turn.done)
+	s.startNextLocked()
+}
+
+func (t *promptTurn) cancelInteractions() {
+	if !disconnected(t.interactions) {
+		close(t.interactions)
+	}
+}
+
+func disconnected(done <-chan struct{}) bool {
+	select {
+	case <-done:
+		return true
+	default:
+		return false
+	}
+}

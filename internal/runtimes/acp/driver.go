@@ -6,9 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"path/filepath"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"time"
 
 	"agentd.dev/agentd/internal/config"
@@ -16,8 +15,7 @@ import (
 	"agentd.dev/agentd/internal/spi"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 	acpsdk "github.com/coder/acp-go-sdk"
-	"github.com/google/uuid"
-	"google.golang.org/protobuf/types/known/timestamppb"
+	"google.golang.org/protobuf/proto"
 )
 
 var _ spi.RuntimeDriver = (*Driver)(nil)
@@ -112,9 +110,9 @@ func New(spec Spec) *Driver {
 	return &Driver{spec: spec}
 }
 
-func (d *Driver) ID() string                     { return d.spec.ID }
+func (d *Driver) ID() string                      { return d.spec.ID }
 func (d *Driver) Family() agentdv1.ProtocolFamily { return agentdv1.ProtocolFamily_PROTOCOL_FAMILY_ACP }
-func (d *Driver) Source() string                 { return d.spec.Source }
+func (d *Driver) Source() string                  { return d.spec.Source }
 
 func (d *Driver) Probe(ctx context.Context, _ agentdv1.ProbeLevel) (*agentdv1.RuntimeDescriptor, error) {
 	path, err := exec.LookPath(d.spec.Executable)
@@ -142,92 +140,159 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	if req.Spec.GetUserConfigurationMode() == "exclude" {
 		return nil, fmt.Errorf("unsupported option user_configuration=exclude on ACP runtime %s", d.spec.ID)
 	}
+	servers, err := mcpServers(req)
+	if err != nil {
+		return nil, err
+	}
 	binPath, err := exec.LookPath(d.spec.Executable)
 	if err != nil {
 		return nil, fmt.Errorf("acp runtime %s executable %q not found: %w", d.spec.ID, d.spec.Executable, err)
 	}
+	cwd, err := filepath.Abs(req.ResolvedWorkdir)
+	if err != nil {
+		return nil, fmt.Errorf("resolve ACP workdir: %w", err)
+	}
 
+	handle := acpsdk.SessionId(strings.TrimSpace(req.Spec.GetNativeSessionHandle()))
+	hostQuestions := req.Spec.GetUserQuestionsMode() == "host"
 	cmd := exec.Command(binPath, d.spec.Args...)
-	if req.ResolvedWorkdir != "" {
-		cmd.Dir = req.ResolvedWorkdir
-	}
-	procgroup.Configure(cmd)
-
-	stdin, err := cmd.StdinPipe()
+	cmd.Dir = cwd
+	sess, runCtx, err := startSession(cmd, handle, hostQuestions)
 	if err != nil {
-		return nil, fmt.Errorf("open acp stdin: %w", err)
+		return nil, err
 	}
-	stdout, err := cmd.StdoutPipe()
+	opened := false
+	defer func() {
+		if !opened {
+			sess.Close(context.Background(), true)
+		}
+	}()
+
+	var clientCaps acpsdk.ClientCapabilities
+	if hostQuestions {
+		clientCaps.Elicitation = &acpsdk.ElicitationCapabilities{
+			Form: &acpsdk.ElicitationFormCapabilities{},
+			Url:  &acpsdk.ElicitationUrlCapabilities{},
+		}
+	}
+	init, err := sess.conn.Initialize(ctx, acpsdk.InitializeRequest{
+		ProtocolVersion:    acpsdk.ProtocolVersionNumber,
+		ClientInfo:         &acpsdk.Implementation{Name: "agentd", Version: "0.2.0"},
+		ClientCapabilities: clientCaps,
+	})
 	if err != nil {
-		return nil, fmt.Errorf("open acp stdout: %w", err)
-	}
-	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("start acp process %s: %w", d.spec.Executable, err)
+		return nil, fmt.Errorf("acp initialize: %w", safeRPCError(err))
 	}
 
-	streamID := uuid.NewString()
-	sess := &acpSession{
-		spec:     d.spec,
-		cmd:      cmd,
-		streamID: streamID,
-		caps:     d.capabilities(),
-		events:   make(chan *agentdv1.RecordEnvelope, 128),
-	}
-
-	conn := acpsdk.NewClientSideConnection(sess, stdin, stdout)
-	sess.conn = conn
-
-	if _, err := conn.Initialize(ctx, acpsdk.InitializeRequest{
-		ProtocolVersion: acpsdk.ProtocolVersionNumber,
-		ClientInfo:      &acpsdk.Implementation{Name: "agentd", Version: "0.1.0"},
-	}); err != nil {
-		_ = procgroup.Terminate(cmd, 2*time.Second)
-		return nil, fmt.Errorf("acp initialize failed: %w", err)
-	}
-
-	cwd := req.ResolvedWorkdir
-	if cwd == "" {
-		cwd = "."
-	}
-	var nativeID acpsdk.SessionId
-	if handle := strings.TrimSpace(req.Spec.GetNativeSessionHandle()); handle != "" {
-		if _, err := conn.ResumeSession(ctx, acpsdk.ResumeSessionRequest{
-			SessionId:  acpsdk.SessionId(handle),
-			Cwd:        cwd,
-			McpServers: []acpsdk.McpServer{},
-		}); err != nil {
-			_ = procgroup.Terminate(cmd, 2*time.Second)
-			return nil, fmt.Errorf("acp resume session %s failed: %w", handle, err)
+	caps := d.capabilities()
+	agent := init.AgentCapabilities
+	caps.SupportsResume = agent.LoadSession || agent.SessionCapabilities.Resume != nil
+	caps.SupportsSteer = advertisesSteering(init)
+	caps.SupportsUserQuestions = hostQuestions
+	caps.SupportsMcpHttp = agent.McpCapabilities.Http
+	for _, server := range servers {
+		if server.Http != nil && !caps.GetSupportsMcpHttp() {
+			return nil, fmt.Errorf("ACP agent does not support HTTP MCP server %q", server.Http.Name)
 		}
-		nativeID = acpsdk.SessionId(handle)
-	} else {
-		newResp, err := conn.NewSession(ctx, acpsdk.NewSessionRequest{
-			Cwd:        cwd,
-			McpServers: []acpsdk.McpServer{},
-		})
-		if err != nil {
-			_ = procgroup.Terminate(cmd, 2*time.Second)
-			return nil, fmt.Errorf("acp new session failed: %w", err)
-		}
-		nativeID = newResp.SessionId
+	}
+
+	nativeID, err := openNativeSession(ctx, sess.conn, handle, cwd, servers, agent)
+	if err != nil {
+		return nil, err
+	}
+	if nativeID == "" {
+		return nil, errors.New("ACP agent returned an empty session ID")
+	}
+
+	sess.mu.Lock()
+	defer sess.mu.Unlock()
+	if sess.closing || disconnected(sess.conn.Done()) {
+		return nil, errors.New("ACP process exited during session initialization")
 	}
 	sess.nativeID = nativeID
-
-	sess.emit(&agentdv1.RecordEnvelope{
-		NativeSessionId: string(nativeID),
-		Payload: &agentdv1.RecordEnvelope_ControlEvent{
-			ControlEvent: &agentdv1.ControlEvent{
-				Kind:         agentdv1.ControlEventKind_CONTROL_EVENT_KIND_SESSION_OPENED,
-				Capabilities: sess.caps,
-				RunState:     agentdv1.RunState_RUN_STATE_RUNNING,
-			},
-		},
+	sess.caps = caps
+	sess.controlLocked(&agentdv1.ControlEvent{
+		Kind:         agentdv1.ControlEventKind_CONTROL_EVENT_KIND_SESSION_OPENED,
+		Capabilities: proto.CloneOf(caps),
+		RunState:     agentdv1.RunState_RUN_STATE_RUNNING,
 	})
-
-	if prompt := strings.TrimSpace(req.Spec.GetPrompt()); prompt != "" {
-		sess.startPrompt(req.Spec.GetInputId(), req.Spec.GetSender(), prompt)
+	if !proto.Equal(caps, d.capabilities()) {
+		sess.capabilitiesUpdatedLocked()
 	}
+	if prompt := req.Spec.GetPrompt(); strings.TrimSpace(prompt) != "" {
+		sess.enqueueLocked(promptInput{id: req.Spec.GetInputId(), sender: proto.CloneOf(req.Spec.GetSender()), text: prompt})
+	}
+	sess.lifecycle.Add(1)
+	go sess.runPrompts(runCtx)
+	opened = true
 	return sess, nil
+}
+
+func openNativeSession(ctx context.Context, conn *acpsdk.ClientSideConnection, handle acpsdk.SessionId, cwd string, servers []acpsdk.McpServer, caps acpsdk.AgentCapabilities) (acpsdk.SessionId, error) {
+	if handle == "" {
+		resp, err := conn.NewSession(ctx, acpsdk.NewSessionRequest{Cwd: cwd, McpServers: servers})
+		if err != nil {
+			return "", fmt.Errorf("acp new session: %w", safeRPCError(err))
+		}
+		return resp.SessionId, nil
+	}
+
+	if caps.SessionCapabilities.Resume != nil {
+		_, err := conn.ResumeSession(ctx, acpsdk.ResumeSessionRequest{SessionId: handle, Cwd: cwd, McpServers: servers})
+		if err == nil {
+			return handle, nil
+		}
+		if !caps.LoadSession || !rpcErrorCode(err, -32601) {
+			return "", fmt.Errorf("acp resume session: %w", safeRPCError(err))
+		}
+	}
+	if caps.LoadSession {
+		_, err := conn.LoadSession(ctx, acpsdk.LoadSessionRequest{SessionId: handle, Cwd: cwd, McpServers: servers})
+		if err != nil {
+			return "", fmt.Errorf("acp load session: %w", safeRPCError(err))
+		}
+		return handle, nil
+	}
+	return "", errors.New("ACP agent does not advertise session resume or load")
+}
+
+const steeringMethod = "_session/steering"
+
+func advertisesSteering(init acpsdk.InitializeResponse) bool {
+	for _, meta := range []acpsdk.Meta{init.AgentCapabilities.SessionCapabilities.Meta, init.AgentCapabilities.Meta, init.Meta} {
+		for _, key := range []string{steeringMethod, "steering", "supportsSteer"} {
+			raw := meta[key]
+			if len(raw) == 0 {
+				continue
+			}
+			var supported *bool
+			if json.Unmarshal(raw, &supported) == nil && supported != nil {
+				return *supported
+			}
+			var capability struct {
+				Supported *bool `json:"supported"`
+			}
+			if json.Unmarshal(raw, &capability) == nil && capability.Supported != nil {
+				return *capability.Supported
+			}
+		}
+	}
+	return false
+}
+
+func rpcErrorCode(err error, code int) bool {
+	var rpcErr *acpsdk.RequestError
+	return errors.As(err, &rpcErr) && rpcErr.Code == code
+}
+
+// Remote error data can repeat request parameters, including MCP credentials.
+// Keep the machine-readable code when an error crosses the driver SPI.
+func safeRPCError(err error) error {
+	var requestErr *acpsdk.RequestError
+	if errors.As(err, &requestErr) {
+		return acpsdk.NewRequestError(requestErr.Code, "ACP request failed", nil)
+	}
+	return err
 }
 
 func (d *Driver) capabilities() *agentdv1.RuntimeCapabilities {
@@ -247,295 +312,20 @@ func (d *Driver) capabilities() *agentdv1.RuntimeCapabilities {
 	}
 }
 
-type acpSession struct {
-	spec     Spec
-	cmd      *exec.Cmd
-	conn     *acpsdk.ClientSideConnection
-	streamID string
-	nativeID acpsdk.SessionId
-	caps     *agentdv1.RuntimeCapabilities
-	events   chan *agentdv1.RecordEnvelope
-
-	seq       atomic.Uint64
-	busy      atomic.Bool
-	wg        sync.WaitGroup
-	closeOnce sync.Once
-}
-
-func (s *acpSession) StreamID() string            { return s.streamID }
-func (s *acpSession) NativeSessionHandle() string { return string(s.nativeID) }
-func (s *acpSession) EffectiveCapabilities() *agentdv1.RuntimeCapabilities {
-	return s.caps
-}
-func (s *acpSession) Events() <-chan *agentdv1.RecordEnvelope { return s.events }
-
-func (s *acpSession) emit(env *agentdv1.RecordEnvelope) {
-	env.StreamId = s.streamID
-	env.Seq = s.seq.Add(1)
-	if env.ObservedAt == nil {
-		env.ObservedAt = timestamppb.Now()
-	}
-	if env.NativeSessionId == "" {
-		env.NativeSessionId = string(s.nativeID)
-	}
-	select {
-	case s.events <- env:
-	default:
-	}
-}
-
-func (s *acpSession) startPrompt(inputID string, sender *agentdv1.ActorRef, prompt string) {
-	s.wg.Add(1)
-	go func() {
-		defer s.wg.Done()
-		s.runPrompt(context.Background(), inputID, sender, prompt)
-	}()
-}
-
-func (s *acpSession) runPrompt(ctx context.Context, inputID string, sender *agentdv1.ActorRef, prompt string) {
-	s.busy.Store(true)
-	defer s.busy.Store(false)
-
-	s.emit(&agentdv1.RecordEnvelope{
-		Payload: &agentdv1.RecordEnvelope_SemanticEvent{
-			SemanticEvent: &agentdv1.SemanticEvent{
-				Kind:   agentdv1.SemanticEventKind_SEMANTIC_EVENT_KIND_USER_INPUT,
-				Text:   prompt,
-				Sender: sender,
-			},
-		},
-	})
-	s.emit(&agentdv1.RecordEnvelope{
-		Payload: &agentdv1.RecordEnvelope_ControlEvent{
-			ControlEvent: &agentdv1.ControlEvent{
-				Kind:    agentdv1.ControlEventKind_CONTROL_EVENT_KIND_TURN_STARTED,
-				InputId: inputID,
-				Sender:  sender,
-			},
-		},
-	})
-
-	_, err := s.conn.Prompt(ctx, acpsdk.PromptRequest{
-		SessionId: s.nativeID,
-		Prompt:    []acpsdk.ContentBlock{acpsdk.TextBlock(prompt)},
-	})
-	ce := &agentdv1.ControlEvent{
-		Kind:    agentdv1.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED,
-		InputId: inputID,
-	}
-	if err != nil {
-		ce.Failure = &agentdv1.FailureDetail{
-			Code:    agentdv1.FailureCode_FAILURE_CODE_INTERNAL,
-			Message: err.Error(),
-		}
-	}
-	s.emit(&agentdv1.RecordEnvelope{
-		Payload: &agentdv1.RecordEnvelope_ControlEvent{ControlEvent: ce},
-	})
-}
-
-func (s *acpSession) Deliver(ctx context.Context, commandID string, sender *agentdv1.ActorRef, cmd *agentdv1.DeliverInputCommand) (*agentdv1.CommandResult, error) {
-	if cmd == nil {
-		return nil, errors.New("deliver command is required")
-	}
-	switch cmd.GetMode() {
-	case agentdv1.DeliveryMode_DELIVERY_MODE_WHEN_IDLE:
-		if s.busy.Load() {
-			return &agentdv1.CommandResult{
-				CommandId:      commandID,
-				Accepted:       false,
-				DeliveryStatus: agentdv1.DeliveryStatus_DELIVERY_STATUS_REJECTED_BUSY,
-				ProcessedAt:    timestamppb.Now(),
-			}, nil
-		}
-		s.startPrompt(cmd.GetInputId(), sender, cmd.GetContent())
-		return &agentdv1.CommandResult{
-			CommandId:      commandID,
-			Accepted:       true,
-			DeliveryStatus: agentdv1.DeliveryStatus_DELIVERY_STATUS_STARTED,
-			ProcessedAt:    timestamppb.Now(),
-		}, nil
-
-	case agentdv1.DeliveryMode_DELIVERY_MODE_NOW:
-		if !s.caps.GetSupportsSteer() {
-			return &agentdv1.CommandResult{
-				CommandId:      commandID,
-				Accepted:       false,
-				DeliveryStatus: agentdv1.DeliveryStatus_DELIVERY_STATUS_REJECTED_UNSUPPORTED,
-				ProcessedAt:    timestamppb.Now(),
-			}, nil
-		}
-		if !s.busy.Load() {
-			return &agentdv1.CommandResult{
-				CommandId:      commandID,
-				Accepted:       false,
-				DeliveryStatus: agentdv1.DeliveryStatus_DELIVERY_STATUS_REJECTED_NO_ACTIVE_TURN,
-				ProcessedAt:    timestamppb.Now(),
-			}, nil
-		}
-		s.startPrompt(cmd.GetInputId(), sender, cmd.GetContent())
-		return &agentdv1.CommandResult{
-			CommandId:      commandID,
-			Accepted:       true,
-			DeliveryStatus: agentdv1.DeliveryStatus_DELIVERY_STATUS_INJECTED,
-			ProcessedAt:    timestamppb.Now(),
-		}, nil
-
-	case agentdv1.DeliveryMode_DELIVERY_MODE_INTERRUPT:
-		_ = s.Abort(ctx, "interrupted by new input")
-		s.startPrompt(cmd.GetInputId(), sender, cmd.GetContent())
-		return &agentdv1.CommandResult{
-			CommandId:      commandID,
-			Accepted:       true,
-			DeliveryStatus: agentdv1.DeliveryStatus_DELIVERY_STATUS_INTERRUPTED_AND_STARTED,
-			ProcessedAt:    timestamppb.Now(),
-		}, nil
-
-	default:
-		if !s.busy.Load() {
-			s.startPrompt(cmd.GetInputId(), sender, cmd.GetContent())
-			return &agentdv1.CommandResult{
-				CommandId:      commandID,
-				Accepted:       true,
-				DeliveryStatus: agentdv1.DeliveryStatus_DELIVERY_STATUS_STARTED,
-				ProcessedAt:    timestamppb.Now(),
-			}, nil
-		}
-		return &agentdv1.CommandResult{
-			CommandId:      commandID,
-			Accepted:       true,
-			DeliveryStatus: agentdv1.DeliveryStatus_DELIVERY_STATUS_QUEUED_LOCAL_WAL,
-			ProcessedAt:    timestamppb.Now(),
-		}, nil
-	}
-}
-
-func (s *acpSession) Abort(ctx context.Context, _ string) error {
-	return s.conn.Cancel(ctx, acpsdk.CancelNotification{SessionId: s.nativeID})
-}
-
-func (s *acpSession) Withdraw(_ context.Context, _ string) error                              { return nil }
-func (s *acpSession) AnswerInteraction(_ context.Context, _ *agentdv1.AnswerInteractionCommand) error { return nil }
-
-func (s *acpSession) Close(_ context.Context, _ bool) agentdv1.CleanupState {
-	state := procgroup.Terminate(s.cmd, 3*time.Second)
-	s.wg.Wait()
-	s.closeOnce.Do(func() { close(s.events) })
-	return state
-}
-
-// --- acpsdk.Client callbacks ---
-
-func (s *acpSession) SessionUpdate(_ context.Context, params acpsdk.SessionNotification) error {
-	if raw, err := json.Marshal(params); err == nil {
-		s.emit(&agentdv1.RecordEnvelope{
-			NativeSessionId: string(params.SessionId),
-			Payload: &agentdv1.RecordEnvelope_NativeFrame{
-				NativeFrame: &agentdv1.NativeFrame{
-					ProtocolFamily: agentdv1.ProtocolFamily_PROTOCOL_FAMILY_ACP,
-					Direction:      agentdv1.FrameDirection_FRAME_DIRECTION_INBOUND,
-					FrameType:      "session/update",
-					RawJson:        string(raw),
-				},
-			},
-		})
-	}
-	u := params.Update
-	if u.AgentMessageChunk != nil && u.AgentMessageChunk.Content.Text != nil {
-		s.emit(&agentdv1.RecordEnvelope{
-			NativeSessionId: string(params.SessionId),
-			Payload: &agentdv1.RecordEnvelope_SemanticEvent{
-				SemanticEvent: &agentdv1.SemanticEvent{
-					Kind: agentdv1.SemanticEventKind_SEMANTIC_EVENT_KIND_ASSISTANT_TEXT_DELTA,
-					Text: u.AgentMessageChunk.Content.Text.Text,
-				},
-			},
-		})
-	}
-	if u.AgentThoughtChunk != nil && u.AgentThoughtChunk.Content.Text != nil {
-		s.emit(&agentdv1.RecordEnvelope{
-			NativeSessionId: string(params.SessionId),
-			Payload: &agentdv1.RecordEnvelope_SemanticEvent{
-				SemanticEvent: &agentdv1.SemanticEvent{
-					Kind: agentdv1.SemanticEventKind_SEMANTIC_EVENT_KIND_REASONING_DELTA,
-					Text: u.AgentThoughtChunk.Content.Text.Text,
-				},
-			},
-		})
-	}
-	if u.ToolCall != nil {
-		s.emit(&agentdv1.RecordEnvelope{
-			NativeSessionId: string(params.SessionId),
-			Payload: &agentdv1.RecordEnvelope_SemanticEvent{
-				SemanticEvent: &agentdv1.SemanticEvent{
-					Kind:       agentdv1.SemanticEventKind_SEMANTIC_EVENT_KIND_TOOL_CALL_STARTED,
-					ToolCallId: string(u.ToolCall.ToolCallId),
-					ToolName:   u.ToolCall.Title,
-				},
-			},
-		})
-	}
-	if u.ToolCallUpdate != nil {
-		s.emit(&agentdv1.RecordEnvelope{
-			NativeSessionId: string(params.SessionId),
-			Payload: &agentdv1.RecordEnvelope_SemanticEvent{
-				SemanticEvent: &agentdv1.SemanticEvent{
-					Kind:       agentdv1.SemanticEventKind_SEMANTIC_EVENT_KIND_TOOL_CALL_DELTA,
-					ToolCallId: string(u.ToolCallUpdate.ToolCallId),
-				},
-			},
-		})
-	}
-	return nil
-}
-
-func (s *acpSession) RequestPermission(_ context.Context, _ acpsdk.RequestPermissionRequest) (acpsdk.RequestPermissionResponse, error) {
-	return acpsdk.RequestPermissionResponse{Outcome: acpsdk.NewRequestPermissionOutcomeCancelled()}, nil
-}
-
-func (s *acpSession) CreateElicitation(_ context.Context, _ acpsdk.CreateElicitationRequest) (acpsdk.CreateElicitationResponse, error) {
-	return acpsdk.CreateElicitationResponse{Decline: &acpsdk.CreateElicitationDecline{}}, nil
-}
-
-func (s *acpSession) CompleteElicitation(_ context.Context, _ acpsdk.CompleteElicitationNotification) error {
-	return nil
-}
-
-func (s *acpSession) ReadTextFile(_ context.Context, _ acpsdk.ReadTextFileRequest) (acpsdk.ReadTextFileResponse, error) {
-	return acpsdk.ReadTextFileResponse{}, errors.New("client fs.readTextFile disabled by host policy")
-}
-
-func (s *acpSession) WriteTextFile(_ context.Context, _ acpsdk.WriteTextFileRequest) (acpsdk.WriteTextFileResponse, error) {
-	return acpsdk.WriteTextFileResponse{}, errors.New("client fs.writeTextFile disabled by host policy")
-}
-
-func (s *acpSession) CreateTerminal(_ context.Context, _ acpsdk.CreateTerminalRequest) (acpsdk.CreateTerminalResponse, error) {
-	return acpsdk.CreateTerminalResponse{}, errors.New("client terminal capability disabled by host policy")
-}
-
-func (s *acpSession) KillTerminal(_ context.Context, _ acpsdk.KillTerminalRequest) (acpsdk.KillTerminalResponse, error) {
-	return acpsdk.KillTerminalResponse{}, errors.New("client terminal capability disabled")
-}
-
-func (s *acpSession) TerminalOutput(_ context.Context, _ acpsdk.TerminalOutputRequest) (acpsdk.TerminalOutputResponse, error) {
-	return acpsdk.TerminalOutputResponse{}, errors.New("client terminal capability disabled")
-}
-
-func (s *acpSession) ReleaseTerminal(_ context.Context, _ acpsdk.ReleaseTerminalRequest) (acpsdk.ReleaseTerminalResponse, error) {
-	return acpsdk.ReleaseTerminalResponse{}, errors.New("client terminal capability disabled")
-}
-
-func (s *acpSession) WaitForTerminalExit(_ context.Context, _ acpsdk.WaitForTerminalExitRequest) (acpsdk.WaitForTerminalExitResponse, error) {
-	return acpsdk.WaitForTerminalExitResponse{}, errors.New("client terminal capability disabled")
-}
-
 func probeVersion(ctx context.Context, path string, args ...string) string {
 	if len(args) == 0 {
 		args = []string{"--version"}
 	}
 	pctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(pctx, path, args...).CombinedOutput()
+	cmd := exec.CommandContext(pctx, path, args...)
+	procgroup.Configure(cmd)
+	cmd.Cancel = func() error {
+		procgroup.Terminate(cmd, 250*time.Millisecond)
+		return nil
+	}
+	cmd.WaitDelay = 500 * time.Millisecond
+	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return ""
 	}
