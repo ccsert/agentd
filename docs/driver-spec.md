@@ -18,13 +18,14 @@
 
 ---
 
-## 2. 内置 3 大纯 Go 协议族（Clean-Room 独立实现）
+## 2. 内置 4 大纯 Go 协议族（Clean-Room 独立实现）
 
-| 协议族 ID | 协议方式 | 底层成熟库 | 首期覆盖 Runtime | 能力特征 |
+| 协议族 ID | 协议方式 | 底层成熟库 | 覆盖 Runtime | 能力特征 |
 |---|---|---|---|---|
-| **`acp`** | Agent Client Protocol (JSON-RPC 2.0 over stdio) | **`acp-go-sdk`**（Apache-2.0） | **OpenCode (v1/v2)、Antigravity、Kimi、Grok、Devin、CodeBuddy** + 任意第三方 ACP CLI | 统一握手与会话流；支持厂商扩展元字段保留在 `native_frame`；OpenCode v2 支持子会话归因与原生 steer 探测 |
-| **`codex`** | Codex `app-server` JSON-RPC v2 over stdio | 标准 JSON-RPC 2.0 封装（Clean-Room） | **Codex CLI** | `thread/start`、`thread/resume`、`turn/start`、`turn/steer`（带 `expectedTurnId` 防跨 Turn）、原生子线程 `nested` 归因、结构化 token 用量 |
-| **`claude`** | Claude Code `--output-format stream-json --input-format stream-json` | NDJSON 双向控制流（Clean-Room） | **Claude Code**（及同类 `stream-json` CLI 如 Qwen Code） | `--resume` 会话续接、`parent_tool_use_id` 子代理 `attributed` 归因、stdin 控制帧 `steer`/取消、权限提示回调控制 |
+| **`acp`** | Agent Client Protocol (JSON-RPC 2.0 over stdio) | **`acp-go-sdk`**（Apache-2.0） | **OpenCode (v1/v2)、Antigravity、Gemini CLI、Kimi、Grok、Devin、CodeBuddy** + 任意第三方 ACP CLI | 统一握手与会话流；支持 `PROBE_LEVEL_ACCOUNT`/`MODELS` 真实握手探测、厂商扩展元字段保留在 `native_frame`；OpenCode v2 支持子会话归因与原生 steer 探测 |
+| **`codex`** | Codex `app-server` JSON-RPC v2 over stdio | 标准 JSON-RPC 2.0 封装（Clean-Room） | **Codex CLI** | `thread/start`、`thread/resume`、`turn/start`、`turn/steer`（带 `expectedTurnId` 防跨 Turn）、`thread/compact/start`、原生子线程 `nested` 归因、账号/模型目录探测与结构化 token 用量 |
+| **`claude`** | Claude Code `--output-format stream-json --input-format stream-json` | NDJSON 双向控制流（Clean-Room） | **Claude Code**（及同类 `stream-json` CLI） | `--resume` 会话续接、`control_request: initialize` 账号/模型/effort 目录探测、`parent_tool_use_id` 子代理 `attributed` 归因、stdin 控制帧 `steer`/取消/压缩、权限提示回调控制 |
+| **`pi`** | Pi Coding Agent `--mode rpc` JSON-RPC over stdio | 标准 JSON-RPC 封装（Clean-Room） | **Pi CLI** | `get_state` / `get_available_models` 探测、`prompt` / `steer` / `follow_up` / `abort` / `compact` 完整投递与压缩原语、无损 `NativeFrame` 保留 |
 
 ### 进程复用红线（Security-First）
 - **首版强制一 Session 一独立子进程**（绝不盲目开启 ACP shared process），直至某 Runtime 被实测证明不存在进程级 `HOME` / `cwd` / MCP 交叉污染。

@@ -82,6 +82,23 @@ RecordEnvelope {
 | `SetRunCollaboration` | 本机显式切换指定本地 Run 的 `CollaborationMode`（`LOCAL_ONLY` ↔ `SHARED`），触发异步同步通知平台 |
 | `GetEffectiveCapabilities` | 返回当前 Profile 合并后的有效能力与策略快照（敏感凭据脱敏），供本地编排壳渲染与校验 |
 
+---
+
+## 2.6 运行时扩张与 OAR 互操作原语扩展（`v0.7.0` 增量契约）
+
+继续严格向后兼容 `agentd.v1`（仅追加字段、枚举值与新 RPC，不改动既有字段号）：
+
+- **新增协议族**：`ProtocolFamily` 追加 `PROTOCOL_FAMILY_PI = 5`（Clean-Room 原生 `pi --mode rpc` 协议族），并在内置 ACP 预设追加 `gemini`（`gemini --acp`）。
+- **原生上下文压缩（`Compact`）**：
+  - `CommandEnvelope` 追加 `CompactCommand compact = 15`（可选 `instructions`）；
+  - `DaemonService` 追加 `CompactRun(CompactRunRequest) returns (CompactRunResponse)`；
+  - 底层驱动通过可选扩展接口 `spi.CompactingSession` 诚实实现，不支持压缩的 Runtime 明确返回 `DELIVERY_STATUS_REJECTED_UNSUPPORTED`。
+- **结构化多模态与文件上下文输入（`InputPart`）**：
+  - `RunSpec` 追加 `repeated InputPart input_parts = 21`，`DeliverInputCommand` 追加 `repeated InputPart parts = 4`（支持 `text` / `image` / `file_ref`，与纯文本 `prompt`/`content` 完全兼容并经 `Redactor` 脱敏）。
+- **条件化 MCP 注入（`McpServerSpec`）**：
+  - 追加 `bool optional = 10` 与 `repeated string target_runtimes = 11`：当 `target_runtimes` 非空时仅匹配指定 Runtime；当 `optional = true` 且目标 Runtime 不支持对应 MCP 传输时跳过注入而非阻断运行，避免默认能力包误杀轻量插件。
+- **Git 工作区终态元数据采集**：通过可选 `spi.WorkspaceInspector` 在 Run 终态自动填充 `WorkspaceSummary.checkout_branch` / `head_sha` 与 `CompleteRunRequest.workspace_branch` / `workspace_head_sha`。
+
 `ListRuns` 按 `started_at`、`run_id` 降序排列，游标记录上一页最后一条 Run 的两个排序字段。同一请求中的多个 `states` 取并集。旧数据按租约判断来源（有租约为平台派发），默认协同模式为 `LOCAL_ONLY`，同步模式为 `OFF`。
 
 ---
