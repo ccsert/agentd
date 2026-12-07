@@ -24,9 +24,9 @@
 | **`v0.2.0`** | **Live Protocol Families & Durable Sync Loop** | **已完成** | 落地 Clean-Room `codex`（`app-server` JSON-RPC）与 `claude`（`stream-json` 双向控制）真实会话执行器；深化 OpenCode/ACP 驱动；落地 SQLite WAL → `ControlPlaneService` 后台增量游标推送与 `terminal_outbox` 重报协程；补齐 HTTP/2 `Attach` 双向流与 HTTP/1.1 降级自动切换；补齐 `agentd status/run/watch/steer/abort/withdraw/answer/chat` 本地直连命令；扩展 `minimal-control-plane` 并补齐 Go/TS/Java 三语言直连互通示例 |
 | **`v0.3.0`** | **Chaos Acceptance & Windows/Linux Hardening** | **已完成** | 落地全部 7 项自动化混沌故障验收门禁（`internal/chaos`：认领丢响应、旧 `lease_epoch` 围栏拒绝、断网 WAL 续传、真实 `SIGKILL` 崩溃重启对账、Steer/Turn 竞态、孙进程树回收、双 Profile 强隔离）；落地 `Kernel.ReconcileInterruptedRuns` 启动对账；补齐纯 Go Windows Job Object 进程树回收与 UDS/Windows Named Pipe 本地传输 + 每 Profile 高熵本地 Bearer Token 鉴权 |
 | **`v0.4.0`** | **Pluggable Sandboxes & Polyglot Plugin Kit** | **已完成** | 新增 `WORKSPACE_MODE_DOCKER` 协议扩展与 `internal/workspaces/docker` 容器工作区插件；加固 `internal/runtimes/plugin` 加载器并发布 Go / TypeScript(Node) / Python 外置插件模板与 `oar-bridge` 桥接示例；接入 Profile 私有、默认关闭的可选 OpenTelemetry 指标与链路订阅器（OTLP/HTTP） |
-| **`v0.5.0`** | **Local-First Hybrid Sync, Capability Injection & Collaborative Primitives** | **开发中** | 落地 `RunOrigin` / `CollaborationMode` / `LocalSyncMode`（`off` / `metadata_usage` / `full_redacted`）契约与 SQLite 迁移；补齐本地 Run 异步 WAL 上报通道（`SyncLocalRun` / `PushLocalEvents`，无 Lease Fencing 干扰且内核保证 `USER_INPUT` 统一落流）与续接锚点同步；落地平台 `CapabilityBundle` / `PolicyGuardrails` 下发、离线缓存与四层确定性合并；补齐 `DaemonService` 的 `ListRuns` / `WatchDaemonEvents` / `SetRunCollaboration` / `GetEffectiveCapabilities` 及远端接单隔离配额护栏；扩展 `minimal-control-plane` 验证本地直连+平台异步同步+能力下发+跨端协同闭环 |
-| **`v0.6.0`** | **Cross-Language Wire Conformance & Release Automation** | **已规划** | Go / Java / TypeScript 三语言共享黄金 wire fixtures 自动化互操作测试；启用 `buf breaking` 兼容门禁；GoReleaser 全平台静态发版 + Homebrew / Scoop + SBOM |
-| **`v1.0.0`** | **GA 协议稳定版** | 远期 | `agentd.v1` 协议长期向后兼容承诺、生产级运维手册与跨平台长期回归矩阵 |
+| **`v0.5.0`** | **Local-First Hybrid Sync, Capability Injection & Collaborative Primitives** | **已完成** | 落地 `RunOrigin` / `CollaborationMode` / `LocalSyncMode`（`off` / `metadata_usage` / `full_redacted`）契约与 SQLite `0002` 迁移；补齐本地 Run 异步 WAL 上报通道（`SyncLocalRun` / `PushLocalEvents`，无 Lease Fencing 干扰且内核保证 `USER_INPUT` / `INTERACTION_RESOLVED` 去重落流）与续接锚点同步；落地平台 `CapabilityBundle` / `PolicyGuardrails` 下发、离线缓存与四层确定性合并；补齐 `DaemonService` 的 `ListRuns` / `WatchDaemonEvents` / `SetRunCollaboration` / `GetEffectiveCapabilities`、薄 CLI 命令与远端接单隔离配额护栏；扩展 `minimal-control-plane` 验证 HTTP/2 & HTTP/1.1 全链路闭环 |
+| **`v0.6.0`** | **Cross-Language Wire Conformance, Hybrid Chaos Gate & Release Automation** | **已完成** | Go / Java / TypeScript 三语言 7 组共享黄金 Wire Fixtures 自动化互操作门禁；启用 `buf breaking` 兼容门禁；GoReleaser v2 五平台 `CGO_ENABLED=0` 静态发版 + SPDX SBOM + Homebrew / Scoop 清单与 Pre-1.0 发布锁（`v0.*.*`）；新增 Chaos Gate 8（断网零干扰续传、`SIGKILL` 本地崩溃同步、完全离线缓存策略护栏）；更新 TS / Java 直连示例与 `docs/operations.md` 运维手册 |
+| **`v1.0.0`** | **GA 协议稳定版** | **锁定待确认** | `agentd.v1` 协议长期向后兼容承诺与生产级长期回归矩阵（**在人工明确确认前，版本号永久锁定在 Pre-1.0 `0.x.y`**） |
 
 ---
 
@@ -65,10 +65,19 @@
 
 ---
 
-## 六、`v0.5.0` 交付清单（开发中）
+## 六、`v0.5.0` 交付清单（已全部完成）
 
 - [x] **契约与三语言 SDK 增量扩展 (`proto/agentd/v1` + `sdk/{go,ts,java}`)**：向后兼容新增 `RunOrigin`、`CollaborationMode`、`LocalSyncMode`、`CapabilityBundle`、`PolicyGuardrails`、`FAILURE_CODE_COLLABORATION_DISABLED` / `FAILURE_CODE_POLICY_REJECTED`；扩展 `ControlPlaneService`（`SyncLocalRun` / `PushLocalEvents` / `SyncCapabilityBundle`）与 `DaemonService`（`ListRuns` / `WatchDaemonEvents` / `SetRunCollaboration` / `GetEffectiveCapabilities`），全量通过 `make lint-proto && make generate`。
-- [x] **SQLite 迁移与本地异步同步状态 (`db/migrations/0002_*.sql` + `internal/store/sqlite`)**：在 `run_hybrid_meta` 存储 Run 的归属、协同模式、同步粒度、续接摘要和元数据同步修订号；复用 `event_streams` 的序号 ACK，并在 `capability_bundles` 中按 Profile 缓存能力包。已有 Run 可参与本地分页发现，只有显式设置同步模式的本地 Run 才进入同步队列。所有 `:many` 查询保持显式 `LIMIT`。
-- [ ] **内核输入统一落流、协同守卫与四层能力合并 (`internal/core` + `internal/spi`)**：确保 `StartRun` 初始 `prompt` 与 `DeliverInput` / `AnswerInteraction` 经 `Redactor` 脱敏后稳定产出 `USER_INPUT` / `INTERACTION_RESOLVED` 记录落 WAL；对 `RUN_ORIGIN_LOCAL + LOCAL_ONLY` 默认拒绝平台侧控制指令；落地「平台硬护栏 > 本地编排层覆盖 > 平台默认能力 > Profile 配置」确定性合成器与 `remote_dispatch_mode` / `max_remote_concurrent_runs` 准入保护。
-- [ ] **混合同步传输与守护发现接口 (`internal/transport` + `internal/config` + `internal/app`)**：在 `TunnelClient` 补齐无 Lease Fencing 干扰的本地 Run 异步上报协程（支持 `off` / `metadata_usage` / `full_redacted`）与能力包增量同步协程；在 `DaemonServer` 实现 `ListRuns`、`WatchDaemonEvents`、`SetRunCollaboration`、`GetEffectiveCapabilities`。
-- [ ] **参考控制面与端到端协同验收 (`examples/minimal-control-plane` + 集成测试)**：扩展最小控制面演示“本地直连发起 → 平台异步接收脱敏全量流 → 下发能力包生效 → 本地开启共享后平台侧直接续聊/协作”，并验证未开启共享时平台指令被 fail-closed 拒绝。
+- [x] **SQLite 迁移与本地异步同步状态 (`db/migrations/0002_*.sql` + `internal/store/sqlite`)**：在 `run_hybrid_meta` 存储 Run 的归属、协同模式、同步粒度、续接摘要和元数据同步修订号；`FinishRun` 同事务原子推进 `sync_revision` 消除崩溃窗口；复用 `event_streams` 的序号 ACK，并在 `capability_bundles` 中按 Profile 缓存能力包；所有 `:many` 查询保持显式 `LIMIT`。
+- [x] **内核输入统一落流、协同守卫与四层能力合并 (`internal/core` + `internal/config` + `internal/spi`)**：确保 `StartRun` 初始 `prompt` 与 `DeliverInput` / `AnswerInteraction` 经 `Redactor`（含 `InteractionRequest` 选项脱敏）去重稳定产出 `USER_INPUT` / `INTERACTION_RESOLVED` 记录落 WAL；对 `RUN_ORIGIN_LOCAL + LOCAL_ONLY` 默认拒绝平台侧控制指令；落地「平台硬护栏 > 本地编排层覆盖 > 平台默认能力 > Profile 配置」确定性合成器与 `remote_dispatch_mode` / `max_remote_concurrent_runs` 准入保护。
+- [x] **混合同步传输、守护发现与薄 CLI (`internal/transport` + `internal/app` + `internal/cli`)**：在 `TunnelClient` 补齐无 Lease Fencing 干扰的本地 Run 异步上报协程（补齐终态 `Usage` / `Failure`）、能力包增量同步协程与 HTTP/1.1 共享协作轮询；在 `DaemonServer` 实现 `ListRuns`、`WatchDaemonEvents`、`SetRunCollaboration`、`GetEffectiveCapabilities`；在 `internal/cli` 新增 `agentd runs`、`agentd share`、`agentd capabilities`、`agentd events`。
+- [x] **参考控制面与端到端协同验收 (`examples/minimal-control-plane`)**：扩展最小控制面实现 `SyncLocalRun`、`PushLocalEvents`、`SyncCapabilityBundle` 与 `/admin/capabilities`；通过 HTTP/2 `Attach` 与 HTTP/1.1 轮询双链路端到端验证“本地直连发起 → 平台异步接收脱敏全量流 → 下发能力包生效 → 本地开启/撤销共享与平台协同投递”。
+
+---
+
+## 七、`v0.6.0` 交付清单（已全部完成）
+
+- [x] **Pre-1.0 自动版本管理与强护栏 (`VERSION` + `scripts/version` + `internal/archtest`)**：单一 `VERSION` 源自动同步 Go / TS / Java SDK 与示例清单，`Makefile` 新增 `version-check` / `version-sync` / `version-bump` 与 `-ldflags` 注入；脚本、`archtest` 与发布工作流三重锁定 `< 1.0.0`。
+- [x] **三语言黄金 Wire 互操作测试 (`testdata/wire` + `sdk/conformance` + `sdk/ts` + `sdk/java`)**：提交 7 组覆盖核心与 `v0.5.0` 契约的 `.binpb` / ProtoJSON 黄金夹具，Go / TypeScript / Java 三端互操作测试全部纳入 `make test` 与 CI 门禁。
+- [x] **`buf breaking` 与 GoReleaser v2 发布自动化 (`Makefile` + `.goreleaser.yaml` + `.github/workflows/{ci,release}.yml`)**：新增 `make check-breaking`、`make cross-build`（五平台 `CGO_ENABLED=0`）、GoReleaser v2 SPDX SBOM / Homebrew / Scoop 配置及仅接收 `v0.*.*` 的发布工作流。
+- [x] **Chaos Gate 8 与运维/客户端手册 (`internal/chaos/hybrid_chaos_test.go` + `docs/operations.md` + `examples/{ts,java}-direct-client`)**：新增第 8 项混沌门禁验证断网零干扰续传、真实 `SIGKILL` 本地终态同步及完全离线缓存策略护栏；更新 TS / Java 直连示例并补齐含隔离网关验证指南的运维手册。
