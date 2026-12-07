@@ -1,0 +1,100 @@
+package dev.agentd.example;
+
+import dev.agentd.sdk.AgentdClients;
+import dev.agentd.v1.AbortRunRequest;
+import dev.agentd.v1.DaemonServiceGrpc.DaemonServiceBlockingStub;
+import dev.agentd.v1.DeliverInputCommand;
+import dev.agentd.v1.DeliverInputRequest;
+import dev.agentd.v1.DeliveryMode;
+import dev.agentd.v1.GetStatusRequest;
+import dev.agentd.v1.ProbeLevel;
+import dev.agentd.v1.ProbeRuntimesRequest;
+import dev.agentd.v1.RunSpec;
+import dev.agentd.v1.StartRunRequest;
+import dev.agentd.v1.SubscribeEventsRequest;
+import dev.agentd.v1.WorkspaceMode;
+import dev.agentd.v1.WorkspaceSpec;
+import io.grpc.ManagedChannel;
+import io.grpc.netty.shaded.io.grpc.netty.NettyChannelBuilder;
+import java.net.URI;
+import java.util.Arrays;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+
+public final class DirectClientExample {
+  private DirectClientExample() {}
+
+  public static void main(String[] args) throws InterruptedException {
+    String action = args.length == 0 ? "" : args[0];
+    String id = args.length < 2 ? "" : args[1];
+    String content = args.length < 3 ? "" : String.join(" ", Arrays.copyOfRange(args, 2, args.length));
+    if (!List.of("status", "probe", "run", "steer", "abort").contains(action)
+        || (List.of("run", "steer", "abort").contains(action) && id.isBlank())
+        || (List.of("run", "steer").contains(action) && content.isBlank())) {
+      throw new IllegalArgumentException(
+          "usage: status | probe | run <runtime> <prompt> | steer <run-id> <message> | abort <run-id> [reason]");
+    }
+
+    String addr = System.getenv().getOrDefault("AGENTD_ADDR", "127.0.0.1:17420");
+    URI uri = URI.create(addr.contains("://") ? addr : "http://" + addr);
+    if (!"http".equals(uri.getScheme()) || uri.getHost() == null || uri.getPort() < 1) {
+      throw new IllegalArgumentException("AGENTD_ADDR must be a plaintext HTTP host:port");
+    }
+    ManagedChannel channel = NettyChannelBuilder.forAddress(uri.getHost(), uri.getPort())
+        .usePlaintext()
+        .build();
+    try {
+      DaemonServiceBlockingStub daemon = AgentdClients.blockingDaemon(channel);
+      DaemonServiceBlockingStub unary = daemon.withDeadlineAfter(10, TimeUnit.SECONDS);
+      switch (action) {
+        case "status" -> System.out.println(unary.getStatus(GetStatusRequest.getDefaultInstance()));
+        case "probe" -> System.out.println(unary.probeRuntimes(ProbeRuntimesRequest.newBuilder()
+            .setLevel(ProbeLevel.PROBE_LEVEL_LOCAL)
+            .build()));
+        case "run" -> runAndFollow(daemon, unary, id, content);
+        case "steer" -> System.out.println(unary.deliverInput(DeliverInputRequest.newBuilder()
+            .setRunId(id)
+            .setCommandId(newId())
+            .setInput(DeliverInputCommand.newBuilder()
+                .setInputId(newId())
+                .setMode(DeliveryMode.DELIVERY_MODE_NOW)
+                .setContent(content))
+            .build()));
+        case "abort" -> System.out.println(unary.abortRun(AbortRunRequest.newBuilder()
+            .setRunId(id)
+            .setCommandId(newId())
+            .setReason(content)
+            .build()));
+        default -> throw new IllegalArgumentException("unknown action " + action);
+      }
+    } finally {
+      channel.shutdownNow().awaitTermination(5, TimeUnit.SECONDS);
+    }
+  }
+
+  private static void runAndFollow(
+      DaemonServiceBlockingStub daemon, DaemonServiceBlockingStub unary, String runtime, String prompt) {
+    RunSpec.Builder spec = RunSpec.newBuilder()
+        .setRuntimeId(runtime)
+        .setInputId(newId())
+        .setPrompt(prompt);
+    String workdir = System.getenv("AGENTD_WORKDIR");
+    if (workdir != null && !workdir.isBlank()) {
+      spec.setWorkspace(WorkspaceSpec.newBuilder()
+          .setMode(WorkspaceMode.WORKSPACE_MODE_LOCAL_DIR)
+          .setLocalPath(workdir));
+    }
+    var started = unary.startRun(StartRunRequest.newBuilder().setSpec(spec).build());
+    System.out.println(started);
+    daemon.subscribeEvents(SubscribeEventsRequest.newBuilder()
+        .setRunId(started.getRunId())
+        .setStreamId(started.getStreamId())
+        .setFollow(true)
+        .build()).forEachRemaining(event -> System.out.println(event.getRecord()));
+  }
+
+  private static String newId() {
+    return UUID.randomUUID().toString();
+  }
+}
