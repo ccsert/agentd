@@ -18,6 +18,7 @@ import (
 	"agentd.dev/agentd/internal/runtimes/acp"
 	"agentd.dev/agentd/internal/runtimes/claude"
 	"agentd.dev/agentd/internal/runtimes/codex"
+	"agentd.dev/agentd/internal/runtimes/pi"
 	"agentd.dev/agentd/internal/runtimes/plugin"
 	"agentd.dev/agentd/internal/spi"
 	"agentd.dev/agentd/internal/store/sqlite"
@@ -55,6 +56,7 @@ func BuildRuntimes(ctx context.Context, cfg config.Config) (*spi.RuntimeRegistry
 	// Built-in protocol families (1 line each; zero kernel changes needed to extend).
 	reg.MustRegister(codex.New("codex"))
 	reg.MustRegister(claude.New("claude"))
+	reg.MustRegister(pi.New("pi"))
 	for _, preset := range acp.BuiltinPresets() {
 		reg.MustRegister(acp.New(preset))
 	}

@@ -162,3 +162,20 @@ func TestComposeWiresOptionalTelemetry(t *testing.T) {
 		t.Fatalf("expected OTLP /v1/metrics export on Close, got 0")
 	}
 }
+
+func TestBuildRuntimesRegistersPi(t *testing.T) {
+	dir := t.TempDir()
+	cfg := config.Config{
+		RuntimesDir: filepath.Join(dir, "runtimes.d"),
+		PluginsDir:  filepath.Join(dir, "plugins"),
+	}
+	reg, plugins, err := BuildRuntimes(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closePlugins(plugins)
+	driver, ok := reg.Get("pi")
+	if !ok || driver.Family() != agentdv1.ProtocolFamily_PROTOCOL_FAMILY_PI || driver.Source() != "builtin" {
+		t.Fatalf("expected built-in Pi driver, got %v", driver)
+	}
+}
