@@ -32,6 +32,21 @@ type Config struct {
 	PluginsDir           string            `koanf:"plugins_dir"`
 	PluginAllowlist      map[string]string `koanf:"plugin_sha256_allowlist"`
 	LogLevel             string            `koanf:"log_level"`
+	Telemetry            TelemetryConfig   `koanf:"telemetry"`
+}
+
+const (
+	DefaultTelemetryServiceName           = "agentd"
+	DefaultTelemetryExportIntervalSeconds = 15
+)
+
+// TelemetryConfig controls optional OTLP/HTTP export for the profile.
+type TelemetryConfig struct {
+	Enabled               bool   `koanf:"enabled"`
+	OTLPEndpoint          string `koanf:"otlp_endpoint"`
+	OTLPInsecure          bool   `koanf:"otlp_insecure"` // Allows plaintext HTTP.
+	ServiceName           string `koanf:"service_name"`
+	ExportIntervalSeconds int    `koanf:"export_interval_seconds"`
 }
 
 // RuntimeManifest describes a zero-code declarative ACP runtime loaded from runtimes.d/*.yaml.
@@ -78,6 +93,10 @@ func DefaultConfig(profile string) (Config, error) {
 		PluginsDir:        filepath.Join(root, "plugins"),
 		PluginAllowlist:   map[string]string{},
 		LogLevel:          "info",
+		Telemetry: TelemetryConfig{
+			ServiceName:           DefaultTelemetryServiceName,
+			ExportIntervalSeconds: DefaultTelemetryExportIntervalSeconds,
+		},
 	}, nil
 }
 

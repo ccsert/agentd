@@ -10,6 +10,54 @@ import (
 	"agentd.dev/agentd/internal/localnet"
 )
 
+func TestLoadTelemetryConfig(t *testing.T) {
+	configPath := filepath.Join(t.TempDir(), "config.yaml")
+	defaults := config.TelemetryConfig{ServiceName: "agentd", ExportIntervalSeconds: 15}
+	loaded, err := config.Load("work", configPath)
+	if err != nil || loaded.Telemetry != defaults {
+		t.Fatalf("telemetry defaults: %+v, %v", loaded.Telemetry, err)
+	}
+
+	for _, tc := range []struct {
+		name string
+		yaml string
+		want config.TelemetryConfig
+	}{
+		{
+			name: "partial",
+			yaml: "telemetry:\n  enabled: true\n",
+			want: config.TelemetryConfig{Enabled: true, ServiceName: "agentd", ExportIntervalSeconds: 15},
+		},
+		{
+			name: "overrides",
+			yaml: `telemetry:
+  enabled: true
+  otlp_endpoint: http://127.0.0.1:4318
+  otlp_insecure: true
+  service_name: test-agentd
+  export_interval_seconds: 7
+`,
+			want: config.TelemetryConfig{
+				Enabled:               true,
+				OTLPEndpoint:          "http://127.0.0.1:4318",
+				OTLPInsecure:          true,
+				ServiceName:           "test-agentd",
+				ExportIntervalSeconds: 7,
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.WriteFile(configPath, []byte(tc.yaml), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			loaded, err := config.Load("work", configPath)
+			if err != nil || loaded.Telemetry != tc.want {
+				t.Fatalf("telemetry YAML: %+v, %v", loaded.Telemetry, err)
+			}
+		})
+	}
+}
+
 func TestLocalTransportProfileConfig(t *testing.T) {
 	cfg, err := config.DefaultConfig("work")
 	if err != nil {
