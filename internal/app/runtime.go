@@ -143,7 +143,11 @@ func Compose(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Appl
 // 1) stop HTTP ingress & tunnel -> 2) drain Kernel WaitGroup -> 3) kill plugins -> 4) close SQLite last.
 func (a *Application) Run(ctx context.Context, localOnly bool) error {
 	daemonSrv := transport.NewDaemonServer(a.Config, a.MachineID, a.Kernel)
+	protocols := &http.Protocols{}
+	protocols.SetHTTP1(true)
+	protocols.SetUnencryptedHTTP2(true)
 	httpSrv := &http.Server{
+		Protocols:         protocols,
 		Addr:              a.Config.ListenAddr,
 		Handler:           daemonSrv.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
@@ -173,7 +177,7 @@ func (a *Application) Run(ctx context.Context, localOnly bool) error {
 	if !localOnly && a.Config.ControlPlaneEndpoint != "" {
 		credStore := credentials.NewStore(a.Config.Profile, a.Config.DataDir)
 		token, _ := credStore.Get("control_plane_token")
-		tunnel := transport.NewTunnelClient(a.Config, a.MachineID, token, a.Kernel, a.Logger)
+		tunnel := transport.NewTunnelClient(a.Config, a.MachineID, token, a.Kernel, a.Store, a.Logger)
 		g.Go(func() error {
 			return tunnel.RunLoop(gctx)
 		})

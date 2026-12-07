@@ -71,3 +71,35 @@ func TestDaemonServerConnectRoundtrip(t *testing.T) {
 		t.Fatalf("expected built-in codex + claude + 6 ACP presets, got %d", len(probeResp.Msg.GetRuntimes()))
 	}
 }
+
+func TestDaemonServerWithdrawAndAnswerRoundTrip(t *testing.T) {
+	_, kernel, _, driver := tunnelFixture(t, "")
+	server := httptest.NewServer(transport.NewDaemonServer(config.Config{}, "local-machine", kernel).Handler())
+	t.Cleanup(server.Close)
+	client := agentdv1connect.NewDaemonServiceClient(server.Client(), server.URL)
+	started, err := client.StartRun(t.Context(), connect.NewRequest(&agentdv1.StartRunRequest{
+		Spec: &agentdv1.RunSpec{RunId: "local", RuntimeId: driver.ID()},
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := receive(t, driver.sessions)
+	for range 2 {
+		withdraw, err := client.WithdrawInput(t.Context(), connect.NewRequest(&agentdv1.WithdrawInputRequest{
+			RunId: started.Msg.GetRunId(), CommandId: "withdraw", InputId: "input",
+		}))
+		if err != nil || !withdraw.Msg.GetResult().GetAccepted() {
+			t.Fatalf("withdraw RPC: %v, %v", withdraw, err)
+		}
+		answer, err := client.AnswerInteraction(t.Context(), connect.NewRequest(&agentdv1.AnswerInteractionRequest{
+			RunId: started.Msg.GetRunId(), CommandId: "answer",
+			Answer: &agentdv1.AnswerInteractionCommand{RequestId: "approval", Approved: true},
+		}))
+		if err != nil || !answer.Msg.GetResult().GetAccepted() {
+			t.Fatalf("answer RPC: %v, %v", answer, err)
+		}
+	}
+	if session.withdraws.Load() != 1 || session.answers.Load() != 1 {
+		t.Fatal("duplicate RPC dispatched to the session")
+	}
+}

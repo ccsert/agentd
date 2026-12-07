@@ -2,153 +2,273 @@ package transport
 
 import (
 	"context"
+	"errors"
+	"hash/maphash"
 	"log/slog"
 	"net/http"
 	"os"
 	"runtime"
+	"slices"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"agentd.dev/agentd/internal/config"
 	"agentd.dev/agentd/internal/core"
+	"agentd.dev/agentd/internal/spi"
 	"agentd.dev/agentd/internal/version"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 	"agentd.dev/agentd/sdk/go/agentd/v1/agentdv1connect"
 	"connectrpc.com/connect"
 	"github.com/cenkalti/backoff/v4"
-	"github.com/google/uuid"
+	"golang.org/x/sync/errgroup"
 )
 
-// TunnelClient maintains the outbound connection from agentd to an arbitrary
-// ControlPlaneService with jittered exponential backoff and held_run_ids recovery.
+var errReRegister = errors.New("control plane requested registration")
+
+const (
+	syncInterval = 200 * time.Millisecond
+	rpcTimeout   = 10 * time.Second
+)
+
 type TunnelClient struct {
 	cfg       config.Config
 	machineID string
+	token     string
 	kernel    *core.Kernel
-	client    agentdv1connect.ControlPlaneServiceClient
+	store     spi.Store
+	unary     agentdv1connect.ControlPlaneServiceClient
+	attach    agentdv1connect.ControlPlaneServiceClient
 	logger    *slog.Logger
+
+	lockSeed maphash.Seed
+	runLocks [64]sync.Mutex
+	leases   sync.Map // run ID -> *agentdv1.LeaseRef
 }
 
-func NewTunnelClient(cfg config.Config, machineID, token string, kernel *core.Kernel, logger *slog.Logger) *TunnelClient {
-	httpClient := &http.Client{Timeout: 60 * time.Second}
-	var opts []connect.ClientOption
-	if token != "" {
-		opts = append(opts, connect.WithInterceptors(bearerAuthInterceptor(token)))
+type registration struct {
+	client    agentdv1connect.ControlPlaneServiceClient
+	machineID string
+	heartbeat time.Duration
+	leaseTTL  time.Duration
+	pollOnly  bool
+	draining  atomic.Bool
+}
+
+func NewTunnelClient(cfg config.Config, machineID, token string, kernel *core.Kernel, store spi.Store, logger *slog.Logger, custom ...*http.Client) *TunnelClient {
+	unaryHTTP, attachHTTP := controlPlaneHTTP(false), controlPlaneHTTP(true)
+	if len(custom) > 0 && custom[0] != nil {
+		unaryHTTP, attachHTTP = custom[0], custom[0]
+	}
+	opts := connect.WithInterceptors(bearerAuthInterceptor(token))
+	if logger == nil {
+		logger = slog.Default()
 	}
 	return &TunnelClient{
-		cfg:       cfg,
-		machineID: machineID,
-		kernel:    kernel,
-		client:    agentdv1connect.NewControlPlaneServiceClient(httpClient, cfg.ControlPlaneEndpoint, opts...),
-		logger:    logger,
+		cfg: cfg, machineID: machineID, token: token, kernel: kernel, store: store, logger: logger,
+		unary:    agentdv1connect.NewControlPlaneServiceClient(statusHTTPClient{unaryHTTP}, cfg.ControlPlaneEndpoint, opts),
+		attach:   agentdv1connect.NewControlPlaneServiceClient(statusHTTPClient{attachHTTP}, cfg.ControlPlaneEndpoint, opts),
+		lockSeed: maphash.MakeSeed(),
 	}
+}
+
+func controlPlaneHTTP(attach bool) *http.Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Protocols = &http.Protocols{}
+	transport.Protocols.SetHTTP1(!attach)
+	transport.Protocols.SetHTTP2(attach)
+	// Cleartext HTTP/2 uses prior knowledge. Go selects HTTP/1.1 on cleartext
+	// when both protocols are enabled, so Attach uses its own transport.
+	transport.Protocols.SetUnencryptedHTTP2(attach)
+	return &http.Client{Transport: transport}
+}
+
+type statusKey struct{}
+
+type statusHTTPClient struct{ *http.Client }
+
+func (c statusHTTPClient) Do(req *http.Request) (*http.Response, error) {
+	resp, err := c.Client.Do(req)
+	if resp != nil {
+		if status, ok := req.Context().Value(statusKey{}).(*atomic.Int32); ok {
+			status.Store(int32(resp.StatusCode))
+		}
+	}
+	return resp, err
 }
 
 func (t *TunnelClient) RunLoop(ctx context.Context) error {
-	exp := backoff.NewExponentialBackOff()
-	exp.InitialInterval = 1 * time.Second
-	exp.MaxInterval = 30 * time.Second
-	exp.MaxElapsedTime = 0
+	group, ctx := errgroup.WithContext(ctx)
+	group.Go(func() error { return runPeriodic(ctx, syncInterval, t.expireLeases) })
+	group.Go(func() error { return t.connectLoop(ctx) })
+	return group.Wait()
+}
 
-	for {
-		if err := t.runOnce(ctx); err != nil && ctx.Err() == nil {
-			wait := exp.NextBackOff()
-			t.logger.Warn("control-plane loop interrupted, reconnecting", "err", err, "backoff", wait)
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-time.After(wait):
+func (t *TunnelClient) connectLoop(ctx context.Context) error {
+	reconnect := tunnelBackoff(time.Second, 30*time.Second)
+	probe := tunnelBackoff(5*time.Second, time.Minute)
+	var nextProbe time.Time
+	for ctx.Err() == nil {
+		reg, err := t.register(ctx)
+		if err == nil {
+			registeredAt := time.Now()
+			pollUntil := time.Time{}
+			if !reg.pollOnly {
+				if !time.Now().Before(nextProbe) {
+					attached, attachErr := t.serveAttach(ctx, reg)
+					if ctx.Err() != nil {
+						return ctx.Err()
+					}
+					if errors.Is(attachErr, errReRegister) {
+						continue
+					}
+					if attached {
+						probe.Reset()
+						reconnect.Reset()
+					}
+					nextProbe = time.Now().Add(probe.NextBackOff())
+					t.logger.Info("Attach unavailable, using polling", "err", attachErr, "next_probe", nextProbe)
+				}
+				pollUntil = nextProbe
 			}
-			continue
+			err = t.servePolling(ctx, reg, pollUntil)
+			if time.Since(registeredAt) >= 2*reg.heartbeat {
+				reconnect.Reset()
+			}
 		}
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		exp.Reset()
+		if err == nil || errors.Is(err, errReRegister) {
+			continue
+		}
+		delay := reconnect.NextBackOff()
+		t.logger.Warn("control-plane connection interrupted", "err", err, "retry_in", delay)
+		if err := waitFor(ctx, delay); err != nil {
+			return err
+		}
 	}
+	return ctx.Err()
 }
 
-func (t *TunnelClient) runOnce(ctx context.Context) error {
+func (t *TunnelClient) register(ctx context.Context) (*registration, error) {
 	runtimes, err := t.kernel.Runtimes().ProbeAll(ctx, agentdv1.ProbeLevel_PROBE_LEVEL_LOCAL, nil)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	host, _ := os.Hostname()
 	trust := agentdv1.TrustTier_TRUST_TIER_PERSONAL
 	if t.cfg.TrustTier == "shared_isolated" {
 		trust = agentdv1.TrustTier_TRUST_TIER_SHARED_ISOLATED
 	}
-	regResp, err := t.client.RegisterMachine(ctx, connect.NewRequest(&agentdv1.RegisterMachineRequest{
-		Machine: &agentdv1.MachineDescriptor{
-			MachineId:         t.machineID,
-			ProfileName:       t.cfg.Profile,
-			Hostname:          host,
-			Os:                runtime.GOOS,
-			Arch:              runtime.GOARCH,
-			AgentdVersion:     version.Version,
-			TrustTier:         trust,
-			Labels:            t.cfg.Labels,
-			Runtimes:          runtimes,
-			MaxConcurrentRuns: int32(t.cfg.MaxConcurrentRuns),
-		},
-	}))
+	machine := &agentdv1.MachineDescriptor{
+		MachineId: t.machineID, ProfileName: t.cfg.Profile, Hostname: host, Os: runtime.GOOS, Arch: runtime.GOARCH,
+		AgentdVersion: version.Version, TrustTier: trust, Labels: t.cfg.Labels, Runtimes: runtimes,
+		MaxConcurrentRuns: int32(t.cfg.MaxConcurrentRuns),
+	}
+	call := func(client agentdv1connect.ControlPlaneServiceClient) (*connect.Response[agentdv1.RegisterMachineResponse], error) {
+		ctx, cancel := context.WithTimeout(ctx, rpcTimeout)
+		defer cancel()
+		return client.RegisterMachine(ctx, connect.NewRequest(&agentdv1.RegisterMachineRequest{Machine: machine}))
+	}
+	client := t.unary
+	resp, err := call(client)
+	if err != nil && ctx.Err() == nil {
+		switch connect.CodeOf(err) {
+		case connect.CodeUnavailable, connect.CodeUnknown, connect.CodeInternal, connect.CodeDeadlineExceeded, connect.CodeUnimplemented:
+			// A cleartext endpoint can be configured to accept only HTTP/2.
+			client = t.attach
+			resp, err = call(client)
+		}
+	}
 	if err != nil {
-		return err
+		return nil, err
 	}
-	hbInterval := time.Duration(regResp.Msg.GetHeartbeatIntervalSeconds()) * time.Second
-	if hbInterval <= 0 {
-		hbInterval = 15 * time.Second
+	machineID := resp.Msg.GetMachineId()
+	if machineID == "" {
+		machineID = machine.GetMachineId()
 	}
-	t.logger.Info("registered with control plane", "machine_id", t.machineID, "endpoint", t.cfg.ControlPlaneEndpoint)
-
-	ticker := time.NewTicker(hbInterval)
-	defer ticker.Stop()
-
-	for {
-		heldIDs, _ := t.kernel.HeldRunIDs(ctx)
-		availableSlots := t.cfg.MaxConcurrentRuns - t.kernel.ActiveRunCount()
-		if availableSlots > 0 {
-			claimResp, err := t.client.ClaimRuns(ctx, connect.NewRequest(&agentdv1.ClaimRunsRequest{
-				MachineId:      t.machineID,
-				ClaimRequestId: uuid.NewString(),
-				MaxClaims:      int32(availableSlots),
-				HeldRunIds:     heldIDs,
-				WaitSeconds:    5,
-			}))
-			if err != nil {
-				return err
-			}
-			for _, claimed := range claimResp.Msg.GetRuns() {
-				if _, err := t.kernel.StartRun(ctx, claimed.GetSpec(), claimed.GetLease().GetLeaseEpoch()); err != nil {
-					t.logger.Error("failed to start claimed run", "run_id", claimed.GetSpec().GetRunId(), "err", err)
-				}
-			}
+	if machineID != t.machineID {
+		if err := t.store.UpsertMachineState(ctx, t.cfg.Profile, machineID, t.cfg.ControlPlaneEndpoint); err != nil {
+			return nil, err
 		}
+		t.machineID = machineID
+	}
+	reg := &registration{
+		client: client, machineID: machineID,
+		heartbeat: intervalSeconds(resp.Msg.GetHeartbeatIntervalSeconds(), 15*time.Second),
+		leaseTTL:  intervalSeconds(resp.Msg.GetLeaseTtlSeconds(), 60*time.Second),
+		pollOnly:  slices.Contains(resp.Msg.GetServerCapabilities(), "poll_only"),
+	}
+	return reg, nil
+}
 
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-ticker.C:
-			heldIDs, _ = t.kernel.HeldRunIDs(ctx)
-			hbResp, err := t.client.Heartbeat(ctx, connect.NewRequest(&agentdv1.HeartbeatRequest{
-				MachineId:      t.machineID,
-				HeldRunIds:     heldIDs,
-				Labels:         t.cfg.Labels,
-				ActiveRunCount: int32(t.kernel.ActiveRunCount()),
-			}))
-			if err != nil {
-				return err
-			}
-			if hbResp.Msg.GetReRegisterRequired() {
-				return nil
-			}
+func (t *TunnelClient) heartbeat(ctx context.Context, reg *registration) (*agentdv1.HeartbeatRequest, error) {
+	ids, err := t.kernel.HeldRunIDs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &agentdv1.HeartbeatRequest{
+		MachineId: reg.machineID, HeldRunIds: ids, Labels: t.cfg.Labels,
+		ActiveRunCount: int32(t.kernel.ActiveRunCount()),
+	}, nil
+}
+
+func applyHeartbeat(reg *registration, resp *agentdv1.HeartbeatResponse) error {
+	if resp.GetReRegisterRequired() {
+		return errReRegister
+	}
+	reg.draining.Store(resp.GetDrainRequested())
+	return nil
+}
+
+func (t *TunnelClient) runLock(runID string) *sync.Mutex {
+	return &t.runLocks[maphash.String(t.lockSeed, runID)%uint64(len(t.runLocks))]
+}
+
+func intervalSeconds(seconds int32, defaultInterval time.Duration) time.Duration {
+	if seconds <= 0 {
+		return defaultInterval
+	}
+	return time.Duration(seconds) * time.Second
+}
+
+func tunnelBackoff(initial, maximum time.Duration) *backoff.ExponentialBackOff {
+	return backoff.NewExponentialBackOff(
+		backoff.WithInitialInterval(initial), backoff.WithMaxInterval(maximum),
+		backoff.WithMultiplier(2), backoff.WithMaxElapsedTime(0),
+	)
+}
+
+func waitFor(ctx context.Context, delay time.Duration) error {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
+func runPeriodic(ctx context.Context, delay time.Duration, fn func(context.Context) error) error {
+	for ctx.Err() == nil {
+		if err := fn(ctx); err != nil {
+			return err
+		}
+		if err := waitFor(ctx, delay); err != nil {
+			return err
 		}
 	}
+	return ctx.Err()
 }
 
 func bearerAuthInterceptor(token string) connect.UnaryInterceptorFunc {
 	return func(next connect.UnaryFunc) connect.UnaryFunc {
 		return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
-			req.Header().Set("Authorization", "Bearer "+token)
+			if token != "" {
+				req.Header().Set("Authorization", "Bearer "+token)
+			}
 			return next(ctx, req)
 		}
 	}

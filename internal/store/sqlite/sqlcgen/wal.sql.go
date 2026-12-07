@@ -12,25 +12,19 @@ import (
 
 const advanceStreamAckedSeq = `-- name: AdvanceStreamAckedSeq :exec
 UPDATE event_streams
-SET acked_seq = CASE WHEN ? > acked_seq THEN ? ELSE acked_seq END,
-    updated_at = ?
-WHERE stream_id = ?
+SET acked_seq = MAX(acked_seq, MIN(CAST(?1 AS INTEGER), latest_seq)),
+    updated_at = ?2
+WHERE stream_id = ?3
 `
 
 type AdvanceStreamAckedSeqParams struct {
-	AckedSeq   int64  `json:"acked_seq"`
-	AckedSeq_2 int64  `json:"acked_seq_2"`
-	UpdatedAt  string `json:"updated_at"`
-	StreamID   string `json:"stream_id"`
+	AckedSeq  int64  `json:"acked_seq"`
+	UpdatedAt string `json:"updated_at"`
+	StreamID  string `json:"stream_id"`
 }
 
 func (q *Queries) AdvanceStreamAckedSeq(ctx context.Context, arg AdvanceStreamAckedSeqParams) error {
-	_, err := q.db.ExecContext(ctx, advanceStreamAckedSeq,
-		arg.AckedSeq,
-		arg.AckedSeq_2,
-		arg.UpdatedAt,
-		arg.StreamID,
-	)
+	_, err := q.db.ExecContext(ctx, advanceStreamAckedSeq, arg.AckedSeq, arg.UpdatedAt, arg.StreamID)
 	return err
 }
 
@@ -123,9 +117,12 @@ INSERT INTO terminal_outbox (
 ON CONFLICT(run_id) DO UPDATE SET
     lease_epoch = excluded.lease_epoch,
     payload_proto = excluded.payload_proto,
+    attempt_count = 0,
     status = 'pending',
+    last_error = '',
     next_attempt_at = excluded.next_attempt_at,
     updated_at = excluded.updated_at
+WHERE excluded.lease_epoch > terminal_outbox.lease_epoch
 `
 
 type EnqueueTerminalOutboxParams struct {
@@ -312,21 +309,57 @@ func (q *Queries) ListHeldRunIDs(ctx context.Context, limit int64) ([]string, er
 	return items, nil
 }
 
-const listPendingTerminalOutbox = `-- name: ListPendingTerminalOutbox :many
-SELECT run_id, lease_epoch, payload_proto, attempt_count, status, last_error, next_attempt_at, created_at, updated_at
-FROM terminal_outbox
-WHERE status = 'pending' AND next_attempt_at <= ?
-ORDER BY next_attempt_at ASC
+const listLeasedRuns = `-- name: ListLeasedRuns :many
+SELECT run_id, lease_epoch
+FROM runs
+WHERE lease_epoch > 0 AND state IN ('claimed', 'running', 'waiting_interaction')
+ORDER BY started_at ASC, run_id ASC
 LIMIT ?
 `
 
+type ListLeasedRunsRow struct {
+	RunID      string `json:"run_id"`
+	LeaseEpoch int64  `json:"lease_epoch"`
+}
+
+func (q *Queries) ListLeasedRuns(ctx context.Context, limit int64) ([]ListLeasedRunsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listLeasedRuns, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLeasedRunsRow{}
+	for rows.Next() {
+		var i ListLeasedRunsRow
+		if err := rows.Scan(&i.RunID, &i.LeaseEpoch); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPendingTerminalOutbox = `-- name: ListPendingTerminalOutbox :many
+SELECT run_id, lease_epoch, payload_proto, attempt_count, status, last_error, next_attempt_at, created_at, updated_at
+FROM terminal_outbox
+WHERE status = 'pending' AND julianday(next_attempt_at) <= julianday(CAST(?1 AS TEXT))
+ORDER BY next_attempt_at ASC
+LIMIT ?2
+`
+
 type ListPendingTerminalOutboxParams struct {
-	NextAttemptAt string `json:"next_attempt_at"`
-	Limit         int64  `json:"limit"`
+	DueAt    string `json:"due_at"`
+	RowLimit int64  `json:"row_limit"`
 }
 
 func (q *Queries) ListPendingTerminalOutbox(ctx context.Context, arg ListPendingTerminalOutboxParams) ([]TerminalOutbox, error) {
-	rows, err := q.db.QueryContext(ctx, listPendingTerminalOutbox, arg.NextAttemptAt, arg.Limit)
+	rows, err := q.db.QueryContext(ctx, listPendingTerminalOutbox, arg.DueAt, arg.RowLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -358,10 +391,109 @@ func (q *Queries) ListPendingTerminalOutbox(ctx context.Context, arg ListPending
 	return items, nil
 }
 
+const listReadyTerminalOutbox = `-- name: ListReadyTerminalOutbox :many
+SELECT t.run_id, t.lease_epoch, t.payload_proto, t.attempt_count, t.status, t.last_error,
+       t.next_attempt_at, t.created_at, t.updated_at
+FROM terminal_outbox t
+WHERE t.status = 'pending' AND julianday(t.next_attempt_at) <= julianday(CAST(?1 AS TEXT))
+  AND NOT EXISTS (
+    SELECT 1 FROM event_streams es
+    WHERE es.run_id = t.run_id AND es.latest_seq > es.acked_seq
+  )
+ORDER BY t.next_attempt_at ASC, t.run_id ASC
+LIMIT ?2
+`
+
+type ListReadyTerminalOutboxParams struct {
+	DueAt    string `json:"due_at"`
+	RowLimit int64  `json:"row_limit"`
+}
+
+func (q *Queries) ListReadyTerminalOutbox(ctx context.Context, arg ListReadyTerminalOutboxParams) ([]TerminalOutbox, error) {
+	rows, err := q.db.QueryContext(ctx, listReadyTerminalOutbox, arg.DueAt, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TerminalOutbox{}
+	for rows.Next() {
+		var i TerminalOutbox
+		if err := rows.Scan(
+			&i.RunID,
+			&i.LeaseEpoch,
+			&i.PayloadProto,
+			&i.AttemptCount,
+			&i.Status,
+			&i.LastError,
+			&i.NextAttemptAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUnackedEventStreams = `-- name: ListUnackedEventStreams :many
+SELECT es.stream_id, es.run_id, es.session_id, es.latest_seq, es.acked_seq, r.lease_epoch
+FROM event_streams es
+JOIN runs r ON r.run_id = es.run_id
+WHERE r.lease_epoch > 0 AND es.latest_seq > es.acked_seq
+ORDER BY es.updated_at ASC, es.stream_id ASC
+LIMIT ?
+`
+
+type ListUnackedEventStreamsRow struct {
+	StreamID   string `json:"stream_id"`
+	RunID      string `json:"run_id"`
+	SessionID  string `json:"session_id"`
+	LatestSeq  int64  `json:"latest_seq"`
+	AckedSeq   int64  `json:"acked_seq"`
+	LeaseEpoch int64  `json:"lease_epoch"`
+}
+
+func (q *Queries) ListUnackedEventStreams(ctx context.Context, limit int64) ([]ListUnackedEventStreamsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listUnackedEventStreams, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUnackedEventStreamsRow{}
+	for rows.Next() {
+		var i ListUnackedEventStreamsRow
+		if err := rows.Scan(
+			&i.StreamID,
+			&i.RunID,
+			&i.SessionID,
+			&i.LatestSeq,
+			&i.AckedSeq,
+			&i.LeaseEpoch,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const markTerminalOutboxAcked = `-- name: MarkTerminalOutboxAcked :exec
 UPDATE terminal_outbox
 SET status = 'acked', updated_at = ?
-WHERE run_id = ?
+WHERE run_id = ? AND status = 'pending'
 `
 
 type MarkTerminalOutboxAckedParams struct {
@@ -374,6 +506,23 @@ func (q *Queries) MarkTerminalOutboxAcked(ctx context.Context, arg MarkTerminalO
 	return err
 }
 
+const quarantinePendingTerminal = `-- name: QuarantinePendingTerminal :exec
+UPDATE terminal_outbox
+SET status = 'quarantined', last_error = 'lease fenced', updated_at = ?
+WHERE run_id = ? AND status = 'pending' AND lease_epoch = ?
+`
+
+type QuarantinePendingTerminalParams struct {
+	UpdatedAt  string `json:"updated_at"`
+	RunID      string `json:"run_id"`
+	LeaseEpoch int64  `json:"lease_epoch"`
+}
+
+func (q *Queries) QuarantinePendingTerminal(ctx context.Context, arg QuarantinePendingTerminalParams) error {
+	_, err := q.db.ExecContext(ctx, quarantinePendingTerminal, arg.UpdatedAt, arg.RunID, arg.LeaseEpoch)
+	return err
+}
+
 const recordTerminalOutboxFailure = `-- name: RecordTerminalOutboxFailure :exec
 UPDATE terminal_outbox
 SET attempt_count = attempt_count + 1,
@@ -381,7 +530,7 @@ SET attempt_count = attempt_count + 1,
     last_error = ?,
     next_attempt_at = ?,
     updated_at = ?
-WHERE run_id = ?
+WHERE run_id = ? AND status = 'pending'
 `
 
 type RecordTerminalOutboxFailureParams struct {
@@ -400,6 +549,22 @@ func (q *Queries) RecordTerminalOutboxFailure(ctx context.Context, arg RecordTer
 		arg.UpdatedAt,
 		arg.RunID,
 	)
+	return err
+}
+
+const retireRunStreams = `-- name: RetireRunStreams :exec
+UPDATE event_streams
+SET acked_seq = latest_seq, updated_at = ?
+WHERE run_id = ?
+`
+
+type RetireRunStreamsParams struct {
+	UpdatedAt string `json:"updated_at"`
+	RunID     string `json:"run_id"`
+}
+
+func (q *Queries) RetireRunStreams(ctx context.Context, arg RetireRunStreamsParams) error {
+	_, err := q.db.ExecContext(ctx, retireRunStreams, arg.UpdatedAt, arg.RunID)
 	return err
 }
 
@@ -424,6 +589,42 @@ func (q *Queries) SaveCommandDedup(ctx context.Context, arg SaveCommandDedupPara
 		arg.ProcessedAt,
 	)
 	return err
+}
+
+const updatePendingTerminalLease = `-- name: UpdatePendingTerminalLease :exec
+UPDATE terminal_outbox
+SET lease_epoch = ?1
+WHERE run_id = ?2 AND lease_epoch = ?3 AND status = 'pending'
+`
+
+type UpdatePendingTerminalLeaseParams struct {
+	NewEpoch      int64  `json:"new_epoch"`
+	RunID         string `json:"run_id"`
+	PreviousEpoch int64  `json:"previous_epoch"`
+}
+
+func (q *Queries) UpdatePendingTerminalLease(ctx context.Context, arg UpdatePendingTerminalLeaseParams) error {
+	_, err := q.db.ExecContext(ctx, updatePendingTerminalLease, arg.NewEpoch, arg.RunID, arg.PreviousEpoch)
+	return err
+}
+
+const updateRunLease = `-- name: UpdateRunLease :execrows
+UPDATE runs SET lease_epoch = ?1
+WHERE run_id = ?2 AND lease_epoch = ?3
+`
+
+type UpdateRunLeaseParams struct {
+	NewEpoch      int64  `json:"new_epoch"`
+	RunID         string `json:"run_id"`
+	PreviousEpoch int64  `json:"previous_epoch"`
+}
+
+func (q *Queries) UpdateRunLease(ctx context.Context, arg UpdateRunLeaseParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateRunLease, arg.NewEpoch, arg.RunID, arg.PreviousEpoch)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const upsertMachineState = `-- name: UpsertMachineState :exec
@@ -462,13 +663,18 @@ INSERT INTO runs (
     started_at, updated_at, completed_at
 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(run_id) DO UPDATE SET
-    lease_epoch = CASE WHEN excluded.lease_epoch >= runs.lease_epoch THEN excluded.lease_epoch ELSE runs.lease_epoch END,
+    session_id = excluded.session_id,
+    runtime_id = excluded.runtime_id,
+    stream_id = excluded.stream_id,
+    lease_epoch = excluded.lease_epoch,
     state = excluded.state,
     cleanup_state = excluded.cleanup_state,
     native_session_handle = CASE WHEN excluded.native_session_handle != '' THEN excluded.native_session_handle ELSE runs.native_session_handle END,
     workdir = CASE WHEN excluded.workdir != '' THEN excluded.workdir ELSE runs.workdir END,
+    started_at = excluded.started_at,
     updated_at = excluded.updated_at,
-    completed_at = COALESCE(excluded.completed_at, runs.completed_at)
+    completed_at = excluded.completed_at
+WHERE excluded.lease_epoch >= runs.lease_epoch
 `
 
 type UpsertRunParams struct {

@@ -119,3 +119,59 @@ func TestSQLiteStoreWALOutboxAndDedup(t *testing.T) {
 		t.Fatalf("unexpected command dedup lookup: found=%v res=%v err=%v", found, gotRes, err)
 	}
 }
+
+func TestListUnackedEventStreams(t *testing.T) {
+	ctx := t.Context()
+	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	for _, fixture := range []struct {
+		id    string
+		epoch int64
+		acked uint64
+	}{
+		{id: "leased", epoch: 7, acked: 1},
+		{id: "already-acked", epoch: 3, acked: 2},
+		{id: "local", acked: 0},
+	} {
+		if err := st.UpsertRun(ctx, spi.RunRecord{
+			RunID: fixture.id, SessionID: fixture.id, StreamID: fixture.id,
+			RuntimeID: "fake", LeaseEpoch: fixture.epoch, State: agentdv1.RunState_RUN_STATE_RUNNING,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.CreateEventStream(ctx, fixture.id, "", fixture.id, fixture.id); err != nil {
+			t.Fatal(err)
+		}
+		for _, seq := range []uint64{1, 2} {
+			if err := st.AppendRecord(ctx, &agentdv1.RecordEnvelope{
+				StreamId: fixture.id, RunId: fixture.id, SessionId: fixture.id, Seq: seq,
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := st.AdvanceAckedSeq(ctx, fixture.id, fixture.acked); err != nil {
+			t.Fatal(err)
+		}
+	}
+	streams, err := st.ListUnackedEventStreams(ctx, 1)
+	if err != nil || len(streams) != 1 || streams[0] != (spi.UnackedStream{
+		StreamID: "leased", RunID: "leased", SessionID: "leased", LatestSeq: 2, AckedSeq: 1, LeaseEpoch: 7,
+	}) {
+		t.Fatalf("list unacked streams: %+v, %v", streams, err)
+	}
+	if err := st.AdvanceAckedSeq(ctx, "leased", 200); err != nil {
+		t.Fatal(err)
+	}
+	latest, acked, err := st.GetStreamCursor(ctx, "leased")
+	if err != nil || latest != 2 || acked != 2 {
+		t.Fatalf("ack was not clamped to the WAL: %d/%d, %v", acked, latest, err)
+	}
+	streams, err = st.ListUnackedEventStreams(ctx, 64)
+	if err != nil || len(streams) != 0 {
+		t.Fatalf("expected all leased streams to be caught up: %+v, %v", streams, err)
+	}
+}

@@ -82,6 +82,7 @@ func (r *Redactor) Process(_ context.Context, env *agentdv1.RecordEnvelope) erro
 	}
 	changed := env.GetRedacted()
 	if ce := env.GetControlEvent(); ce != nil {
+		changed = r.scrubFailure(ce.GetFailure()) || changed
 		if msg, c := r.Scrub(ce.GetMessage()); c {
 			ce.Message = msg
 			changed = true
@@ -109,4 +110,21 @@ func (r *Redactor) Process(_ context.Context, env *agentdv1.RecordEnvelope) erro
 	}
 	env.Redacted = changed
 	return nil
+}
+
+func (r *Redactor) scrubFailure(failure *agentdv1.FailureDetail) bool {
+	if failure == nil {
+		return false
+	}
+	message, msgChanged := r.Scrub(failure.GetMessage())
+	evidence, evidenceChanged := r.Scrub(failure.GetEvidence())
+	failure.Message, failure.Evidence = message, evidence
+	changed := msgChanged || evidenceChanged
+	for key, value := range failure.GetDetails() {
+		if scrubbed, redacted := r.Scrub(value); redacted {
+			failure.Details[key] = scrubbed
+			changed = true
+		}
+	}
+	return changed
 }

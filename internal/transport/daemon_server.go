@@ -110,34 +110,20 @@ func (s *DaemonServer) AbortRun(ctx context.Context, req *connect.Request[agentd
 	return connect.NewResponse(&agentdv1.AbortRunResponse{Result: res}), nil
 }
 
-func (s *DaemonServer) WithdrawInput(_ context.Context, req *connect.Request[agentdv1.WithdrawInputRequest]) (*connect.Response[agentdv1.WithdrawInputResponse], error) {
-	return connect.NewResponse(&agentdv1.WithdrawInputResponse{
-		Result: &agentdv1.CommandResult{
-			CommandId:   req.Msg.GetCommandId(),
-			RunId:       req.Msg.GetRunId(),
-			Accepted:    false,
-			ProcessedAt: timestamppb.Now(),
-			Failure: &agentdv1.FailureDetail{
-				Code:    agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION,
-				Message: "withdraw is handled by session queue implementations",
-			},
-		},
-	}), nil
+func (s *DaemonServer) WithdrawInput(ctx context.Context, req *connect.Request[agentdv1.WithdrawInputRequest]) (*connect.Response[agentdv1.WithdrawInputResponse], error) {
+	res, err := s.kernel.WithdrawInput(ctx, req.Msg.GetRunId(), req.Msg.GetCommandId(), req.Msg.GetInputId())
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	return connect.NewResponse(&agentdv1.WithdrawInputResponse{Result: res}), nil
 }
 
-func (s *DaemonServer) AnswerInteraction(_ context.Context, req *connect.Request[agentdv1.AnswerInteractionRequest]) (*connect.Response[agentdv1.AnswerInteractionResponse], error) {
-	return connect.NewResponse(&agentdv1.AnswerInteractionResponse{
-		Result: &agentdv1.CommandResult{
-			CommandId:   req.Msg.GetCommandId(),
-			RunId:       req.Msg.GetRunId(),
-			Accepted:    false,
-			ProcessedAt: timestamppb.Now(),
-			Failure: &agentdv1.FailureDetail{
-				Code:    agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION,
-				Message: "no open host interaction found for run",
-			},
-		},
-	}), nil
+func (s *DaemonServer) AnswerInteraction(ctx context.Context, req *connect.Request[agentdv1.AnswerInteractionRequest]) (*connect.Response[agentdv1.AnswerInteractionResponse], error) {
+	res, err := s.kernel.AnswerInteraction(ctx, req.Msg.GetRunId(), req.Msg.GetCommandId(), req.Msg.GetSender(), req.Msg.GetAnswer())
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	return connect.NewResponse(&agentdv1.AnswerInteractionResponse{Result: res}), nil
 }
 
 func (s *DaemonServer) GetRun(ctx context.Context, req *connect.Request[agentdv1.GetRunRequest]) (*connect.Response[agentdv1.GetRunResponse], error) {

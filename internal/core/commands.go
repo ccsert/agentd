@@ -1,0 +1,158 @@
+package core
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"hash/maphash"
+	"time"
+
+	"agentd.dev/agentd/internal/spi"
+	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
+	"google.golang.org/protobuf/types/known/timestamppb"
+)
+
+func (k *Kernel) DeliverInput(ctx context.Context, runID, commandID string, sender *agentdv1.ActorRef, input *agentdv1.DeliverInputCommand) (*agentdv1.CommandResult, error) {
+	return k.execute(ctx, runID, commandID, func(ctx context.Context, ar *activeRun) (*agentdv1.CommandResult, error) {
+		return ar.session.Deliver(ctx, commandID, sender, input)
+	})
+}
+
+func (k *Kernel) AbortRun(ctx context.Context, runID, commandID, reason string) (*agentdv1.CommandResult, error) {
+	return k.sessionCommand(ctx, runID, commandID, func(ctx context.Context, ar *activeRun) error {
+		return ar.session.Abort(ctx, reason)
+	})
+}
+
+func (k *Kernel) WithdrawInput(ctx context.Context, runID, commandID, inputID string) (*agentdv1.CommandResult, error) {
+	return k.sessionCommand(ctx, runID, commandID, func(ctx context.Context, ar *activeRun) error {
+		return ar.session.Withdraw(ctx, inputID)
+	})
+}
+
+func (k *Kernel) AnswerInteraction(ctx context.Context, runID, commandID string, _ *agentdv1.ActorRef, answer *agentdv1.AnswerInteractionCommand) (*agentdv1.CommandResult, error) {
+	return k.sessionCommand(ctx, runID, commandID, func(ctx context.Context, ar *activeRun) error {
+		return ar.session.AnswerInteraction(ctx, answer)
+	})
+}
+
+func (k *Kernel) CancelRun(ctx context.Context, runID, commandID, reason string, forceKill bool) (*agentdv1.CommandResult, error) {
+	res, err := k.sessionCommand(ctx, runID, commandID, func(ctx context.Context, ar *activeRun) error {
+		ar.requestStop(runStop{abort: !forceKill, cancelled: true, reason: reason, force: forceKill})
+		return nil
+	})
+	if err == nil && res.GetAccepted() {
+		if ar := k.activeRun(runID); ar != nil && ar.stopReason().cancelled {
+			err = waitForRun(ctx, ar)
+		}
+	}
+	return res, err
+}
+
+func (k *Kernel) ExecuteCommand(ctx context.Context, cmd *agentdv1.CommandEnvelope) (*agentdv1.CommandResult, error) {
+	runID, commandID := cmd.GetRunId(), cmd.GetCommandId()
+	if runID == "" || commandID == "" {
+		return nil, errors.New("run_id and command_id are required")
+	}
+	switch payload := cmd.GetCommand().(type) {
+	case *agentdv1.CommandEnvelope_DeliverInput:
+		return k.DeliverInput(ctx, runID, commandID, cmd.GetSender(), payload.DeliverInput)
+	case *agentdv1.CommandEnvelope_Abort:
+		return k.AbortRun(ctx, runID, commandID, payload.Abort.GetReason())
+	case *agentdv1.CommandEnvelope_Withdraw:
+		return k.WithdrawInput(ctx, runID, commandID, payload.Withdraw.GetInputId())
+	case *agentdv1.CommandEnvelope_AnswerInteraction:
+		return k.AnswerInteraction(ctx, runID, commandID, cmd.GetSender(), payload.AnswerInteraction)
+	case *agentdv1.CommandEnvelope_CancelRun:
+		return k.CancelRun(ctx, runID, commandID, payload.CancelRun.GetReason(), payload.CancelRun.GetForceKill())
+	default:
+		return &agentdv1.CommandResult{
+			RunId: runID, CommandId: commandID, ProcessedAt: timestamppb.Now(),
+			DeliveryStatus: agentdv1.DeliveryStatus_DELIVERY_STATUS_REJECTED_UNSUPPORTED,
+			Failure: &agentdv1.FailureDetail{
+				Code: agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: "unsupported command",
+			},
+		}, nil
+	}
+}
+
+func (k *Kernel) sessionCommand(ctx context.Context, runID, commandID string, invoke func(context.Context, *activeRun) error) (*agentdv1.CommandResult, error) {
+	return k.execute(ctx, runID, commandID, func(ctx context.Context, ar *activeRun) (*agentdv1.CommandResult, error) {
+		res := &agentdv1.CommandResult{Accepted: true}
+		if err := invoke(ctx, ar); err != nil {
+			res.Accepted = false
+			res.Failure = &agentdv1.FailureDetail{Code: agentdv1.FailureCode_FAILURE_CODE_INTERNAL, Message: err.Error()}
+		}
+		return res, nil
+	})
+}
+
+func (k *Kernel) execute(ctx context.Context, runID, commandID string, invoke func(context.Context, *activeRun) (*agentdv1.CommandResult, error)) (*agentdv1.CommandResult, error) {
+	if commandID != "" {
+		lock := &k.cmdLocks[maphash.String(k.lockSeed, commandID)%uint64(len(k.cmdLocks))]
+		lock.Lock()
+		defer lock.Unlock()
+		prev, found, err := k.store.GetCommandResult(ctx, commandID)
+		if err != nil {
+			return nil, err
+		}
+		if found {
+			if prev.GetRunId() != runID {
+				return nil, fmt.Errorf("command_id %q belongs to a different run", commandID)
+			}
+			return prev, nil
+		}
+	}
+
+	ar := k.activeRun(runID)
+	res, err := invokeActive(ctx, ar, invoke)
+	if err != nil {
+		return nil, err
+	}
+	res.CommandId, res.RunId = commandID, runID
+	if res.GetProcessedAt() == nil {
+		res.ProcessedAt = timestamppb.Now()
+	}
+
+	if commandID != "" {
+		// Preserve a receipt even when the caller disconnects after the driver acted.
+		persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if err := k.store.SaveCommandResult(persistCtx, res); err != nil {
+			return nil, err
+		}
+	}
+	if k.bus != nil && ar != nil {
+		k.bus.Publish(ctx, spi.Event{
+			Kind: spi.EventCommandAcked, RunID: runID, SessionID: ar.sessionID,
+			StreamID: ar.streamID, RuntimeID: ar.runtimeID,
+		})
+	}
+	return res, nil
+}
+
+func invokeActive(ctx context.Context, ar *activeRun, invoke func(context.Context, *activeRun) (*agentdv1.CommandResult, error)) (*agentdv1.CommandResult, error) {
+	if ar != nil {
+		ar.commandMu.Lock()
+		defer ar.commandMu.Unlock()
+		commandCtx, done := ar.beginCommand(ctx)
+		if done != nil {
+			defer done()
+			res, err := invoke(commandCtx, ar)
+			if err != nil {
+				return nil, err
+			}
+			if res == nil {
+				return nil, errors.New("runtime did not return a command receipt")
+			}
+			ar.redactor.scrubFailure(res.GetFailure())
+			return res, nil
+		}
+	}
+	return &agentdv1.CommandResult{
+		DeliveryStatus: agentdv1.DeliveryStatus_DELIVERY_STATUS_REJECTED_NO_ACTIVE_TURN,
+		Failure: &agentdv1.FailureDetail{
+			Code: agentdv1.FailureCode_FAILURE_CODE_INTERNAL, Message: "run is not currently active on this daemon",
+		},
+	}, nil
+}

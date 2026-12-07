@@ -1,0 +1,190 @@
+package core
+
+import (
+	"context"
+	"errors"
+	"hash/maphash"
+	"sync"
+	"time"
+
+	"agentd.dev/agentd/internal/spi"
+	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
+	"google.golang.org/protobuf/types/known/timestamppb"
+)
+
+type activeRun struct {
+	runID      string
+	sessionID  string
+	runtimeID  string
+	streamID   string
+	leaseEpoch int64 // protected by the kernel's per-run lock
+	record     spi.RunRecord
+	session    spi.RuntimeSession
+	redactor   *Redactor
+
+	commandMu     sync.Mutex
+	stopMu        sync.Mutex
+	cancelCommand context.CancelFunc
+	intent        runStop
+	stop          chan struct{}
+	done          chan struct{}
+	cleanup       agentdv1.CleanupState
+	finishErr     error
+}
+
+type runStop struct {
+	cancelled bool
+	fenced    bool
+	abort     bool
+	force     bool
+	reason    string
+}
+
+func (ar *activeRun) requestStop(intent runStop) {
+	ar.stopMu.Lock()
+	defer ar.stopMu.Unlock()
+	if intent.fenced || (intent.cancelled && !ar.intent.fenced && !ar.intent.cancelled) {
+		ar.intent = intent
+	}
+	ar.intent.force = ar.intent.force || intent.force
+	select {
+	case <-ar.stop:
+	default:
+		close(ar.stop)
+		if ar.cancelCommand != nil {
+			ar.cancelCommand()
+		}
+	}
+}
+
+func (ar *activeRun) beginCommand(ctx context.Context) (context.Context, func()) {
+	ar.stopMu.Lock()
+	defer ar.stopMu.Unlock()
+	select {
+	case <-ar.stop:
+		return ctx, nil
+	default:
+		commandCtx, cancel := context.WithCancel(ctx)
+		ar.cancelCommand = cancel
+		return commandCtx, func() {
+			ar.stopMu.Lock()
+			ar.cancelCommand = nil
+			ar.stopMu.Unlock()
+			cancel()
+		}
+	}
+}
+
+func (ar *activeRun) stopReason() runStop {
+	ar.stopMu.Lock()
+	defer ar.stopMu.Unlock()
+	return ar.intent
+}
+
+func (ar *activeRun) closeSession() {
+	ar.commandMu.Lock()
+	defer ar.commandMu.Unlock()
+	intent := ar.stopReason()
+	if intent.abort {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		_ = ar.session.Abort(ctx, intent.reason)
+		cancel()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	ar.cleanup = ar.session.Close(ctx, ar.stopReason().force)
+}
+
+func (k *Kernel) activeRun(runID string) *activeRun {
+	k.mu.RLock()
+	defer k.mu.RUnlock()
+	return k.activeRuns[runID]
+}
+
+func (k *Kernel) runLock(runID string) *sync.Mutex {
+	return &k.runLocks[maphash.String(k.lockSeed, runID)%uint64(len(k.runLocks))]
+}
+
+// FenceRun retires this daemon's lease. RPCs tied to a known epoch pass it to
+// keep a late response from stopping a replacement run.
+func (k *Kernel) FenceRun(ctx context.Context, runID string, epoch ...int64) error {
+	lock := k.runLock(runID)
+	lock.Lock()
+	ar := k.activeRun(runID)
+	if ar != nil {
+		matches := ar.leaseEpoch > 0 && (len(epoch) == 0 || epoch[0] == ar.leaseEpoch)
+		if matches {
+			ar.requestStop(runStop{fenced: true, force: true})
+		}
+		lock.Unlock()
+		if matches {
+			return waitForRun(ctx, ar)
+		}
+		return nil
+	}
+	defer lock.Unlock()
+	rec, err := k.store.GetRun(ctx, runID)
+	if errors.Is(err, spi.ErrRunNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if rec.LeaseEpoch == 0 || (len(epoch) > 0 && epoch[0] != rec.LeaseEpoch) {
+		return nil
+	}
+	return k.fenceStoredRun(ctx, rec)
+}
+
+func (k *Kernel) fenceStoredRun(ctx context.Context, rec spi.RunRecord) error {
+	seq, _, err := k.store.GetStreamCursor(ctx, rec.StreamID)
+	if err != nil {
+		return err
+	}
+	event, err := k.terminalEvent(ctx, rec, seq)
+	if err != nil || event.GetFailure().GetCode() == agentdv1.FailureCode_FAILURE_CODE_FENCING_REJECTED {
+		return err
+	}
+	report := &agentdv1.CompleteRunRequest{
+		TerminalState: agentdv1.RunState_RUN_STATE_FAILED, CleanupState: rec.CleanupState,
+		NativeSessionHandle: rec.NativeSessionHandle, Usage: event.GetUsage(),
+		Failure: fencingFailure(), CompletedAt: timestamppb.Now(),
+	}
+	terminal, err := k.persistTerminal(ctx, rec, report, seq, true)
+	if err == nil {
+		k.broadcast(rec.StreamID, terminal)
+	}
+	return err
+}
+
+func waitForRun(ctx context.Context, ar *activeRun) error {
+	select {
+	case <-ar.done:
+		return ar.finishErr
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// UpdateLeaseEpoch keeps the durable WAL and pending terminal on the epoch
+// returned by RenewLease, including a terminal persisted during the RPC.
+func (k *Kernel) UpdateLeaseEpoch(ctx context.Context, runID string, previous, current int64) error {
+	if current <= previous {
+		return nil
+	}
+	lock := k.runLock(runID)
+	lock.Lock()
+	defer lock.Unlock()
+	ar := k.activeRun(runID)
+	if ar != nil && (ar.leaseEpoch != previous || ar.stopReason().fenced) {
+		return nil
+	}
+	if err := k.store.RenewRunLease(ctx, runID, previous, current); err != nil {
+		return err
+	}
+	if ar != nil {
+		ar.leaseEpoch = current
+		ar.record.LeaseEpoch = current
+	}
+	return nil
+}

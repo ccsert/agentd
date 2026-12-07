@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -67,9 +68,11 @@ type fakeDriver struct {
 	deliverCalls atomic.Int32
 }
 
-func (f *fakeDriver) ID() string                     { return "fake" }
-func (f *fakeDriver) Family() agentdv1.ProtocolFamily { return agentdv1.ProtocolFamily_PROTOCOL_FAMILY_ACP }
-func (f *fakeDriver) Source() string                 { return "builtin" }
+func (f *fakeDriver) ID() string { return "fake" }
+func (f *fakeDriver) Family() agentdv1.ProtocolFamily {
+	return agentdv1.ProtocolFamily_PROTOCOL_FAMILY_ACP
+}
+func (f *fakeDriver) Source() string { return "builtin" }
 func (f *fakeDriver) Probe(_ context.Context, _ agentdv1.ProbeLevel) (*agentdv1.RuntimeDescriptor, error) {
 	return &agentdv1.RuntimeDescriptor{RuntimeId: "fake", Installed: true}, nil
 }
@@ -90,9 +93,13 @@ func (f *fakeDriver) OpenSession(_ context.Context, req spi.OpenRequest) (spi.Ru
 }
 
 type fakeSession struct {
-	events       chan *agentdv1.RecordEnvelope
-	deliverCalls *atomic.Int32
-	closed       atomic.Bool
+	events        chan *agentdv1.RecordEnvelope
+	deliverCalls  *atomic.Int32
+	closed        atomic.Bool
+	withdrawCalls atomic.Int32
+	answerCalls   atomic.Int32
+	closeCalls    atomic.Int32
+	forced        atomic.Bool
 }
 
 func (s *fakeSession) StreamID() string            { return "fake-stream-1" }
@@ -116,9 +123,18 @@ func (s *fakeSession) Abort(_ context.Context, _ string) error {
 	}
 	return nil
 }
-func (s *fakeSession) Withdraw(_ context.Context, _ string) error                                     { return nil }
-func (s *fakeSession) AnswerInteraction(_ context.Context, _ *agentdv1.AnswerInteractionCommand) error { return nil }
-func (s *fakeSession) Close(_ context.Context, _ bool) agentdv1.CleanupState {
+func (s *fakeSession) Withdraw(_ context.Context, _ string) error {
+	s.withdrawCalls.Add(1)
+	return nil
+}
+func (s *fakeSession) AnswerInteraction(_ context.Context, _ *agentdv1.AnswerInteractionCommand) error {
+	s.answerCalls.Add(1)
+	return nil
+}
+func (s *fakeSession) Close(_ context.Context, force bool) agentdv1.CleanupState {
+	s.closeCalls.Add(1)
+	s.forced.Store(force)
+	_ = s.Abort(context.Background(), "")
 	return agentdv1.CleanupState_CLEANUP_STATE_CONFIRMED
 }
 
@@ -223,5 +239,197 @@ func TestKernelMicrokernelDispatchHooksBusAndGracefulShutdown(t *testing.T) {
 	}
 	if busEvents.Load() < 3 {
 		t.Fatalf("expected >=3 EventBus notifications (started, command, record, completed), got %d", busEvents.Load())
+	}
+}
+
+type sessionDriver struct {
+	fakeDriver
+	session *fakeSession
+}
+
+func (d *sessionDriver) OpenSession(context.Context, spi.OpenRequest) (spi.RuntimeSession, error) {
+	return d.session, nil
+}
+
+func openTestRun(t *testing.T, epoch int64) (*core.Kernel, *sqlite.Store, *fakeSession) {
+	t.Helper()
+	st, err := sqlite.Open(t.Context(), filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	session := &fakeSession{events: make(chan *agentdv1.RecordEnvelope, 8), deliverCalls: &atomic.Int32{}}
+	rt := spi.NewRuntimeRegistry()
+	rt.MustRegister(&sessionDriver{session: session})
+	k := core.NewKernel(rt, nil, st, nil)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		if err := k.Shutdown(ctx); err != nil {
+			t.Error(err)
+		}
+	})
+	_, err = k.StartRun(t.Context(), &agentdv1.RunSpec{
+		RunId: "run", RuntimeId: "fake", RunCredentials: map[string]string{"key": "test-secret-credential"},
+	}, epoch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return k, st, session
+}
+
+func TestKernelCommandEnvelopeDedupAndForcedCancel(t *testing.T) {
+	ctx := t.Context()
+	k, st, session := openTestRun(t, 7)
+	commands := []*agentdv1.CommandEnvelope{
+		{CommandId: "deliver", RunId: "run", Command: &agentdv1.CommandEnvelope_DeliverInput{
+			DeliverInput: &agentdv1.DeliverInputCommand{InputId: "input"},
+		}},
+		{CommandId: "withdraw", RunId: "run", Command: &agentdv1.CommandEnvelope_Withdraw{
+			Withdraw: &agentdv1.WithdrawCommand{InputId: "input"},
+		}},
+		{CommandId: "answer", RunId: "run", Sender: &agentdv1.ActorRef{ActorId: "user"}, Command: &agentdv1.CommandEnvelope_AnswerInteraction{
+			AnswerInteraction: &agentdv1.AnswerInteractionCommand{RequestId: "question", Approved: true},
+		}},
+		{CommandId: "cancel", RunId: "run", Command: &agentdv1.CommandEnvelope_CancelRun{
+			CancelRun: &agentdv1.CancelRunCommand{Reason: "cancel test-secret-credential", ForceKill: true},
+		}},
+	}
+	for _, cmd := range commands {
+		var group sync.WaitGroup
+		for range 4 {
+			group.Go(func() {
+				res, err := k.ExecuteCommand(ctx, cmd)
+				if err != nil || !res.GetAccepted() || res.GetRunId() != cmd.GetRunId() || res.GetCommandId() != cmd.GetCommandId() {
+					t.Errorf("command %s: %v, %v", cmd.GetCommandId(), res, err)
+				}
+			})
+		}
+		group.Wait()
+	}
+	if session.deliverCalls.Load() != 1 || session.withdrawCalls.Load() != 1 || session.answerCalls.Load() != 1 ||
+		session.closeCalls.Load() != 1 || !session.forced.Load() {
+		t.Fatal("expected one dispatch of each command and one forced close")
+	}
+	run, err := k.GetRun(ctx, "run")
+	if err != nil || run.GetState() != agentdv1.RunState_RUN_STATE_CANCELLED ||
+		run.GetFailure().GetCode() != agentdv1.FailureCode_FAILURE_CODE_CANCELLED ||
+		strings.Contains(run.GetFailure().GetMessage(), "test-secret-credential") {
+		t.Fatalf("cancelled run: %v, %v", run, err)
+	}
+	outbox, err := st.ListPendingTerminals(ctx, 32)
+	if err != nil || len(outbox) != 1 || outbox[0].GetLeaseEpoch() != 7 ||
+		outbox[0].GetTerminalState() != agentdv1.RunState_RUN_STATE_CANCELLED {
+		t.Fatalf("cancelled report: %v, %v", outbox, err)
+	}
+}
+
+func TestKernelTerminalOutcomeAndOutbox(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		epoch int64
+		state agentdv1.RunState
+	}{
+		{"leased failure", 9, agentdv1.RunState_RUN_STATE_FAILED},
+		{"local success", 0, agentdv1.RunState_RUN_STATE_SUCCEEDED},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			k, st, session := openTestRun(t, tc.epoch)
+			control := func(event *agentdv1.ControlEvent) {
+				session.events <- &agentdv1.RecordEnvelope{Payload: &agentdv1.RecordEnvelope_ControlEvent{ControlEvent: event}}
+			}
+			for _, chunk := range []string{"finished ", "test-secret-", "credential"} {
+				session.events <- &agentdv1.RecordEnvelope{Payload: &agentdv1.RecordEnvelope_SemanticEvent{SemanticEvent: &agentdv1.SemanticEvent{
+					Kind: agentdv1.SemanticEventKind_SEMANTIC_EVENT_KIND_ASSISTANT_TEXT_DELTA, Text: chunk,
+				}}}
+			}
+			control(&agentdv1.ControlEvent{Kind: agentdv1.ControlEventKind_CONTROL_EVENT_KIND_USAGE_REPORTED,
+				Usage: &agentdv1.UsageMetrics{InputTokens: 12, OutputTokens: 34},
+			})
+			if tc.epoch > 0 {
+				control(&agentdv1.ControlEvent{Kind: agentdv1.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED,
+					Failure: &agentdv1.FailureDetail{Code: agentdv1.FailureCode_FAILURE_CODE_RATE_LIMITED, Evidence: "test-secret-credential"},
+				})
+				// The driver closes after a failed turn without a separate run event.
+				_ = session.Abort(t.Context(), "")
+			} else {
+				control(&agentdv1.ControlEvent{Kind: agentdv1.ControlEventKind_CONTROL_EVENT_KIND_RUN_TERMINAL,
+					RunState: agentdv1.RunState_RUN_STATE_SUCCEEDED,
+				})
+			}
+			deadline := time.Now().Add(3 * time.Second)
+			for k.ActiveRunCount() != 0 && time.Now().Before(deadline) {
+				time.Sleep(5 * time.Millisecond)
+			}
+			run, err := k.GetRun(t.Context(), "run")
+			if err != nil || run.GetState() != tc.state || run.GetUsage().GetOutputTokens() != 34 ||
+				run.GetCleanupState() != agentdv1.CleanupState_CLEANUP_STATE_CONFIRMED {
+				t.Fatalf("terminal run: %v, %v", run, err)
+			}
+			outbox, err := st.ListPendingTerminals(t.Context(), 32)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.epoch == 0 {
+				if len(outbox) != 0 {
+					t.Fatalf("local run has a terminal report: %v", outbox)
+				}
+				return
+			}
+			if len(outbox) != 1 {
+				t.Fatalf("expected one pending report: %v", outbox)
+			}
+			report := outbox[0]
+			if report.GetNativeSessionHandle() != "native-1" || report.GetCompletedAt() == nil ||
+				report.GetFailure().GetCode() != agentdv1.FailureCode_FAILURE_CODE_RATE_LIMITED ||
+				report.GetFailure().GetEvidence() != "[REDACTED]" || report.GetFinalSummary() != "finished [REDACTED]" {
+				t.Fatalf("terminal report: %v", report)
+			}
+		})
+	}
+}
+
+func TestKernelFenceIgnoresSupersededEpochAndRetiresWAL(t *testing.T) {
+	k, st, session := openTestRun(t, 8)
+	ctx := t.Context()
+	if err := k.UpdateLeaseEpoch(ctx, "run", 8, 9); err != nil {
+		t.Fatal(err)
+	}
+	if err := k.FenceRun(ctx, "run", 8); err != nil || k.ActiveRunCount() != 1 {
+		t.Fatalf("stale fence affected renewed run: %v", err)
+	}
+	if err := k.FenceRun(ctx, "run", 9); err != nil {
+		t.Fatal(err)
+	}
+	run, err := k.GetRun(ctx, "run")
+	if err != nil || run.GetFailure().GetCode() != agentdv1.FailureCode_FAILURE_CODE_FENCING_REJECTED ||
+		run.GetState() != agentdv1.RunState_RUN_STATE_FAILED || !session.forced.Load() {
+		t.Fatalf("fenced run: %v, %v", run, err)
+	}
+	if held, err := k.HeldRunIDs(ctx); err != nil || len(held) != 0 {
+		t.Fatalf("held runs after fencing: %v, %v", held, err)
+	}
+	if pending, err := st.ListPendingTerminals(ctx, 32); err != nil || len(pending) != 0 {
+		t.Fatalf("pending terminal reports after fencing: %v, %v", pending, err)
+	}
+	if streams, err := st.ListUnackedEventStreams(ctx, 64); err != nil || len(streams) != 0 {
+		t.Fatalf("pending streams after fencing: %v, %v", streams, err)
+	}
+}
+
+func TestKernelExecuteCommandAbortDedup(t *testing.T) {
+	k, _, session := openTestRun(t, 0)
+	command := &agentdv1.CommandEnvelope{
+		RunId: "run", CommandId: "abort",
+		Command: &agentdv1.CommandEnvelope_Abort{Abort: &agentdv1.AbortCommand{Reason: "turn interrupted"}},
+	}
+	for range 2 {
+		result, err := k.ExecuteCommand(t.Context(), command)
+		if err != nil || !result.GetAccepted() || result.GetCommandId() != "abort" {
+			t.Fatalf("abort receipt: %v, %v", result, err)
+		}
+	}
+	if !session.closed.Load() {
+		t.Fatal("abort was not dispatched to the runtime")
 	}
 }

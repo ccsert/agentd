@@ -4,13 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"hash/maphash"
 	"sync"
 	"time"
 
 	"agentd.dev/agentd/internal/spi"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 	"github.com/google/uuid"
-	"google.golang.org/protobuf/types/known/timestamppb"
+	"google.golang.org/protobuf/proto"
 )
 
 // Kernel is the plugin-agnostic, storage-agnostic, transport-agnostic execution
@@ -24,19 +25,15 @@ type Kernel struct {
 
 	mu          sync.RWMutex
 	activeRuns  map[string]*activeRun
+	pumps       map[*activeRun]struct{}
 	subscribers map[string]map[chan *agentdv1.RecordEnvelope]struct{}
 
-	wg sync.WaitGroup
-}
-
-type activeRun struct {
-	runID      string
-	sessionID  string
-	runtimeID  string
-	streamID   string
-	leaseEpoch int64
-	session    spi.RuntimeSession
-	redactor   *Redactor
+	admission sync.RWMutex
+	stopping  bool
+	wg        sync.WaitGroup
+	lockSeed  maphash.Seed
+	runLocks  [64]sync.Mutex
+	cmdLocks  [64]sync.Mutex
 }
 
 type sessionHost struct {
@@ -69,12 +66,14 @@ func NewKernel(
 		}
 	}
 	return &Kernel{
+		lockSeed:    maphash.MakeSeed(),
 		runtimes:    runtimes,
 		workspaces:  workspaces,
 		store:       st,
 		bus:         bus,
 		hooks:       hooks,
 		activeRuns:  make(map[string]*activeRun),
+		pumps:       make(map[*activeRun]struct{}),
 		subscribers: make(map[string]map[chan *agentdv1.RecordEnvelope]struct{}),
 	}
 }
@@ -89,7 +88,12 @@ func (k *Kernel) ActiveRunCount() int {
 }
 
 func (k *Kernel) HeldRunIDs(ctx context.Context) ([]string, error) {
-	return k.store.ListHeldRunIDs(ctx, 256)
+	runs, err := k.store.ListLeasedRuns(ctx, 256)
+	ids := make([]string, 0, len(runs))
+	for _, run := range runs {
+		ids = append(ids, run.RunID)
+	}
+	return ids, err
 }
 
 // StartRun dispatches workspace preparation and session startup purely via spi
@@ -98,6 +102,7 @@ func (k *Kernel) StartRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoc
 	if spec == nil {
 		return nil, errors.New("run spec is required")
 	}
+	spec = proto.CloneOf(spec)
 	if spec.GetRunId() == "" {
 		spec.RunId = mustUUIDv7()
 	}
@@ -105,6 +110,49 @@ func (k *Kernel) StartRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoc
 		spec.SessionId = mustUUIDv7()
 	}
 
+	k.admission.RLock()
+	defer k.admission.RUnlock()
+	if k.stopping {
+		return nil, errors.New("kernel is shutting down")
+	}
+
+	lock := k.runLock(spec.GetRunId())
+	for {
+		lock.Lock()
+		ar := k.activeRun(spec.GetRunId())
+		if ar == nil || leaseEpoch <= ar.leaseEpoch {
+			break
+		}
+		ar.requestStop(runStop{fenced: true, force: true})
+		lock.Unlock()
+		if err := waitForRun(ctx, ar); err != nil {
+			return nil, err
+		}
+	}
+	defer lock.Unlock()
+
+	previous, err := k.store.GetRun(ctx, spec.GetRunId())
+	if err != nil && !errors.Is(err, spi.ErrRunNotFound) {
+		return nil, err
+	}
+	if err == nil && previous.LeaseEpoch >= leaseEpoch {
+		if previous.LeaseEpoch != leaseEpoch {
+			return nil, errors.New("run lease has been superseded")
+		}
+		return &agentdv1.StartRunResponse{
+			RunId: previous.RunID, SessionId: previous.SessionID,
+			StreamId: previous.StreamID, State: previous.State,
+		}, nil
+	}
+	if err == nil {
+		if err := k.fenceStoredRun(ctx, previous); err != nil {
+			return nil, err
+		}
+	}
+	return k.openRun(ctx, spec, leaseEpoch, previous.StreamID)
+}
+
+func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch int64, previousStream string) (*agentdv1.StartRunResponse, error) {
 	drv, ok := k.runtimes.Get(spec.GetRuntimeId())
 	if !ok {
 		return nil, fmt.Errorf("runtime %q is not registered", spec.GetRuntimeId())
@@ -141,43 +189,40 @@ func (k *Kernel) StartRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoc
 	}
 
 	streamID := sess.StreamID()
-	if streamID == "" {
+	if streamID == "" || streamID == previousStream {
 		streamID = mustUUIDv7()
 	}
 	now := time.Now().UTC()
 	if err := k.store.CreateEventStream(ctx, streamID, "", spec.GetRunId(), spec.GetSessionId()); err != nil {
-		sess.Close(ctx, true)
+		sess.Close(context.WithoutCancel(ctx), true)
 		return nil, fmt.Errorf("create event stream: %w", err)
 	}
-	if err := k.store.UpsertRun(ctx, spi.RunRecord{
+	record := spi.RunRecord{
 		RunID:               spec.GetRunId(),
 		SessionID:           spec.GetSessionId(),
 		RuntimeID:           spec.GetRuntimeId(),
 		StreamID:            streamID,
 		LeaseEpoch:          leaseEpoch,
 		State:               agentdv1.RunState_RUN_STATE_RUNNING,
-		CleanupState:        agentdv1.CleanupState_CLEANUP_STATE_UNSPECIFIED,
 		NativeSessionHandle: sess.NativeSessionHandle(),
 		Workdir:             workdir,
 		StartedAt:           now,
 		UpdatedAt:           now,
-	}); err != nil {
-		sess.Close(ctx, true)
+	}
+	if err := k.store.UpsertRun(ctx, record); err != nil {
+		sess.Close(context.WithoutCancel(ctx), true)
 		return nil, fmt.Errorf("persist run: %w", err)
 	}
 
 	ar := &activeRun{
-		runID:      spec.GetRunId(),
-		sessionID:  spec.GetSessionId(),
-		runtimeID:  spec.GetRuntimeId(),
-		streamID:   streamID,
-		leaseEpoch: leaseEpoch,
-		session:    sess,
-		redactor:   redactor,
+		runID: record.RunID, sessionID: record.SessionID, runtimeID: record.RuntimeID,
+		streamID: streamID, leaseEpoch: leaseEpoch, record: record,
+		session: sess, redactor: redactor, stop: make(chan struct{}), done: make(chan struct{}),
 	}
 
 	k.mu.Lock()
 	k.activeRuns[spec.GetRunId()] = ar
+	k.pumps[ar] = struct{}{}
 	k.mu.Unlock()
 
 	if k.bus != nil {
@@ -191,8 +236,7 @@ func (k *Kernel) StartRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoc
 		})
 	}
 
-	k.wg.Add(1)
-	go k.consumeSession(ar)
+	k.wg.Go(func() { k.consumeSession(ar) })
 
 	return &agentdv1.StartRunResponse{
 		RunId:     spec.GetRunId(),
@@ -202,94 +246,20 @@ func (k *Kernel) StartRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoc
 	}, nil
 }
 
-// DeliverInput executes explicit delivery modes with durable command_id dedup.
-func (k *Kernel) DeliverInput(ctx context.Context, runID, commandID string, sender *agentdv1.ActorRef, input *agentdv1.DeliverInputCommand) (*agentdv1.CommandResult, error) {
-	if commandID != "" {
-		if prev, ok, err := k.store.GetCommandResult(ctx, commandID); err == nil && ok {
-			return prev, nil
-		}
-	}
-
-	k.mu.RLock()
-	ar, ok := k.activeRuns[runID]
-	k.mu.RUnlock()
-	if !ok {
-		return &agentdv1.CommandResult{
-			CommandId:      commandID,
-			RunId:          runID,
-			Accepted:       false,
-			DeliveryStatus: agentdv1.DeliveryStatus_DELIVERY_STATUS_REJECTED_NO_ACTIVE_TURN,
-			Failure: &agentdv1.FailureDetail{
-				Code:    agentdv1.FailureCode_FAILURE_CODE_INTERNAL,
-				Message: "run is not currently active on this daemon",
-			},
-			ProcessedAt: timestamppb.Now(),
-		}, nil
-	}
-
-	res, err := ar.session.Deliver(ctx, commandID, sender, input)
-	if err != nil {
-		return nil, err
-	}
-	if commandID != "" && res != nil {
-		_ = k.store.SaveCommandResult(ctx, res)
-	}
-	if k.bus != nil && res != nil {
-		k.bus.Publish(ctx, spi.Event{
-			Kind:      spi.EventCommandAcked,
-			RunID:     ar.runID,
-			SessionID: ar.sessionID,
-			StreamID:  ar.streamID,
-			RuntimeID: ar.runtimeID,
-		})
-	}
-	return res, nil
-}
-
-// AbortRun aborts the active turn for a run with command_id idempotency.
-func (k *Kernel) AbortRun(ctx context.Context, runID, commandID, reason string) (*agentdv1.CommandResult, error) {
-	if commandID != "" {
-		if prev, ok, err := k.store.GetCommandResult(ctx, commandID); err == nil && ok {
-			return prev, nil
-		}
-	}
-	k.mu.RLock()
-	ar, ok := k.activeRuns[runID]
-	k.mu.RUnlock()
-	if !ok {
-		return &agentdv1.CommandResult{
-			CommandId:   commandID,
-			RunId:       runID,
-			Accepted:    false,
-			ProcessedAt: timestamppb.Now(),
-		}, nil
-	}
-	err := ar.session.Abort(ctx, reason)
-	res := &agentdv1.CommandResult{
-		CommandId:   commandID,
-		RunId:       runID,
-		Accepted:    err == nil,
-		ProcessedAt: timestamppb.Now(),
-	}
-	if err != nil {
-		res.Failure = &agentdv1.FailureDetail{
-			Code:    agentdv1.FailureCode_FAILURE_CODE_INTERNAL,
-			Message: err.Error(),
-		}
-	}
-	if commandID != "" {
-		_ = k.store.SaveCommandResult(ctx, res)
-	}
-	return res, nil
-}
-
 // GetRun fetches persisted run state and latest WAL sequence cursor.
 func (k *Kernel) GetRun(ctx context.Context, runID string) (*agentdv1.GetRunResponse, error) {
 	rec, err := k.store.GetRun(ctx, runID)
 	if err != nil {
 		return nil, err
 	}
-	latestSeq, _, _ := k.store.GetStreamCursor(ctx, rec.StreamID)
+	latestSeq, _, err := k.store.GetStreamCursor(ctx, rec.StreamID)
+	if err != nil {
+		return nil, err
+	}
+	terminal, err := k.terminalEvent(ctx, rec, latestSeq)
+	if err != nil {
+		return nil, err
+	}
 	return &agentdv1.GetRunResponse{
 		RunId:               rec.RunID,
 		SessionId:           rec.SessionID,
@@ -299,34 +269,36 @@ func (k *Kernel) GetRun(ctx context.Context, runID string) (*agentdv1.GetRunResp
 		CleanupState:        rec.CleanupState,
 		NativeSessionHandle: rec.NativeSessionHandle,
 		LatestSeq:           latestSeq,
+		Usage:               terminal.GetUsage(),
+		Failure:             terminal.GetFailure(),
 	}, nil
 }
 
 // Shutdown drains all tracked active runs cleanly before persistence closes.
 func (k *Kernel) Shutdown(ctx context.Context) error {
+	k.admission.Lock()
+	k.stopping = true
+	k.admission.Unlock()
 	k.mu.RLock()
-	runs := make([]*activeRun, 0, len(k.activeRuns))
-	for _, ar := range k.activeRuns {
+	runs := make([]*activeRun, 0, len(k.pumps))
+	for ar := range k.pumps {
 		runs = append(runs, ar)
 	}
 	k.mu.RUnlock()
 
 	for _, ar := range runs {
-		_ = ar.session.Abort(ctx, "daemon shutting down")
+		ar.requestStop(runStop{abort: true, cancelled: true, reason: "daemon shutting down"})
 	}
 
-	done := make(chan struct{})
-	go func() {
-		k.wg.Wait()
-		close(done)
-	}()
-
-	select {
-	case <-done:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
+	var err error
+	for _, ar := range runs {
+		err = errors.Join(err, waitForRun(ctx, ar))
+		if ctx.Err() != nil {
+			return err
+		}
 	}
+	k.wg.Wait()
+	return err
 }
 
 func mustUUIDv7() string {

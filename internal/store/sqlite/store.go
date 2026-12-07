@@ -103,6 +103,10 @@ func (s *Store) GetMachineID(ctx context.Context, profile string) (string, bool,
 }
 
 func (s *Store) UpsertRun(ctx context.Context, rec spi.RunRecord) error {
+	return upsertRun(ctx, s.queries, rec)
+}
+
+func upsertRun(ctx context.Context, q *sqlcgen.Queries, rec spi.RunRecord) error {
 	started := rec.StartedAt
 	if started.IsZero() {
 		started = time.Now().UTC()
@@ -115,7 +119,7 @@ func (s *Store) UpsertRun(ctx context.Context, rec spi.RunRecord) error {
 	if rec.CompletedAt != nil {
 		completed = sql.NullString{String: rec.CompletedAt.UTC().Format(time.RFC3339Nano), Valid: true}
 	}
-	return s.queries.UpsertRun(ctx, sqlcgen.UpsertRunParams{
+	return q.UpsertRun(ctx, sqlcgen.UpsertRunParams{
 		RunID:               rec.RunID,
 		SessionID:           rec.SessionID,
 		RuntimeID:           rec.RuntimeID,
@@ -133,6 +137,9 @@ func (s *Store) UpsertRun(ctx context.Context, rec spi.RunRecord) error {
 
 func (s *Store) GetRun(ctx context.Context, runID string) (spi.RunRecord, error) {
 	row, err := s.queries.GetRun(ctx, runID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return spi.RunRecord{}, spi.ErrRunNotFound
+	}
 	if err != nil {
 		return spi.RunRecord{}, err
 	}
@@ -177,6 +184,20 @@ func (s *Store) CreateEventStream(ctx context.Context, streamID, parentStreamID,
 }
 
 func (s *Store) AppendRecord(ctx context.Context, env *agentdv1.RecordEnvelope) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := s.queries.WithTx(tx)
+
+	if err := appendRecord(ctx, q, env); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func appendRecord(ctx context.Context, q *sqlcgen.Queries, env *agentdv1.RecordEnvelope) error {
 	raw, err := proto.Marshal(env)
 	if err != nil {
 		return fmt.Errorf("marshal RecordEnvelope: %w", err)
@@ -190,13 +211,6 @@ func (s *Store) AppendRecord(ctx context.Context, env *agentdv1.RecordEnvelope) 
 	if env.GetRedacted() {
 		redacted = 1
 	}
-
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-	q := s.queries.WithTx(tx)
 
 	if err := q.AppendEventWAL(ctx, sqlcgen.AppendEventWALParams{
 		StreamID:     env.GetStreamId(),
@@ -217,7 +231,25 @@ func (s *Store) AppendRecord(ctx context.Context, env *agentdv1.RecordEnvelope) 
 	}); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return nil
+}
+
+func (s *Store) ListUnackedEventStreams(ctx context.Context, limit int64) ([]spi.UnackedStream, error) {
+	if limit <= 0 {
+		limit = 64
+	}
+	rows, err := s.queries.ListUnackedEventStreams(ctx, limit)
+	if err != nil {
+		return nil, err
+	}
+	streams := make([]spi.UnackedStream, 0, len(rows))
+	for _, row := range rows {
+		streams = append(streams, spi.UnackedStream{
+			StreamID: row.StreamID, RunID: row.RunID, SessionID: row.SessionID,
+			LatestSeq: uint64(row.LatestSeq), AckedSeq: uint64(row.AckedSeq), LeaseEpoch: row.LeaseEpoch,
+		})
+	}
+	return streams, nil
 }
 
 func (s *Store) ListRecordsAfter(ctx context.Context, streamID string, afterSeq uint64, limit int64) ([]*agentdv1.RecordEnvelope, error) {
@@ -246,10 +278,9 @@ func (s *Store) ListRecordsAfter(ctx context.Context, streamID string, afterSeq 
 func (s *Store) AdvanceAckedSeq(ctx context.Context, streamID string, ackedSeq uint64) error {
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	return s.queries.AdvanceStreamAckedSeq(ctx, sqlcgen.AdvanceStreamAckedSeqParams{
-		AckedSeq:   int64(ackedSeq),
-		AckedSeq_2: int64(ackedSeq),
-		UpdatedAt:  now,
-		StreamID:   streamID,
+		AckedSeq:  int64(ackedSeq),
+		UpdatedAt: now,
+		StreamID:  streamID,
 	})
 }
 
@@ -259,68 +290,6 @@ func (s *Store) GetStreamCursor(ctx context.Context, streamID string) (latestSeq
 		return 0, 0, err
 	}
 	return uint64(row.LatestSeq), uint64(row.AckedSeq), nil
-}
-
-func (s *Store) EnqueueTerminal(ctx context.Context, req *agentdv1.CompleteRunRequest) error {
-	raw, err := proto.Marshal(req)
-	if err != nil {
-		return fmt.Errorf("marshal CompleteRunRequest: %w", err)
-	}
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-	return s.queries.EnqueueTerminalOutbox(ctx, sqlcgen.EnqueueTerminalOutboxParams{
-		RunID:         req.GetRunId(),
-		LeaseEpoch:    req.GetLeaseEpoch(),
-		PayloadProto:  raw,
-		NextAttemptAt: now,
-		CreatedAt:     now,
-		UpdatedAt:     now,
-	})
-}
-
-func (s *Store) ListPendingTerminals(ctx context.Context, limit int64) ([]*agentdv1.CompleteRunRequest, error) {
-	if limit <= 0 {
-		limit = 32
-	}
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-	rows, err := s.queries.ListPendingTerminalOutbox(ctx, sqlcgen.ListPendingTerminalOutboxParams{
-		NextAttemptAt: now,
-		Limit:         limit,
-	})
-	if err != nil {
-		return nil, err
-	}
-	out := make([]*agentdv1.CompleteRunRequest, 0, len(rows))
-	for _, r := range rows {
-		var req agentdv1.CompleteRunRequest
-		if err := proto.Unmarshal(r.PayloadProto, &req); err != nil {
-			return nil, fmt.Errorf("unmarshal CompleteRunRequest run=%s: %w", r.RunID, err)
-		}
-		out = append(out, &req)
-	}
-	return out, nil
-}
-
-func (s *Store) MarkTerminalAcked(ctx context.Context, runID string) error {
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-	return s.queries.MarkTerminalOutboxAcked(ctx, sqlcgen.MarkTerminalOutboxAckedParams{
-		UpdatedAt: now,
-		RunID:     runID,
-	})
-}
-
-func (s *Store) RecordTerminalFailure(ctx context.Context, runID, errMsg string, quarantine bool, retryAfter time.Duration) error {
-	now := time.Now().UTC()
-	status := "pending"
-	if quarantine {
-		status = "quarantined"
-	}
-	return s.queries.RecordTerminalOutboxFailure(ctx, sqlcgen.RecordTerminalOutboxFailureParams{
-		Status:        status,
-		LastError:     errMsg,
-		NextAttemptAt: now.Add(retryAfter).Format(time.RFC3339Nano),
-		UpdatedAt:     now.Format(time.RFC3339Nano),
-		RunID:         runID,
-	})
 }
 
 func (s *Store) GetCommandResult(ctx context.Context, commandID string) (*agentdv1.CommandResult, bool, error) {

@@ -2,7 +2,8 @@ package core
 
 import (
 	"context"
-	"time"
+	"log/slog"
+	"sync"
 
 	"agentd.dev/agentd/internal/spi"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
@@ -71,71 +72,113 @@ func (k *Kernel) Subscribe(ctx context.Context, streamID string, afterSeq uint64
 }
 
 func (k *Kernel) consumeSession(ar *activeRun) {
-	defer k.wg.Done()
+	defer func() {
+		k.mu.Lock()
+		delete(k.pumps, ar)
+		close(ar.done)
+		k.mu.Unlock()
+	}()
+	var closer sync.WaitGroup
+	closed := make(chan struct{})
+	closer.Go(func() {
+		defer close(closed)
+		<-ar.stop
+		ar.closeSession()
+	})
 
 	bg := context.Background()
+	var outcome runOutcome
 	var seq uint64
-	for rec := range ar.session.Events() {
-		seq++
-		rec.StreamId = ar.streamID
-		rec.RunId = ar.runID
-		rec.SessionId = ar.sessionID
-		if rec.GetSeq() == 0 {
-			rec.Seq = seq
-		} else {
-			seq = rec.GetSeq()
+	events := ar.session.Events()
+	consume := func(rec *agentdv1.RecordEnvelope) {
+		if rec == nil {
+			return
 		}
+		rec.StreamId, rec.RunId, rec.SessionId = ar.streamID, ar.runID, ar.sessionID
+		rec.Seq = seq + 1
 		if rec.GetObservedAt() == nil {
 			rec.ObservedAt = timestamppb.Now()
 		}
-		// Mandatory first hook: kernel security redactor cannot be bypassed.
-		_ = ar.redactor.Process(bg, rec)
-		for _, hook := range k.hooks {
-			_ = hook.Process(bg, rec)
+		k.redactRecord(bg, ar.redactor, rec)
+		outcome.observe(rec)
+		if outcome.writeErr == nil {
+			if err := k.store.AppendRecord(bg, rec); err != nil {
+				outcome.writeErr = err
+				ar.requestStop(runStop{force: true})
+			} else {
+				seq = rec.GetSeq()
+				k.publishRecord(bg, ar, rec)
+			}
 		}
-		_ = k.store.AppendRecord(bg, rec)
-		k.broadcast(ar.streamID, rec)
-
-		if k.bus != nil {
-			k.bus.Publish(bg, spi.Event{
-				Kind:      spi.EventRecordAppended,
-				RunID:     ar.runID,
-				SessionID: ar.sessionID,
-				StreamID:  ar.streamID,
-				RuntimeID: ar.runtimeID,
-				Seq:       rec.GetSeq(),
-			})
+		if terminalState(rec.GetControlEvent().GetRunState()) &&
+			rec.GetControlEvent().GetKind() == agentdv1.ControlEventKind_CONTROL_EVENT_KIND_RUN_TERMINAL {
+			ar.requestStop(runStop{})
 		}
 	}
 
-	cleanup := ar.session.Close(bg, false)
-	now := time.Now().UTC()
-	_ = k.store.UpsertRun(bg, spi.RunRecord{
-		RunID:               ar.runID,
-		SessionID:           ar.sessionID,
-		RuntimeID:           ar.runtimeID,
-		StreamID:            ar.streamID,
-		LeaseEpoch:          ar.leaseEpoch,
-		State:               agentdv1.RunState_RUN_STATE_SUCCEEDED,
-		CleanupState:        cleanup,
-		NativeSessionHandle: ar.session.NativeSessionHandle(),
-		StartedAt:           now,
-		UpdatedAt:           now,
-		CompletedAt:         &now,
-	})
+drain:
+	for {
+		select {
+		case rec, ok := <-events:
+			if !ok {
+				ar.requestStop(runStop{})
+				break drain
+			}
+			consume(rec)
+		case <-closed:
+			// Close may finish while records are still buffered, or the driver may
+			// leave its events channel open. Persist everything already emitted.
+			for {
+				select {
+				case rec, ok := <-events:
+					if !ok {
+						break drain
+					}
+					consume(rec)
+				default:
+					break drain
+				}
+			}
+		}
+	}
+	closer.Wait()
 
+	lock := k.runLock(ar.runID)
+	lock.Lock()
+	report := outcome.report(ar)
+	terminal, err := k.persistTerminal(bg, ar.record, report, seq, ar.stopReason().fenced)
+	ar.finishErr = err
 	k.mu.Lock()
 	delete(k.activeRuns, ar.runID)
 	k.mu.Unlock()
-
+	lock.Unlock()
+	if err != nil {
+		slog.Error("persist run terminal", "run_id", ar.runID, "err", err)
+		return
+	}
+	k.publishRecord(bg, ar, terminal)
 	if k.bus != nil {
 		k.bus.Publish(bg, spi.Event{
-			Kind:      spi.EventRunCompleted,
-			RunID:     ar.runID,
-			SessionID: ar.sessionID,
-			StreamID:  ar.streamID,
-			RuntimeID: ar.runtimeID,
-			State:     agentdv1.RunState_RUN_STATE_SUCCEEDED,
+			Kind: spi.EventRunCompleted, RunID: ar.runID, SessionID: ar.sessionID,
+			StreamID: ar.streamID, RuntimeID: ar.runtimeID, State: report.GetTerminalState(),
+		})
+	}
+}
+
+func (k *Kernel) redactRecord(ctx context.Context, redactor *Redactor, rec *agentdv1.RecordEnvelope) {
+	_ = redactor.Process(ctx, rec)
+	for _, hook := range k.hooks {
+		_ = hook.Process(ctx, rec)
+	}
+	_ = redactor.Process(ctx, rec)
+}
+
+func (k *Kernel) publishRecord(ctx context.Context, ar *activeRun, rec *agentdv1.RecordEnvelope) {
+	k.broadcast(ar.streamID, rec)
+	if k.bus != nil {
+		k.bus.Publish(ctx, spi.Event{
+			Kind: spi.EventRecordAppended, RunID: ar.runID, SessionID: ar.sessionID,
+			StreamID: ar.streamID, RuntimeID: ar.runtimeID, Seq: rec.GetSeq(),
 		})
 	}
 }
