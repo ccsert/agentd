@@ -1,0 +1,288 @@
+package plugin
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+
+	"agentd.dev/agentd/internal/spi"
+	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
+	goplugin "github.com/hashicorp/go-plugin"
+	"google.golang.org/grpc"
+)
+
+const PluginKey = "agentd_driver"
+
+// HandshakeConfig defines the magic cookie shared between agentd and polyglot
+// gRPC driver plugins (Go, TypeScript/Node, Python, Rust).
+var HandshakeConfig = goplugin.HandshakeConfig{
+	ProtocolVersion:  1,
+	MagicCookieKey:   "AGENTD_DRIVER_PLUGIN",
+	MagicCookieValue: "agentd-v1-driver-spi",
+}
+
+// GRPCPlugin adapts agentd.v1.DriverPluginService onto hashicorp/go-plugin.
+type GRPCPlugin struct {
+	goplugin.NetRPCUnsupportedPlugin
+	Impl agentdv1.DriverPluginServiceServer
+}
+
+func (p *GRPCPlugin) GRPCServer(_ *goplugin.GRPCBroker, s *grpc.Server) error {
+	agentdv1.RegisterDriverPluginServiceServer(s, p.Impl)
+	return nil
+}
+
+func (p *GRPCPlugin) GRPCClient(_ context.Context, _ *goplugin.GRPCBroker, c *grpc.ClientConn) (any, error) {
+	return agentdv1.NewDriverPluginServiceClient(c), nil
+}
+
+// LoadedPlugin holds a running out-of-process gRPC plugin client and its drivers.
+type LoadedPlugin struct {
+	Path    string
+	Client  *goplugin.Client
+	RPC     agentdv1.DriverPluginServiceClient
+	Drivers []spi.RuntimeDriver
+}
+
+func (l *LoadedPlugin) Close() {
+	if l.Client != nil {
+		l.Client.Kill()
+	}
+}
+
+func LoadFromBinary(ctx context.Context, binPath, expectedSHA256 string) (*LoadedPlugin, error) {
+	if expectedSHA256 != "" {
+		actual, err := fileSHA256(binPath)
+		if err != nil {
+			return nil, fmt.Errorf("hash plugin %s: %w", binPath, err)
+		}
+		if !strings.EqualFold(actual, expectedSHA256) {
+			return nil, fmt.Errorf("plugin %s sha256 mismatch: got %s want %s", binPath, actual, expectedSHA256)
+		}
+	}
+
+	client := goplugin.NewClient(&goplugin.ClientConfig{
+		HandshakeConfig:  HandshakeConfig,
+		Plugins:          map[string]goplugin.Plugin{PluginKey: &GRPCPlugin{}},
+		Cmd:              exec.Command(binPath),
+		AllowedProtocols: []goplugin.Protocol{goplugin.ProtocolGRPC},
+	})
+
+	rpcClient, err := client.Client()
+	if err != nil {
+		client.Kill()
+		return nil, fmt.Errorf("connect plugin %s: %w", binPath, err)
+	}
+	raw, err := rpcClient.Dispense(PluginKey)
+	if err != nil {
+		client.Kill()
+		return nil, fmt.Errorf("dispense plugin %s: %w", binPath, err)
+	}
+	svc, ok := raw.(agentdv1.DriverPluginServiceClient)
+	if !ok {
+		client.Kill()
+		return nil, fmt.Errorf("unexpected plugin client type from %s", binPath)
+	}
+
+	manifest, err := svc.GetPluginManifest(ctx, &agentdv1.GetPluginManifestRequest{})
+	if err != nil {
+		client.Kill()
+		return nil, fmt.Errorf("query plugin manifest %s: %w", binPath, err)
+	}
+
+	loaded := &LoadedPlugin{Path: binPath, Client: client, RPC: svc}
+	for _, rid := range manifest.GetRuntimeIds() {
+		loaded.Drivers = append(loaded.Drivers, &remoteDriver{runtimeID: rid, rpc: svc})
+	}
+	return loaded, nil
+}
+
+func DiscoverAndLoad(ctx context.Context, pluginsDir string, allowlist map[string]string) ([]*LoadedPlugin, error) {
+	entries, err := os.ReadDir(pluginsDir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read plugins dir %s: %w", pluginsDir, err)
+	}
+	var loaded []*LoadedPlugin
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasPrefix(e.Name(), "agentd-driver-") {
+			continue
+		}
+		binPath := filepath.Join(pluginsDir, e.Name())
+		expectedHash := ""
+		if len(allowlist) > 0 {
+			h, ok := allowlist[e.Name()]
+			if !ok {
+				continue
+			}
+			expectedHash = h
+		}
+		p, err := LoadFromBinary(ctx, binPath, expectedHash)
+		if err != nil {
+			return loaded, err
+		}
+		loaded = append(loaded, p)
+	}
+	return loaded, nil
+}
+
+type remoteDriver struct {
+	runtimeID string
+	rpc       agentdv1.DriverPluginServiceClient
+}
+
+func (r *remoteDriver) ID() string { return r.runtimeID }
+func (r *remoteDriver) Family() agentdv1.ProtocolFamily {
+	return agentdv1.ProtocolFamily_PROTOCOL_FAMILY_PLUGIN
+}
+func (r *remoteDriver) Source() string { return "plugin" }
+
+func (r *remoteDriver) Probe(ctx context.Context, level agentdv1.ProbeLevel) (*agentdv1.RuntimeDescriptor, error) {
+	resp, err := r.rpc.ProbePluginRuntime(ctx, &agentdv1.ProbePluginRuntimeRequest{
+		Level:     level,
+		RuntimeId: r.runtimeID,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return resp.GetRuntime(), nil
+}
+
+func (r *remoteDriver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.RuntimeSession, error) {
+	resp, err := r.rpc.OpenPluginSession(ctx, &agentdv1.OpenPluginSessionRequest{
+		Spec:            req.Spec,
+		ResolvedWorkdir: req.ResolvedWorkdir,
+	})
+	if err != nil {
+		return nil, err
+	}
+	sctx, cancel := context.WithCancel(context.Background())
+	sess := &remoteSession{
+		id:           resp.GetPluginSessionId(),
+		streamID:     resp.GetStreamId(),
+		nativeHandle: resp.GetNativeSessionHandle(),
+		caps:         resp.GetEffectiveCapabilities(),
+		rpc:          r.rpc,
+		events:       make(chan *agentdv1.RecordEnvelope, 64),
+		cancel:       cancel,
+	}
+	sess.wg.Add(1)
+	go sess.pump(sctx)
+	return sess, nil
+}
+
+type remoteSession struct {
+	id           string
+	streamID     string
+	nativeHandle string
+	caps         *agentdv1.RuntimeCapabilities
+	rpc          agentdv1.DriverPluginServiceClient
+	events       chan *agentdv1.RecordEnvelope
+	cancel       context.CancelFunc
+	wg           sync.WaitGroup
+}
+
+func (s *remoteSession) StreamID() string            { return s.streamID }
+func (s *remoteSession) NativeSessionHandle() string { return s.nativeHandle }
+func (s *remoteSession) EffectiveCapabilities() *agentdv1.RuntimeCapabilities {
+	return s.caps
+}
+func (s *remoteSession) Events() <-chan *agentdv1.RecordEnvelope { return s.events }
+
+func (s *remoteSession) pump(ctx context.Context) {
+	defer s.wg.Done()
+	defer close(s.events)
+	stream, err := s.rpc.StreamPluginRecords(ctx, &agentdv1.StreamPluginRecordsRequest{
+		PluginSessionId: s.id,
+		AfterSeq:        0,
+	})
+	if err != nil {
+		return
+	}
+	for {
+		msg, err := stream.Recv()
+		if err != nil {
+			return
+		}
+		if rec := msg.GetRecord(); rec != nil {
+			select {
+			case s.events <- rec:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}
+}
+
+func (s *remoteSession) Deliver(ctx context.Context, commandID string, sender *agentdv1.ActorRef, cmd *agentdv1.DeliverInputCommand) (*agentdv1.CommandResult, error) {
+	resp, err := s.rpc.DeliverPluginInput(ctx, &agentdv1.DeliverPluginInputRequest{
+		PluginSessionId: s.id,
+		CommandId:       commandID,
+		Sender:          sender,
+		Input:           cmd,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return resp.GetResult(), nil
+}
+
+func (s *remoteSession) Abort(ctx context.Context, reason string) error {
+	_, err := s.rpc.AbortPluginSession(ctx, &agentdv1.AbortPluginSessionRequest{
+		PluginSessionId: s.id,
+		Reason:          reason,
+	})
+	return err
+}
+
+func (s *remoteSession) Withdraw(ctx context.Context, inputID string) error {
+	_, err := s.rpc.WithdrawPluginInput(ctx, &agentdv1.WithdrawPluginInputRequest{
+		PluginSessionId: s.id,
+		InputId:         inputID,
+	})
+	return err
+}
+
+func (s *remoteSession) AnswerInteraction(ctx context.Context, cmd *agentdv1.AnswerInteractionCommand) error {
+	_, err := s.rpc.AnswerPluginInteraction(ctx, &agentdv1.AnswerPluginInteractionRequest{
+		PluginSessionId: s.id,
+		Answer:          cmd,
+	})
+	return err
+}
+
+func (s *remoteSession) Close(ctx context.Context, force bool) agentdv1.CleanupState {
+	s.cancel()
+	resp, err := s.rpc.ClosePluginSession(ctx, &agentdv1.ClosePluginSessionRequest{
+		PluginSessionId: s.id,
+		Force:           force,
+	})
+	s.wg.Wait()
+	if err != nil {
+		return agentdv1.CleanupState_CLEANUP_STATE_UNKNOWN
+	}
+	return resp.GetCleanupState()
+}
+
+func fileSHA256(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = f.Close() }()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}

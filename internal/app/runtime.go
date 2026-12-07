@@ -1,0 +1,209 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"time"
+
+	"agentd.dev/agentd/internal/config"
+	"agentd.dev/agentd/internal/core"
+	"agentd.dev/agentd/internal/credentials"
+	"agentd.dev/agentd/internal/events"
+	"agentd.dev/agentd/internal/runtimes/acp"
+	"agentd.dev/agentd/internal/runtimes/claude"
+	"agentd.dev/agentd/internal/runtimes/codex"
+	"agentd.dev/agentd/internal/runtimes/plugin"
+	"agentd.dev/agentd/internal/spi"
+	"agentd.dev/agentd/internal/store/sqlite"
+	"agentd.dev/agentd/internal/transport"
+	"agentd.dev/agentd/internal/workspaces/gitworktree"
+	"agentd.dev/agentd/internal/workspaces/localdir"
+	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
+	"github.com/google/uuid"
+	"golang.org/x/sync/errgroup"
+)
+
+// Application is the single composition root wiring registries, built-in and
+// external plugins, micro-kernel, store, and phased graceful drain on SIGTERM.
+type Application struct {
+	Config    config.Config
+	MachineID string
+	Store     spi.Store
+	Bus       *events.Bus
+	Runtimes  *spi.RuntimeRegistry
+	Workspace *spi.WorkspaceRegistry
+	Kernel    *core.Kernel
+	Plugins   []*plugin.LoadedPlugin
+	Logger    *slog.Logger
+}
+
+// BuildRuntimes composes the runtime registry (built-in protocol families +
+// zero-code YAML ACP manifests + verified hashicorp/go-plugin external drivers).
+func BuildRuntimes(ctx context.Context, cfg config.Config) (*spi.RuntimeRegistry, []*plugin.LoadedPlugin, error) {
+	reg := spi.NewRuntimeRegistry()
+
+	// Built-in protocol families (1 line each; zero kernel changes needed to extend).
+	reg.MustRegister(codex.New("codex"))
+	reg.MustRegister(claude.New("claude"))
+	for _, preset := range acp.BuiltinPresets() {
+		reg.MustRegister(acp.New(preset))
+	}
+
+	// Zero-code declarative ACP runtimes from ~/.agentd/runtimes.d/*.yaml.
+	manifests, err := config.LoadRuntimeManifests(cfg.RuntimesDir)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, m := range manifests {
+		if m.Spec.ProtocolFamily == "acp" {
+			if err := reg.Register(acp.New(acp.SpecFromManifest(m))); err != nil {
+				return nil, nil, err
+			}
+		}
+	}
+
+	// Polyglot out-of-process plugins via hashicorp/go-plugin (gRPC).
+	plugins, err := plugin.DiscoverAndLoad(ctx, cfg.PluginsDir, cfg.PluginAllowlist)
+	if err != nil {
+		return nil, plugins, err
+	}
+	for _, p := range plugins {
+		for _, d := range p.Drivers {
+			if err := reg.Register(d); err != nil {
+				closePlugins(plugins)
+				return nil, nil, err
+			}
+		}
+	}
+	return reg, plugins, nil
+}
+
+// BuildWorkspaces composes the workspace/sandbox provider registry.
+func BuildWorkspaces(cfg config.Config) *spi.WorkspaceRegistry {
+	reg := spi.NewWorkspaceRegistry(agentdv1.WorkspaceMode_WORKSPACE_MODE_GIT_WORKTREE)
+	reg.MustRegister(localdir.New(cfg.AllowedWorkspaceRoot))
+	reg.MustRegister(gitworktree.New(cfg.RepoCacheDir(), cfg.WorktreesDir()))
+	return reg
+}
+
+// Compose initializes the complete agentd micro-kernel application for a profile.
+func Compose(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Application, error) {
+	if logger == nil {
+		logger = slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	}
+	st, err := sqlite.Open(ctx, cfg.StateDBPath())
+	if err != nil {
+		return nil, err
+	}
+
+	machineID, ok, err := st.GetMachineID(ctx, cfg.Profile)
+	if err != nil {
+		_ = st.Close()
+		return nil, err
+	}
+	if !ok {
+		if id, err := uuid.NewV7(); err == nil {
+			machineID = id.String()
+		} else {
+			machineID = uuid.NewString()
+		}
+		if err := st.UpsertMachineState(ctx, cfg.Profile, machineID, cfg.ControlPlaneEndpoint); err != nil {
+			_ = st.Close()
+			return nil, err
+		}
+	}
+
+	runtimes, plugins, err := BuildRuntimes(ctx, cfg)
+	if err != nil {
+		_ = st.Close()
+		return nil, err
+	}
+	wsReg := BuildWorkspaces(cfg)
+	bus := events.NewBus()
+	kernel := core.NewKernel(runtimes, wsReg, st, bus)
+
+	return &Application{
+		Config:    cfg,
+		MachineID: machineID,
+		Store:     st,
+		Bus:       bus,
+		Runtimes:  runtimes,
+		Workspace: wsReg,
+		Kernel:    kernel,
+		Plugins:   plugins,
+		Logger:    logger,
+	}, nil
+}
+
+// Run serves the local Connect/gRPC DaemonService and optional outbound
+// ControlPlaneService tunnel, executing Arka-style phased drain on ctx cancel:
+// 1) stop HTTP ingress & tunnel -> 2) drain Kernel WaitGroup -> 3) kill plugins -> 4) close SQLite last.
+func (a *Application) Run(ctx context.Context, localOnly bool) error {
+	daemonSrv := transport.NewDaemonServer(a.Config, a.MachineID, a.Kernel)
+	httpSrv := &http.Server{
+		Addr:              a.Config.ListenAddr,
+		Handler:           daemonSrv.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+
+	g, gctx := errgroup.WithContext(ctx)
+	g.Go(func() error {
+		a.Logger.Info("agentd listening (Connect + gRPC h2c)",
+			"addr", a.Config.ListenAddr,
+			"profile", a.Config.Profile,
+			"machine_id", a.MachineID,
+			"runtimes", len(a.Runtimes.IDs()),
+			"workspaces", a.Workspace.Names(),
+		)
+		if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			return fmt.Errorf("local daemon server: %w", err)
+		}
+		return nil
+	})
+	g.Go(func() error {
+		<-gctx.Done()
+		shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		return httpSrv.Shutdown(shutCtx)
+	})
+
+	if !localOnly && a.Config.ControlPlaneEndpoint != "" {
+		credStore := credentials.NewStore(a.Config.Profile, a.Config.DataDir)
+		token, _ := credStore.Get("control_plane_token")
+		tunnel := transport.NewTunnelClient(a.Config, a.MachineID, token, a.Kernel, a.Logger)
+		g.Go(func() error {
+			return tunnel.RunLoop(gctx)
+		})
+	}
+
+	runErr := g.Wait()
+
+	// Phased graceful drain: Kernel -> External Plugins -> SQLite Store last.
+	drainCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_ = a.Kernel.Shutdown(drainCtx)
+	closePlugins(a.Plugins)
+	_ = a.Store.Close()
+
+	if runErr != nil && ctx.Err() == nil {
+		return runErr
+	}
+	return nil
+}
+
+// Close releases loaded plugins and storage for short-lived CLI invocations.
+func (a *Application) Close() {
+	closePlugins(a.Plugins)
+	if a.Store != nil {
+		_ = a.Store.Close()
+	}
+}
+
+func closePlugins(plugins []*plugin.LoadedPlugin) {
+	for _, p := range plugins {
+		p.Close()
+	}
+}

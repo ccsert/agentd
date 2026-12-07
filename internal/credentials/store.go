@@ -1,0 +1,72 @@
+package credentials
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/zalando/go-keyring"
+)
+
+const keyringServicePrefix = "dev.agentd.profile."
+
+// Store persists profile-scoped control-plane credentials using the OS keyring
+// (macOS Keychain / Windows Credential Manager / Linux Secret Service) and
+// transparently falls back to 0600 local files in headless environments.
+type Store struct {
+	profile     string
+	fallbackDir string
+}
+
+func NewStore(profile, profileDataDir string) *Store {
+	return &Store{
+		profile:     profile,
+		fallbackDir: filepath.Join(profileDataDir, "credentials"),
+	}
+}
+
+func (s *Store) Set(key, secret string) error {
+	service := keyringServicePrefix + s.profile
+	if err := keyring.Set(service, key, secret); err == nil {
+		return nil
+	}
+	if err := os.MkdirAll(s.fallbackDir, 0o700); err != nil {
+		return fmt.Errorf("create credential fallback dir: %w", err)
+	}
+	return os.WriteFile(s.fallbackPath(key), []byte(secret), 0o600)
+}
+
+func (s *Store) Get(key string) (string, error) {
+	service := keyringServicePrefix + s.profile
+	if val, err := keyring.Get(service, key); err == nil {
+		return val, nil
+	}
+	raw, err := os.ReadFile(s.fallbackPath(key))
+	if errors.Is(err, os.ErrNotExist) {
+		return "", ErrNotFound
+	}
+	if err != nil {
+		return "", fmt.Errorf("read credential fallback: %w", err)
+	}
+	return strings.TrimSpace(string(raw)), nil
+}
+
+func (s *Store) Delete(key string) error {
+	service := keyringServicePrefix + s.profile
+	_ = keyring.Delete(service, key)
+	err := os.Remove(s.fallbackPath(key))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
+func (s *Store) fallbackPath(key string) string {
+	safe := strings.NewReplacer("/", "_", "\\", "_", "..", "_").Replace(key)
+	return filepath.Join(s.fallbackDir, safe+".secret")
+}
+
+// ErrNotFound indicates no credential is stored for the given key.
+var ErrNotFound = errors.New("credential not found")

@@ -1,0 +1,28 @@
+{
+  "name": "@agentd/sdk",
+  "version": "0.1.0",
+  "description": "TypeScript SDK (Connect / gRPC / Protobuf) for agentd",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc"
+  },
+  "dependencies": {
+    "@bufbuild/protobuf": "^2.2.5",
+    "@connectrpc/connect": "^2.0.2",
+    "@connectrpc/connect-web": "^2.0.2"
+  },
+  "devDependencies": {
+    "@bufbuild/protoc-gen-es": "^2.2.5",
+    "typescript": "^5.8.2"
+  }
+}

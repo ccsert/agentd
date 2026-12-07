@@ -1,0 +1,94 @@
+package spi
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"sync"
+
+	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
+)
+
+// PreparedWorkspace holds the resolved execution directory and optional Git metadata.
+type PreparedWorkspace struct {
+	Driver    string
+	Path      string
+	Branch    string
+	HeadSHA   string
+	ManagedWT bool
+}
+
+// WorkspaceProvider is the pluggable workspace/sandbox SPI (local_dir, git_worktree,
+// and future docker / devcontainer / microvm providers) registered at startup.
+type WorkspaceProvider interface {
+	Name() string
+	Mode() agentdv1.WorkspaceMode
+	Prepare(ctx context.Context, sessionID string, spec *agentdv1.WorkspaceSpec) (PreparedWorkspace, error)
+}
+
+// WorkspaceRegistry resolves a WorkspaceSpec dynamically to a registered provider
+// without hardcoding workspace branches in internal/core.
+type WorkspaceRegistry struct {
+	mu          sync.RWMutex
+	byMode      map[agentdv1.WorkspaceMode]WorkspaceProvider
+	byName      map[string]WorkspaceProvider
+	defaultMode agentdv1.WorkspaceMode
+}
+
+func NewWorkspaceRegistry(defaultMode agentdv1.WorkspaceMode) *WorkspaceRegistry {
+	return &WorkspaceRegistry{
+		byMode:      make(map[agentdv1.WorkspaceMode]WorkspaceProvider),
+		byName:      make(map[string]WorkspaceProvider),
+		defaultMode: defaultMode,
+	}
+}
+
+func (r *WorkspaceRegistry) Register(p WorkspaceProvider) error {
+	if p == nil || p.Name() == "" {
+		return fmt.Errorf("workspace provider and non-empty name are required")
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, dup := r.byName[p.Name()]; dup {
+		return fmt.Errorf("duplicate workspace provider %q", p.Name())
+	}
+	r.byName[p.Name()] = p
+	if p.Mode() != agentdv1.WorkspaceMode_WORKSPACE_MODE_UNSPECIFIED {
+		r.byMode[p.Mode()] = p
+	}
+	return nil
+}
+
+func (r *WorkspaceRegistry) MustRegister(p WorkspaceProvider) {
+	if err := r.Register(p); err != nil {
+		panic(err)
+	}
+}
+
+func (r *WorkspaceRegistry) Resolve(spec *agentdv1.WorkspaceSpec) (WorkspaceProvider, error) {
+	if spec == nil {
+		return nil, fmt.Errorf("workspace spec is required")
+	}
+	mode := spec.GetMode()
+	if mode == agentdv1.WorkspaceMode_WORKSPACE_MODE_UNSPECIFIED {
+		mode = r.defaultMode
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	p, ok := r.byMode[mode]
+	if !ok {
+		return nil, fmt.Errorf("no workspace provider registered for mode %s", mode.String())
+	}
+	return p, nil
+}
+
+func (r *WorkspaceRegistry) Names() []string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	names := make([]string, 0, len(r.byName))
+	for name := range r.byName {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}

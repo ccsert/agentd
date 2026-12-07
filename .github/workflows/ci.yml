@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify Contracts, Micro-Kernel Guardrails, Multi-Language SDKs & Cross-Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Setup Node & pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: sdk/ts/pnpm-lock.yaml
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Install TypeScript SDK deps
+        run: pnpm --dir sdk/ts install --frozen-lockfile
+
+      - name: Protobuf Lint & Zero Drift Check
+        run: |
+          make lint-proto
+          make check-drift
+
+      - name: Go Tests (-race, including Micro-Kernel AST Guardrails)
+        run: go test -race -count=1 ./...
+
+      - name: TypeScript SDK Typecheck
+        run: make test-ts
+
+      - name: Java 17 gRPC SDK Compile
+        run: make test-java
+
+      - name: Cross-Platform Static Binary Check (CGO_ENABLED=0)
+        run: |
+          CGO_ENABLED=0 GOOS=linux   GOARCH=amd64 go build ./cmd/agentd
+          CGO_ENABLED=0 GOOS=darwin  GOARCH=arm64 go build ./cmd/agentd
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build ./cmd/agentd
+          CGO_ENABLED=0 go build ./examples/minimal-control-plane

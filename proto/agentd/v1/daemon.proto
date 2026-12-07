@@ -1,0 +1,126 @@
+syntax = "proto3";
+
+package agentd.v1;
+
+import "agentd/v1/common.proto";
+import "agentd/v1/record.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "agentd.dev/agentd/sdk/go/agentd/v1;agentdv1";
+option java_multiple_files = true;
+option java_outer_classname = "DaemonProto";
+option java_package = "dev.agentd.v1";
+
+message GetStatusRequest {}
+
+message GetStatusResponse {
+  MachineDescriptor machine = 1;
+  bool connected_to_control_plane = 2;
+  string control_plane_endpoint = 3;
+  int32 active_run_count = 4;
+  google.protobuf.Timestamp started_at = 5;
+}
+
+message ProbeRuntimesRequest {
+  ProbeLevel level = 1;
+  repeated string runtime_ids = 2;
+}
+
+message ProbeRuntimesResponse {
+  repeated RuntimeDescriptor runtimes = 1;
+}
+
+message StartRunRequest {
+  RunSpec spec = 1;
+}
+
+message StartRunResponse {
+  string run_id = 1;
+  string session_id = 2;
+  string stream_id = 3;
+  RunState state = 4;
+}
+
+message DeliverInputRequest {
+  string run_id = 1;
+  string command_id = 2;
+  ActorRef sender = 3;
+  DeliverInputCommand input = 4;
+}
+
+message DeliverInputResponse {
+  CommandResult result = 1;
+}
+
+message AbortRunRequest {
+  string run_id = 1;
+  string command_id = 2;
+  string reason = 3;
+}
+
+message AbortRunResponse {
+  CommandResult result = 1;
+}
+
+message WithdrawInputRequest {
+  string run_id = 1;
+  string command_id = 2;
+  string input_id = 3;
+}
+
+message WithdrawInputResponse {
+  CommandResult result = 1;
+}
+
+message AnswerInteractionRequest {
+  string run_id = 1;
+  string command_id = 2;
+  ActorRef sender = 3;
+  AnswerInteractionCommand answer = 4;
+}
+
+message AnswerInteractionResponse {
+  CommandResult result = 1;
+}
+
+message GetRunRequest {
+  string run_id = 1;
+}
+
+message GetRunResponse {
+  string run_id = 1;
+  string session_id = 2;
+  string runtime_id = 3;
+  string stream_id = 4;
+  RunState state = 5;
+  CleanupState cleanup_state = 6;
+  string native_session_handle = 7;
+  uint64 latest_seq = 8;
+  UsageMetrics usage = 9;
+  FailureDetail failure = 10;
+}
+
+message SubscribeEventsRequest {
+  string run_id = 1;
+  string stream_id = 2;
+  uint64 after_seq = 3;
+  bool follow = 4;
+}
+
+message SubscribeEventsResponse {
+  RecordEnvelope record = 1;
+}
+
+// DaemonService is served locally over UDS / loopback by agentd for direct
+// CLI, local SDK, IDE, and zero-control-plane workflows.
+service DaemonService {
+  rpc GetStatus(GetStatusRequest) returns (GetStatusResponse);
+  rpc ProbeRuntimes(ProbeRuntimesRequest) returns (ProbeRuntimesResponse);
+  rpc StartRun(StartRunRequest) returns (StartRunResponse);
+  rpc DeliverInput(DeliverInputRequest) returns (DeliverInputResponse);
+  rpc AbortRun(AbortRunRequest) returns (AbortRunResponse);
+  rpc WithdrawInput(WithdrawInputRequest) returns (WithdrawInputResponse);
+  rpc AnswerInteraction(AnswerInteractionRequest) returns (AnswerInteractionResponse);
+  rpc GetRun(GetRunRequest) returns (GetRunResponse);
+  rpc SubscribeEvents(SubscribeEventsRequest) returns (stream SubscribeEventsResponse);
+}

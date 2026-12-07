@@ -1,0 +1,28 @@
+# Binaries & build outputs
+/bin/
+/dist/
+*.exe
+*.out
+*.test
+
+# SQLite local state
+*.db
+*.db-shm
+*.db-wal
+
+# Node / TypeScript SDK
+node_modules/
+sdk/ts/dist/
+sdk/ts/.turbo/
+*.tsbuildinfo
+
+# Java SDK
+sdk/java/target/
+sdk/java/.gradle/
+sdk/java/build/
+
+# IDE & OS
+.DS_Store
+.idea/
+.vscode/
+*.iml

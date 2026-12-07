@@ -1,0 +1,14 @@
+agentd
+Copyright 2026 The agentd Authors
+
+This product is licensed under the Apache License, Version 2.0.
+
+Architectural & Specification Acknowledgements:
+- Lossless single-stream record envelopes, honest runtime capability declarations,
+  subagent attribution tiers, and structured delivery semantics are informed by
+  the open Apache-2.0 specifications published by the Open Agent Runtime (OAR)
+  project (https://github.com/botiverse/oar).
+- All Go runtime drivers, local storage, protocol contracts, and daemon mechanics
+  in this repository are clean-room implementations against public upstream
+  protocols (Agent Client Protocol, Model Context Protocol, Codex app-server,
+  Claude stream-json) and permissively licensed open-source libraries.

@@ -1,0 +1,184 @@
+package config
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/knadh/koanf/parsers/yaml"
+	"github.com/knadh/koanf/providers/env"
+	"github.com/knadh/koanf/providers/file"
+	"github.com/knadh/koanf/providers/structs"
+	"github.com/knadh/koanf/v2"
+)
+
+// Config holds profile-scoped agentd configuration loaded via koanf/v2.
+type Config struct {
+	Profile              string            `koanf:"profile"`
+	DataDir              string            `koanf:"data_dir"`
+	ListenAddr           string            `koanf:"listen_addr"`
+	ControlPlaneEndpoint string            `koanf:"control_plane_endpoint"`
+	TrustTier            string            `koanf:"trust_tier"` // "personal" or "shared_isolated"
+	MaxConcurrentRuns    int               `koanf:"max_concurrent_runs"`
+	Labels               map[string]string `koanf:"labels"`
+	AllowedWorkspaceRoot []string          `koanf:"allowed_workspace_roots"`
+	RuntimesDir          string            `koanf:"runtimes_dir"`
+	PluginsDir           string            `koanf:"plugins_dir"`
+	PluginAllowlist      map[string]string `koanf:"plugin_sha256_allowlist"`
+	LogLevel             string            `koanf:"log_level"`
+}
+
+// RuntimeManifest describes a zero-code declarative ACP runtime loaded from runtimes.d/*.yaml.
+type RuntimeManifest struct {
+	APIVersion string `koanf:"apiVersion"`
+	Kind       string `koanf:"kind"`
+	Metadata   struct {
+		ID          string `koanf:"id"`
+		DisplayName string `koanf:"displayName"`
+	} `koanf:"metadata"`
+	Spec struct {
+		ProtocolFamily string   `koanf:"protocolFamily"`
+		Executable     string   `koanf:"executable"`
+		Args           []string `koanf:"args"`
+		VersionArgs    []string `koanf:"versionArgs"`
+		EnvAllowlist   []string `koanf:"envAllowlist"`
+		Capabilities   struct {
+			SupportsResume  bool   `koanf:"supportsResume"`
+			SupportsSteer   bool   `koanf:"supportsSteer"`
+			AttributionTier string `koanf:"attributionTier"`
+		} `koanf:"capabilitiesOverride"`
+	} `koanf:"spec"`
+}
+
+// DefaultConfig returns sensible profile defaults rooted under ~/.agentd/profiles/<profile>.
+func DefaultConfig(profile string) (Config, error) {
+	if strings.TrimSpace(profile) == "" {
+		profile = "default"
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return Config{}, fmt.Errorf("resolve user home: %w", err)
+	}
+	root := filepath.Join(home, ".agentd")
+	profileDir := filepath.Join(root, "profiles", profile)
+	return Config{
+		Profile:           profile,
+		DataDir:           profileDir,
+		ListenAddr:        "127.0.0.1:17420",
+		TrustTier:         "personal",
+		MaxConcurrentRuns: 4,
+		Labels:            map[string]string{},
+		RuntimesDir:       filepath.Join(root, "runtimes.d"),
+		PluginsDir:        filepath.Join(root, "plugins"),
+		PluginAllowlist:   map[string]string{},
+		LogLevel:          "info",
+	}, nil
+}
+
+// Load reads profile configuration with precedence: defaults < config.yaml < AGENTD_* env.
+func Load(profile, configPath string) (Config, error) {
+	defaults, err := DefaultConfig(profile)
+	if err != nil {
+		return Config{}, err
+	}
+
+	k := koanf.New(".")
+	if err := k.Load(structs.Provider(defaults, "koanf"), nil); err != nil {
+		return Config{}, fmt.Errorf("load default config: %w", err)
+	}
+
+	if configPath == "" {
+		configPath = filepath.Join(defaults.DataDir, "config.yaml")
+	}
+	if _, statErr := os.Stat(configPath); statErr == nil {
+		if err := k.Load(file.Provider(configPath), yaml.Parser()); err != nil {
+			return Config{}, fmt.Errorf("load config file %s: %w", configPath, err)
+		}
+	} else if !errors.Is(statErr, os.ErrNotExist) {
+		return Config{}, fmt.Errorf("stat config file %s: %w", configPath, statErr)
+	}
+
+	if err := k.Load(env.Provider("AGENTD_", ".", func(s string) string {
+		return strings.ToLower(strings.TrimPrefix(s, "AGENTD_"))
+	}), nil); err != nil {
+		return Config{}, fmt.Errorf("load env config: %w", err)
+	}
+
+	var cfg Config
+	if err := k.Unmarshal("", &cfg); err != nil {
+		return Config{}, fmt.Errorf("unmarshal config: %w", err)
+	}
+	if cfg.MaxConcurrentRuns <= 0 {
+		cfg.MaxConcurrentRuns = 1
+	}
+	return cfg, nil
+}
+
+// StateDBPath returns the isolated SQLite WAL database path for this profile.
+func (c Config) StateDBPath() string {
+	return filepath.Join(c.DataDir, "state.db")
+}
+
+// RepoCacheDir returns the shared bare git repository cache directory for this profile.
+func (c Config) RepoCacheDir() string {
+	return filepath.Join(c.DataDir, "repos")
+}
+
+// WorktreesDir returns the isolated linked worktree root for this profile.
+func (c Config) WorktreesDir() string {
+	return filepath.Join(c.DataDir, "workspaces")
+}
+
+// LoadRuntimeManifests parses declarative YAML files under runtimesDir (typically ~/.agentd/runtimes.d).
+func LoadRuntimeManifests(runtimesDir string) ([]RuntimeManifest, error) {
+	entries, err := os.ReadDir(runtimesDir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read runtimes dir %s: %w", runtimesDir, err)
+	}
+
+	var out []RuntimeManifest
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		ext := strings.ToLower(filepath.Ext(entry.Name()))
+		if ext != ".yaml" && ext != ".yml" {
+			continue
+		}
+		fullPath := filepath.Join(runtimesDir, entry.Name())
+		k := koanf.New(".")
+		if err := k.Load(file.Provider(fullPath), yaml.Parser()); err != nil {
+			return nil, fmt.Errorf("parse runtime manifest %s: %w", fullPath, err)
+		}
+		var m RuntimeManifest
+		if err := k.Unmarshal("", &m); err != nil {
+			return nil, fmt.Errorf("unmarshal runtime manifest %s: %w", fullPath, err)
+		}
+		if err := validateManifest(m); err != nil {
+			return nil, fmt.Errorf("invalid runtime manifest %s: %w", fullPath, err)
+		}
+		out = append(out, m)
+	}
+	return out, nil
+}
+
+func validateManifest(m RuntimeManifest) error {
+	if strings.TrimSpace(m.Metadata.ID) == "" {
+		return errors.New("metadata.id is required")
+	}
+	if strings.TrimSpace(m.Spec.Executable) == "" {
+		return errors.New("spec.executable is required")
+	}
+	if strings.ContainsAny(m.Spec.Executable, ";|&$`\n\r") {
+		return errors.New("spec.executable contains disallowed shell metacharacters")
+	}
+	if m.Spec.ProtocolFamily == "" {
+		return errors.New("spec.protocolFamily is required")
+	}
+	return nil
+}

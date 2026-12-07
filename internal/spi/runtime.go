@@ -1,0 +1,130 @@
+package spi
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"sync"
+
+	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
+)
+
+// OpenRequest carries the normalized run spec, resolved workspace, and kernel
+// HostRuntime surface handed to a RuntimeDriver when opening a session.
+type OpenRequest struct {
+	Spec            *agentdv1.RunSpec
+	ResolvedWorkdir string
+	Host            HostRuntime
+}
+
+// HostRuntime is the narrow capability surface exposed by the micro-kernel to
+// runtime plugins. Plugins never touch SQLite, transport, or other plugins.
+type HostRuntime interface {
+	RegisterSecret(secret string)
+	PublishEvent(ctx context.Context, ev Event)
+}
+
+// RuntimeSession represents one live, isolated agent execution session producing
+// a lossless single-stream of RecordEnvelope items.
+type RuntimeSession interface {
+	StreamID() string
+	NativeSessionHandle() string
+	EffectiveCapabilities() *agentdv1.RuntimeCapabilities
+	Events() <-chan *agentdv1.RecordEnvelope
+	Deliver(ctx context.Context, commandID string, sender *agentdv1.ActorRef, cmd *agentdv1.DeliverInputCommand) (*agentdv1.CommandResult, error)
+	Abort(ctx context.Context, reason string) error
+	Withdraw(ctx context.Context, inputID string) error
+	AnswerInteraction(ctx context.Context, cmd *agentdv1.AnswerInteractionCommand) error
+	Close(ctx context.Context, force bool) agentdv1.CleanupState
+}
+
+// RuntimeDriver is the micro-kernel SPI implemented identically by built-in Go
+// protocol families (codex, claude, acp), zero-code YAML ACP manifests, and
+// polyglot out-of-process gRPC plugins (hashicorp/go-plugin).
+type RuntimeDriver interface {
+	ID() string
+	Family() agentdv1.ProtocolFamily
+	Source() string // "builtin", "manifest", "plugin"
+	Probe(ctx context.Context, level agentdv1.ProbeLevel) (*agentdv1.RuntimeDescriptor, error)
+	OpenSession(ctx context.Context, req OpenRequest) (RuntimeSession, error)
+}
+
+// RuntimeRegistry is the dynamic runtime dispatch table owned by the micro-kernel.
+type RuntimeRegistry struct {
+	mu      sync.RWMutex
+	drivers map[string]RuntimeDriver
+}
+
+func NewRuntimeRegistry() *RuntimeRegistry {
+	return &RuntimeRegistry{
+		drivers: make(map[string]RuntimeDriver),
+	}
+}
+
+func (r *RuntimeRegistry) Register(d RuntimeDriver) error {
+	if d == nil || d.ID() == "" {
+		return fmt.Errorf("runtime driver and non-empty ID are required")
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, exists := r.drivers[d.ID()]; exists {
+		return fmt.Errorf("duplicate runtime driver ID %q", d.ID())
+	}
+	r.drivers[d.ID()] = d
+	return nil
+}
+
+func (r *RuntimeRegistry) MustRegister(d RuntimeDriver) {
+	if err := r.Register(d); err != nil {
+		panic(err)
+	}
+}
+
+func (r *RuntimeRegistry) Get(runtimeID string) (RuntimeDriver, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	d, ok := r.drivers[runtimeID]
+	return d, ok
+}
+
+func (r *RuntimeRegistry) IDs() []string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	ids := make([]string, 0, len(r.drivers))
+	for id := range r.drivers {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	return ids
+}
+
+func (r *RuntimeRegistry) ProbeAll(ctx context.Context, level agentdv1.ProbeLevel, filterIDs []string) ([]*agentdv1.RuntimeDescriptor, error) {
+	if level == agentdv1.ProbeLevel_PROBE_LEVEL_UNSPECIFIED {
+		level = agentdv1.ProbeLevel_PROBE_LEVEL_LOCAL
+	}
+	targetIDs := filterIDs
+	if len(targetIDs) == 0 {
+		targetIDs = r.IDs()
+	}
+
+	out := make([]*agentdv1.RuntimeDescriptor, 0, len(targetIDs))
+	for _, id := range targetIDs {
+		d, ok := r.Get(id)
+		if !ok {
+			continue
+		}
+		desc, err := d.Probe(ctx, level)
+		if err != nil {
+			out = append(out, &agentdv1.RuntimeDescriptor{
+				RuntimeId:      id,
+				DisplayName:    id,
+				ProtocolFamily: d.Family(),
+				Installed:      false,
+				Source:         d.Source(),
+			})
+			continue
+		}
+		out = append(out, desc)
+	}
+	return out, nil
+}

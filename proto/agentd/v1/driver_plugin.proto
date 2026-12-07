@@ -1,0 +1,115 @@
+syntax = "proto3";
+
+package agentd.v1;
+
+import "agentd/v1/common.proto";
+import "agentd/v1/record.proto";
+
+option go_package = "agentd.dev/agentd/sdk/go/agentd/v1;agentdv1";
+option java_multiple_files = true;
+option java_outer_classname = "DriverPluginProto";
+option java_package = "dev.agentd.v1";
+
+message GetPluginManifestRequest {}
+
+message GetPluginManifestResponse {
+  string plugin_name = 1;
+  string plugin_version = 2;
+  string api_version = 3;
+  repeated string runtime_ids = 4;
+}
+
+message ProbePluginRuntimeRequest {
+  ProbeLevel level = 1;
+  string runtime_id = 2;
+}
+
+message ProbePluginRuntimeResponse {
+  RuntimeDescriptor runtime = 1;
+}
+
+message OpenPluginSessionRequest {
+  RunSpec spec = 1;
+  string resolved_workdir = 2;
+}
+
+message OpenPluginSessionResponse {
+  string plugin_session_id = 1;
+  string stream_id = 2;
+  string native_session_handle = 3;
+  RuntimeCapabilities effective_capabilities = 4;
+}
+
+message DeliverPluginInputRequest {
+  string plugin_session_id = 1;
+  string command_id = 2;
+  ActorRef sender = 3;
+  DeliverInputCommand input = 4;
+}
+
+message DeliverPluginInputResponse {
+  CommandResult result = 1;
+}
+
+message AbortPluginSessionRequest {
+  string plugin_session_id = 1;
+  string reason = 2;
+}
+
+message AbortPluginSessionResponse {
+  bool accepted = 1;
+  FailureDetail failure = 2;
+}
+
+message WithdrawPluginInputRequest {
+  string plugin_session_id = 1;
+  string input_id = 2;
+}
+
+message WithdrawPluginInputResponse {
+  bool accepted = 1;
+  FailureDetail failure = 2;
+}
+
+message AnswerPluginInteractionRequest {
+  string plugin_session_id = 1;
+  AnswerInteractionCommand answer = 2;
+}
+
+message AnswerPluginInteractionResponse {
+  bool accepted = 1;
+  FailureDetail failure = 2;
+}
+
+message StreamPluginRecordsRequest {
+  string plugin_session_id = 1;
+  uint64 after_seq = 2;
+}
+
+message StreamPluginRecordsResponse {
+  RecordEnvelope record = 1;
+}
+
+message ClosePluginSessionRequest {
+  string plugin_session_id = 1;
+  bool force = 2;
+}
+
+message ClosePluginSessionResponse {
+  CleanupState cleanup_state = 1;
+}
+
+// DriverPluginService is the polyglot gRPC SPI loaded by agentd via
+// hashicorp/go-plugin so external drivers can be written in Go, Node/TS,
+// Python, or Rust without coupling their runtime into agentd core.
+service DriverPluginService {
+  rpc GetPluginManifest(GetPluginManifestRequest) returns (GetPluginManifestResponse);
+  rpc ProbePluginRuntime(ProbePluginRuntimeRequest) returns (ProbePluginRuntimeResponse);
+  rpc OpenPluginSession(OpenPluginSessionRequest) returns (OpenPluginSessionResponse);
+  rpc DeliverPluginInput(DeliverPluginInputRequest) returns (DeliverPluginInputResponse);
+  rpc AbortPluginSession(AbortPluginSessionRequest) returns (AbortPluginSessionResponse);
+  rpc WithdrawPluginInput(WithdrawPluginInputRequest) returns (WithdrawPluginInputResponse);
+  rpc AnswerPluginInteraction(AnswerPluginInteractionRequest) returns (AnswerPluginInteractionResponse);
+  rpc StreamPluginRecords(StreamPluginRecordsRequest) returns (stream StreamPluginRecordsResponse);
+  rpc ClosePluginSession(ClosePluginSessionRequest) returns (ClosePluginSessionResponse);
+}

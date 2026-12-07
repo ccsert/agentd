@@ -1,0 +1,46 @@
+//go:build !windows
+
+package procgroup
+
+import (
+	"os/exec"
+	"syscall"
+	"time"
+
+	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
+)
+
+// Configure places a spawned subprocess into its own Unix process group so
+// termination cleanly reaps descendant shell and tool processes.
+func Configure(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+}
+
+// Terminate sends SIGTERM to the entire process group, waits up to grace, and
+// escalates to SIGKILL if any descendant survives.
+func Terminate(cmd *exec.Cmd, grace time.Duration) agentdv1.CleanupState {
+	if cmd == nil || cmd.Process == nil {
+		return agentdv1.CleanupState_CLEANUP_STATE_CONFIRMED
+	}
+	pgid, err := syscall.Getpgid(cmd.Process.Pid)
+	if err != nil {
+		_ = cmd.Process.Kill()
+		return agentdv1.CleanupState_CLEANUP_STATE_UNKNOWN
+	}
+
+	_ = syscall.Kill(-pgid, syscall.SIGTERM)
+	deadline := time.Now().Add(grace)
+	for time.Now().Before(deadline) {
+		if err := syscall.Kill(-pgid, 0); err != nil {
+			return agentdv1.CleanupState_CLEANUP_STATE_CONFIRMED
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	_ = syscall.Kill(-pgid, syscall.SIGKILL)
+	time.Sleep(50 * time.Millisecond)
+	if err := syscall.Kill(-pgid, 0); err != nil {
+		return agentdv1.CleanupState_CLEANUP_STATE_CONFIRMED
+	}
+	return agentdv1.CleanupState_CLEANUP_STATE_TIMEOUT
+}

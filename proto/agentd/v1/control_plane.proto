@@ -1,0 +1,152 @@
+syntax = "proto3";
+
+package agentd.v1;
+
+import "agentd/v1/common.proto";
+import "agentd/v1/record.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "agentd.dev/agentd/sdk/go/agentd/v1;agentdv1";
+option java_multiple_files = true;
+option java_outer_classname = "ControlPlaneProto";
+option java_package = "dev.agentd.v1";
+
+message RegisterMachineRequest {
+  MachineDescriptor machine = 1;
+}
+
+message RegisterMachineResponse {
+  string machine_id = 1;
+  int32 heartbeat_interval_seconds = 2;
+  int32 lease_ttl_seconds = 3;
+  repeated string server_capabilities = 4;
+}
+
+message HeartbeatRequest {
+  string machine_id = 1;
+  repeated string held_run_ids = 2;
+  repeated RuntimeDescriptor runtimes = 3;
+  map<string, string> labels = 4;
+  int32 active_run_count = 5;
+}
+
+message HeartbeatResponse {
+  google.protobuf.Timestamp server_time = 1;
+  bool drain_requested = 2;
+  bool re_register_required = 3;
+}
+
+message ClaimRunsRequest {
+  string machine_id = 1;
+  string claim_request_id = 2;
+  int32 max_claims = 3;
+  repeated string held_run_ids = 4;
+  int32 wait_seconds = 5;
+}
+
+message ClaimedRun {
+  RunSpec spec = 1;
+  LeaseRef lease = 2;
+}
+
+message ClaimRunsResponse {
+  repeated ClaimedRun runs = 1;
+  repeated string release_run_ids = 2;
+}
+
+message RenewLeaseRequest {
+  string machine_id = 1;
+  string run_id = 2;
+  int64 lease_epoch = 3;
+}
+
+message RenewLeaseResponse {
+  LeaseRef lease = 1;
+  bool fenced = 2;
+}
+
+message PushEventsRequest {
+  string machine_id = 1;
+  string run_id = 2;
+  int64 lease_epoch = 3;
+  string stream_id = 4;
+  repeated RecordEnvelope records = 5;
+}
+
+message PushEventsResponse {
+  uint64 acked_seq = 1;
+  bool fenced = 2;
+}
+
+message PollCommandsRequest {
+  string machine_id = 1;
+  repeated string active_run_ids = 2;
+  int32 wait_seconds = 3;
+}
+
+message PollCommandsResponse {
+  repeated CommandEnvelope commands = 1;
+}
+
+message AckCommandRequest {
+  string machine_id = 1;
+  CommandResult result = 2;
+}
+
+message AckCommandResponse {
+  bool accepted = 1;
+}
+
+message CompleteRunRequest {
+  string machine_id = 1;
+  string run_id = 2;
+  int64 lease_epoch = 3;
+  RunState terminal_state = 4;
+  CleanupState cleanup_state = 5;
+  string native_session_handle = 6;
+  string final_summary = 7;
+  UsageMetrics usage = 8;
+  FailureDetail failure = 9;
+  string workspace_branch = 10;
+  string workspace_head_sha = 11;
+  google.protobuf.Timestamp completed_at = 12;
+}
+
+message CompleteRunResponse {
+  bool accepted = 1;
+  bool fenced = 2;
+}
+
+message AttachRequest {
+  string machine_id = 1;
+  oneof message {
+    HeartbeatRequest heartbeat = 10;
+    PushEventsRequest push_events = 11;
+    CommandResult command_result = 12;
+    CompleteRunRequest complete_run = 13;
+  }
+}
+
+message AttachResponse {
+  oneof message {
+    HeartbeatResponse heartbeat = 10;
+    ClaimedRun assign_run = 11;
+    CommandEnvelope command = 12;
+    PushEventsResponse events_ack = 13;
+    CompleteRunResponse complete_ack = 14;
+  }
+}
+
+// ControlPlaneService is implemented by any orchestration platform (Go,
+// Java/Spring Boot, TypeScript/Node, etc.). agentd always connects outbound.
+service ControlPlaneService {
+  rpc RegisterMachine(RegisterMachineRequest) returns (RegisterMachineResponse);
+  rpc Heartbeat(HeartbeatRequest) returns (HeartbeatResponse);
+  rpc Attach(stream AttachRequest) returns (stream AttachResponse);
+  rpc ClaimRuns(ClaimRunsRequest) returns (ClaimRunsResponse);
+  rpc RenewLease(RenewLeaseRequest) returns (RenewLeaseResponse);
+  rpc PushEvents(PushEventsRequest) returns (PushEventsResponse);
+  rpc PollCommands(PollCommandsRequest) returns (PollCommandsResponse);
+  rpc AckCommand(AckCommandRequest) returns (AckCommandResponse);
+  rpc CompleteRun(CompleteRunRequest) returns (CompleteRunResponse);
+}

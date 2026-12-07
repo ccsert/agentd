@@ -1,0 +1,121 @@
+package sqlite_test
+
+import (
+	"context"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"agentd.dev/agentd/internal/spi"
+	"agentd.dev/agentd/internal/store/sqlite"
+	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
+	"google.golang.org/protobuf/types/known/timestamppb"
+)
+
+func TestSQLiteStoreWALOutboxAndDedup(t *testing.T) {
+	ctx := context.Background()
+	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatalf("open sqlite store: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	if err := st.UpsertMachineState(ctx, "default", "mach-1", "https://cp.example.com"); err != nil {
+		t.Fatalf("upsert machine state: %v", err)
+	}
+	gotID, ok, err := st.GetMachineID(ctx, "default")
+	if err != nil || !ok || gotID != "mach-1" {
+		t.Fatalf("unexpected machine id: %q ok=%v err=%v", gotID, ok, err)
+	}
+
+	now := time.Now().UTC()
+	if err := st.UpsertRun(ctx, spi.RunRecord{
+		RunID:        "run-1",
+		SessionID:    "sess-1",
+		RuntimeID:    "opencode",
+		StreamID:     "stream-1",
+		LeaseEpoch:   3,
+		State:        agentdv1.RunState_RUN_STATE_RUNNING,
+		CleanupState: agentdv1.CleanupState_CLEANUP_STATE_UNSPECIFIED,
+		StartedAt:    now,
+		UpdatedAt:    now,
+	}); err != nil {
+		t.Fatalf("upsert run: %v", err)
+	}
+
+	held, err := st.ListHeldRunIDs(ctx, 10)
+	if err != nil || len(held) != 1 || held[0] != "run-1" {
+		t.Fatalf("unexpected held_run_ids: %v err=%v", held, err)
+	}
+
+	if err := st.CreateEventStream(ctx, "stream-1", "", "run-1", "sess-1"); err != nil {
+		t.Fatalf("create event stream: %v", err)
+	}
+
+	for _, seq := range []uint64{1, 2, 1} {
+		err := st.AppendRecord(ctx, &agentdv1.RecordEnvelope{
+			StreamId:   "stream-1",
+			Seq:        seq,
+			RunId:      "run-1",
+			SessionId:  "sess-1",
+			ObservedAt: timestamppb.Now(),
+			Payload: &agentdv1.RecordEnvelope_SemanticEvent{
+				SemanticEvent: &agentdv1.SemanticEvent{
+					Kind: agentdv1.SemanticEventKind_SEMANTIC_EVENT_KIND_ASSISTANT_TEXT_DELTA,
+					Text: "chunk",
+				},
+			},
+		})
+		if err != nil {
+			t.Fatalf("append record seq=%d: %v", seq, err)
+		}
+	}
+
+	recs, err := st.ListRecordsAfter(ctx, "stream-1", 0, 10)
+	if err != nil || len(recs) != 2 || recs[0].GetSeq() != 1 || recs[1].GetSeq() != 2 {
+		t.Fatalf("unexpected WAL replay: len=%d err=%v", len(recs), err)
+	}
+
+	if err := st.AdvanceAckedSeq(ctx, "stream-1", 2); err != nil {
+		t.Fatalf("advance acked seq: %v", err)
+	}
+	latest, acked, err := st.GetStreamCursor(ctx, "stream-1")
+	if err != nil || latest != 2 || acked != 2 {
+		t.Fatalf("unexpected stream cursor: latest=%d acked=%d err=%v", latest, acked, err)
+	}
+
+	if err := st.EnqueueTerminal(ctx, &agentdv1.CompleteRunRequest{
+		MachineId:     "mach-1",
+		RunId:         "run-1",
+		LeaseEpoch:    3,
+		TerminalState: agentdv1.RunState_RUN_STATE_SUCCEEDED,
+		CleanupState:  agentdv1.CleanupState_CLEANUP_STATE_CONFIRMED,
+	}); err != nil {
+		t.Fatalf("enqueue terminal: %v", err)
+	}
+	pending, err := st.ListPendingTerminals(ctx, 10)
+	if err != nil || len(pending) != 1 || pending[0].GetRunId() != "run-1" {
+		t.Fatalf("unexpected pending terminals: %v err=%v", pending, err)
+	}
+	if err := st.MarkTerminalAcked(ctx, "run-1"); err != nil {
+		t.Fatalf("mark terminal acked: %v", err)
+	}
+	pending, err = st.ListPendingTerminals(ctx, 10)
+	if err != nil || len(pending) != 0 {
+		t.Fatalf("expected 0 pending terminals after ack, got %d err=%v", len(pending), err)
+	}
+
+	res := &agentdv1.CommandResult{
+		CommandId:      "cmd-1",
+		RunId:          "run-1",
+		Accepted:       true,
+		DeliveryStatus: agentdv1.DeliveryStatus_DELIVERY_STATUS_INJECTED,
+	}
+	if err := st.SaveCommandResult(ctx, res); err != nil {
+		t.Fatalf("save command result: %v", err)
+	}
+	gotRes, found, err := st.GetCommandResult(ctx, "cmd-1")
+	if err != nil || !found || gotRes.GetDeliveryStatus() != agentdv1.DeliveryStatus_DELIVERY_STATUS_INJECTED {
+		t.Fatalf("unexpected command dedup lookup: found=%v res=%v err=%v", found, gotRes, err)
+	}
+}

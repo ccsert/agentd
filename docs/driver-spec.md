@@ -1,0 +1,69 @@
+# agentd Runtime Driver 开放扩展与协议族规范
+
+> 本文档定义 `agentd` 的三层 Runtime 接入体系：**3 大内置原生 Go 协议族** + **零代码声明式 ACP 清单** + **多语言 `hashicorp/go-plugin` 外置插件 SPI**。
+
+---
+
+## 1. 统一 Driver 接口（内置与外置同语义）
+
+无论是内置 Go Driver 还是进程外 gRPC 插件，均严格实现同一组语义原语：
+
+1. **`Probe(ctx, req)`**：按 `LOCAL / ACCOUNT / MODELS` 分级探测安装态、版本号、认证状态、模型目录与诚实 `RuntimeCapabilities`。
+2. **`OpenSession(ctx, req)`**：启动或 `resume` 一个隔离会话，返回 `SessionHandle`、本会话实际生效的 `SessionCapabilities`（握手后可能比安装级更精确）与 `stream_id`。
+   - 对不支持的选项（如不支持的 `user_configuration` 或不可移动目录的 `resume`），必须在启动前返回 `FAILURE_CODE_UNSUPPORTED_OPTION`，**严禁静默忽略**。
+3. **`Deliver(ctx, req)`**：按 `NOW / AFTER_TURN / WHEN_IDLE / INTERRUPT` 投递输入，携带 `input_id` 与 `command_id`，返回确定性投递回执。
+4. **`Abort(ctx, req)` / `Withdraw(ctx, req)`**：中止当前 Turn 或撤回尚未进入执行的排队输入。
+5. **`AnswerInteraction(ctx, req)`**：响应 Agent 发出的用户提问或受控审批回调（无宿主交互通道时按配置 fail-closed 显式拒绝，避免进程永久挂死）。
+6. **`Events()`**：持续产出无损单流 `RecordEnvelope`，并在退出时给出明确终态与进程树清理状态。
+
+---
+
+## 2. 内置 3 大纯 Go 协议族（Clean-Room 独立实现）
+
+| 协议族 ID | 协议方式 | 底层成熟库 | 首期覆盖 Runtime | 能力特征 |
+|---|---|---|---|---|
+| **`acp`** | Agent Client Protocol (JSON-RPC 2.0 over stdio) | **`acp-go-sdk`**（Apache-2.0） | **OpenCode (v1/v2)、Antigravity、Kimi、Grok、Devin、CodeBuddy** + 任意第三方 ACP CLI | 统一握手与会话流；支持厂商扩展元字段保留在 `native_frame`；OpenCode v2 支持子会话归因与原生 steer 探测 |
+| **`codex`** | Codex `app-server` JSON-RPC v2 over stdio | 标准 JSON-RPC 2.0 封装（Clean-Room） | **Codex CLI** | `thread/start`、`thread/resume`、`turn/start`、`turn/steer`（带 `expectedTurnId` 防跨 Turn）、原生子线程 `nested` 归因、结构化 token 用量 |
+| **`claude`** | Claude Code `--output-format stream-json --input-format stream-json` | NDJSON 双向控制流（Clean-Room） | **Claude Code**（及同类 `stream-json` CLI 如 Qwen Code） | `--resume` 会话续接、`parent_tool_use_id` 子代理 `attributed` 归因、stdin 控制帧 `steer`/取消、权限提示回调控制 |
+
+### 进程复用红线（Security-First）
+- **首版强制一 Session 一独立子进程**（绝不盲目开启 ACP shared process），直至某 Runtime 被实测证明不存在进程级 `HOME` / `cwd` / MCP 交叉污染。
+
+---
+
+## 3. 零代码开放扩展：声明式 ACP 清单（`~/.agentd/runtimes.d/*.yaml`）
+
+任何新兴编程 Agent 只要支持标准 ACP（`xxx acp`），用户无需修改 Go 代码或重新编译 `agentd`，只需在配置目录新增一个 YAML 文件即可自动被 `agentd runtime list` 发现并注册到控制面：
+
+```yaml
+apiVersion: agentd.dev/v1
+kind: RuntimeManifest
+metadata:
+  id: my-custom-acp-agent
+  displayName: My Custom ACP Agent
+spec:
+  protocolFamily: acp
+  executable: my-agent
+  args: ["acp"]
+  versionArgs: ["--version"]
+  envAllowlist:
+    - MY_AGENT_API_KEY
+    - HTTPS_PROXY
+  capabilitiesOverride:
+    supportsResume: true
+    supportsSteer: false
+    attributionTier: opaque
+```
+
+`agentd` 启动或热重载配置时自动校验清单（禁止 shell 注入、校验可执行文件合法性），与内置 Runtime 同等参与 `Probe`、标签上报与调度。
+
+---
+
+## 4. 多语言外置插件 SPI（`hashicorp/go-plugin` over gRPC）
+
+当需要接入**不提供 stdio CLI、仅提供 Node/Python/专有 SDK** 的运行时（例如 Cursor `@cursor/sdk`、社区 OAR Bridge `agentd-driver-oar` 或企业内部自研 Agent 引擎）时，`agentd` 通过成熟的 **`hashicorp/go-plugin`（gRPC 模式）** 动态加载外置插件：
+
+1. **插件发现**：扫描 `~/.agentd/plugins/agentd-driver-*`（或配置显式声明的路径 + SHA-256 校验白名单，防止误执行未授权二进制）。
+2. **协议契约**：插件只需实现 [`proto/agentd/v1/driver_plugin.proto`](../proto/agentd/v1/driver_plugin.proto) 中的 `DriverPluginService`（以及标准 `grpc.health.v1.Health`），并输出 `go-plugin` 握手行。
+3. **任意语言编写**：Go、TypeScript/Node（`@grpc/grpc-js`）、Python（`grpcio`）、Rust（`tonic`）均可直接编写插件，完全不需要污染 `agentd` 纯 Go 单二进制核心。
+4. **故障隔离**：插件崩溃仅影响该插件托管的会话，`agentd` 主进程通过健康检查感知崩溃、触发受控终态落盘与对账，绝不拖垮整个守护进程。

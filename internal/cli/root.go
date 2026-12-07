@@ -1,0 +1,207 @@
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"os"
+	"os/signal"
+	"syscall"
+	"text/tabwriter"
+
+	"agentd.dev/agentd/internal/app"
+	"agentd.dev/agentd/internal/config"
+	"agentd.dev/agentd/internal/service"
+	"agentd.dev/agentd/internal/version"
+	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
+	"github.com/spf13/cobra"
+)
+
+type globalFlags struct {
+	profile    string
+	configPath string
+	jsonOut    bool
+}
+
+// NewRootCmd builds the thin Cobra CLI delegating assembly to internal/app.
+func NewRootCmd() *cobra.Command {
+	flags := &globalFlags{}
+	root := &cobra.Command{
+		Use:   "agentd",
+		Short: "Open universal AI Agent execution micro-kernel daemon & CLI (pure native Go)",
+		Long:  "agentd connects local and shared coding-agent CLIs (Codex, Claude Code, OpenCode, ACP runtimes, and polyglot gRPC plugins) to arbitrary control planes or local SDKs.",
+	}
+	root.PersistentFlags().StringVar(&flags.profile, "profile", "default", "isolated profile name")
+	root.PersistentFlags().StringVar(&flags.configPath, "config", "", "optional config.yaml override path")
+	root.PersistentFlags().BoolVar(&flags.jsonOut, "json", false, "output machine-readable JSON")
+
+	root.AddCommand(
+		newDaemonCmd(flags),
+		newRuntimeCmd(flags),
+		newProfileCmd(flags),
+		newVersionCmd(),
+	)
+	return root
+}
+
+func newDaemonCmd(flags *globalFlags) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "daemon",
+		Short: "Run or manage the agentd OS background service",
+	}
+
+	var localOnly bool
+	runCmd := &cobra.Command{
+		Use:   "run",
+		Short: "Run agentd in the foreground (Connect/gRPC local API + optional outbound control-plane tunnel)",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+			defer stop()
+			return runDaemon(ctx, flags, localOnly)
+		},
+	}
+	runCmd.Flags().BoolVar(&localOnly, "local", false, "disable outbound control-plane tunnel and serve local API only")
+
+	installCmd := &cobra.Command{
+		Use:   "install",
+		Short: "Install agentd as a user background service (launchd / systemd / Windows Service)",
+		RunE: func(_ *cobra.Command, _ []string) error {
+			svc, err := service.New(flags.profile, func(ctx context.Context) error {
+				return runDaemon(ctx, flags, false)
+			})
+			if err != nil {
+				return err
+			}
+			if err := svc.Install(); err != nil {
+				return err
+			}
+			fmt.Printf("installed agentd OS service for profile %q\n", flags.profile)
+			return nil
+		},
+	}
+
+	uninstallCmd := &cobra.Command{
+		Use:   "uninstall",
+		Short: "Uninstall the agentd OS background service for this profile",
+		RunE: func(_ *cobra.Command, _ []string) error {
+			svc, err := service.New(flags.profile, func(ctx context.Context) error { return nil })
+			if err != nil {
+				return err
+			}
+			if err := svc.Uninstall(); err != nil {
+				return err
+			}
+			fmt.Printf("uninstalled agentd OS service for profile %q\n", flags.profile)
+			return nil
+		},
+	}
+
+	cmd.AddCommand(runCmd, installCmd, uninstallCmd)
+	return cmd
+}
+
+func newRuntimeCmd(flags *globalFlags) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "runtime",
+		Short: "Discover and probe installed built-in, YAML manifest, and plugin runtimes",
+	}
+	var levelStr string
+	listCmd := &cobra.Command{
+		Use:   "list",
+		Short: "List all registered runtimes and their probed capabilities",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := config.Load(flags.profile, flags.configPath)
+			if err != nil {
+				return err
+			}
+			reg, plugins, err := app.BuildRuntimes(cmd.Context(), cfg)
+			defer func() {
+				for _, p := range plugins {
+					p.Close()
+				}
+			}()
+			if err != nil {
+				return err
+			}
+			level := agentdv1.ProbeLevel_PROBE_LEVEL_LOCAL
+			switch levelStr {
+			case "account":
+				level = agentdv1.ProbeLevel_PROBE_LEVEL_ACCOUNT
+			case "models":
+				level = agentdv1.ProbeLevel_PROBE_LEVEL_MODELS
+			}
+			runtimes, err := reg.ProbeAll(cmd.Context(), level, nil)
+			if err != nil {
+				return err
+			}
+			if flags.jsonOut {
+				enc := json.NewEncoder(os.Stdout)
+				enc.SetIndent("", "  ")
+				return enc.Encode(runtimes)
+			}
+			w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+			_, _ = fmt.Fprintln(w, "RUNTIME\tFAMILY\tSOURCE\tINSTALLED\tVERSION\tSTEER\tATTRIBUTION")
+			for _, rt := range runtimes {
+				_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%v\t%s\t%v\t%s\n",
+					rt.GetRuntimeId(),
+					rt.GetProtocolFamily().String(),
+					rt.GetSource(),
+					rt.GetInstalled(),
+					rt.GetVersion(),
+					rt.GetCapabilities().GetSupportsSteer(),
+					rt.GetCapabilities().GetAttributionTier().String(),
+				)
+			}
+			return w.Flush()
+		},
+	}
+	listCmd.Flags().StringVar(&levelStr, "level", "local", "probe depth: local | account | models")
+	cmd.AddCommand(listCmd)
+	return cmd
+}
+
+func newProfileCmd(flags *globalFlags) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "profile",
+		Short: "Inspect resolved multi-profile configuration and isolation paths",
+	}
+	showCmd := &cobra.Command{
+		Use:   "show",
+		Short: "Print resolved profile configuration",
+		RunE: func(_ *cobra.Command, _ []string) error {
+			cfg, err := config.Load(flags.profile, flags.configPath)
+			if err != nil {
+				return err
+			}
+			enc := json.NewEncoder(os.Stdout)
+			enc.SetIndent("", "  ")
+			return enc.Encode(cfg)
+		},
+	}
+	cmd.AddCommand(showCmd)
+	return cmd
+}
+
+func newVersionCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "version",
+		Short: "Print agentd version information",
+		Run: func(_ *cobra.Command, _ []string) {
+			fmt.Printf("agentd %s (commit %s)\n", version.Version, version.Commit)
+		},
+	}
+}
+
+func runDaemon(ctx context.Context, flags *globalFlags, localOnly bool) error {
+	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	cfg, err := config.Load(flags.profile, flags.configPath)
+	if err != nil {
+		return err
+	}
+	application, err := app.Compose(ctx, cfg, logger)
+	if err != nil {
+		return err
+	}
+	return application.Run(ctx, localOnly)
+}

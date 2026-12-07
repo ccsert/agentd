@@ -1,0 +1,111 @@
+syntax = "proto3";
+
+package agentd.v1;
+
+import "agentd/v1/common.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "agentd.dev/agentd/sdk/go/agentd/v1;agentdv1";
+option java_multiple_files = true;
+option java_outer_classname = "RecordProto";
+option java_package = "dev.agentd.v1";
+
+enum ControlEventKind {
+  CONTROL_EVENT_KIND_UNSPECIFIED = 0;
+  CONTROL_EVENT_KIND_SESSION_OPENED = 1;
+  CONTROL_EVENT_KIND_SESSION_CLOSED = 2;
+  CONTROL_EVENT_KIND_TURN_STARTED = 3;
+  CONTROL_EVENT_KIND_TURN_ENDED = 4;
+  CONTROL_EVENT_KIND_DELIVERY_ACK = 5;
+  CONTROL_EVENT_KIND_CAPABILITIES_UPDATED = 6;
+  CONTROL_EVENT_KIND_USAGE_REPORTED = 7;
+  CONTROL_EVENT_KIND_INTERACTION_REQUESTED = 8;
+  CONTROL_EVENT_KIND_INTERACTION_RESOLVED = 9;
+  CONTROL_EVENT_KIND_RUN_TERMINAL = 10;
+  CONTROL_EVENT_KIND_WARNING = 11;
+}
+
+enum SemanticEventKind {
+  SEMANTIC_EVENT_KIND_UNSPECIFIED = 0;
+  SEMANTIC_EVENT_KIND_USER_INPUT = 1;
+  SEMANTIC_EVENT_KIND_ASSISTANT_TEXT_DELTA = 2;
+  SEMANTIC_EVENT_KIND_REASONING_DELTA = 3;
+  SEMANTIC_EVENT_KIND_TOOL_CALL_STARTED = 4;
+  SEMANTIC_EVENT_KIND_TOOL_CALL_DELTA = 5;
+  SEMANTIC_EVENT_KIND_TOOL_CALL_COMPLETED = 6;
+  SEMANTIC_EVENT_KIND_SUBAGENT_LINKED = 7;
+  SEMANTIC_EVENT_KIND_WORKSPACE_CHANGE = 8;
+}
+
+enum FrameDirection {
+  FRAME_DIRECTION_UNSPECIFIED = 0;
+  FRAME_DIRECTION_INBOUND = 1;
+  FRAME_DIRECTION_OUTBOUND = 2;
+}
+
+message InteractionRequest {
+  string request_id = 1;
+  string kind = 2; // "question", "approval"
+  string prompt = 3;
+  repeated string options = 4;
+  bool allow_multi_select = 5;
+  bool allow_free_text = 6;
+}
+
+message ControlEvent {
+  ControlEventKind kind = 1;
+  string input_id = 2;
+  string command_id = 3;
+  DeliveryStatus delivery_status = 4;
+  RunState run_state = 5;
+  CleanupState cleanup_state = 6;
+  RuntimeCapabilities capabilities = 7;
+  UsageMetrics usage = 8;
+  InteractionRequest interaction = 9;
+  FailureDetail failure = 10;
+  string message = 11;
+  ActorRef sender = 12;
+}
+
+message SemanticEvent {
+  SemanticEventKind kind = 1;
+  string text = 2;
+  string tool_call_id = 3;
+  string tool_name = 4;
+  string arguments_json = 5;
+  string result_json = 6;
+  bool is_error = 7;
+  string child_session_id = 8;
+  string file_path = 9;
+  ActorRef sender = 10;
+  map<string, string> attributes = 11;
+}
+
+message NativeFrame {
+  ProtocolFamily protocol_family = 1;
+  FrameDirection direction = 2;
+  string frame_type = 3;
+  string raw_json = 4;
+  bool truncated = 5;
+}
+
+// Lossless single-stream envelope: control, semantic projections, and redacted
+// native wire frames share a single monotonic sequence per stream_id.
+message RecordEnvelope {
+  string stream_id = 1;
+  string parent_stream_id = 2;
+  uint64 seq = 3;
+  google.protobuf.Timestamp observed_at = 4;
+  string session_id = 5;
+  string run_id = 6;
+  string turn_id = 7;
+  string native_session_id = 8;
+  repeated string agent_path = 9;
+  string span_id = 10;
+  bool redacted = 11;
+  oneof payload {
+    ControlEvent control_event = 20;
+    SemanticEvent semantic_event = 21;
+    NativeFrame native_frame = 22;
+  }
+}

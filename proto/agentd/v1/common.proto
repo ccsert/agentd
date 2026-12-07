@@ -1,0 +1,273 @@
+syntax = "proto3";
+
+package agentd.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "agentd.dev/agentd/sdk/go/agentd/v1;agentdv1";
+option java_multiple_files = true;
+option java_outer_classname = "CommonProto";
+option java_package = "dev.agentd.v1";
+
+enum ProtocolFamily {
+  PROTOCOL_FAMILY_UNSPECIFIED = 0;
+  PROTOCOL_FAMILY_ACP = 1;
+  PROTOCOL_FAMILY_CODEX = 2;
+  PROTOCOL_FAMILY_CLAUDE = 3;
+  PROTOCOL_FAMILY_PLUGIN = 4;
+}
+
+enum ProbeLevel {
+  PROBE_LEVEL_UNSPECIFIED = 0;
+  PROBE_LEVEL_LOCAL = 1;
+  PROBE_LEVEL_ACCOUNT = 2;
+  PROBE_LEVEL_MODELS = 3;
+}
+
+enum AttributionTier {
+  ATTRIBUTION_TIER_UNSPECIFIED = 0;
+  ATTRIBUTION_TIER_NONE = 1;
+  ATTRIBUTION_TIER_OPAQUE = 2;
+  ATTRIBUTION_TIER_ATTRIBUTED = 3;
+  ATTRIBUTION_TIER_NESTED = 4;
+}
+
+enum DeliveryMode {
+  DELIVERY_MODE_UNSPECIFIED = 0;
+  DELIVERY_MODE_NOW = 1;
+  DELIVERY_MODE_AFTER_TURN = 2;
+  DELIVERY_MODE_WHEN_IDLE = 3;
+  DELIVERY_MODE_INTERRUPT = 4;
+}
+
+enum DeliveryStatus {
+  DELIVERY_STATUS_UNSPECIFIED = 0;
+  DELIVERY_STATUS_STARTED = 1;
+  DELIVERY_STATUS_INJECTED = 2;
+  DELIVERY_STATUS_QUEUED_NATIVE = 3;
+  DELIVERY_STATUS_QUEUED_LOCAL_WAL = 4;
+  DELIVERY_STATUS_INTERRUPTED_AND_STARTED = 5;
+  DELIVERY_STATUS_ABORT_PENDING = 6;
+  DELIVERY_STATUS_REJECTED_BUSY = 7;
+  DELIVERY_STATUS_REJECTED_UNSUPPORTED = 8;
+  DELIVERY_STATUS_REJECTED_NO_ACTIVE_TURN = 9;
+  DELIVERY_STATUS_FAILED = 10;
+}
+
+enum RunState {
+  RUN_STATE_UNSPECIFIED = 0;
+  RUN_STATE_QUEUED = 1;
+  RUN_STATE_CLAIMED = 2;
+  RUN_STATE_RUNNING = 3;
+  RUN_STATE_WAITING_INTERACTION = 4;
+  RUN_STATE_SUCCEEDED = 5;
+  RUN_STATE_FAILED = 6;
+  RUN_STATE_CANCELLED = 7;
+  RUN_STATE_UNKNOWN_RECONCILING = 8;
+}
+
+enum CleanupState {
+  CLEANUP_STATE_UNSPECIFIED = 0;
+  CLEANUP_STATE_CONFIRMED = 1;
+  CLEANUP_STATE_TIMEOUT = 2;
+  CLEANUP_STATE_UNKNOWN = 3;
+}
+
+enum WorkspaceMode {
+  WORKSPACE_MODE_UNSPECIFIED = 0;
+  WORKSPACE_MODE_GIT_WORKTREE = 1;
+  WORKSPACE_MODE_LOCAL_DIR = 2;
+}
+
+enum FailureCode {
+  FAILURE_CODE_UNSPECIFIED = 0;
+  FAILURE_CODE_RUNTIME_NOT_INSTALLED = 1;
+  FAILURE_CODE_UNSUPPORTED_OPTION = 2;
+  FAILURE_CODE_AUTH_EXPIRED = 3;
+  FAILURE_CODE_RATE_LIMITED = 4;
+  FAILURE_CODE_RESUME_REJECTED = 5;
+  FAILURE_CODE_RESUME_UNSAFE = 6;
+  FAILURE_CODE_LEASE_EXPIRED = 7;
+  FAILURE_CODE_FENCING_REJECTED = 8;
+  FAILURE_CODE_WORKSPACE_ERROR = 9;
+  FAILURE_CODE_CANCELLED = 10;
+  FAILURE_CODE_TIMEOUT = 11;
+  FAILURE_CODE_PROCESS_CRASHED = 12;
+  FAILURE_CODE_INTERNAL = 13;
+}
+
+enum TrustTier {
+  TRUST_TIER_UNSPECIFIED = 0;
+  TRUST_TIER_PERSONAL = 1;
+  TRUST_TIER_SHARED_ISOLATED = 2;
+}
+
+message FailureDetail {
+  FailureCode code = 1;
+  string message = 2;
+  bool retryable = 3;
+  string evidence = 4;
+  map<string, string> details = 5;
+}
+
+// Opaque actor attribution passed through without control-plane coupling.
+message ActorRef {
+  string actor_id = 1;
+  string display_name = 2;
+  string kind = 3;
+  map<string, string> metadata = 4;
+}
+
+message WorkspaceSpec {
+  WorkspaceMode mode = 1;
+  string repo_url = 2;
+  string base_ref = 3;
+  string checkout_branch = 4;
+  string local_path = 5;
+  map<string, string> env_vars = 6;
+  string repo_credentials_ref = 7;
+}
+
+message McpServerSpec {
+  string name = 1;
+  string transport = 2; // "http" or "stdio"
+  string endpoint = 3;
+  string command = 4;
+  repeated string args = 5;
+  map<string, string> env = 6;
+  string bearer_token = 7;
+  repeated string allowed_tools = 8;
+}
+
+message RuntimeCapabilities {
+  bool supports_resume = 1;
+  bool supports_steer = 2;
+  bool supports_withdraw = 3;
+  bool durable_native_queue = 4;
+  bool supports_compact = 5;
+  bool supports_user_questions = 6;
+  bool supports_mcp_http = 7;
+  bool supports_mcp_stdio = 8;
+  AttributionTier attribution_tier = 9;
+  map<string, string> refused_options = 10;
+}
+
+message ModelDescriptor {
+  string id = 1;
+  string display_name = 2;
+  repeated string reasoning_efforts = 3;
+  int64 context_window = 4;
+}
+
+message RuntimeDescriptor {
+  string runtime_id = 1;
+  string display_name = 2;
+  ProtocolFamily protocol_family = 3;
+  bool installed = 4;
+  string version = 5;
+  string executable_path = 6;
+  bool authenticated = 7;
+  string account_label = 8;
+  RuntimeCapabilities capabilities = 9;
+  repeated ModelDescriptor models = 10;
+  string source = 11; // "builtin", "manifest", "plugin"
+}
+
+message MachineDescriptor {
+  string machine_id = 1;
+  string profile_name = 2;
+  string hostname = 3;
+  string os = 4;
+  string arch = 5;
+  string agentd_version = 6;
+  TrustTier trust_tier = 7;
+  map<string, string> labels = 8;
+  repeated RuntimeDescriptor runtimes = 9;
+  int32 max_concurrent_runs = 10;
+}
+
+message LeaseRef {
+  string run_id = 1;
+  int64 lease_epoch = 2;
+  google.protobuf.Timestamp expires_at = 3;
+}
+
+message RunSpec {
+  string run_id = 1;
+  string session_id = 2;
+  string runtime_id = 3;
+  string model = 4;
+  string reasoning_effort = 5;
+  string prompt = 6;
+  string input_id = 7;
+  string native_session_handle = 8;
+  WorkspaceSpec workspace = 9;
+  repeated McpServerSpec mcp_servers = 10;
+  string system_instructions = 11;
+  map<string, string> correlation_ref = 12;
+  map<string, string> metadata = 13;
+  ActorRef sender = 14;
+  map<string, string> run_credentials = 15;
+  int32 max_duration_seconds = 16;
+  string user_configuration_mode = 17; // "include" or "exclude"
+  string user_questions_mode = 18; // "unattended" or "host"
+}
+
+message DeliverInputCommand {
+  string input_id = 1;
+  string content = 2;
+  DeliveryMode mode = 3;
+}
+
+message AbortCommand {
+  string reason = 1;
+}
+
+message WithdrawCommand {
+  string input_id = 1;
+}
+
+message AnswerInteractionCommand {
+  string request_id = 1;
+  bool approved = 2;
+  string answer_text = 3;
+  repeated string selected_options = 4;
+}
+
+message CancelRunCommand {
+  string reason = 1;
+  bool force_kill = 2;
+}
+
+message CommandEnvelope {
+  string command_id = 1;
+  string run_id = 2;
+  string session_id = 3;
+  google.protobuf.Timestamp issued_at = 4;
+  ActorRef sender = 5;
+  oneof command {
+    DeliverInputCommand deliver_input = 10;
+    AbortCommand abort = 11;
+    WithdrawCommand withdraw = 12;
+    AnswerInteractionCommand answer_interaction = 13;
+    CancelRunCommand cancel_run = 14;
+  }
+}
+
+message CommandResult {
+  string command_id = 1;
+  string run_id = 2;
+  bool accepted = 3;
+  DeliveryStatus delivery_status = 4;
+  FailureDetail failure = 5;
+  google.protobuf.Timestamp processed_at = 6;
+}
+
+message UsageMetrics {
+  int64 input_tokens = 1;
+  int64 output_tokens = 2;
+  int64 cache_read_tokens = 3;
+  int64 cache_write_tokens = 4;
+  double estimated_cost_usd = 5;
+  bool includes_children = 6;
+}
