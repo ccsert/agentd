@@ -127,6 +127,18 @@ func Compose(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Appl
 	wsReg := BuildWorkspaces(cfg)
 	bus := events.NewBus()
 	kernel := core.NewKernel(runtimes, wsReg, st, bus)
+	reconciled, err := kernel.ReconcileInterruptedRuns(ctx)
+	if err != nil {
+		closePlugins(plugins)
+		_ = st.Close()
+		return nil, fmt.Errorf("reconcile interrupted runs: %w", err)
+	}
+	if reconciled > 0 {
+		logger.Warn("reconciled interrupted runs after unclean shutdown",
+			"profile", cfg.Profile,
+			"count", reconciled,
+		)
+	}
 
 	return &Application{
 		Config:    cfg,
