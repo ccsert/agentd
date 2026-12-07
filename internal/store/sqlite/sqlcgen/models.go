@@ -8,6 +8,13 @@ import (
 	"database/sql"
 )
 
+type CapabilityBundle struct {
+	ProfileName   string `json:"profile_name"`
+	BundleVersion string `json:"bundle_version"`
+	PayloadProto  []byte `json:"payload_proto"`
+	UpdatedAt     string `json:"updated_at"`
+}
+
 type CommandDedup struct {
 	CommandID   string `json:"command_id"`
 	RunID       string `json:"run_id"`
@@ -57,6 +64,21 @@ type Run struct {
 	StartedAt           string         `json:"started_at"`
 	UpdatedAt           string         `json:"updated_at"`
 	CompletedAt         sql.NullString `json:"completed_at"`
+}
+
+type RunHybridMetum struct {
+	RunID                 string `json:"run_id"`
+	Origin                string `json:"origin"`
+	CollaborationMode     string `json:"collaboration_mode"`
+	LocalSyncMode         string `json:"local_sync_mode"`
+	Model                 string `json:"model"`
+	WorkspaceSummaryProto []byte `json:"workspace_summary_proto"`
+	CorrelationRefJson    string `json:"correlation_ref_json"`
+	MetadataJson          string `json:"metadata_json"`
+	FinalSummary          string `json:"final_summary"`
+	SyncRevision          int64  `json:"sync_revision"`
+	AckedSyncRevision     int64  `json:"acked_sync_revision"`
+	UpdatedAt             string `json:"updated_at"`
 }
 
 type TerminalOutbox struct {

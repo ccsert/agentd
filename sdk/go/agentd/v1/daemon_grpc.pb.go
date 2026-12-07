@@ -19,15 +19,19 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	DaemonService_GetStatus_FullMethodName         = "/agentd.v1.DaemonService/GetStatus"
-	DaemonService_ProbeRuntimes_FullMethodName     = "/agentd.v1.DaemonService/ProbeRuntimes"
-	DaemonService_StartRun_FullMethodName          = "/agentd.v1.DaemonService/StartRun"
-	DaemonService_DeliverInput_FullMethodName      = "/agentd.v1.DaemonService/DeliverInput"
-	DaemonService_AbortRun_FullMethodName          = "/agentd.v1.DaemonService/AbortRun"
-	DaemonService_WithdrawInput_FullMethodName     = "/agentd.v1.DaemonService/WithdrawInput"
-	DaemonService_AnswerInteraction_FullMethodName = "/agentd.v1.DaemonService/AnswerInteraction"
-	DaemonService_GetRun_FullMethodName            = "/agentd.v1.DaemonService/GetRun"
-	DaemonService_SubscribeEvents_FullMethodName   = "/agentd.v1.DaemonService/SubscribeEvents"
+	DaemonService_GetStatus_FullMethodName                = "/agentd.v1.DaemonService/GetStatus"
+	DaemonService_ProbeRuntimes_FullMethodName            = "/agentd.v1.DaemonService/ProbeRuntimes"
+	DaemonService_StartRun_FullMethodName                 = "/agentd.v1.DaemonService/StartRun"
+	DaemonService_DeliverInput_FullMethodName             = "/agentd.v1.DaemonService/DeliverInput"
+	DaemonService_AbortRun_FullMethodName                 = "/agentd.v1.DaemonService/AbortRun"
+	DaemonService_WithdrawInput_FullMethodName            = "/agentd.v1.DaemonService/WithdrawInput"
+	DaemonService_AnswerInteraction_FullMethodName        = "/agentd.v1.DaemonService/AnswerInteraction"
+	DaemonService_GetRun_FullMethodName                   = "/agentd.v1.DaemonService/GetRun"
+	DaemonService_SubscribeEvents_FullMethodName          = "/agentd.v1.DaemonService/SubscribeEvents"
+	DaemonService_ListRuns_FullMethodName                 = "/agentd.v1.DaemonService/ListRuns"
+	DaemonService_WatchDaemonEvents_FullMethodName        = "/agentd.v1.DaemonService/WatchDaemonEvents"
+	DaemonService_SetRunCollaboration_FullMethodName      = "/agentd.v1.DaemonService/SetRunCollaboration"
+	DaemonService_GetEffectiveCapabilities_FullMethodName = "/agentd.v1.DaemonService/GetEffectiveCapabilities"
 )
 
 // DaemonServiceClient is the client API for DaemonService service.
@@ -46,6 +50,10 @@ type DaemonServiceClient interface {
 	AnswerInteraction(ctx context.Context, in *AnswerInteractionRequest, opts ...grpc.CallOption) (*AnswerInteractionResponse, error)
 	GetRun(ctx context.Context, in *GetRunRequest, opts ...grpc.CallOption) (*GetRunResponse, error)
 	SubscribeEvents(ctx context.Context, in *SubscribeEventsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[SubscribeEventsResponse], error)
+	ListRuns(ctx context.Context, in *ListRunsRequest, opts ...grpc.CallOption) (*ListRunsResponse, error)
+	WatchDaemonEvents(ctx context.Context, in *WatchDaemonEventsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[WatchDaemonEventsResponse], error)
+	SetRunCollaboration(ctx context.Context, in *SetRunCollaborationRequest, opts ...grpc.CallOption) (*SetRunCollaborationResponse, error)
+	GetEffectiveCapabilities(ctx context.Context, in *GetEffectiveCapabilitiesRequest, opts ...grpc.CallOption) (*GetEffectiveCapabilitiesResponse, error)
 }
 
 type daemonServiceClient struct {
@@ -155,6 +163,55 @@ func (c *daemonServiceClient) SubscribeEvents(ctx context.Context, in *Subscribe
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type DaemonService_SubscribeEventsClient = grpc.ServerStreamingClient[SubscribeEventsResponse]
 
+func (c *daemonServiceClient) ListRuns(ctx context.Context, in *ListRunsRequest, opts ...grpc.CallOption) (*ListRunsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListRunsResponse)
+	err := c.cc.Invoke(ctx, DaemonService_ListRuns_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *daemonServiceClient) WatchDaemonEvents(ctx context.Context, in *WatchDaemonEventsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[WatchDaemonEventsResponse], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &DaemonService_ServiceDesc.Streams[1], DaemonService_WatchDaemonEvents_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[WatchDaemonEventsRequest, WatchDaemonEventsResponse]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type DaemonService_WatchDaemonEventsClient = grpc.ServerStreamingClient[WatchDaemonEventsResponse]
+
+func (c *daemonServiceClient) SetRunCollaboration(ctx context.Context, in *SetRunCollaborationRequest, opts ...grpc.CallOption) (*SetRunCollaborationResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SetRunCollaborationResponse)
+	err := c.cc.Invoke(ctx, DaemonService_SetRunCollaboration_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *daemonServiceClient) GetEffectiveCapabilities(ctx context.Context, in *GetEffectiveCapabilitiesRequest, opts ...grpc.CallOption) (*GetEffectiveCapabilitiesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetEffectiveCapabilitiesResponse)
+	err := c.cc.Invoke(ctx, DaemonService_GetEffectiveCapabilities_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // DaemonServiceServer is the server API for DaemonService service.
 // All implementations must embed UnimplementedDaemonServiceServer
 // for forward compatibility.
@@ -171,6 +228,10 @@ type DaemonServiceServer interface {
 	AnswerInteraction(context.Context, *AnswerInteractionRequest) (*AnswerInteractionResponse, error)
 	GetRun(context.Context, *GetRunRequest) (*GetRunResponse, error)
 	SubscribeEvents(*SubscribeEventsRequest, grpc.ServerStreamingServer[SubscribeEventsResponse]) error
+	ListRuns(context.Context, *ListRunsRequest) (*ListRunsResponse, error)
+	WatchDaemonEvents(*WatchDaemonEventsRequest, grpc.ServerStreamingServer[WatchDaemonEventsResponse]) error
+	SetRunCollaboration(context.Context, *SetRunCollaborationRequest) (*SetRunCollaborationResponse, error)
+	GetEffectiveCapabilities(context.Context, *GetEffectiveCapabilitiesRequest) (*GetEffectiveCapabilitiesResponse, error)
 	mustEmbedUnimplementedDaemonServiceServer()
 }
 
@@ -207,6 +268,18 @@ func (UnimplementedDaemonServiceServer) GetRun(context.Context, *GetRunRequest) 
 }
 func (UnimplementedDaemonServiceServer) SubscribeEvents(*SubscribeEventsRequest, grpc.ServerStreamingServer[SubscribeEventsResponse]) error {
 	return status.Error(codes.Unimplemented, "method SubscribeEvents not implemented")
+}
+func (UnimplementedDaemonServiceServer) ListRuns(context.Context, *ListRunsRequest) (*ListRunsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListRuns not implemented")
+}
+func (UnimplementedDaemonServiceServer) WatchDaemonEvents(*WatchDaemonEventsRequest, grpc.ServerStreamingServer[WatchDaemonEventsResponse]) error {
+	return status.Error(codes.Unimplemented, "method WatchDaemonEvents not implemented")
+}
+func (UnimplementedDaemonServiceServer) SetRunCollaboration(context.Context, *SetRunCollaborationRequest) (*SetRunCollaborationResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SetRunCollaboration not implemented")
+}
+func (UnimplementedDaemonServiceServer) GetEffectiveCapabilities(context.Context, *GetEffectiveCapabilitiesRequest) (*GetEffectiveCapabilitiesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetEffectiveCapabilities not implemented")
 }
 func (UnimplementedDaemonServiceServer) mustEmbedUnimplementedDaemonServiceServer() {}
 func (UnimplementedDaemonServiceServer) testEmbeddedByValue()                       {}
@@ -384,6 +457,71 @@ func _DaemonService_SubscribeEvents_Handler(srv interface{}, stream grpc.ServerS
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type DaemonService_SubscribeEventsServer = grpc.ServerStreamingServer[SubscribeEventsResponse]
 
+func _DaemonService_ListRuns_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListRunsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DaemonServiceServer).ListRuns(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DaemonService_ListRuns_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DaemonServiceServer).ListRuns(ctx, req.(*ListRunsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _DaemonService_WatchDaemonEvents_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(WatchDaemonEventsRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(DaemonServiceServer).WatchDaemonEvents(m, &grpc.GenericServerStream[WatchDaemonEventsRequest, WatchDaemonEventsResponse]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type DaemonService_WatchDaemonEventsServer = grpc.ServerStreamingServer[WatchDaemonEventsResponse]
+
+func _DaemonService_SetRunCollaboration_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SetRunCollaborationRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DaemonServiceServer).SetRunCollaboration(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DaemonService_SetRunCollaboration_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DaemonServiceServer).SetRunCollaboration(ctx, req.(*SetRunCollaborationRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _DaemonService_GetEffectiveCapabilities_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetEffectiveCapabilitiesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DaemonServiceServer).GetEffectiveCapabilities(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DaemonService_GetEffectiveCapabilities_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DaemonServiceServer).GetEffectiveCapabilities(ctx, req.(*GetEffectiveCapabilitiesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // DaemonService_ServiceDesc is the grpc.ServiceDesc for DaemonService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -423,11 +561,28 @@ var DaemonService_ServiceDesc = grpc.ServiceDesc{
 			MethodName: "GetRun",
 			Handler:    _DaemonService_GetRun_Handler,
 		},
+		{
+			MethodName: "ListRuns",
+			Handler:    _DaemonService_ListRuns_Handler,
+		},
+		{
+			MethodName: "SetRunCollaboration",
+			Handler:    _DaemonService_SetRunCollaboration_Handler,
+		},
+		{
+			MethodName: "GetEffectiveCapabilities",
+			Handler:    _DaemonService_GetEffectiveCapabilities_Handler,
+		},
 	},
 	Streams: []grpc.StreamDesc{
 		{
 			StreamName:    "SubscribeEvents",
 			Handler:       _DaemonService_SubscribeEvents_Handler,
+			ServerStreams: true,
+		},
+		{
+			StreamName:    "WatchDaemonEvents",
+			Handler:       _DaemonService_WatchDaemonEvents_Handler,
 			ServerStreams: true,
 		},
 	},

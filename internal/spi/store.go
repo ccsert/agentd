@@ -9,8 +9,9 @@ import (
 )
 
 var (
-	ErrRunNotFound    = errors.New("run not found")
-	ErrStreamNotFound = errors.New("event stream not found")
+	ErrRunNotFound           = errors.New("run not found")
+	ErrStreamNotFound        = errors.New("event stream not found")
+	ErrRunHybridMetaNotFound = errors.New("run hybrid metadata not found")
 )
 
 // RunRecord is the storage-agnostic durable run state read/written by internal/core.
@@ -48,6 +49,50 @@ type TerminalAttempt struct {
 	Failures int64
 }
 
+// RunHybridMeta is the persisted collaboration and local sync state for a run.
+// The store assigns both revisions and UpdatedAt.
+type RunHybridMeta struct {
+	RunID             string
+	Origin            agentdv1.RunOrigin
+	CollaborationMode agentdv1.CollaborationMode
+	LocalSyncMode     agentdv1.LocalSyncMode
+	Model             string
+	WorkspaceSummary  *agentdv1.WorkspaceSummary
+	CorrelationRef    map[string]string
+	Metadata          map[string]string
+	FinalSummary      string
+	SyncRevision      int64
+	AckedSyncRevision int64
+	UpdatedAt         time.Time
+}
+
+type RunListCursor struct {
+	StartedAt time.Time
+	RunID     string
+}
+
+type RunListFilter struct {
+	Origin    agentdv1.RunOrigin
+	States    []agentdv1.RunState
+	SessionID string
+	Limit     int64
+	After     *RunListCursor
+}
+
+type PendingLocalRunSync struct {
+	Run          *agentdv1.RunSummary
+	FinalSummary string
+	SyncRevision int64
+}
+
+type LocalUnackedStream struct {
+	StreamID  string
+	RunID     string
+	SessionID string
+	LatestSeq uint64
+	AckedSeq  uint64
+}
+
 // Store is the single persistence contract consumed by the micro-kernel so
 // internal/core stays 100% free of SQLite or database/sql imports.
 type Store interface {
@@ -63,6 +108,19 @@ type Store interface {
 	ListInterruptedRunsAfter(ctx context.Context, after RunRecord, limit int64) ([]RunRecord, error)
 	RenewRunLease(ctx context.Context, runID string, previous, current int64) error
 	FinishRun(ctx context.Context, rec RunRecord, terminal *agentdv1.RecordEnvelope, report *agentdv1.CompleteRunRequest, fenced bool) error
+
+	UpsertRunHybridMeta(ctx context.Context, meta RunHybridMeta) error
+	GetRunHybridMeta(ctx context.Context, runID string) (RunHybridMeta, bool, error)
+	UpdateRunCollaboration(ctx context.Context, runID string, mode agentdv1.CollaborationMode) error
+	// MarkLocalRunSyncAcked acknowledges the revision read before sending the snapshot.
+	MarkLocalRunSyncAcked(ctx context.Context, runID string, revision int64) error
+	ListPendingLocalRunSyncs(ctx context.Context, limit int64) ([]PendingLocalRunSync, error)
+	ListUnackedLocalEventStreams(ctx context.Context, limit int64) ([]LocalUnackedStream, error)
+	// ListRuns returns the newest page strictly after filter.After, when present.
+	ListRuns(ctx context.Context, filter RunListFilter) ([]*agentdv1.RunSummary, error)
+
+	UpsertCapabilityBundle(ctx context.Context, profile string, bundle *agentdv1.CapabilityBundle) error
+	GetCapabilityBundle(ctx context.Context, profile string) (*agentdv1.CapabilityBundle, bool, error)
 
 	CreateEventStream(ctx context.Context, streamID, parentStreamID, runID, sessionID string) error
 	AppendRecord(ctx context.Context, env *agentdv1.RecordEnvelope) error

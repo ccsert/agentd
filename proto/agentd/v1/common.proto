@@ -95,6 +95,8 @@ enum FailureCode {
   FAILURE_CODE_TIMEOUT = 11;
   FAILURE_CODE_PROCESS_CRASHED = 12;
   FAILURE_CODE_INTERNAL = 13;
+  FAILURE_CODE_COLLABORATION_DISABLED = 14;
+  FAILURE_CODE_POLICY_REJECTED = 15;
 }
 
 enum TrustTier {
@@ -141,6 +143,7 @@ message McpServerSpec {
   map<string, string> env = 6;
   string bearer_token = 7;
   repeated string allowed_tools = 8;
+  bool locked = 9;
 }
 
 message RuntimeCapabilities {
@@ -215,6 +218,8 @@ message RunSpec {
   int32 max_duration_seconds = 16;
   string user_configuration_mode = 17; // "include" or "exclude"
   string user_questions_mode = 18; // "unattended" or "host"
+  CollaborationMode collaboration_mode = 19;
+  LocalSyncMode local_sync_mode = 20;
 }
 
 message DeliverInputCommand {
@@ -274,4 +279,85 @@ message UsageMetrics {
   int64 cache_write_tokens = 4;
   double estimated_cost_usd = 5;
   bool includes_children = 6;
+}
+
+enum RunOrigin {
+  RUN_ORIGIN_UNSPECIFIED = 0;
+  RUN_ORIGIN_LOCAL = 1;
+  RUN_ORIGIN_CONTROL_PLANE = 2;
+}
+
+enum CollaborationMode {
+  COLLABORATION_MODE_UNSPECIFIED = 0;
+  COLLABORATION_MODE_LOCAL_ONLY = 1;
+  COLLABORATION_MODE_SHARED = 2;
+}
+
+enum LocalSyncMode {
+  LOCAL_SYNC_MODE_UNSPECIFIED = 0;
+  LOCAL_SYNC_MODE_OFF = 1;
+  LOCAL_SYNC_MODE_METADATA_USAGE = 2;
+  LOCAL_SYNC_MODE_FULL_REDACTED = 3;
+}
+
+message WorkspaceSummary {
+  WorkspaceMode mode = 1;
+  string repo_url = 2;
+  string base_ref = 3;
+  string checkout_branch = 4;
+  string head_sha = 5;
+  string workspace_ref = 6;
+}
+
+message InstructionLayer {
+  string id = 1;
+  string scope = 2;
+  int32 priority = 3;
+  string content = 4;
+  bool locked = 5;
+}
+
+message PolicyGuardrails {
+  repeated string allowed_runtimes = 1;
+  repeated string denied_runtimes = 2;
+  repeated string allowed_models = 3;
+  repeated WorkspaceMode allowed_workspace_modes = 4;
+  bool require_isolated_remote_workspace = 5;
+  int32 max_duration_seconds = 6;
+  LocalSyncMode min_local_sync_mode = 7;
+  LocalSyncMode max_local_sync_mode = 8;
+  bool allow_shared_local_collaboration = 9;
+}
+
+message CapabilityBundle {
+  string bundle_version = 1;
+  google.protobuf.Timestamp updated_at = 2;
+  repeated McpServerSpec mcp_servers = 3;
+  repeated InstructionLayer instruction_layers = 4;
+  PolicyGuardrails policy = 5;
+  map<string, string> env_defaults = 6;
+  map<string, string> metadata = 7;
+}
+
+message RunSummary {
+  string run_id = 1;
+  string session_id = 2;
+  string runtime_id = 3;
+  string stream_id = 4;
+  string model = 5;
+  RunOrigin origin = 6;
+  CollaborationMode collaboration_mode = 7;
+  LocalSyncMode local_sync_mode = 8;
+  RunState state = 9;
+  CleanupState cleanup_state = 10;
+  string native_session_handle = 11;
+  uint64 latest_seq = 12;
+  WorkspaceSummary workspace_summary = 13;
+  UsageMetrics usage = 14;
+  FailureDetail failure = 15;
+  google.protobuf.Timestamp started_at = 16;
+  google.protobuf.Timestamp updated_at = 17;
+  google.protobuf.Timestamp completed_at = 18;
+  map<string, string> correlation_ref = 19;
+  map<string, string> metadata = 20;
 }

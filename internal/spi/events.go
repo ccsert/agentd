@@ -11,22 +11,28 @@ import (
 type EventKind string
 
 const (
-	EventRunStarted    EventKind = "run.started"
-	EventRunCompleted  EventKind = "run.completed"
-	EventCommandAcked  EventKind = "command.acked"
-	EventRecordAppended EventKind = "record.appended"
+	EventRunStarted               EventKind = "run.started"
+	EventRunCompleted             EventKind = "run.completed"
+	EventCommandAcked             EventKind = "command.acked"
+	EventRecordAppended           EventKind = "record.appended"
+	EventCollaborationUpdated     EventKind = "collaboration.updated"
+	EventCapabilityBundleUpdated  EventKind = "capability_bundle.updated"
+	EventControlPlaneStateChanged EventKind = "control_plane.state_changed"
 )
 
 // Event is a strongly-typed kernel lifecycle notification (zero map[string]any).
 type Event struct {
-	Kind       EventKind
-	RunID      string
-	SessionID  string
-	StreamID   string
-	RuntimeID  string
-	Seq        uint64
-	State      agentdv1.RunState
-	OccurredAt time.Time
+	Kind                    EventKind
+	RunID                   string
+	SessionID               string
+	StreamID                string
+	RuntimeID               string
+	Seq                     uint64
+	State                   agentdv1.RunState
+	OccurredAt              time.Time
+	CapabilityBundleVersion string
+	ConnectedToControlPlane bool
+	CollaborationMode       agentdv1.CollaborationMode
 }
 
 // EventHandler reacts to kernel lifecycle events subscribed on EventBus.

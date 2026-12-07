@@ -9,6 +9,7 @@ import (
 	"time"
 
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
+	"agentd.dev/agentd/sdk/go/agentd/v1/agentdv1connect"
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -21,6 +22,8 @@ const (
 )
 
 type minimalCP struct {
+	agentdv1connect.UnimplementedControlPlaneServiceHandler
+
 	mu       sync.Mutex
 	changed  chan struct{}
 	machines map[string]*machine

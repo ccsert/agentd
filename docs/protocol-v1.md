@@ -82,6 +82,8 @@ RecordEnvelope {
 | `SetRunCollaboration` | 本机显式切换指定本地 Run 的 `CollaborationMode`（`LOCAL_ONLY` ↔ `SHARED`），触发异步同步通知平台 |
 | `GetEffectiveCapabilities` | 返回当前 Profile 合并后的有效能力与策略快照（敏感凭据脱敏），供本地编排壳渲染与校验 |
 
+`ListRuns` 按 `started_at`、`run_id` 降序排列，游标记录上一页最后一条 Run 的两个排序字段。同一请求中的多个 `states` 取并集。旧数据按租约判断来源（有租约为平台派发），默认协同模式为 `LOCAL_ONLY`，同步模式为 `OFF`。
+
 ---
 
 ## 3. 诚实能力声明与 `Deliver` 投递原语

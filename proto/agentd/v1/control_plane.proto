@@ -28,12 +28,14 @@ message HeartbeatRequest {
   repeated RuntimeDescriptor runtimes = 3;
   map<string, string> labels = 4;
   int32 active_run_count = 5;
+  string capability_bundle_version = 6;
 }
 
 message HeartbeatResponse {
   google.protobuf.Timestamp server_time = 1;
   bool drain_requested = 2;
   bool re_register_required = 3;
+  string capability_bundle_version = 4;
 }
 
 message ClaimRunsRequest {
@@ -137,6 +139,38 @@ message AttachResponse {
   }
 }
 
+message SyncLocalRunRequest {
+  string machine_id = 1;
+  RunSummary run = 2;
+  string final_summary = 3;
+}
+
+message SyncLocalRunResponse {
+  bool accepted = 1;
+  bool collaboration_allowed = 2;
+}
+
+message PushLocalEventsRequest {
+  string machine_id = 1;
+  string run_id = 2;
+  string stream_id = 3;
+  repeated RecordEnvelope records = 4;
+}
+
+message PushLocalEventsResponse {
+  uint64 acked_seq = 1;
+}
+
+message SyncCapabilityBundleRequest {
+  string machine_id = 1;
+  string current_version = 2;
+}
+
+message SyncCapabilityBundleResponse {
+  bool changed = 1;
+  CapabilityBundle bundle = 2;
+}
+
 // ControlPlaneService is implemented by any orchestration platform (Go,
 // Java/Spring Boot, TypeScript/Node, etc.). agentd always connects outbound.
 service ControlPlaneService {
@@ -149,4 +183,7 @@ service ControlPlaneService {
   rpc PollCommands(PollCommandsRequest) returns (PollCommandsResponse);
   rpc AckCommand(AckCommandRequest) returns (AckCommandResponse);
   rpc CompleteRun(CompleteRunRequest) returns (CompleteRunResponse);
+  rpc SyncLocalRun(SyncLocalRunRequest) returns (SyncLocalRunResponse);
+  rpc PushLocalEvents(PushLocalEventsRequest) returns (PushLocalEventsResponse);
+  rpc SyncCapabilityBundle(SyncCapabilityBundleRequest) returns (SyncCapabilityBundleResponse);
 }

@@ -1,0 +1,83 @@
+-- name: UpsertRunHybridMeta :exec
+INSERT INTO run_hybrid_meta (
+    run_id, origin, collaboration_mode, local_sync_mode, model, workspace_summary_proto,
+    correlation_ref_json, metadata_json, final_summary, sync_revision, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+ON CONFLICT(run_id) DO UPDATE SET
+    origin = excluded.origin,
+    collaboration_mode = excluded.collaboration_mode,
+    local_sync_mode = excluded.local_sync_mode,
+    model = excluded.model,
+    workspace_summary_proto = excluded.workspace_summary_proto,
+    correlation_ref_json = excluded.correlation_ref_json,
+    metadata_json = excluded.metadata_json,
+    final_summary = excluded.final_summary,
+    sync_revision = run_hybrid_meta.sync_revision + 1,
+    updated_at = excluded.updated_at;
+
+-- name: GetRunHybridMeta :one
+SELECT * FROM run_hybrid_meta WHERE run_id = ?;
+
+-- name: UpdateRunCollaboration :execrows
+UPDATE run_hybrid_meta
+SET collaboration_mode = ?, sync_revision = sync_revision + 1, updated_at = ?
+WHERE run_id = ?;
+
+-- name: MarkLocalRunSyncAcked :execrows
+UPDATE run_hybrid_meta
+SET acked_sync_revision = MAX(acked_sync_revision, MIN(CAST(sqlc.arg(revision) AS INTEGER), sync_revision))
+WHERE run_id = sqlc.arg(run_id);
+
+-- name: ListPendingLocalRunSyncs :many
+SELECT sqlc.embed(r), sqlc.embed(h), CAST(COALESCE(es.latest_seq, 0) AS INTEGER) AS latest_seq
+FROM run_hybrid_meta h
+JOIN runs r ON r.run_id = h.run_id
+LEFT JOIN event_streams es ON es.stream_id = r.stream_id
+WHERE h.origin = 'local' AND h.local_sync_mode != 'off'
+  AND h.sync_revision > h.acked_sync_revision
+ORDER BY h.updated_at ASC, h.run_id ASC
+LIMIT ?;
+
+-- name: ListUnackedLocalEventStreams :many
+SELECT es.stream_id, es.run_id, es.session_id, es.latest_seq, es.acked_seq
+FROM event_streams es
+JOIN runs r ON r.run_id = es.run_id
+JOIN run_hybrid_meta h ON h.run_id = r.run_id
+WHERE h.origin = 'local' AND h.local_sync_mode = 'full_redacted'
+  AND es.latest_seq > es.acked_seq
+ORDER BY es.updated_at ASC, es.stream_id ASC
+LIMIT ?;
+
+-- name: ListRunsPaged :many
+SELECT sqlc.embed(r),
+       CAST(COALESCE(h.origin, CASE WHEN r.lease_epoch > 0 THEN 'control_plane' ELSE 'local' END) AS TEXT) AS origin,
+       CAST(COALESCE(h.collaboration_mode, 'local_only') AS TEXT) AS collaboration_mode,
+       CAST(COALESCE(h.local_sync_mode, 'off') AS TEXT) AS local_sync_mode,
+       CAST(COALESCE(h.model, '') AS TEXT) AS model,
+       h.workspace_summary_proto,
+       CAST(COALESCE(h.correlation_ref_json, '{}') AS TEXT) AS correlation_ref_json,
+       CAST(COALESCE(h.metadata_json, '{}') AS TEXT) AS metadata_json,
+       CAST(COALESCE(h.updated_at, r.updated_at) AS TEXT) AS hybrid_updated_at,
+       CAST(COALESCE(es.latest_seq, 0) AS INTEGER) AS latest_seq
+FROM runs r
+LEFT JOIN run_hybrid_meta h ON h.run_id = r.run_id
+LEFT JOIN event_streams es ON es.stream_id = r.stream_id
+WHERE (CAST(sqlc.arg(origin_filter) AS TEXT) = '' OR
+       COALESCE(h.origin, CASE WHEN r.lease_epoch > 0 THEN 'control_plane' ELSE 'local' END) = sqlc.arg(origin_filter))
+  AND (CAST(sqlc.arg(session_filter) AS TEXT) = '' OR r.session_id = sqlc.arg(session_filter))
+  AND (CAST(sqlc.arg(states_json) AS TEXT) = '[]' OR r.state IN (SELECT value FROM json_each(sqlc.arg(states_json))))
+  AND (CAST(sqlc.arg(cursor_run_id) AS TEXT) = '' OR
+       (rtrim(r.started_at, 'Z'), r.run_id) < (CAST(sqlc.arg(cursor_started_at) AS TEXT), sqlc.arg(cursor_run_id)))
+ORDER BY rtrim(r.started_at, 'Z') DESC, r.run_id DESC
+LIMIT sqlc.arg(row_limit);
+
+-- name: UpsertCapabilityBundle :exec
+INSERT INTO capability_bundles (profile_name, bundle_version, payload_proto, updated_at)
+VALUES (?, ?, ?, ?)
+ON CONFLICT(profile_name) DO UPDATE SET
+    bundle_version = excluded.bundle_version,
+    payload_proto = excluded.payload_proto,
+    updated_at = excluded.updated_at;
+
+-- name: GetCapabilityBundle :one
+SELECT * FROM capability_bundles WHERE profile_name = ?;

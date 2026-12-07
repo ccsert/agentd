@@ -60,6 +60,15 @@ const (
 	// ControlPlaneServiceCompleteRunProcedure is the fully-qualified name of the ControlPlaneService's
 	// CompleteRun RPC.
 	ControlPlaneServiceCompleteRunProcedure = "/agentd.v1.ControlPlaneService/CompleteRun"
+	// ControlPlaneServiceSyncLocalRunProcedure is the fully-qualified name of the ControlPlaneService's
+	// SyncLocalRun RPC.
+	ControlPlaneServiceSyncLocalRunProcedure = "/agentd.v1.ControlPlaneService/SyncLocalRun"
+	// ControlPlaneServicePushLocalEventsProcedure is the fully-qualified name of the
+	// ControlPlaneService's PushLocalEvents RPC.
+	ControlPlaneServicePushLocalEventsProcedure = "/agentd.v1.ControlPlaneService/PushLocalEvents"
+	// ControlPlaneServiceSyncCapabilityBundleProcedure is the fully-qualified name of the
+	// ControlPlaneService's SyncCapabilityBundle RPC.
+	ControlPlaneServiceSyncCapabilityBundleProcedure = "/agentd.v1.ControlPlaneService/SyncCapabilityBundle"
 )
 
 // ControlPlaneServiceClient is a client for the agentd.v1.ControlPlaneService service.
@@ -73,6 +82,9 @@ type ControlPlaneServiceClient interface {
 	PollCommands(context.Context, *connect.Request[v1.PollCommandsRequest]) (*connect.Response[v1.PollCommandsResponse], error)
 	AckCommand(context.Context, *connect.Request[v1.AckCommandRequest]) (*connect.Response[v1.AckCommandResponse], error)
 	CompleteRun(context.Context, *connect.Request[v1.CompleteRunRequest]) (*connect.Response[v1.CompleteRunResponse], error)
+	SyncLocalRun(context.Context, *connect.Request[v1.SyncLocalRunRequest]) (*connect.Response[v1.SyncLocalRunResponse], error)
+	PushLocalEvents(context.Context, *connect.Request[v1.PushLocalEventsRequest]) (*connect.Response[v1.PushLocalEventsResponse], error)
+	SyncCapabilityBundle(context.Context, *connect.Request[v1.SyncCapabilityBundleRequest]) (*connect.Response[v1.SyncCapabilityBundleResponse], error)
 }
 
 // NewControlPlaneServiceClient constructs a client for the agentd.v1.ControlPlaneService service.
@@ -140,20 +152,41 @@ func NewControlPlaneServiceClient(httpClient connect.HTTPClient, baseURL string,
 			connect.WithSchema(controlPlaneServiceMethods.ByName("CompleteRun")),
 			connect.WithClientOptions(opts...),
 		),
+		syncLocalRun: connect.NewClient[v1.SyncLocalRunRequest, v1.SyncLocalRunResponse](
+			httpClient,
+			baseURL+ControlPlaneServiceSyncLocalRunProcedure,
+			connect.WithSchema(controlPlaneServiceMethods.ByName("SyncLocalRun")),
+			connect.WithClientOptions(opts...),
+		),
+		pushLocalEvents: connect.NewClient[v1.PushLocalEventsRequest, v1.PushLocalEventsResponse](
+			httpClient,
+			baseURL+ControlPlaneServicePushLocalEventsProcedure,
+			connect.WithSchema(controlPlaneServiceMethods.ByName("PushLocalEvents")),
+			connect.WithClientOptions(opts...),
+		),
+		syncCapabilityBundle: connect.NewClient[v1.SyncCapabilityBundleRequest, v1.SyncCapabilityBundleResponse](
+			httpClient,
+			baseURL+ControlPlaneServiceSyncCapabilityBundleProcedure,
+			connect.WithSchema(controlPlaneServiceMethods.ByName("SyncCapabilityBundle")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // controlPlaneServiceClient implements ControlPlaneServiceClient.
 type controlPlaneServiceClient struct {
-	registerMachine *connect.Client[v1.RegisterMachineRequest, v1.RegisterMachineResponse]
-	heartbeat       *connect.Client[v1.HeartbeatRequest, v1.HeartbeatResponse]
-	attach          *connect.Client[v1.AttachRequest, v1.AttachResponse]
-	claimRuns       *connect.Client[v1.ClaimRunsRequest, v1.ClaimRunsResponse]
-	renewLease      *connect.Client[v1.RenewLeaseRequest, v1.RenewLeaseResponse]
-	pushEvents      *connect.Client[v1.PushEventsRequest, v1.PushEventsResponse]
-	pollCommands    *connect.Client[v1.PollCommandsRequest, v1.PollCommandsResponse]
-	ackCommand      *connect.Client[v1.AckCommandRequest, v1.AckCommandResponse]
-	completeRun     *connect.Client[v1.CompleteRunRequest, v1.CompleteRunResponse]
+	registerMachine      *connect.Client[v1.RegisterMachineRequest, v1.RegisterMachineResponse]
+	heartbeat            *connect.Client[v1.HeartbeatRequest, v1.HeartbeatResponse]
+	attach               *connect.Client[v1.AttachRequest, v1.AttachResponse]
+	claimRuns            *connect.Client[v1.ClaimRunsRequest, v1.ClaimRunsResponse]
+	renewLease           *connect.Client[v1.RenewLeaseRequest, v1.RenewLeaseResponse]
+	pushEvents           *connect.Client[v1.PushEventsRequest, v1.PushEventsResponse]
+	pollCommands         *connect.Client[v1.PollCommandsRequest, v1.PollCommandsResponse]
+	ackCommand           *connect.Client[v1.AckCommandRequest, v1.AckCommandResponse]
+	completeRun          *connect.Client[v1.CompleteRunRequest, v1.CompleteRunResponse]
+	syncLocalRun         *connect.Client[v1.SyncLocalRunRequest, v1.SyncLocalRunResponse]
+	pushLocalEvents      *connect.Client[v1.PushLocalEventsRequest, v1.PushLocalEventsResponse]
+	syncCapabilityBundle *connect.Client[v1.SyncCapabilityBundleRequest, v1.SyncCapabilityBundleResponse]
 }
 
 // RegisterMachine calls agentd.v1.ControlPlaneService.RegisterMachine.
@@ -201,6 +234,21 @@ func (c *controlPlaneServiceClient) CompleteRun(ctx context.Context, req *connec
 	return c.completeRun.CallUnary(ctx, req)
 }
 
+// SyncLocalRun calls agentd.v1.ControlPlaneService.SyncLocalRun.
+func (c *controlPlaneServiceClient) SyncLocalRun(ctx context.Context, req *connect.Request[v1.SyncLocalRunRequest]) (*connect.Response[v1.SyncLocalRunResponse], error) {
+	return c.syncLocalRun.CallUnary(ctx, req)
+}
+
+// PushLocalEvents calls agentd.v1.ControlPlaneService.PushLocalEvents.
+func (c *controlPlaneServiceClient) PushLocalEvents(ctx context.Context, req *connect.Request[v1.PushLocalEventsRequest]) (*connect.Response[v1.PushLocalEventsResponse], error) {
+	return c.pushLocalEvents.CallUnary(ctx, req)
+}
+
+// SyncCapabilityBundle calls agentd.v1.ControlPlaneService.SyncCapabilityBundle.
+func (c *controlPlaneServiceClient) SyncCapabilityBundle(ctx context.Context, req *connect.Request[v1.SyncCapabilityBundleRequest]) (*connect.Response[v1.SyncCapabilityBundleResponse], error) {
+	return c.syncCapabilityBundle.CallUnary(ctx, req)
+}
+
 // ControlPlaneServiceHandler is an implementation of the agentd.v1.ControlPlaneService service.
 type ControlPlaneServiceHandler interface {
 	RegisterMachine(context.Context, *connect.Request[v1.RegisterMachineRequest]) (*connect.Response[v1.RegisterMachineResponse], error)
@@ -212,6 +260,9 @@ type ControlPlaneServiceHandler interface {
 	PollCommands(context.Context, *connect.Request[v1.PollCommandsRequest]) (*connect.Response[v1.PollCommandsResponse], error)
 	AckCommand(context.Context, *connect.Request[v1.AckCommandRequest]) (*connect.Response[v1.AckCommandResponse], error)
 	CompleteRun(context.Context, *connect.Request[v1.CompleteRunRequest]) (*connect.Response[v1.CompleteRunResponse], error)
+	SyncLocalRun(context.Context, *connect.Request[v1.SyncLocalRunRequest]) (*connect.Response[v1.SyncLocalRunResponse], error)
+	PushLocalEvents(context.Context, *connect.Request[v1.PushLocalEventsRequest]) (*connect.Response[v1.PushLocalEventsResponse], error)
+	SyncCapabilityBundle(context.Context, *connect.Request[v1.SyncCapabilityBundleRequest]) (*connect.Response[v1.SyncCapabilityBundleResponse], error)
 }
 
 // NewControlPlaneServiceHandler builds an HTTP handler from the service implementation. It returns
@@ -275,6 +326,24 @@ func NewControlPlaneServiceHandler(svc ControlPlaneServiceHandler, opts ...conne
 		connect.WithSchema(controlPlaneServiceMethods.ByName("CompleteRun")),
 		connect.WithHandlerOptions(opts...),
 	)
+	controlPlaneServiceSyncLocalRunHandler := connect.NewUnaryHandler(
+		ControlPlaneServiceSyncLocalRunProcedure,
+		svc.SyncLocalRun,
+		connect.WithSchema(controlPlaneServiceMethods.ByName("SyncLocalRun")),
+		connect.WithHandlerOptions(opts...),
+	)
+	controlPlaneServicePushLocalEventsHandler := connect.NewUnaryHandler(
+		ControlPlaneServicePushLocalEventsProcedure,
+		svc.PushLocalEvents,
+		connect.WithSchema(controlPlaneServiceMethods.ByName("PushLocalEvents")),
+		connect.WithHandlerOptions(opts...),
+	)
+	controlPlaneServiceSyncCapabilityBundleHandler := connect.NewUnaryHandler(
+		ControlPlaneServiceSyncCapabilityBundleProcedure,
+		svc.SyncCapabilityBundle,
+		connect.WithSchema(controlPlaneServiceMethods.ByName("SyncCapabilityBundle")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/agentd.v1.ControlPlaneService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case ControlPlaneServiceRegisterMachineProcedure:
@@ -295,6 +364,12 @@ func NewControlPlaneServiceHandler(svc ControlPlaneServiceHandler, opts ...conne
 			controlPlaneServiceAckCommandHandler.ServeHTTP(w, r)
 		case ControlPlaneServiceCompleteRunProcedure:
 			controlPlaneServiceCompleteRunHandler.ServeHTTP(w, r)
+		case ControlPlaneServiceSyncLocalRunProcedure:
+			controlPlaneServiceSyncLocalRunHandler.ServeHTTP(w, r)
+		case ControlPlaneServicePushLocalEventsProcedure:
+			controlPlaneServicePushLocalEventsHandler.ServeHTTP(w, r)
+		case ControlPlaneServiceSyncCapabilityBundleProcedure:
+			controlPlaneServiceSyncCapabilityBundleHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -338,4 +413,16 @@ func (UnimplementedControlPlaneServiceHandler) AckCommand(context.Context, *conn
 
 func (UnimplementedControlPlaneServiceHandler) CompleteRun(context.Context, *connect.Request[v1.CompleteRunRequest]) (*connect.Response[v1.CompleteRunResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.ControlPlaneService.CompleteRun is not implemented"))
+}
+
+func (UnimplementedControlPlaneServiceHandler) SyncLocalRun(context.Context, *connect.Request[v1.SyncLocalRunRequest]) (*connect.Response[v1.SyncLocalRunResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.ControlPlaneService.SyncLocalRun is not implemented"))
+}
+
+func (UnimplementedControlPlaneServiceHandler) PushLocalEvents(context.Context, *connect.Request[v1.PushLocalEventsRequest]) (*connect.Response[v1.PushLocalEventsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.ControlPlaneService.PushLocalEvents is not implemented"))
+}
+
+func (UnimplementedControlPlaneServiceHandler) SyncCapabilityBundle(context.Context, *connect.Request[v1.SyncCapabilityBundleRequest]) (*connect.Response[v1.SyncCapabilityBundleResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.ControlPlaneService.SyncCapabilityBundle is not implemented"))
 }

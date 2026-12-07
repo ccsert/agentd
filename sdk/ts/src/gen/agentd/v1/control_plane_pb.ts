@@ -4,7 +4,7 @@
 
 import type { GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import { fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
-import type { CleanupState, CommandEnvelope, CommandResult, FailureDetail, LeaseRef, MachineDescriptor, RunSpec, RunState, RuntimeDescriptor, UsageMetrics } from "./common_pb.js";
+import type { CapabilityBundle, CleanupState, CommandEnvelope, CommandResult, FailureDetail, LeaseRef, MachineDescriptor, RunSpec, RunState, RunSummary, RuntimeDescriptor, UsageMetrics } from "./common_pb.js";
 import { file_agentd_v1_common } from "./common_pb.js";
 import type { RecordEnvelope } from "./record_pb.js";
 import { file_agentd_v1_record } from "./record_pb.js";
@@ -16,7 +16,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file agentd/v1/control_plane.proto.
  */
 export const file_agentd_v1_control_plane: GenFile = /*@__PURE__*/
-  fileDesc("Ch1hZ2VudGQvdjEvY29udHJvbF9wbGFuZS5wcm90bxIJYWdlbnRkLnYxIkcKFlJlZ2lzdGVyTWFjaGluZVJlcXVlc3QSLQoHbWFjaGluZRgBIAEoCzIcLmFnZW50ZC52MS5NYWNoaW5lRGVzY3JpcHRvciKJAQoXUmVnaXN0ZXJNYWNoaW5lUmVzcG9uc2USEgoKbWFjaGluZV9pZBgBIAEoCRIiChpoZWFydGJlYXRfaW50ZXJ2YWxfc2Vjb25kcxgCIAEoBRIZChFsZWFzZV90dGxfc2Vjb25kcxgDIAEoBRIbChNzZXJ2ZXJfY2FwYWJpbGl0aWVzGAQgAygJIu4BChBIZWFydGJlYXRSZXF1ZXN0EhIKCm1hY2hpbmVfaWQYASABKAkSFAoMaGVsZF9ydW5faWRzGAIgAygJEi4KCHJ1bnRpbWVzGAMgAygLMhwuYWdlbnRkLnYxLlJ1bnRpbWVEZXNjcmlwdG9yEjcKBmxhYmVscxgEIAMoCzInLmFnZW50ZC52MS5IZWFydGJlYXRSZXF1ZXN0LkxhYmVsc0VudHJ5EhgKEGFjdGl2ZV9ydW5fY291bnQYBSABKAUaLQoLTGFiZWxzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASJ7ChFIZWFydGJlYXRSZXNwb25zZRIvCgtzZXJ2ZXJfdGltZRgBIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASFwoPZHJhaW5fcmVxdWVzdGVkGAIgASgIEhwKFHJlX3JlZ2lzdGVyX3JlcXVpcmVkGAMgASgIIoABChBDbGFpbVJ1bnNSZXF1ZXN0EhIKCm1hY2hpbmVfaWQYASABKAkSGAoQY2xhaW1fcmVxdWVzdF9pZBgCIAEoCRISCgptYXhfY2xhaW1zGAMgASgFEhQKDGhlbGRfcnVuX2lkcxgEIAMoCRIUCgx3YWl0X3NlY29uZHMYBSABKAUiUgoKQ2xhaW1lZFJ1bhIgCgRzcGVjGAEgASgLMhIuYWdlbnRkLnYxLlJ1blNwZWMSIgoFbGVhc2UYAiABKAsyEy5hZ2VudGQudjEuTGVhc2VSZWYiUQoRQ2xhaW1SdW5zUmVzcG9uc2USIwoEcnVucxgBIAMoCzIVLmFnZW50ZC52MS5DbGFpbWVkUnVuEhcKD3JlbGVhc2VfcnVuX2lkcxgCIAMoCSJMChFSZW5ld0xlYXNlUmVxdWVzdBISCgptYWNoaW5lX2lkGAEgASgJEg4KBnJ1bl9pZBgCIAEoCRITCgtsZWFzZV9lcG9jaBgDIAEoAyJIChJSZW5ld0xlYXNlUmVzcG9uc2USIgoFbGVhc2UYASABKAsyEy5hZ2VudGQudjEuTGVhc2VSZWYSDgoGZmVuY2VkGAIgASgIIosBChFQdXNoRXZlbnRzUmVxdWVzdBISCgptYWNoaW5lX2lkGAEgASgJEg4KBnJ1bl9pZBgCIAEoCRITCgtsZWFzZV9lcG9jaBgDIAEoAxIRCglzdHJlYW1faWQYBCABKAkSKgoHcmVjb3JkcxgFIAMoCzIZLmFnZW50ZC52MS5SZWNvcmRFbnZlbG9wZSI3ChJQdXNoRXZlbnRzUmVzcG9uc2USEQoJYWNrZWRfc2VxGAEgASgEEg4KBmZlbmNlZBgCIAEoCCJXChNQb2xsQ29tbWFuZHNSZXF1ZXN0EhIKCm1hY2hpbmVfaWQYASABKAkSFgoOYWN0aXZlX3J1bl9pZHMYAiADKAkSFAoMd2FpdF9zZWNvbmRzGAMgASgFIkQKFFBvbGxDb21tYW5kc1Jlc3BvbnNlEiwKCGNvbW1hbmRzGAEgAygLMhouYWdlbnRkLnYxLkNvbW1hbmRFbnZlbG9wZSJRChFBY2tDb21tYW5kUmVxdWVzdBISCgptYWNoaW5lX2lkGAEgASgJEigKBnJlc3VsdBgCIAEoCzIYLmFnZW50ZC52MS5Db21tYW5kUmVzdWx0IiYKEkFja0NvbW1hbmRSZXNwb25zZRIQCghhY2NlcHRlZBgBIAEoCCKbAwoSQ29tcGxldGVSdW5SZXF1ZXN0EhIKCm1hY2hpbmVfaWQYASABKAkSDgoGcnVuX2lkGAIgASgJEhMKC2xlYXNlX2Vwb2NoGAMgASgDEisKDnRlcm1pbmFsX3N0YXRlGAQgASgOMhMuYWdlbnRkLnYxLlJ1blN0YXRlEi4KDWNsZWFudXBfc3RhdGUYBSABKA4yFy5hZ2VudGQudjEuQ2xlYW51cFN0YXRlEh0KFW5hdGl2ZV9zZXNzaW9uX2hhbmRsZRgGIAEoCRIVCg1maW5hbF9zdW1tYXJ5GAcgASgJEiYKBXVzYWdlGAggASgLMhcuYWdlbnRkLnYxLlVzYWdlTWV0cmljcxIpCgdmYWlsdXJlGAkgASgLMhguYWdlbnRkLnYxLkZhaWx1cmVEZXRhaWwSGAoQd29ya3NwYWNlX2JyYW5jaBgKIAEoCRIaChJ3b3Jrc3BhY2VfaGVhZF9zaGEYCyABKAkSMAoMY29tcGxldGVkX2F0GAwgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCI3ChNDb21wbGV0ZVJ1blJlc3BvbnNlEhAKCGFjY2VwdGVkGAEgASgIEg4KBmZlbmNlZBgCIAEoCCKAAgoNQXR0YWNoUmVxdWVzdBISCgptYWNoaW5lX2lkGAEgASgJEjAKCWhlYXJ0YmVhdBgKIAEoCzIbLmFnZW50ZC52MS5IZWFydGJlYXRSZXF1ZXN0SAASMwoLcHVzaF9ldmVudHMYCyABKAsyHC5hZ2VudGQudjEuUHVzaEV2ZW50c1JlcXVlc3RIABIyCg5jb21tYW5kX3Jlc3VsdBgMIAEoCzIYLmFnZW50ZC52MS5Db21tYW5kUmVzdWx0SAASNQoMY29tcGxldGVfcnVuGA0gASgLMh0uYWdlbnRkLnYxLkNvbXBsZXRlUnVuUmVxdWVzdEgAQgkKB21lc3NhZ2UilwIKDkF0dGFjaFJlc3BvbnNlEjEKCWhlYXJ0YmVhdBgKIAEoCzIcLmFnZW50ZC52MS5IZWFydGJlYXRSZXNwb25zZUgAEisKCmFzc2lnbl9ydW4YCyABKAsyFS5hZ2VudGQudjEuQ2xhaW1lZFJ1bkgAEi0KB2NvbW1hbmQYDCABKAsyGi5hZ2VudGQudjEuQ29tbWFuZEVudmVsb3BlSAASMwoKZXZlbnRzX2FjaxgNIAEoCzIdLmFnZW50ZC52MS5QdXNoRXZlbnRzUmVzcG9uc2VIABI2Cgxjb21wbGV0ZV9hY2sYDiABKAsyHi5hZ2VudGQudjEuQ29tcGxldGVSdW5SZXNwb25zZUgAQgkKB21lc3NhZ2UywgUKE0NvbnRyb2xQbGFuZVNlcnZpY2USWAoPUmVnaXN0ZXJNYWNoaW5lEiEuYWdlbnRkLnYxLlJlZ2lzdGVyTWFjaGluZVJlcXVlc3QaIi5hZ2VudGQudjEuUmVnaXN0ZXJNYWNoaW5lUmVzcG9uc2USRgoJSGVhcnRiZWF0EhsuYWdlbnRkLnYxLkhlYXJ0YmVhdFJlcXVlc3QaHC5hZ2VudGQudjEuSGVhcnRiZWF0UmVzcG9uc2USQQoGQXR0YWNoEhguYWdlbnRkLnYxLkF0dGFjaFJlcXVlc3QaGS5hZ2VudGQudjEuQXR0YWNoUmVzcG9uc2UoATABEkYKCUNsYWltUnVucxIbLmFnZW50ZC52MS5DbGFpbVJ1bnNSZXF1ZXN0GhwuYWdlbnRkLnYxLkNsYWltUnVuc1Jlc3BvbnNlEkkKClJlbmV3TGVhc2USHC5hZ2VudGQudjEuUmVuZXdMZWFzZVJlcXVlc3QaHS5hZ2VudGQudjEuUmVuZXdMZWFzZVJlc3BvbnNlEkkKClB1c2hFdmVudHMSHC5hZ2VudGQudjEuUHVzaEV2ZW50c1JlcXVlc3QaHS5hZ2VudGQudjEuUHVzaEV2ZW50c1Jlc3BvbnNlEk8KDFBvbGxDb21tYW5kcxIeLmFnZW50ZC52MS5Qb2xsQ29tbWFuZHNSZXF1ZXN0Gh8uYWdlbnRkLnYxLlBvbGxDb21tYW5kc1Jlc3BvbnNlEkkKCkFja0NvbW1hbmQSHC5hZ2VudGQudjEuQWNrQ29tbWFuZFJlcXVlc3QaHS5hZ2VudGQudjEuQWNrQ29tbWFuZFJlc3BvbnNlEkwKC0NvbXBsZXRlUnVuEh0uYWdlbnRkLnYxLkNvbXBsZXRlUnVuUmVxdWVzdBoeLmFnZW50ZC52MS5Db21wbGV0ZVJ1blJlc3BvbnNlQlEKDWRldi5hZ2VudGQudjFCEUNvbnRyb2xQbGFuZVByb3RvUAFaK2FnZW50ZC5kZXYvYWdlbnRkL3Nkay9nby9hZ2VudGQvdjE7YWdlbnRkdjFiBnByb3RvMw", [file_agentd_v1_common, file_agentd_v1_record, file_google_protobuf_timestamp]);
+  fileDesc("Ch1hZ2VudGQvdjEvY29udHJvbF9wbGFuZS5wcm90bxIJYWdlbnRkLnYxIkcKFlJlZ2lzdGVyTWFjaGluZVJlcXVlc3QSLQoHbWFjaGluZRgBIAEoCzIcLmFnZW50ZC52MS5NYWNoaW5lRGVzY3JpcHRvciKJAQoXUmVnaXN0ZXJNYWNoaW5lUmVzcG9uc2USEgoKbWFjaGluZV9pZBgBIAEoCRIiChpoZWFydGJlYXRfaW50ZXJ2YWxfc2Vjb25kcxgCIAEoBRIZChFsZWFzZV90dGxfc2Vjb25kcxgDIAEoBRIbChNzZXJ2ZXJfY2FwYWJpbGl0aWVzGAQgAygJIpECChBIZWFydGJlYXRSZXF1ZXN0EhIKCm1hY2hpbmVfaWQYASABKAkSFAoMaGVsZF9ydW5faWRzGAIgAygJEi4KCHJ1bnRpbWVzGAMgAygLMhwuYWdlbnRkLnYxLlJ1bnRpbWVEZXNjcmlwdG9yEjcKBmxhYmVscxgEIAMoCzInLmFnZW50ZC52MS5IZWFydGJlYXRSZXF1ZXN0LkxhYmVsc0VudHJ5EhgKEGFjdGl2ZV9ydW5fY291bnQYBSABKAUSIQoZY2FwYWJpbGl0eV9idW5kbGVfdmVyc2lvbhgGIAEoCRotCgtMYWJlbHNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIp4BChFIZWFydGJlYXRSZXNwb25zZRIvCgtzZXJ2ZXJfdGltZRgBIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASFwoPZHJhaW5fcmVxdWVzdGVkGAIgASgIEhwKFHJlX3JlZ2lzdGVyX3JlcXVpcmVkGAMgASgIEiEKGWNhcGFiaWxpdHlfYnVuZGxlX3ZlcnNpb24YBCABKAkigAEKEENsYWltUnVuc1JlcXVlc3QSEgoKbWFjaGluZV9pZBgBIAEoCRIYChBjbGFpbV9yZXF1ZXN0X2lkGAIgASgJEhIKCm1heF9jbGFpbXMYAyABKAUSFAoMaGVsZF9ydW5faWRzGAQgAygJEhQKDHdhaXRfc2Vjb25kcxgFIAEoBSJSCgpDbGFpbWVkUnVuEiAKBHNwZWMYASABKAsyEi5hZ2VudGQudjEuUnVuU3BlYxIiCgVsZWFzZRgCIAEoCzITLmFnZW50ZC52MS5MZWFzZVJlZiJRChFDbGFpbVJ1bnNSZXNwb25zZRIjCgRydW5zGAEgAygLMhUuYWdlbnRkLnYxLkNsYWltZWRSdW4SFwoPcmVsZWFzZV9ydW5faWRzGAIgAygJIkwKEVJlbmV3TGVhc2VSZXF1ZXN0EhIKCm1hY2hpbmVfaWQYASABKAkSDgoGcnVuX2lkGAIgASgJEhMKC2xlYXNlX2Vwb2NoGAMgASgDIkgKElJlbmV3TGVhc2VSZXNwb25zZRIiCgVsZWFzZRgBIAEoCzITLmFnZW50ZC52MS5MZWFzZVJlZhIOCgZmZW5jZWQYAiABKAgiiwEKEVB1c2hFdmVudHNSZXF1ZXN0EhIKCm1hY2hpbmVfaWQYASABKAkSDgoGcnVuX2lkGAIgASgJEhMKC2xlYXNlX2Vwb2NoGAMgASgDEhEKCXN0cmVhbV9pZBgEIAEoCRIqCgdyZWNvcmRzGAUgAygLMhkuYWdlbnRkLnYxLlJlY29yZEVudmVsb3BlIjcKElB1c2hFdmVudHNSZXNwb25zZRIRCglhY2tlZF9zZXEYASABKAQSDgoGZmVuY2VkGAIgASgIIlcKE1BvbGxDb21tYW5kc1JlcXVlc3QSEgoKbWFjaGluZV9pZBgBIAEoCRIWCg5hY3RpdmVfcnVuX2lkcxgCIAMoCRIUCgx3YWl0X3NlY29uZHMYAyABKAUiRAoUUG9sbENvbW1hbmRzUmVzcG9uc2USLAoIY29tbWFuZHMYASADKAsyGi5hZ2VudGQudjEuQ29tbWFuZEVudmVsb3BlIlEKEUFja0NvbW1hbmRSZXF1ZXN0EhIKCm1hY2hpbmVfaWQYASABKAkSKAoGcmVzdWx0GAIgASgLMhguYWdlbnRkLnYxLkNvbW1hbmRSZXN1bHQiJgoSQWNrQ29tbWFuZFJlc3BvbnNlEhAKCGFjY2VwdGVkGAEgASgIIpsDChJDb21wbGV0ZVJ1blJlcXVlc3QSEgoKbWFjaGluZV9pZBgBIAEoCRIOCgZydW5faWQYAiABKAkSEwoLbGVhc2VfZXBvY2gYAyABKAMSKwoOdGVybWluYWxfc3RhdGUYBCABKA4yEy5hZ2VudGQudjEuUnVuU3RhdGUSLgoNY2xlYW51cF9zdGF0ZRgFIAEoDjIXLmFnZW50ZC52MS5DbGVhbnVwU3RhdGUSHQoVbmF0aXZlX3Nlc3Npb25faGFuZGxlGAYgASgJEhUKDWZpbmFsX3N1bW1hcnkYByABKAkSJgoFdXNhZ2UYCCABKAsyFy5hZ2VudGQudjEuVXNhZ2VNZXRyaWNzEikKB2ZhaWx1cmUYCSABKAsyGC5hZ2VudGQudjEuRmFpbHVyZURldGFpbBIYChB3b3Jrc3BhY2VfYnJhbmNoGAogASgJEhoKEndvcmtzcGFjZV9oZWFkX3NoYRgLIAEoCRIwCgxjb21wbGV0ZWRfYXQYDCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIjcKE0NvbXBsZXRlUnVuUmVzcG9uc2USEAoIYWNjZXB0ZWQYASABKAgSDgoGZmVuY2VkGAIgASgIIoACCg1BdHRhY2hSZXF1ZXN0EhIKCm1hY2hpbmVfaWQYASABKAkSMAoJaGVhcnRiZWF0GAogASgLMhsuYWdlbnRkLnYxLkhlYXJ0YmVhdFJlcXVlc3RIABIzCgtwdXNoX2V2ZW50cxgLIAEoCzIcLmFnZW50ZC52MS5QdXNoRXZlbnRzUmVxdWVzdEgAEjIKDmNvbW1hbmRfcmVzdWx0GAwgASgLMhguYWdlbnRkLnYxLkNvbW1hbmRSZXN1bHRIABI1Cgxjb21wbGV0ZV9ydW4YDSABKAsyHS5hZ2VudGQudjEuQ29tcGxldGVSdW5SZXF1ZXN0SABCCQoHbWVzc2FnZSKXAgoOQXR0YWNoUmVzcG9uc2USMQoJaGVhcnRiZWF0GAogASgLMhwuYWdlbnRkLnYxLkhlYXJ0YmVhdFJlc3BvbnNlSAASKwoKYXNzaWduX3J1bhgLIAEoCzIVLmFnZW50ZC52MS5DbGFpbWVkUnVuSAASLQoHY29tbWFuZBgMIAEoCzIaLmFnZW50ZC52MS5Db21tYW5kRW52ZWxvcGVIABIzCgpldmVudHNfYWNrGA0gASgLMh0uYWdlbnRkLnYxLlB1c2hFdmVudHNSZXNwb25zZUgAEjYKDGNvbXBsZXRlX2FjaxgOIAEoCzIeLmFnZW50ZC52MS5Db21wbGV0ZVJ1blJlc3BvbnNlSABCCQoHbWVzc2FnZSJkChNTeW5jTG9jYWxSdW5SZXF1ZXN0EhIKCm1hY2hpbmVfaWQYASABKAkSIgoDcnVuGAIgASgLMhUuYWdlbnRkLnYxLlJ1blN1bW1hcnkSFQoNZmluYWxfc3VtbWFyeRgDIAEoCSJHChRTeW5jTG9jYWxSdW5SZXNwb25zZRIQCghhY2NlcHRlZBgBIAEoCBIdChVjb2xsYWJvcmF0aW9uX2FsbG93ZWQYAiABKAgiewoWUHVzaExvY2FsRXZlbnRzUmVxdWVzdBISCgptYWNoaW5lX2lkGAEgASgJEg4KBnJ1bl9pZBgCIAEoCRIRCglzdHJlYW1faWQYAyABKAkSKgoHcmVjb3JkcxgEIAMoCzIZLmFnZW50ZC52MS5SZWNvcmRFbnZlbG9wZSIsChdQdXNoTG9jYWxFdmVudHNSZXNwb25zZRIRCglhY2tlZF9zZXEYASABKAQiSgobU3luY0NhcGFiaWxpdHlCdW5kbGVSZXF1ZXN0EhIKCm1hY2hpbmVfaWQYASABKAkSFwoPY3VycmVudF92ZXJzaW9uGAIgASgJIlwKHFN5bmNDYXBhYmlsaXR5QnVuZGxlUmVzcG9uc2USDwoHY2hhbmdlZBgBIAEoCBIrCgZidW5kbGUYAiABKAsyGy5hZ2VudGQudjEuQ2FwYWJpbGl0eUJ1bmRsZTLWBwoTQ29udHJvbFBsYW5lU2VydmljZRJYCg9SZWdpc3Rlck1hY2hpbmUSIS5hZ2VudGQudjEuUmVnaXN0ZXJNYWNoaW5lUmVxdWVzdBoiLmFnZW50ZC52MS5SZWdpc3Rlck1hY2hpbmVSZXNwb25zZRJGCglIZWFydGJlYXQSGy5hZ2VudGQudjEuSGVhcnRiZWF0UmVxdWVzdBocLmFnZW50ZC52MS5IZWFydGJlYXRSZXNwb25zZRJBCgZBdHRhY2gSGC5hZ2VudGQudjEuQXR0YWNoUmVxdWVzdBoZLmFnZW50ZC52MS5BdHRhY2hSZXNwb25zZSgBMAESRgoJQ2xhaW1SdW5zEhsuYWdlbnRkLnYxLkNsYWltUnVuc1JlcXVlc3QaHC5hZ2VudGQudjEuQ2xhaW1SdW5zUmVzcG9uc2USSQoKUmVuZXdMZWFzZRIcLmFnZW50ZC52MS5SZW5ld0xlYXNlUmVxdWVzdBodLmFnZW50ZC52MS5SZW5ld0xlYXNlUmVzcG9uc2USSQoKUHVzaEV2ZW50cxIcLmFnZW50ZC52MS5QdXNoRXZlbnRzUmVxdWVzdBodLmFnZW50ZC52MS5QdXNoRXZlbnRzUmVzcG9uc2USTwoMUG9sbENvbW1hbmRzEh4uYWdlbnRkLnYxLlBvbGxDb21tYW5kc1JlcXVlc3QaHy5hZ2VudGQudjEuUG9sbENvbW1hbmRzUmVzcG9uc2USSQoKQWNrQ29tbWFuZBIcLmFnZW50ZC52MS5BY2tDb21tYW5kUmVxdWVzdBodLmFnZW50ZC52MS5BY2tDb21tYW5kUmVzcG9uc2USTAoLQ29tcGxldGVSdW4SHS5hZ2VudGQudjEuQ29tcGxldGVSdW5SZXF1ZXN0Gh4uYWdlbnRkLnYxLkNvbXBsZXRlUnVuUmVzcG9uc2USTwoMU3luY0xvY2FsUnVuEh4uYWdlbnRkLnYxLlN5bmNMb2NhbFJ1blJlcXVlc3QaHy5hZ2VudGQudjEuU3luY0xvY2FsUnVuUmVzcG9uc2USWAoPUHVzaExvY2FsRXZlbnRzEiEuYWdlbnRkLnYxLlB1c2hMb2NhbEV2ZW50c1JlcXVlc3QaIi5hZ2VudGQudjEuUHVzaExvY2FsRXZlbnRzUmVzcG9uc2USZwoUU3luY0NhcGFiaWxpdHlCdW5kbGUSJi5hZ2VudGQudjEuU3luY0NhcGFiaWxpdHlCdW5kbGVSZXF1ZXN0GicuYWdlbnRkLnYxLlN5bmNDYXBhYmlsaXR5QnVuZGxlUmVzcG9uc2VCUQoNZGV2LmFnZW50ZC52MUIRQ29udHJvbFBsYW5lUHJvdG9QAVorYWdlbnRkLmRldi9hZ2VudGQvc2RrL2dvL2FnZW50ZC92MTthZ2VudGR2MWIGcHJvdG8z", [file_agentd_v1_common, file_agentd_v1_record, file_google_protobuf_timestamp]);
 
 /**
  * @generated from message agentd.v1.RegisterMachineRequest
@@ -95,6 +95,11 @@ export type HeartbeatRequest = Message<"agentd.v1.HeartbeatRequest"> & {
    * @generated from field: int32 active_run_count = 5;
    */
   activeRunCount: number;
+
+  /**
+   * @generated from field: string capability_bundle_version = 6;
+   */
+  capabilityBundleVersion: string;
 };
 
 /**
@@ -122,6 +127,11 @@ export type HeartbeatResponse = Message<"agentd.v1.HeartbeatResponse"> & {
    * @generated from field: bool re_register_required = 3;
    */
   reRegisterRequired: boolean;
+
+  /**
+   * @generated from field: string capability_bundle_version = 4;
+   */
+  capabilityBundleVersion: string;
 };
 
 /**
@@ -591,6 +601,148 @@ export const AttachResponseSchema: GenMessage<AttachResponse> = /*@__PURE__*/
   messageDesc(file_agentd_v1_control_plane, 18);
 
 /**
+ * @generated from message agentd.v1.SyncLocalRunRequest
+ */
+export type SyncLocalRunRequest = Message<"agentd.v1.SyncLocalRunRequest"> & {
+  /**
+   * @generated from field: string machine_id = 1;
+   */
+  machineId: string;
+
+  /**
+   * @generated from field: agentd.v1.RunSummary run = 2;
+   */
+  run?: RunSummary | undefined;
+
+  /**
+   * @generated from field: string final_summary = 3;
+   */
+  finalSummary: string;
+};
+
+/**
+ * Describes the message agentd.v1.SyncLocalRunRequest.
+ * Use `create(SyncLocalRunRequestSchema)` to create a new message.
+ */
+export const SyncLocalRunRequestSchema: GenMessage<SyncLocalRunRequest> = /*@__PURE__*/
+  messageDesc(file_agentd_v1_control_plane, 19);
+
+/**
+ * @generated from message agentd.v1.SyncLocalRunResponse
+ */
+export type SyncLocalRunResponse = Message<"agentd.v1.SyncLocalRunResponse"> & {
+  /**
+   * @generated from field: bool accepted = 1;
+   */
+  accepted: boolean;
+
+  /**
+   * @generated from field: bool collaboration_allowed = 2;
+   */
+  collaborationAllowed: boolean;
+};
+
+/**
+ * Describes the message agentd.v1.SyncLocalRunResponse.
+ * Use `create(SyncLocalRunResponseSchema)` to create a new message.
+ */
+export const SyncLocalRunResponseSchema: GenMessage<SyncLocalRunResponse> = /*@__PURE__*/
+  messageDesc(file_agentd_v1_control_plane, 20);
+
+/**
+ * @generated from message agentd.v1.PushLocalEventsRequest
+ */
+export type PushLocalEventsRequest = Message<"agentd.v1.PushLocalEventsRequest"> & {
+  /**
+   * @generated from field: string machine_id = 1;
+   */
+  machineId: string;
+
+  /**
+   * @generated from field: string run_id = 2;
+   */
+  runId: string;
+
+  /**
+   * @generated from field: string stream_id = 3;
+   */
+  streamId: string;
+
+  /**
+   * @generated from field: repeated agentd.v1.RecordEnvelope records = 4;
+   */
+  records: RecordEnvelope[];
+};
+
+/**
+ * Describes the message agentd.v1.PushLocalEventsRequest.
+ * Use `create(PushLocalEventsRequestSchema)` to create a new message.
+ */
+export const PushLocalEventsRequestSchema: GenMessage<PushLocalEventsRequest> = /*@__PURE__*/
+  messageDesc(file_agentd_v1_control_plane, 21);
+
+/**
+ * @generated from message agentd.v1.PushLocalEventsResponse
+ */
+export type PushLocalEventsResponse = Message<"agentd.v1.PushLocalEventsResponse"> & {
+  /**
+   * @generated from field: uint64 acked_seq = 1;
+   */
+  ackedSeq: bigint;
+};
+
+/**
+ * Describes the message agentd.v1.PushLocalEventsResponse.
+ * Use `create(PushLocalEventsResponseSchema)` to create a new message.
+ */
+export const PushLocalEventsResponseSchema: GenMessage<PushLocalEventsResponse> = /*@__PURE__*/
+  messageDesc(file_agentd_v1_control_plane, 22);
+
+/**
+ * @generated from message agentd.v1.SyncCapabilityBundleRequest
+ */
+export type SyncCapabilityBundleRequest = Message<"agentd.v1.SyncCapabilityBundleRequest"> & {
+  /**
+   * @generated from field: string machine_id = 1;
+   */
+  machineId: string;
+
+  /**
+   * @generated from field: string current_version = 2;
+   */
+  currentVersion: string;
+};
+
+/**
+ * Describes the message agentd.v1.SyncCapabilityBundleRequest.
+ * Use `create(SyncCapabilityBundleRequestSchema)` to create a new message.
+ */
+export const SyncCapabilityBundleRequestSchema: GenMessage<SyncCapabilityBundleRequest> = /*@__PURE__*/
+  messageDesc(file_agentd_v1_control_plane, 23);
+
+/**
+ * @generated from message agentd.v1.SyncCapabilityBundleResponse
+ */
+export type SyncCapabilityBundleResponse = Message<"agentd.v1.SyncCapabilityBundleResponse"> & {
+  /**
+   * @generated from field: bool changed = 1;
+   */
+  changed: boolean;
+
+  /**
+   * @generated from field: agentd.v1.CapabilityBundle bundle = 2;
+   */
+  bundle?: CapabilityBundle | undefined;
+};
+
+/**
+ * Describes the message agentd.v1.SyncCapabilityBundleResponse.
+ * Use `create(SyncCapabilityBundleResponseSchema)` to create a new message.
+ */
+export const SyncCapabilityBundleResponseSchema: GenMessage<SyncCapabilityBundleResponse> = /*@__PURE__*/
+  messageDesc(file_agentd_v1_control_plane, 24);
+
+/**
  * ControlPlaneService is implemented by any orchestration platform (Go,
  * Java/Spring Boot, TypeScript/Node, etc.). agentd always connects outbound.
  *
@@ -668,6 +820,30 @@ export const ControlPlaneService: GenService<{
     methodKind: "unary";
     input: typeof CompleteRunRequestSchema;
     output: typeof CompleteRunResponseSchema;
+  },
+  /**
+   * @generated from rpc agentd.v1.ControlPlaneService.SyncLocalRun
+   */
+  syncLocalRun: {
+    methodKind: "unary";
+    input: typeof SyncLocalRunRequestSchema;
+    output: typeof SyncLocalRunResponseSchema;
+  },
+  /**
+   * @generated from rpc agentd.v1.ControlPlaneService.PushLocalEvents
+   */
+  pushLocalEvents: {
+    methodKind: "unary";
+    input: typeof PushLocalEventsRequestSchema;
+    output: typeof PushLocalEventsResponseSchema;
+  },
+  /**
+   * @generated from rpc agentd.v1.ControlPlaneService.SyncCapabilityBundle
+   */
+  syncCapabilityBundle: {
+    methodKind: "unary";
+    input: typeof SyncCapabilityBundleRequestSchema;
+    output: typeof SyncCapabilityBundleResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_agentd_v1_control_plane, 0);

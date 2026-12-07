@@ -135,14 +135,15 @@ func (x *RegisterMachineResponse) GetServerCapabilities() []string {
 }
 
 type HeartbeatRequest struct {
-	state          protoimpl.MessageState `protogen:"open.v1"`
-	MachineId      string                 `protobuf:"bytes,1,opt,name=machine_id,json=machineId,proto3" json:"machine_id,omitempty"`
-	HeldRunIds     []string               `protobuf:"bytes,2,rep,name=held_run_ids,json=heldRunIds,proto3" json:"held_run_ids,omitempty"`
-	Runtimes       []*RuntimeDescriptor   `protobuf:"bytes,3,rep,name=runtimes,proto3" json:"runtimes,omitempty"`
-	Labels         map[string]string      `protobuf:"bytes,4,rep,name=labels,proto3" json:"labels,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	ActiveRunCount int32                  `protobuf:"varint,5,opt,name=active_run_count,json=activeRunCount,proto3" json:"active_run_count,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	state                   protoimpl.MessageState `protogen:"open.v1"`
+	MachineId               string                 `protobuf:"bytes,1,opt,name=machine_id,json=machineId,proto3" json:"machine_id,omitempty"`
+	HeldRunIds              []string               `protobuf:"bytes,2,rep,name=held_run_ids,json=heldRunIds,proto3" json:"held_run_ids,omitempty"`
+	Runtimes                []*RuntimeDescriptor   `protobuf:"bytes,3,rep,name=runtimes,proto3" json:"runtimes,omitempty"`
+	Labels                  map[string]string      `protobuf:"bytes,4,rep,name=labels,proto3" json:"labels,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	ActiveRunCount          int32                  `protobuf:"varint,5,opt,name=active_run_count,json=activeRunCount,proto3" json:"active_run_count,omitempty"`
+	CapabilityBundleVersion string                 `protobuf:"bytes,6,opt,name=capability_bundle_version,json=capabilityBundleVersion,proto3" json:"capability_bundle_version,omitempty"`
+	unknownFields           protoimpl.UnknownFields
+	sizeCache               protoimpl.SizeCache
 }
 
 func (x *HeartbeatRequest) Reset() {
@@ -210,13 +211,21 @@ func (x *HeartbeatRequest) GetActiveRunCount() int32 {
 	return 0
 }
 
+func (x *HeartbeatRequest) GetCapabilityBundleVersion() string {
+	if x != nil {
+		return x.CapabilityBundleVersion
+	}
+	return ""
+}
+
 type HeartbeatResponse struct {
-	state              protoimpl.MessageState `protogen:"open.v1"`
-	ServerTime         *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=server_time,json=serverTime,proto3" json:"server_time,omitempty"`
-	DrainRequested     bool                   `protobuf:"varint,2,opt,name=drain_requested,json=drainRequested,proto3" json:"drain_requested,omitempty"`
-	ReRegisterRequired bool                   `protobuf:"varint,3,opt,name=re_register_required,json=reRegisterRequired,proto3" json:"re_register_required,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	state                   protoimpl.MessageState `protogen:"open.v1"`
+	ServerTime              *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=server_time,json=serverTime,proto3" json:"server_time,omitempty"`
+	DrainRequested          bool                   `protobuf:"varint,2,opt,name=drain_requested,json=drainRequested,proto3" json:"drain_requested,omitempty"`
+	ReRegisterRequired      bool                   `protobuf:"varint,3,opt,name=re_register_required,json=reRegisterRequired,proto3" json:"re_register_required,omitempty"`
+	CapabilityBundleVersion string                 `protobuf:"bytes,4,opt,name=capability_bundle_version,json=capabilityBundleVersion,proto3" json:"capability_bundle_version,omitempty"`
+	unknownFields           protoimpl.UnknownFields
+	sizeCache               protoimpl.SizeCache
 }
 
 func (x *HeartbeatResponse) Reset() {
@@ -268,6 +277,13 @@ func (x *HeartbeatResponse) GetReRegisterRequired() bool {
 		return x.ReRegisterRequired
 	}
 	return false
+}
+
+func (x *HeartbeatResponse) GetCapabilityBundleVersion() string {
+	if x != nil {
+		return x.CapabilityBundleVersion
+	}
+	return ""
 }
 
 type ClaimRunsRequest struct {
@@ -1326,6 +1342,334 @@ func (*AttachResponse_EventsAck) isAttachResponse_Message() {}
 
 func (*AttachResponse_CompleteAck) isAttachResponse_Message() {}
 
+type SyncLocalRunRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	MachineId     string                 `protobuf:"bytes,1,opt,name=machine_id,json=machineId,proto3" json:"machine_id,omitempty"`
+	Run           *RunSummary            `protobuf:"bytes,2,opt,name=run,proto3" json:"run,omitempty"`
+	FinalSummary  string                 `protobuf:"bytes,3,opt,name=final_summary,json=finalSummary,proto3" json:"final_summary,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SyncLocalRunRequest) Reset() {
+	*x = SyncLocalRunRequest{}
+	mi := &file_agentd_v1_control_plane_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SyncLocalRunRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SyncLocalRunRequest) ProtoMessage() {}
+
+func (x *SyncLocalRunRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agentd_v1_control_plane_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SyncLocalRunRequest.ProtoReflect.Descriptor instead.
+func (*SyncLocalRunRequest) Descriptor() ([]byte, []int) {
+	return file_agentd_v1_control_plane_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *SyncLocalRunRequest) GetMachineId() string {
+	if x != nil {
+		return x.MachineId
+	}
+	return ""
+}
+
+func (x *SyncLocalRunRequest) GetRun() *RunSummary {
+	if x != nil {
+		return x.Run
+	}
+	return nil
+}
+
+func (x *SyncLocalRunRequest) GetFinalSummary() string {
+	if x != nil {
+		return x.FinalSummary
+	}
+	return ""
+}
+
+type SyncLocalRunResponse struct {
+	state                protoimpl.MessageState `protogen:"open.v1"`
+	Accepted             bool                   `protobuf:"varint,1,opt,name=accepted,proto3" json:"accepted,omitempty"`
+	CollaborationAllowed bool                   `protobuf:"varint,2,opt,name=collaboration_allowed,json=collaborationAllowed,proto3" json:"collaboration_allowed,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
+}
+
+func (x *SyncLocalRunResponse) Reset() {
+	*x = SyncLocalRunResponse{}
+	mi := &file_agentd_v1_control_plane_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SyncLocalRunResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SyncLocalRunResponse) ProtoMessage() {}
+
+func (x *SyncLocalRunResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agentd_v1_control_plane_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SyncLocalRunResponse.ProtoReflect.Descriptor instead.
+func (*SyncLocalRunResponse) Descriptor() ([]byte, []int) {
+	return file_agentd_v1_control_plane_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *SyncLocalRunResponse) GetAccepted() bool {
+	if x != nil {
+		return x.Accepted
+	}
+	return false
+}
+
+func (x *SyncLocalRunResponse) GetCollaborationAllowed() bool {
+	if x != nil {
+		return x.CollaborationAllowed
+	}
+	return false
+}
+
+type PushLocalEventsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	MachineId     string                 `protobuf:"bytes,1,opt,name=machine_id,json=machineId,proto3" json:"machine_id,omitempty"`
+	RunId         string                 `protobuf:"bytes,2,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	StreamId      string                 `protobuf:"bytes,3,opt,name=stream_id,json=streamId,proto3" json:"stream_id,omitempty"`
+	Records       []*RecordEnvelope      `protobuf:"bytes,4,rep,name=records,proto3" json:"records,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PushLocalEventsRequest) Reset() {
+	*x = PushLocalEventsRequest{}
+	mi := &file_agentd_v1_control_plane_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PushLocalEventsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PushLocalEventsRequest) ProtoMessage() {}
+
+func (x *PushLocalEventsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agentd_v1_control_plane_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PushLocalEventsRequest.ProtoReflect.Descriptor instead.
+func (*PushLocalEventsRequest) Descriptor() ([]byte, []int) {
+	return file_agentd_v1_control_plane_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *PushLocalEventsRequest) GetMachineId() string {
+	if x != nil {
+		return x.MachineId
+	}
+	return ""
+}
+
+func (x *PushLocalEventsRequest) GetRunId() string {
+	if x != nil {
+		return x.RunId
+	}
+	return ""
+}
+
+func (x *PushLocalEventsRequest) GetStreamId() string {
+	if x != nil {
+		return x.StreamId
+	}
+	return ""
+}
+
+func (x *PushLocalEventsRequest) GetRecords() []*RecordEnvelope {
+	if x != nil {
+		return x.Records
+	}
+	return nil
+}
+
+type PushLocalEventsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AckedSeq      uint64                 `protobuf:"varint,1,opt,name=acked_seq,json=ackedSeq,proto3" json:"acked_seq,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PushLocalEventsResponse) Reset() {
+	*x = PushLocalEventsResponse{}
+	mi := &file_agentd_v1_control_plane_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PushLocalEventsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PushLocalEventsResponse) ProtoMessage() {}
+
+func (x *PushLocalEventsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agentd_v1_control_plane_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PushLocalEventsResponse.ProtoReflect.Descriptor instead.
+func (*PushLocalEventsResponse) Descriptor() ([]byte, []int) {
+	return file_agentd_v1_control_plane_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *PushLocalEventsResponse) GetAckedSeq() uint64 {
+	if x != nil {
+		return x.AckedSeq
+	}
+	return 0
+}
+
+type SyncCapabilityBundleRequest struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	MachineId      string                 `protobuf:"bytes,1,opt,name=machine_id,json=machineId,proto3" json:"machine_id,omitempty"`
+	CurrentVersion string                 `protobuf:"bytes,2,opt,name=current_version,json=currentVersion,proto3" json:"current_version,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *SyncCapabilityBundleRequest) Reset() {
+	*x = SyncCapabilityBundleRequest{}
+	mi := &file_agentd_v1_control_plane_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SyncCapabilityBundleRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SyncCapabilityBundleRequest) ProtoMessage() {}
+
+func (x *SyncCapabilityBundleRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agentd_v1_control_plane_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SyncCapabilityBundleRequest.ProtoReflect.Descriptor instead.
+func (*SyncCapabilityBundleRequest) Descriptor() ([]byte, []int) {
+	return file_agentd_v1_control_plane_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *SyncCapabilityBundleRequest) GetMachineId() string {
+	if x != nil {
+		return x.MachineId
+	}
+	return ""
+}
+
+func (x *SyncCapabilityBundleRequest) GetCurrentVersion() string {
+	if x != nil {
+		return x.CurrentVersion
+	}
+	return ""
+}
+
+type SyncCapabilityBundleResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Changed       bool                   `protobuf:"varint,1,opt,name=changed,proto3" json:"changed,omitempty"`
+	Bundle        *CapabilityBundle      `protobuf:"bytes,2,opt,name=bundle,proto3" json:"bundle,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SyncCapabilityBundleResponse) Reset() {
+	*x = SyncCapabilityBundleResponse{}
+	mi := &file_agentd_v1_control_plane_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SyncCapabilityBundleResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SyncCapabilityBundleResponse) ProtoMessage() {}
+
+func (x *SyncCapabilityBundleResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agentd_v1_control_plane_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SyncCapabilityBundleResponse.ProtoReflect.Descriptor instead.
+func (*SyncCapabilityBundleResponse) Descriptor() ([]byte, []int) {
+	return file_agentd_v1_control_plane_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *SyncCapabilityBundleResponse) GetChanged() bool {
+	if x != nil {
+		return x.Changed
+	}
+	return false
+}
+
+func (x *SyncCapabilityBundleResponse) GetBundle() *CapabilityBundle {
+	if x != nil {
+		return x.Bundle
+	}
+	return nil
+}
+
 var File_agentd_v1_control_plane_proto protoreflect.FileDescriptor
 
 const file_agentd_v1_control_plane_proto_rawDesc = "" +
@@ -1338,7 +1682,7 @@ const file_agentd_v1_control_plane_proto_rawDesc = "" +
 	"machine_id\x18\x01 \x01(\tR\tmachineId\x12<\n" +
 	"\x1aheartbeat_interval_seconds\x18\x02 \x01(\x05R\x18heartbeatIntervalSeconds\x12*\n" +
 	"\x11lease_ttl_seconds\x18\x03 \x01(\x05R\x0fleaseTtlSeconds\x12/\n" +
-	"\x13server_capabilities\x18\x04 \x03(\tR\x12serverCapabilities\"\xb3\x02\n" +
+	"\x13server_capabilities\x18\x04 \x03(\tR\x12serverCapabilities\"\xef\x02\n" +
 	"\x10HeartbeatRequest\x12\x1d\n" +
 	"\n" +
 	"machine_id\x18\x01 \x01(\tR\tmachineId\x12 \n" +
@@ -1346,15 +1690,17 @@ const file_agentd_v1_control_plane_proto_rawDesc = "" +
 	"heldRunIds\x128\n" +
 	"\bruntimes\x18\x03 \x03(\v2\x1c.agentd.v1.RuntimeDescriptorR\bruntimes\x12?\n" +
 	"\x06labels\x18\x04 \x03(\v2'.agentd.v1.HeartbeatRequest.LabelsEntryR\x06labels\x12(\n" +
-	"\x10active_run_count\x18\x05 \x01(\x05R\x0eactiveRunCount\x1a9\n" +
+	"\x10active_run_count\x18\x05 \x01(\x05R\x0eactiveRunCount\x12:\n" +
+	"\x19capability_bundle_version\x18\x06 \x01(\tR\x17capabilityBundleVersion\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xab\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xe7\x01\n" +
 	"\x11HeartbeatResponse\x12;\n" +
 	"\vserver_time\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"serverTime\x12'\n" +
 	"\x0fdrain_requested\x18\x02 \x01(\bR\x0edrainRequested\x120\n" +
-	"\x14re_register_required\x18\x03 \x01(\bR\x12reRegisterRequired\"\xbf\x01\n" +
+	"\x14re_register_required\x18\x03 \x01(\bR\x12reRegisterRequired\x12:\n" +
+	"\x19capability_bundle_version\x18\x04 \x01(\tR\x17capabilityBundleVersion\"\xbf\x01\n" +
 	"\x10ClaimRunsRequest\x12\x1d\n" +
 	"\n" +
 	"machine_id\x18\x01 \x01(\tR\tmachineId\x12(\n" +
@@ -1442,7 +1788,30 @@ const file_agentd_v1_control_plane_proto_rawDesc = "" +
 	"\n" +
 	"events_ack\x18\r \x01(\v2\x1d.agentd.v1.PushEventsResponseH\x00R\teventsAck\x12C\n" +
 	"\fcomplete_ack\x18\x0e \x01(\v2\x1e.agentd.v1.CompleteRunResponseH\x00R\vcompleteAckB\t\n" +
-	"\amessage2\xc2\x05\n" +
+	"\amessage\"\x82\x01\n" +
+	"\x13SyncLocalRunRequest\x12\x1d\n" +
+	"\n" +
+	"machine_id\x18\x01 \x01(\tR\tmachineId\x12'\n" +
+	"\x03run\x18\x02 \x01(\v2\x15.agentd.v1.RunSummaryR\x03run\x12#\n" +
+	"\rfinal_summary\x18\x03 \x01(\tR\ffinalSummary\"g\n" +
+	"\x14SyncLocalRunResponse\x12\x1a\n" +
+	"\baccepted\x18\x01 \x01(\bR\baccepted\x123\n" +
+	"\x15collaboration_allowed\x18\x02 \x01(\bR\x14collaborationAllowed\"\xa0\x01\n" +
+	"\x16PushLocalEventsRequest\x12\x1d\n" +
+	"\n" +
+	"machine_id\x18\x01 \x01(\tR\tmachineId\x12\x15\n" +
+	"\x06run_id\x18\x02 \x01(\tR\x05runId\x12\x1b\n" +
+	"\tstream_id\x18\x03 \x01(\tR\bstreamId\x123\n" +
+	"\arecords\x18\x04 \x03(\v2\x19.agentd.v1.RecordEnvelopeR\arecords\"6\n" +
+	"\x17PushLocalEventsResponse\x12\x1b\n" +
+	"\tacked_seq\x18\x01 \x01(\x04R\backedSeq\"e\n" +
+	"\x1bSyncCapabilityBundleRequest\x12\x1d\n" +
+	"\n" +
+	"machine_id\x18\x01 \x01(\tR\tmachineId\x12'\n" +
+	"\x0fcurrent_version\x18\x02 \x01(\tR\x0ecurrentVersion\"m\n" +
+	"\x1cSyncCapabilityBundleResponse\x12\x18\n" +
+	"\achanged\x18\x01 \x01(\bR\achanged\x123\n" +
+	"\x06bundle\x18\x02 \x01(\v2\x1b.agentd.v1.CapabilityBundleR\x06bundle2\xd6\a\n" +
 	"\x13ControlPlaneService\x12X\n" +
 	"\x0fRegisterMachine\x12!.agentd.v1.RegisterMachineRequest\x1a\".agentd.v1.RegisterMachineResponse\x12F\n" +
 	"\tHeartbeat\x12\x1b.agentd.v1.HeartbeatRequest\x1a\x1c.agentd.v1.HeartbeatResponse\x12A\n" +
@@ -1455,7 +1824,10 @@ const file_agentd_v1_control_plane_proto_rawDesc = "" +
 	"\fPollCommands\x12\x1e.agentd.v1.PollCommandsRequest\x1a\x1f.agentd.v1.PollCommandsResponse\x12I\n" +
 	"\n" +
 	"AckCommand\x12\x1c.agentd.v1.AckCommandRequest\x1a\x1d.agentd.v1.AckCommandResponse\x12L\n" +
-	"\vCompleteRun\x12\x1d.agentd.v1.CompleteRunRequest\x1a\x1e.agentd.v1.CompleteRunResponseBQ\n" +
+	"\vCompleteRun\x12\x1d.agentd.v1.CompleteRunRequest\x1a\x1e.agentd.v1.CompleteRunResponse\x12O\n" +
+	"\fSyncLocalRun\x12\x1e.agentd.v1.SyncLocalRunRequest\x1a\x1f.agentd.v1.SyncLocalRunResponse\x12X\n" +
+	"\x0fPushLocalEvents\x12!.agentd.v1.PushLocalEventsRequest\x1a\".agentd.v1.PushLocalEventsResponse\x12g\n" +
+	"\x14SyncCapabilityBundle\x12&.agentd.v1.SyncCapabilityBundleRequest\x1a'.agentd.v1.SyncCapabilityBundleResponseBQ\n" +
 	"\rdev.agentd.v1B\x11ControlPlaneProtoP\x01Z+agentd.dev/agentd/sdk/go/agentd/v1;agentdv1b\x06proto3"
 
 var (
@@ -1470,90 +1842,107 @@ func file_agentd_v1_control_plane_proto_rawDescGZIP() []byte {
 	return file_agentd_v1_control_plane_proto_rawDescData
 }
 
-var file_agentd_v1_control_plane_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
+var file_agentd_v1_control_plane_proto_msgTypes = make([]protoimpl.MessageInfo, 26)
 var file_agentd_v1_control_plane_proto_goTypes = []any{
-	(*RegisterMachineRequest)(nil),  // 0: agentd.v1.RegisterMachineRequest
-	(*RegisterMachineResponse)(nil), // 1: agentd.v1.RegisterMachineResponse
-	(*HeartbeatRequest)(nil),        // 2: agentd.v1.HeartbeatRequest
-	(*HeartbeatResponse)(nil),       // 3: agentd.v1.HeartbeatResponse
-	(*ClaimRunsRequest)(nil),        // 4: agentd.v1.ClaimRunsRequest
-	(*ClaimedRun)(nil),              // 5: agentd.v1.ClaimedRun
-	(*ClaimRunsResponse)(nil),       // 6: agentd.v1.ClaimRunsResponse
-	(*RenewLeaseRequest)(nil),       // 7: agentd.v1.RenewLeaseRequest
-	(*RenewLeaseResponse)(nil),      // 8: agentd.v1.RenewLeaseResponse
-	(*PushEventsRequest)(nil),       // 9: agentd.v1.PushEventsRequest
-	(*PushEventsResponse)(nil),      // 10: agentd.v1.PushEventsResponse
-	(*PollCommandsRequest)(nil),     // 11: agentd.v1.PollCommandsRequest
-	(*PollCommandsResponse)(nil),    // 12: agentd.v1.PollCommandsResponse
-	(*AckCommandRequest)(nil),       // 13: agentd.v1.AckCommandRequest
-	(*AckCommandResponse)(nil),      // 14: agentd.v1.AckCommandResponse
-	(*CompleteRunRequest)(nil),      // 15: agentd.v1.CompleteRunRequest
-	(*CompleteRunResponse)(nil),     // 16: agentd.v1.CompleteRunResponse
-	(*AttachRequest)(nil),           // 17: agentd.v1.AttachRequest
-	(*AttachResponse)(nil),          // 18: agentd.v1.AttachResponse
-	nil,                             // 19: agentd.v1.HeartbeatRequest.LabelsEntry
-	(*MachineDescriptor)(nil),       // 20: agentd.v1.MachineDescriptor
-	(*RuntimeDescriptor)(nil),       // 21: agentd.v1.RuntimeDescriptor
-	(*timestamppb.Timestamp)(nil),   // 22: google.protobuf.Timestamp
-	(*RunSpec)(nil),                 // 23: agentd.v1.RunSpec
-	(*LeaseRef)(nil),                // 24: agentd.v1.LeaseRef
-	(*RecordEnvelope)(nil),          // 25: agentd.v1.RecordEnvelope
-	(*CommandEnvelope)(nil),         // 26: agentd.v1.CommandEnvelope
-	(*CommandResult)(nil),           // 27: agentd.v1.CommandResult
-	(RunState)(0),                   // 28: agentd.v1.RunState
-	(CleanupState)(0),               // 29: agentd.v1.CleanupState
-	(*UsageMetrics)(nil),            // 30: agentd.v1.UsageMetrics
-	(*FailureDetail)(nil),           // 31: agentd.v1.FailureDetail
+	(*RegisterMachineRequest)(nil),       // 0: agentd.v1.RegisterMachineRequest
+	(*RegisterMachineResponse)(nil),      // 1: agentd.v1.RegisterMachineResponse
+	(*HeartbeatRequest)(nil),             // 2: agentd.v1.HeartbeatRequest
+	(*HeartbeatResponse)(nil),            // 3: agentd.v1.HeartbeatResponse
+	(*ClaimRunsRequest)(nil),             // 4: agentd.v1.ClaimRunsRequest
+	(*ClaimedRun)(nil),                   // 5: agentd.v1.ClaimedRun
+	(*ClaimRunsResponse)(nil),            // 6: agentd.v1.ClaimRunsResponse
+	(*RenewLeaseRequest)(nil),            // 7: agentd.v1.RenewLeaseRequest
+	(*RenewLeaseResponse)(nil),           // 8: agentd.v1.RenewLeaseResponse
+	(*PushEventsRequest)(nil),            // 9: agentd.v1.PushEventsRequest
+	(*PushEventsResponse)(nil),           // 10: agentd.v1.PushEventsResponse
+	(*PollCommandsRequest)(nil),          // 11: agentd.v1.PollCommandsRequest
+	(*PollCommandsResponse)(nil),         // 12: agentd.v1.PollCommandsResponse
+	(*AckCommandRequest)(nil),            // 13: agentd.v1.AckCommandRequest
+	(*AckCommandResponse)(nil),           // 14: agentd.v1.AckCommandResponse
+	(*CompleteRunRequest)(nil),           // 15: agentd.v1.CompleteRunRequest
+	(*CompleteRunResponse)(nil),          // 16: agentd.v1.CompleteRunResponse
+	(*AttachRequest)(nil),                // 17: agentd.v1.AttachRequest
+	(*AttachResponse)(nil),               // 18: agentd.v1.AttachResponse
+	(*SyncLocalRunRequest)(nil),          // 19: agentd.v1.SyncLocalRunRequest
+	(*SyncLocalRunResponse)(nil),         // 20: agentd.v1.SyncLocalRunResponse
+	(*PushLocalEventsRequest)(nil),       // 21: agentd.v1.PushLocalEventsRequest
+	(*PushLocalEventsResponse)(nil),      // 22: agentd.v1.PushLocalEventsResponse
+	(*SyncCapabilityBundleRequest)(nil),  // 23: agentd.v1.SyncCapabilityBundleRequest
+	(*SyncCapabilityBundleResponse)(nil), // 24: agentd.v1.SyncCapabilityBundleResponse
+	nil,                                  // 25: agentd.v1.HeartbeatRequest.LabelsEntry
+	(*MachineDescriptor)(nil),            // 26: agentd.v1.MachineDescriptor
+	(*RuntimeDescriptor)(nil),            // 27: agentd.v1.RuntimeDescriptor
+	(*timestamppb.Timestamp)(nil),        // 28: google.protobuf.Timestamp
+	(*RunSpec)(nil),                      // 29: agentd.v1.RunSpec
+	(*LeaseRef)(nil),                     // 30: agentd.v1.LeaseRef
+	(*RecordEnvelope)(nil),               // 31: agentd.v1.RecordEnvelope
+	(*CommandEnvelope)(nil),              // 32: agentd.v1.CommandEnvelope
+	(*CommandResult)(nil),                // 33: agentd.v1.CommandResult
+	(RunState)(0),                        // 34: agentd.v1.RunState
+	(CleanupState)(0),                    // 35: agentd.v1.CleanupState
+	(*UsageMetrics)(nil),                 // 36: agentd.v1.UsageMetrics
+	(*FailureDetail)(nil),                // 37: agentd.v1.FailureDetail
+	(*RunSummary)(nil),                   // 38: agentd.v1.RunSummary
+	(*CapabilityBundle)(nil),             // 39: agentd.v1.CapabilityBundle
 }
 var file_agentd_v1_control_plane_proto_depIdxs = []int32{
-	20, // 0: agentd.v1.RegisterMachineRequest.machine:type_name -> agentd.v1.MachineDescriptor
-	21, // 1: agentd.v1.HeartbeatRequest.runtimes:type_name -> agentd.v1.RuntimeDescriptor
-	19, // 2: agentd.v1.HeartbeatRequest.labels:type_name -> agentd.v1.HeartbeatRequest.LabelsEntry
-	22, // 3: agentd.v1.HeartbeatResponse.server_time:type_name -> google.protobuf.Timestamp
-	23, // 4: agentd.v1.ClaimedRun.spec:type_name -> agentd.v1.RunSpec
-	24, // 5: agentd.v1.ClaimedRun.lease:type_name -> agentd.v1.LeaseRef
+	26, // 0: agentd.v1.RegisterMachineRequest.machine:type_name -> agentd.v1.MachineDescriptor
+	27, // 1: agentd.v1.HeartbeatRequest.runtimes:type_name -> agentd.v1.RuntimeDescriptor
+	25, // 2: agentd.v1.HeartbeatRequest.labels:type_name -> agentd.v1.HeartbeatRequest.LabelsEntry
+	28, // 3: agentd.v1.HeartbeatResponse.server_time:type_name -> google.protobuf.Timestamp
+	29, // 4: agentd.v1.ClaimedRun.spec:type_name -> agentd.v1.RunSpec
+	30, // 5: agentd.v1.ClaimedRun.lease:type_name -> agentd.v1.LeaseRef
 	5,  // 6: agentd.v1.ClaimRunsResponse.runs:type_name -> agentd.v1.ClaimedRun
-	24, // 7: agentd.v1.RenewLeaseResponse.lease:type_name -> agentd.v1.LeaseRef
-	25, // 8: agentd.v1.PushEventsRequest.records:type_name -> agentd.v1.RecordEnvelope
-	26, // 9: agentd.v1.PollCommandsResponse.commands:type_name -> agentd.v1.CommandEnvelope
-	27, // 10: agentd.v1.AckCommandRequest.result:type_name -> agentd.v1.CommandResult
-	28, // 11: agentd.v1.CompleteRunRequest.terminal_state:type_name -> agentd.v1.RunState
-	29, // 12: agentd.v1.CompleteRunRequest.cleanup_state:type_name -> agentd.v1.CleanupState
-	30, // 13: agentd.v1.CompleteRunRequest.usage:type_name -> agentd.v1.UsageMetrics
-	31, // 14: agentd.v1.CompleteRunRequest.failure:type_name -> agentd.v1.FailureDetail
-	22, // 15: agentd.v1.CompleteRunRequest.completed_at:type_name -> google.protobuf.Timestamp
+	30, // 7: agentd.v1.RenewLeaseResponse.lease:type_name -> agentd.v1.LeaseRef
+	31, // 8: agentd.v1.PushEventsRequest.records:type_name -> agentd.v1.RecordEnvelope
+	32, // 9: agentd.v1.PollCommandsResponse.commands:type_name -> agentd.v1.CommandEnvelope
+	33, // 10: agentd.v1.AckCommandRequest.result:type_name -> agentd.v1.CommandResult
+	34, // 11: agentd.v1.CompleteRunRequest.terminal_state:type_name -> agentd.v1.RunState
+	35, // 12: agentd.v1.CompleteRunRequest.cleanup_state:type_name -> agentd.v1.CleanupState
+	36, // 13: agentd.v1.CompleteRunRequest.usage:type_name -> agentd.v1.UsageMetrics
+	37, // 14: agentd.v1.CompleteRunRequest.failure:type_name -> agentd.v1.FailureDetail
+	28, // 15: agentd.v1.CompleteRunRequest.completed_at:type_name -> google.protobuf.Timestamp
 	2,  // 16: agentd.v1.AttachRequest.heartbeat:type_name -> agentd.v1.HeartbeatRequest
 	9,  // 17: agentd.v1.AttachRequest.push_events:type_name -> agentd.v1.PushEventsRequest
-	27, // 18: agentd.v1.AttachRequest.command_result:type_name -> agentd.v1.CommandResult
+	33, // 18: agentd.v1.AttachRequest.command_result:type_name -> agentd.v1.CommandResult
 	15, // 19: agentd.v1.AttachRequest.complete_run:type_name -> agentd.v1.CompleteRunRequest
 	3,  // 20: agentd.v1.AttachResponse.heartbeat:type_name -> agentd.v1.HeartbeatResponse
 	5,  // 21: agentd.v1.AttachResponse.assign_run:type_name -> agentd.v1.ClaimedRun
-	26, // 22: agentd.v1.AttachResponse.command:type_name -> agentd.v1.CommandEnvelope
+	32, // 22: agentd.v1.AttachResponse.command:type_name -> agentd.v1.CommandEnvelope
 	10, // 23: agentd.v1.AttachResponse.events_ack:type_name -> agentd.v1.PushEventsResponse
 	16, // 24: agentd.v1.AttachResponse.complete_ack:type_name -> agentd.v1.CompleteRunResponse
-	0,  // 25: agentd.v1.ControlPlaneService.RegisterMachine:input_type -> agentd.v1.RegisterMachineRequest
-	2,  // 26: agentd.v1.ControlPlaneService.Heartbeat:input_type -> agentd.v1.HeartbeatRequest
-	17, // 27: agentd.v1.ControlPlaneService.Attach:input_type -> agentd.v1.AttachRequest
-	4,  // 28: agentd.v1.ControlPlaneService.ClaimRuns:input_type -> agentd.v1.ClaimRunsRequest
-	7,  // 29: agentd.v1.ControlPlaneService.RenewLease:input_type -> agentd.v1.RenewLeaseRequest
-	9,  // 30: agentd.v1.ControlPlaneService.PushEvents:input_type -> agentd.v1.PushEventsRequest
-	11, // 31: agentd.v1.ControlPlaneService.PollCommands:input_type -> agentd.v1.PollCommandsRequest
-	13, // 32: agentd.v1.ControlPlaneService.AckCommand:input_type -> agentd.v1.AckCommandRequest
-	15, // 33: agentd.v1.ControlPlaneService.CompleteRun:input_type -> agentd.v1.CompleteRunRequest
-	1,  // 34: agentd.v1.ControlPlaneService.RegisterMachine:output_type -> agentd.v1.RegisterMachineResponse
-	3,  // 35: agentd.v1.ControlPlaneService.Heartbeat:output_type -> agentd.v1.HeartbeatResponse
-	18, // 36: agentd.v1.ControlPlaneService.Attach:output_type -> agentd.v1.AttachResponse
-	6,  // 37: agentd.v1.ControlPlaneService.ClaimRuns:output_type -> agentd.v1.ClaimRunsResponse
-	8,  // 38: agentd.v1.ControlPlaneService.RenewLease:output_type -> agentd.v1.RenewLeaseResponse
-	10, // 39: agentd.v1.ControlPlaneService.PushEvents:output_type -> agentd.v1.PushEventsResponse
-	12, // 40: agentd.v1.ControlPlaneService.PollCommands:output_type -> agentd.v1.PollCommandsResponse
-	14, // 41: agentd.v1.ControlPlaneService.AckCommand:output_type -> agentd.v1.AckCommandResponse
-	16, // 42: agentd.v1.ControlPlaneService.CompleteRun:output_type -> agentd.v1.CompleteRunResponse
-	34, // [34:43] is the sub-list for method output_type
-	25, // [25:34] is the sub-list for method input_type
-	25, // [25:25] is the sub-list for extension type_name
-	25, // [25:25] is the sub-list for extension extendee
-	0,  // [0:25] is the sub-list for field type_name
+	38, // 25: agentd.v1.SyncLocalRunRequest.run:type_name -> agentd.v1.RunSummary
+	31, // 26: agentd.v1.PushLocalEventsRequest.records:type_name -> agentd.v1.RecordEnvelope
+	39, // 27: agentd.v1.SyncCapabilityBundleResponse.bundle:type_name -> agentd.v1.CapabilityBundle
+	0,  // 28: agentd.v1.ControlPlaneService.RegisterMachine:input_type -> agentd.v1.RegisterMachineRequest
+	2,  // 29: agentd.v1.ControlPlaneService.Heartbeat:input_type -> agentd.v1.HeartbeatRequest
+	17, // 30: agentd.v1.ControlPlaneService.Attach:input_type -> agentd.v1.AttachRequest
+	4,  // 31: agentd.v1.ControlPlaneService.ClaimRuns:input_type -> agentd.v1.ClaimRunsRequest
+	7,  // 32: agentd.v1.ControlPlaneService.RenewLease:input_type -> agentd.v1.RenewLeaseRequest
+	9,  // 33: agentd.v1.ControlPlaneService.PushEvents:input_type -> agentd.v1.PushEventsRequest
+	11, // 34: agentd.v1.ControlPlaneService.PollCommands:input_type -> agentd.v1.PollCommandsRequest
+	13, // 35: agentd.v1.ControlPlaneService.AckCommand:input_type -> agentd.v1.AckCommandRequest
+	15, // 36: agentd.v1.ControlPlaneService.CompleteRun:input_type -> agentd.v1.CompleteRunRequest
+	19, // 37: agentd.v1.ControlPlaneService.SyncLocalRun:input_type -> agentd.v1.SyncLocalRunRequest
+	21, // 38: agentd.v1.ControlPlaneService.PushLocalEvents:input_type -> agentd.v1.PushLocalEventsRequest
+	23, // 39: agentd.v1.ControlPlaneService.SyncCapabilityBundle:input_type -> agentd.v1.SyncCapabilityBundleRequest
+	1,  // 40: agentd.v1.ControlPlaneService.RegisterMachine:output_type -> agentd.v1.RegisterMachineResponse
+	3,  // 41: agentd.v1.ControlPlaneService.Heartbeat:output_type -> agentd.v1.HeartbeatResponse
+	18, // 42: agentd.v1.ControlPlaneService.Attach:output_type -> agentd.v1.AttachResponse
+	6,  // 43: agentd.v1.ControlPlaneService.ClaimRuns:output_type -> agentd.v1.ClaimRunsResponse
+	8,  // 44: agentd.v1.ControlPlaneService.RenewLease:output_type -> agentd.v1.RenewLeaseResponse
+	10, // 45: agentd.v1.ControlPlaneService.PushEvents:output_type -> agentd.v1.PushEventsResponse
+	12, // 46: agentd.v1.ControlPlaneService.PollCommands:output_type -> agentd.v1.PollCommandsResponse
+	14, // 47: agentd.v1.ControlPlaneService.AckCommand:output_type -> agentd.v1.AckCommandResponse
+	16, // 48: agentd.v1.ControlPlaneService.CompleteRun:output_type -> agentd.v1.CompleteRunResponse
+	20, // 49: agentd.v1.ControlPlaneService.SyncLocalRun:output_type -> agentd.v1.SyncLocalRunResponse
+	22, // 50: agentd.v1.ControlPlaneService.PushLocalEvents:output_type -> agentd.v1.PushLocalEventsResponse
+	24, // 51: agentd.v1.ControlPlaneService.SyncCapabilityBundle:output_type -> agentd.v1.SyncCapabilityBundleResponse
+	40, // [40:52] is the sub-list for method output_type
+	28, // [28:40] is the sub-list for method input_type
+	28, // [28:28] is the sub-list for extension type_name
+	28, // [28:28] is the sub-list for extension extendee
+	0,  // [0:28] is the sub-list for field type_name
 }
 
 func init() { file_agentd_v1_control_plane_proto_init() }
@@ -1582,7 +1971,7 @@ func file_agentd_v1_control_plane_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_agentd_v1_control_plane_proto_rawDesc), len(file_agentd_v1_control_plane_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   20,
+			NumMessages:   26,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

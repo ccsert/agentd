@@ -158,6 +158,10 @@ flowchart LR
    - 事件写入流程：`Driver 产出 RecordEnvelope` → **双端脱敏** → 原子写入 SQLite `event_wal` → 异步按 `(stream_id, seq)` 批量上报 → 收到控制面返回的 `acked_seq` 后推进 `event_streams.acked_seq`。
    - 终态可靠队列：`terminal_outbox` 表持久化 Run 终态（含 `exit_classification`、`cleanup_confirmed` 与 `final_summary`），守护进程重启后自动继续重报，直到控制面确认或收到明确永久拒绝（409/410）后转入 `quarantined` 态。
    - **区分「Turn 结束」与「进程树回收完成」**：终态记录明确包含 `process_cleanup_state`（`CLEANUP_CONFIRMED` / `CLEANUP_TIMEOUT` / `CLEANUP_UNKNOWN`）。
+4. **混合同步与离线能力缓存（`db/migrations/0002_hybrid_sync_and_capabilities.sql`）**：
+   - `run_hybrid_meta` 保存可同步的 Run 元数据。调用方在更新同步快照时推进 `sync_revision`。收到响应后确认发出快照时读取的修订号。ACK 单调推进且受当前修订号限制，迟到响应无法覆盖更新。
+   - 仅启用同步的本地 Run 进入元数据同步队列。仅 `full_redacted` 本地 Run 的未确认事件流进入本地事件上传队列，沿用 `event_streams.acked_seq`。
+   - `capability_bundles` 按 Profile 存储最后获取的版本和 Protobuf 载荷，供离线读取。
 
 ---
 

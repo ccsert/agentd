@@ -98,6 +98,11 @@ message GetRunResponse {
   uint64 latest_seq = 8;
   UsageMetrics usage = 9;
   FailureDetail failure = 10;
+  RunOrigin origin = 11;
+  CollaborationMode collaboration_mode = 12;
+  LocalSyncMode local_sync_mode = 13;
+  string model = 14;
+  WorkspaceSummary workspace_summary = 15;
 }
 
 message SubscribeEventsRequest {
@@ -109,6 +114,61 @@ message SubscribeEventsRequest {
 
 message SubscribeEventsResponse {
   RecordEnvelope record = 1;
+}
+
+enum DaemonEventKind {
+  DAEMON_EVENT_KIND_UNSPECIFIED = 0;
+  DAEMON_EVENT_KIND_RUN_STARTED = 1;
+  DAEMON_EVENT_KIND_RUN_UPDATED = 2;
+  DAEMON_EVENT_KIND_RUN_COMPLETED = 3;
+  DAEMON_EVENT_KIND_COLLABORATION_UPDATED = 4;
+  DAEMON_EVENT_KIND_CAPABILITY_BUNDLE_UPDATED = 5;
+  DAEMON_EVENT_KIND_CONTROL_PLANE_STATE_CHANGED = 6;
+}
+
+message ListRunsRequest {
+  RunOrigin origin = 1;
+  repeated RunState states = 2;
+  string session_id = 3;
+  int32 limit = 4;
+  string cursor = 5;
+}
+
+message ListRunsResponse {
+  repeated RunSummary runs = 1;
+  string next_cursor = 2;
+}
+
+message SetRunCollaborationRequest {
+  string run_id = 1;
+  CollaborationMode collaboration_mode = 2;
+}
+
+message SetRunCollaborationResponse {
+  RunSummary run = 1;
+}
+
+message GetEffectiveCapabilitiesRequest {}
+
+message GetEffectiveCapabilitiesResponse {
+  CapabilityBundle active_bundle = 1;
+  LocalSyncMode effective_local_sync_mode = 2;
+  string remote_dispatch_mode = 3;
+  int32 max_remote_concurrent_runs = 4;
+}
+
+message DaemonEvent {
+  DaemonEventKind kind = 1;
+  google.protobuf.Timestamp occurred_at = 2;
+  RunSummary run = 3;
+  string capability_bundle_version = 4;
+  bool connected_to_control_plane = 5;
+}
+
+message WatchDaemonEventsRequest {}
+
+message WatchDaemonEventsResponse {
+  DaemonEvent event = 1;
 }
 
 // DaemonService is served locally over UDS / loopback by agentd for direct
@@ -123,4 +183,8 @@ service DaemonService {
   rpc AnswerInteraction(AnswerInteractionRequest) returns (AnswerInteractionResponse);
   rpc GetRun(GetRunRequest) returns (GetRunResponse);
   rpc SubscribeEvents(SubscribeEventsRequest) returns (stream SubscribeEventsResponse);
+  rpc ListRuns(ListRunsRequest) returns (ListRunsResponse);
+  rpc WatchDaemonEvents(WatchDaemonEventsRequest) returns (stream WatchDaemonEventsResponse);
+  rpc SetRunCollaboration(SetRunCollaborationRequest) returns (SetRunCollaborationResponse);
+  rpc GetEffectiveCapabilities(GetEffectiveCapabilitiesRequest) returns (GetEffectiveCapabilitiesResponse);
 }

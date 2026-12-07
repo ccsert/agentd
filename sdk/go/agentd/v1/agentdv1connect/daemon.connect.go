@@ -56,6 +56,17 @@ const (
 	// DaemonServiceSubscribeEventsProcedure is the fully-qualified name of the DaemonService's
 	// SubscribeEvents RPC.
 	DaemonServiceSubscribeEventsProcedure = "/agentd.v1.DaemonService/SubscribeEvents"
+	// DaemonServiceListRunsProcedure is the fully-qualified name of the DaemonService's ListRuns RPC.
+	DaemonServiceListRunsProcedure = "/agentd.v1.DaemonService/ListRuns"
+	// DaemonServiceWatchDaemonEventsProcedure is the fully-qualified name of the DaemonService's
+	// WatchDaemonEvents RPC.
+	DaemonServiceWatchDaemonEventsProcedure = "/agentd.v1.DaemonService/WatchDaemonEvents"
+	// DaemonServiceSetRunCollaborationProcedure is the fully-qualified name of the DaemonService's
+	// SetRunCollaboration RPC.
+	DaemonServiceSetRunCollaborationProcedure = "/agentd.v1.DaemonService/SetRunCollaboration"
+	// DaemonServiceGetEffectiveCapabilitiesProcedure is the fully-qualified name of the DaemonService's
+	// GetEffectiveCapabilities RPC.
+	DaemonServiceGetEffectiveCapabilitiesProcedure = "/agentd.v1.DaemonService/GetEffectiveCapabilities"
 )
 
 // DaemonServiceClient is a client for the agentd.v1.DaemonService service.
@@ -69,6 +80,10 @@ type DaemonServiceClient interface {
 	AnswerInteraction(context.Context, *connect.Request[v1.AnswerInteractionRequest]) (*connect.Response[v1.AnswerInteractionResponse], error)
 	GetRun(context.Context, *connect.Request[v1.GetRunRequest]) (*connect.Response[v1.GetRunResponse], error)
 	SubscribeEvents(context.Context, *connect.Request[v1.SubscribeEventsRequest]) (*connect.ServerStreamForClient[v1.SubscribeEventsResponse], error)
+	ListRuns(context.Context, *connect.Request[v1.ListRunsRequest]) (*connect.Response[v1.ListRunsResponse], error)
+	WatchDaemonEvents(context.Context, *connect.Request[v1.WatchDaemonEventsRequest]) (*connect.ServerStreamForClient[v1.WatchDaemonEventsResponse], error)
+	SetRunCollaboration(context.Context, *connect.Request[v1.SetRunCollaborationRequest]) (*connect.Response[v1.SetRunCollaborationResponse], error)
+	GetEffectiveCapabilities(context.Context, *connect.Request[v1.GetEffectiveCapabilitiesRequest]) (*connect.Response[v1.GetEffectiveCapabilitiesResponse], error)
 }
 
 // NewDaemonServiceClient constructs a client for the agentd.v1.DaemonService service. By default,
@@ -136,20 +151,48 @@ func NewDaemonServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			connect.WithSchema(daemonServiceMethods.ByName("SubscribeEvents")),
 			connect.WithClientOptions(opts...),
 		),
+		listRuns: connect.NewClient[v1.ListRunsRequest, v1.ListRunsResponse](
+			httpClient,
+			baseURL+DaemonServiceListRunsProcedure,
+			connect.WithSchema(daemonServiceMethods.ByName("ListRuns")),
+			connect.WithClientOptions(opts...),
+		),
+		watchDaemonEvents: connect.NewClient[v1.WatchDaemonEventsRequest, v1.WatchDaemonEventsResponse](
+			httpClient,
+			baseURL+DaemonServiceWatchDaemonEventsProcedure,
+			connect.WithSchema(daemonServiceMethods.ByName("WatchDaemonEvents")),
+			connect.WithClientOptions(opts...),
+		),
+		setRunCollaboration: connect.NewClient[v1.SetRunCollaborationRequest, v1.SetRunCollaborationResponse](
+			httpClient,
+			baseURL+DaemonServiceSetRunCollaborationProcedure,
+			connect.WithSchema(daemonServiceMethods.ByName("SetRunCollaboration")),
+			connect.WithClientOptions(opts...),
+		),
+		getEffectiveCapabilities: connect.NewClient[v1.GetEffectiveCapabilitiesRequest, v1.GetEffectiveCapabilitiesResponse](
+			httpClient,
+			baseURL+DaemonServiceGetEffectiveCapabilitiesProcedure,
+			connect.WithSchema(daemonServiceMethods.ByName("GetEffectiveCapabilities")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // daemonServiceClient implements DaemonServiceClient.
 type daemonServiceClient struct {
-	getStatus         *connect.Client[v1.GetStatusRequest, v1.GetStatusResponse]
-	probeRuntimes     *connect.Client[v1.ProbeRuntimesRequest, v1.ProbeRuntimesResponse]
-	startRun          *connect.Client[v1.StartRunRequest, v1.StartRunResponse]
-	deliverInput      *connect.Client[v1.DeliverInputRequest, v1.DeliverInputResponse]
-	abortRun          *connect.Client[v1.AbortRunRequest, v1.AbortRunResponse]
-	withdrawInput     *connect.Client[v1.WithdrawInputRequest, v1.WithdrawInputResponse]
-	answerInteraction *connect.Client[v1.AnswerInteractionRequest, v1.AnswerInteractionResponse]
-	getRun            *connect.Client[v1.GetRunRequest, v1.GetRunResponse]
-	subscribeEvents   *connect.Client[v1.SubscribeEventsRequest, v1.SubscribeEventsResponse]
+	getStatus                *connect.Client[v1.GetStatusRequest, v1.GetStatusResponse]
+	probeRuntimes            *connect.Client[v1.ProbeRuntimesRequest, v1.ProbeRuntimesResponse]
+	startRun                 *connect.Client[v1.StartRunRequest, v1.StartRunResponse]
+	deliverInput             *connect.Client[v1.DeliverInputRequest, v1.DeliverInputResponse]
+	abortRun                 *connect.Client[v1.AbortRunRequest, v1.AbortRunResponse]
+	withdrawInput            *connect.Client[v1.WithdrawInputRequest, v1.WithdrawInputResponse]
+	answerInteraction        *connect.Client[v1.AnswerInteractionRequest, v1.AnswerInteractionResponse]
+	getRun                   *connect.Client[v1.GetRunRequest, v1.GetRunResponse]
+	subscribeEvents          *connect.Client[v1.SubscribeEventsRequest, v1.SubscribeEventsResponse]
+	listRuns                 *connect.Client[v1.ListRunsRequest, v1.ListRunsResponse]
+	watchDaemonEvents        *connect.Client[v1.WatchDaemonEventsRequest, v1.WatchDaemonEventsResponse]
+	setRunCollaboration      *connect.Client[v1.SetRunCollaborationRequest, v1.SetRunCollaborationResponse]
+	getEffectiveCapabilities *connect.Client[v1.GetEffectiveCapabilitiesRequest, v1.GetEffectiveCapabilitiesResponse]
 }
 
 // GetStatus calls agentd.v1.DaemonService.GetStatus.
@@ -197,6 +240,26 @@ func (c *daemonServiceClient) SubscribeEvents(ctx context.Context, req *connect.
 	return c.subscribeEvents.CallServerStream(ctx, req)
 }
 
+// ListRuns calls agentd.v1.DaemonService.ListRuns.
+func (c *daemonServiceClient) ListRuns(ctx context.Context, req *connect.Request[v1.ListRunsRequest]) (*connect.Response[v1.ListRunsResponse], error) {
+	return c.listRuns.CallUnary(ctx, req)
+}
+
+// WatchDaemonEvents calls agentd.v1.DaemonService.WatchDaemonEvents.
+func (c *daemonServiceClient) WatchDaemonEvents(ctx context.Context, req *connect.Request[v1.WatchDaemonEventsRequest]) (*connect.ServerStreamForClient[v1.WatchDaemonEventsResponse], error) {
+	return c.watchDaemonEvents.CallServerStream(ctx, req)
+}
+
+// SetRunCollaboration calls agentd.v1.DaemonService.SetRunCollaboration.
+func (c *daemonServiceClient) SetRunCollaboration(ctx context.Context, req *connect.Request[v1.SetRunCollaborationRequest]) (*connect.Response[v1.SetRunCollaborationResponse], error) {
+	return c.setRunCollaboration.CallUnary(ctx, req)
+}
+
+// GetEffectiveCapabilities calls agentd.v1.DaemonService.GetEffectiveCapabilities.
+func (c *daemonServiceClient) GetEffectiveCapabilities(ctx context.Context, req *connect.Request[v1.GetEffectiveCapabilitiesRequest]) (*connect.Response[v1.GetEffectiveCapabilitiesResponse], error) {
+	return c.getEffectiveCapabilities.CallUnary(ctx, req)
+}
+
 // DaemonServiceHandler is an implementation of the agentd.v1.DaemonService service.
 type DaemonServiceHandler interface {
 	GetStatus(context.Context, *connect.Request[v1.GetStatusRequest]) (*connect.Response[v1.GetStatusResponse], error)
@@ -208,6 +271,10 @@ type DaemonServiceHandler interface {
 	AnswerInteraction(context.Context, *connect.Request[v1.AnswerInteractionRequest]) (*connect.Response[v1.AnswerInteractionResponse], error)
 	GetRun(context.Context, *connect.Request[v1.GetRunRequest]) (*connect.Response[v1.GetRunResponse], error)
 	SubscribeEvents(context.Context, *connect.Request[v1.SubscribeEventsRequest], *connect.ServerStream[v1.SubscribeEventsResponse]) error
+	ListRuns(context.Context, *connect.Request[v1.ListRunsRequest]) (*connect.Response[v1.ListRunsResponse], error)
+	WatchDaemonEvents(context.Context, *connect.Request[v1.WatchDaemonEventsRequest], *connect.ServerStream[v1.WatchDaemonEventsResponse]) error
+	SetRunCollaboration(context.Context, *connect.Request[v1.SetRunCollaborationRequest]) (*connect.Response[v1.SetRunCollaborationResponse], error)
+	GetEffectiveCapabilities(context.Context, *connect.Request[v1.GetEffectiveCapabilitiesRequest]) (*connect.Response[v1.GetEffectiveCapabilitiesResponse], error)
 }
 
 // NewDaemonServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -271,6 +338,30 @@ func NewDaemonServiceHandler(svc DaemonServiceHandler, opts ...connect.HandlerOp
 		connect.WithSchema(daemonServiceMethods.ByName("SubscribeEvents")),
 		connect.WithHandlerOptions(opts...),
 	)
+	daemonServiceListRunsHandler := connect.NewUnaryHandler(
+		DaemonServiceListRunsProcedure,
+		svc.ListRuns,
+		connect.WithSchema(daemonServiceMethods.ByName("ListRuns")),
+		connect.WithHandlerOptions(opts...),
+	)
+	daemonServiceWatchDaemonEventsHandler := connect.NewServerStreamHandler(
+		DaemonServiceWatchDaemonEventsProcedure,
+		svc.WatchDaemonEvents,
+		connect.WithSchema(daemonServiceMethods.ByName("WatchDaemonEvents")),
+		connect.WithHandlerOptions(opts...),
+	)
+	daemonServiceSetRunCollaborationHandler := connect.NewUnaryHandler(
+		DaemonServiceSetRunCollaborationProcedure,
+		svc.SetRunCollaboration,
+		connect.WithSchema(daemonServiceMethods.ByName("SetRunCollaboration")),
+		connect.WithHandlerOptions(opts...),
+	)
+	daemonServiceGetEffectiveCapabilitiesHandler := connect.NewUnaryHandler(
+		DaemonServiceGetEffectiveCapabilitiesProcedure,
+		svc.GetEffectiveCapabilities,
+		connect.WithSchema(daemonServiceMethods.ByName("GetEffectiveCapabilities")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/agentd.v1.DaemonService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case DaemonServiceGetStatusProcedure:
@@ -291,6 +382,14 @@ func NewDaemonServiceHandler(svc DaemonServiceHandler, opts ...connect.HandlerOp
 			daemonServiceGetRunHandler.ServeHTTP(w, r)
 		case DaemonServiceSubscribeEventsProcedure:
 			daemonServiceSubscribeEventsHandler.ServeHTTP(w, r)
+		case DaemonServiceListRunsProcedure:
+			daemonServiceListRunsHandler.ServeHTTP(w, r)
+		case DaemonServiceWatchDaemonEventsProcedure:
+			daemonServiceWatchDaemonEventsHandler.ServeHTTP(w, r)
+		case DaemonServiceSetRunCollaborationProcedure:
+			daemonServiceSetRunCollaborationHandler.ServeHTTP(w, r)
+		case DaemonServiceGetEffectiveCapabilitiesProcedure:
+			daemonServiceGetEffectiveCapabilitiesHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -334,4 +433,20 @@ func (UnimplementedDaemonServiceHandler) GetRun(context.Context, *connect.Reques
 
 func (UnimplementedDaemonServiceHandler) SubscribeEvents(context.Context, *connect.Request[v1.SubscribeEventsRequest], *connect.ServerStream[v1.SubscribeEventsResponse]) error {
 	return connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.DaemonService.SubscribeEvents is not implemented"))
+}
+
+func (UnimplementedDaemonServiceHandler) ListRuns(context.Context, *connect.Request[v1.ListRunsRequest]) (*connect.Response[v1.ListRunsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.DaemonService.ListRuns is not implemented"))
+}
+
+func (UnimplementedDaemonServiceHandler) WatchDaemonEvents(context.Context, *connect.Request[v1.WatchDaemonEventsRequest], *connect.ServerStream[v1.WatchDaemonEventsResponse]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.DaemonService.WatchDaemonEvents is not implemented"))
+}
+
+func (UnimplementedDaemonServiceHandler) SetRunCollaboration(context.Context, *connect.Request[v1.SetRunCollaborationRequest]) (*connect.Response[v1.SetRunCollaborationResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.DaemonService.SetRunCollaboration is not implemented"))
+}
+
+func (UnimplementedDaemonServiceHandler) GetEffectiveCapabilities(context.Context, *connect.Request[v1.GetEffectiveCapabilitiesRequest]) (*connect.Response[v1.GetEffectiveCapabilitiesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.DaemonService.GetEffectiveCapabilities is not implemented"))
 }

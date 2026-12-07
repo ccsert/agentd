@@ -19,15 +19,18 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	ControlPlaneService_RegisterMachine_FullMethodName = "/agentd.v1.ControlPlaneService/RegisterMachine"
-	ControlPlaneService_Heartbeat_FullMethodName       = "/agentd.v1.ControlPlaneService/Heartbeat"
-	ControlPlaneService_Attach_FullMethodName          = "/agentd.v1.ControlPlaneService/Attach"
-	ControlPlaneService_ClaimRuns_FullMethodName       = "/agentd.v1.ControlPlaneService/ClaimRuns"
-	ControlPlaneService_RenewLease_FullMethodName      = "/agentd.v1.ControlPlaneService/RenewLease"
-	ControlPlaneService_PushEvents_FullMethodName      = "/agentd.v1.ControlPlaneService/PushEvents"
-	ControlPlaneService_PollCommands_FullMethodName    = "/agentd.v1.ControlPlaneService/PollCommands"
-	ControlPlaneService_AckCommand_FullMethodName      = "/agentd.v1.ControlPlaneService/AckCommand"
-	ControlPlaneService_CompleteRun_FullMethodName     = "/agentd.v1.ControlPlaneService/CompleteRun"
+	ControlPlaneService_RegisterMachine_FullMethodName      = "/agentd.v1.ControlPlaneService/RegisterMachine"
+	ControlPlaneService_Heartbeat_FullMethodName            = "/agentd.v1.ControlPlaneService/Heartbeat"
+	ControlPlaneService_Attach_FullMethodName               = "/agentd.v1.ControlPlaneService/Attach"
+	ControlPlaneService_ClaimRuns_FullMethodName            = "/agentd.v1.ControlPlaneService/ClaimRuns"
+	ControlPlaneService_RenewLease_FullMethodName           = "/agentd.v1.ControlPlaneService/RenewLease"
+	ControlPlaneService_PushEvents_FullMethodName           = "/agentd.v1.ControlPlaneService/PushEvents"
+	ControlPlaneService_PollCommands_FullMethodName         = "/agentd.v1.ControlPlaneService/PollCommands"
+	ControlPlaneService_AckCommand_FullMethodName           = "/agentd.v1.ControlPlaneService/AckCommand"
+	ControlPlaneService_CompleteRun_FullMethodName          = "/agentd.v1.ControlPlaneService/CompleteRun"
+	ControlPlaneService_SyncLocalRun_FullMethodName         = "/agentd.v1.ControlPlaneService/SyncLocalRun"
+	ControlPlaneService_PushLocalEvents_FullMethodName      = "/agentd.v1.ControlPlaneService/PushLocalEvents"
+	ControlPlaneService_SyncCapabilityBundle_FullMethodName = "/agentd.v1.ControlPlaneService/SyncCapabilityBundle"
 )
 
 // ControlPlaneServiceClient is the client API for ControlPlaneService service.
@@ -46,6 +49,9 @@ type ControlPlaneServiceClient interface {
 	PollCommands(ctx context.Context, in *PollCommandsRequest, opts ...grpc.CallOption) (*PollCommandsResponse, error)
 	AckCommand(ctx context.Context, in *AckCommandRequest, opts ...grpc.CallOption) (*AckCommandResponse, error)
 	CompleteRun(ctx context.Context, in *CompleteRunRequest, opts ...grpc.CallOption) (*CompleteRunResponse, error)
+	SyncLocalRun(ctx context.Context, in *SyncLocalRunRequest, opts ...grpc.CallOption) (*SyncLocalRunResponse, error)
+	PushLocalEvents(ctx context.Context, in *PushLocalEventsRequest, opts ...grpc.CallOption) (*PushLocalEventsResponse, error)
+	SyncCapabilityBundle(ctx context.Context, in *SyncCapabilityBundleRequest, opts ...grpc.CallOption) (*SyncCapabilityBundleResponse, error)
 }
 
 type controlPlaneServiceClient struct {
@@ -149,6 +155,36 @@ func (c *controlPlaneServiceClient) CompleteRun(ctx context.Context, in *Complet
 	return out, nil
 }
 
+func (c *controlPlaneServiceClient) SyncLocalRun(ctx context.Context, in *SyncLocalRunRequest, opts ...grpc.CallOption) (*SyncLocalRunResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SyncLocalRunResponse)
+	err := c.cc.Invoke(ctx, ControlPlaneService_SyncLocalRun_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlPlaneServiceClient) PushLocalEvents(ctx context.Context, in *PushLocalEventsRequest, opts ...grpc.CallOption) (*PushLocalEventsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(PushLocalEventsResponse)
+	err := c.cc.Invoke(ctx, ControlPlaneService_PushLocalEvents_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlPlaneServiceClient) SyncCapabilityBundle(ctx context.Context, in *SyncCapabilityBundleRequest, opts ...grpc.CallOption) (*SyncCapabilityBundleResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SyncCapabilityBundleResponse)
+	err := c.cc.Invoke(ctx, ControlPlaneService_SyncCapabilityBundle_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // ControlPlaneServiceServer is the server API for ControlPlaneService service.
 // All implementations must embed UnimplementedControlPlaneServiceServer
 // for forward compatibility.
@@ -165,6 +201,9 @@ type ControlPlaneServiceServer interface {
 	PollCommands(context.Context, *PollCommandsRequest) (*PollCommandsResponse, error)
 	AckCommand(context.Context, *AckCommandRequest) (*AckCommandResponse, error)
 	CompleteRun(context.Context, *CompleteRunRequest) (*CompleteRunResponse, error)
+	SyncLocalRun(context.Context, *SyncLocalRunRequest) (*SyncLocalRunResponse, error)
+	PushLocalEvents(context.Context, *PushLocalEventsRequest) (*PushLocalEventsResponse, error)
+	SyncCapabilityBundle(context.Context, *SyncCapabilityBundleRequest) (*SyncCapabilityBundleResponse, error)
 	mustEmbedUnimplementedControlPlaneServiceServer()
 }
 
@@ -201,6 +240,15 @@ func (UnimplementedControlPlaneServiceServer) AckCommand(context.Context, *AckCo
 }
 func (UnimplementedControlPlaneServiceServer) CompleteRun(context.Context, *CompleteRunRequest) (*CompleteRunResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CompleteRun not implemented")
+}
+func (UnimplementedControlPlaneServiceServer) SyncLocalRun(context.Context, *SyncLocalRunRequest) (*SyncLocalRunResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SyncLocalRun not implemented")
+}
+func (UnimplementedControlPlaneServiceServer) PushLocalEvents(context.Context, *PushLocalEventsRequest) (*PushLocalEventsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method PushLocalEvents not implemented")
+}
+func (UnimplementedControlPlaneServiceServer) SyncCapabilityBundle(context.Context, *SyncCapabilityBundleRequest) (*SyncCapabilityBundleResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SyncCapabilityBundle not implemented")
 }
 func (UnimplementedControlPlaneServiceServer) mustEmbedUnimplementedControlPlaneServiceServer() {}
 func (UnimplementedControlPlaneServiceServer) testEmbeddedByValue()                             {}
@@ -374,6 +422,60 @@ func _ControlPlaneService_CompleteRun_Handler(srv interface{}, ctx context.Conte
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ControlPlaneService_SyncLocalRun_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SyncLocalRunRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlPlaneServiceServer).SyncLocalRun(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlPlaneService_SyncLocalRun_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlPlaneServiceServer).SyncLocalRun(ctx, req.(*SyncLocalRunRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlPlaneService_PushLocalEvents_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(PushLocalEventsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlPlaneServiceServer).PushLocalEvents(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlPlaneService_PushLocalEvents_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlPlaneServiceServer).PushLocalEvents(ctx, req.(*PushLocalEventsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ControlPlaneService_SyncCapabilityBundle_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SyncCapabilityBundleRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlPlaneServiceServer).SyncCapabilityBundle(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlPlaneService_SyncCapabilityBundle_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlPlaneServiceServer).SyncCapabilityBundle(ctx, req.(*SyncCapabilityBundleRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // ControlPlaneService_ServiceDesc is the grpc.ServiceDesc for ControlPlaneService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -412,6 +514,18 @@ var ControlPlaneService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "CompleteRun",
 			Handler:    _ControlPlaneService_CompleteRun_Handler,
+		},
+		{
+			MethodName: "SyncLocalRun",
+			Handler:    _ControlPlaneService_SyncLocalRun_Handler,
+		},
+		{
+			MethodName: "PushLocalEvents",
+			Handler:    _ControlPlaneService_PushLocalEvents_Handler,
+		},
+		{
+			MethodName: "SyncCapabilityBundle",
+			Handler:    _ControlPlaneService_SyncCapabilityBundle_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{
