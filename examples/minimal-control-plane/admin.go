@@ -60,12 +60,13 @@ type runView struct {
 }
 
 type commandRequest struct {
-	Content string       `json:"content"`
-	Mode    string       `json:"mode"`
-	Reason  string       `json:"reason"`
-	Force   bool         `json:"force_kill"`
-	InputID string       `json:"input_id"`
-	Sender  *pb.ActorRef `json:"sender"`
+	Content      string       `json:"content"`
+	Mode         string       `json:"mode"`
+	Reason       string       `json:"reason"`
+	Force        bool         `json:"force_kill"`
+	InputID      string       `json:"input_id"`
+	Sender       *pb.ActorRef `json:"sender"`
+	Instructions string       `json:"instructions"`
 	*pb.AnswerInteractionCommand
 }
 
@@ -299,6 +300,8 @@ func buildCommand(action string, in commandRequest) (*pb.CommandEnvelope, error)
 			return nil, invalid("steer requires content and a valid delivery mode")
 		}
 		return steer(in.Content, mode), nil
+	case "compact":
+		return compact(in.Instructions), nil
 	case "abort":
 		return abort(in.Reason), nil
 	case "cancel":

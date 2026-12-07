@@ -86,6 +86,8 @@ func (s *fakeServer) handle(msg rpcMessage) {
 	switch msg.Method {
 	case "thread/start", "thread/resume":
 		s.open(msg)
+	case "thread/compact/start":
+		s.compact(msg)
 	case "turn/start":
 		s.start(msg)
 	case "turn/steer":

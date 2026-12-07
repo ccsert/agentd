@@ -435,6 +435,10 @@ func (c fakeCLI) run(scenario string) error {
 	switch scenario {
 	case "stream":
 		c.stream()
+	case "compact", "compact-focused", "compact-busy":
+		if err := c.compact(scenario); err != nil {
+			return err
+		}
 	case "delivery":
 		if err := c.delivery(); err != nil {
 			return err

@@ -19,6 +19,7 @@ import (
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
 	"agentd.dev/agentd/sdk/go/agentd/v1/agentdv1connect"
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 )
 
 const (
@@ -201,6 +202,130 @@ func TestDaemonHybridRPCsAndWatcherCleanup(t *testing.T) {
 	status(false)
 	stopWatch()
 	waitHybrid(t, "event subscriber removed", func() bool { return watchers(0) })
+}
+
+func TestDaemonCompactRun(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status pb.DeliveryStatus
+	}{
+		{"compacting", pb.DeliveryStatus_DELIVERY_STATUS_STARTED},
+		{"unsupported", pb.DeliveryStatus_DELIVERY_STATUS_REJECTED_UNSUPPORTED},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, kernel, _ := hybridFixture(t)
+			t.Cleanup(func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+				defer cancel()
+				if err := kernel.Shutdown(ctx); err != nil {
+					t.Error(err)
+				}
+			})
+			base := &compactTestRun{events: make(chan *pb.RecordEnvelope)}
+			compacting := &compactingTestRun{compactTestRun: base, instructions: make(chan string, 2)}
+			var session spi.RuntimeSession = base
+			if tc.name == "compacting" {
+				session = compacting
+			}
+			kernel.Runtimes().MustRegister(compactTestDriver{session: session})
+			daemon := NewDaemonServer(config.Config{}, "machine", kernel)
+			server := httptest.NewServer(daemon.Handler())
+			defer server.Close()
+			client := agentdv1connect.NewDaemonServiceClient(server.Client(), server.URL)
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			run, err := client.StartRun(ctx, connect.NewRequest(&pb.StartRunRequest{Spec: &pb.RunSpec{RuntimeId: "compact-test"}}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			runID := run.Msg.GetRunId()
+			compact := func(runID, commandID, instructions string) (*pb.CommandResult, error) {
+				reply, err := client.CompactRun(ctx, connect.NewRequest(&pb.CompactRunRequest{
+					RunId: runID, CommandId: commandID, Instructions: instructions,
+				}))
+				if err != nil {
+					return nil, err
+				}
+				return reply.Msg.GetResult(), nil
+			}
+			for _, invalidID := range []string{"", " \t ", "unknown"} {
+				if _, err := compact(invalidID, "compact-id", ""); connect.CodeOf(err) != connect.CodeInvalidArgument {
+					t.Fatalf("invalid ID %q: %v", invalidID, err)
+				}
+			}
+			result, err := compact(runID, "compact-id", "keep decisions")
+			if err != nil || result.GetRunId() != runID || result.GetCommandId() != "compact-id" ||
+				result.GetDeliveryStatus() != tc.status || result.GetAccepted() != (tc.name == "compacting") {
+				t.Fatalf("compact: %v, %v", result, err)
+			}
+			replayed, err := compact(runID, "compact-id", "changed instructions")
+			if err != nil || !proto.Equal(result, replayed) {
+				t.Fatalf("receipt changed on retry: %v, %v", replayed, err)
+			}
+			if tc.name == "unsupported" {
+				if result.GetFailure().GetCode() != pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION {
+					t.Fatalf("unsupported receipt: %v", result)
+				}
+				return
+			}
+			if len(compacting.instructions) != 1 || <-compacting.instructions != "keep decisions" {
+				t.Fatal("compaction did not dispatch exactly once with the original instructions")
+			}
+			if _, err := compact(runID, "compact-fail", ""); connect.CodeOf(err) != connect.CodeInternal {
+				t.Fatalf("runtime error: %v", err)
+			}
+		})
+	}
+}
+
+type compactTestDriver struct {
+	session spi.RuntimeSession
+}
+
+func (compactTestDriver) ID() string     { return "compact-test" }
+func (compactTestDriver) Source() string { return "test" }
+func (compactTestDriver) Family() pb.ProtocolFamily {
+	return pb.ProtocolFamily_PROTOCOL_FAMILY_PLUGIN
+}
+func (d compactTestDriver) Probe(context.Context, pb.ProbeLevel) (*pb.RuntimeDescriptor, error) {
+	return &pb.RuntimeDescriptor{RuntimeId: d.ID(), Installed: true}, nil
+}
+func (d compactTestDriver) OpenSession(context.Context, spi.OpenRequest) (spi.RuntimeSession, error) {
+	return d.session, nil
+}
+
+type compactTestRun struct {
+	events chan *pb.RecordEnvelope
+}
+
+func (*compactTestRun) StreamID() string                               { return "compact-stream" }
+func (*compactTestRun) NativeSessionHandle() string                    { return "compact-native" }
+func (*compactTestRun) EffectiveCapabilities() *pb.RuntimeCapabilities { return nil }
+func (s *compactTestRun) Events() <-chan *pb.RecordEnvelope            { return s.events }
+func (*compactTestRun) Abort(context.Context, string) error            { return nil }
+func (*compactTestRun) Withdraw(context.Context, string) error         { return nil }
+func (*compactTestRun) AnswerInteraction(context.Context, *pb.AnswerInteractionCommand) error {
+	return nil
+}
+func (*compactTestRun) Deliver(context.Context, string, *pb.ActorRef, *pb.DeliverInputCommand) (*pb.CommandResult, error) {
+	return nil, errors.New("unexpected delivery")
+}
+func (s *compactTestRun) Close(context.Context, bool) pb.CleanupState {
+	close(s.events)
+	return pb.CleanupState_CLEANUP_STATE_CONFIRMED
+}
+
+type compactingTestRun struct {
+	*compactTestRun
+	instructions chan string
+}
+
+func (s *compactingTestRun) Compact(_ context.Context, commandID, instructions string) (*pb.CommandResult, error) {
+	if commandID == "compact-fail" {
+		return nil, errors.New("compaction failed")
+	}
+	s.instructions <- instructions
+	return &pb.CommandResult{Accepted: true, DeliveryStatus: pb.DeliveryStatus_DELIVERY_STATUS_STARTED}, nil
 }
 
 type hybridTestPlane struct {

@@ -3,6 +3,7 @@ package transport
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -45,6 +46,24 @@ func (s *DaemonServer) SetRunCollaboration(ctx context.Context, req *connect.Req
 
 func (s *DaemonServer) GetEffectiveCapabilities(context.Context, *connect.Request[agentdv1.GetEffectiveCapabilitiesRequest]) (*connect.Response[agentdv1.GetEffectiveCapabilitiesResponse], error) {
 	return connect.NewResponse(s.kernel.GetEffectiveCapabilities()), nil
+}
+
+func (s *DaemonServer) CompactRun(ctx context.Context, req *connect.Request[agentdv1.CompactRunRequest]) (*connect.Response[agentdv1.CompactRunResponse], error) {
+	runID := req.Msg.GetRunId()
+	if strings.TrimSpace(runID) == "" {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("run_id is required"))
+	}
+	if _, err := s.kernel.GetRunSummary(ctx, runID); err != nil {
+		if errors.Is(err, spi.ErrRunNotFound) {
+			return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		}
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	res, err := s.kernel.CompactRun(ctx, runID, req.Msg.GetCommandId(), req.Msg.GetInstructions())
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	return connect.NewResponse(&agentdv1.CompactRunResponse{Result: res}), nil
 }
 
 type daemonEvents struct {

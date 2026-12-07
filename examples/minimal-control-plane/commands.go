@@ -128,6 +128,10 @@ func abort(reason string) *pb.CommandEnvelope {
 	return &pb.CommandEnvelope{Command: &pb.CommandEnvelope_Abort{Abort: &pb.AbortCommand{Reason: reason}}}
 }
 
+func compact(instructions string) *pb.CommandEnvelope {
+	return &pb.CommandEnvelope{Command: &pb.CommandEnvelope_Compact{Compact: &pb.CompactCommand{Instructions: instructions}}}
+}
+
 func cancelRun(reason string, force bool) *pb.CommandEnvelope {
 	return &pb.CommandEnvelope{Command: &pb.CommandEnvelope_CancelRun{CancelRun: &pb.CancelRunCommand{
 		Reason: reason, ForceKill: force,

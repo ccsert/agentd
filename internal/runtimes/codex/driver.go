@@ -221,7 +221,7 @@ func explicitResumeRejection(err *rpcError) bool {
 
 func defaultCapabilities() *agentdv1.RuntimeCapabilities {
 	return &agentdv1.RuntimeCapabilities{
-		SupportsResume: true, SupportsSteer: true, SupportsWithdraw: true, SupportsUserQuestions: true,
+		SupportsResume: true, SupportsSteer: true, SupportsWithdraw: true, SupportsUserQuestions: true, SupportsCompact: true,
 		SupportsMcpHttp: true, SupportsMcpStdio: true, AttributionTier: agentdv1.AttributionTier_ATTRIBUTION_TIER_NESTED,
 		RefusedOptions: map[string]string{
 			"user_configuration_exclude": "Codex does not provide a safe user-config exclusion without isolating rollout indexes.",

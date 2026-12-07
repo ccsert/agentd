@@ -304,6 +304,67 @@ func TestLocalRunCollaboration(t *testing.T) {
 	}
 }
 
+func TestAdminCompactCommand(t *testing.T) {
+	for _, origin := range []string{"platform", "shared-local"} {
+		t.Run(origin, func(t *testing.T) {
+			ctx, server, client := hybridPlane(t)
+			const owner = "owner"
+			registerHybridMachine(t, ctx, client, owner, &pb.RuntimeDescriptor{RuntimeId: "fake", Installed: true})
+			var runID, sessionID, body, instructions string
+			var sender *pb.ActorRef
+			if origin == "shared-local" {
+				summary := hybridRun()
+				resp, err := client.SyncLocalRun(ctx, connect.NewRequest(&pb.SyncLocalRunRequest{MachineId: owner, Run: summary}))
+				if err != nil || !resp.Msg.GetAccepted() || !resp.Msg.GetCollaborationAllowed() {
+					t.Fatalf("sync shared run: %v, %v", resp, err)
+				}
+				runID, sessionID = summary.GetRunId(), summary.GetSessionId()
+				body = `{"instructions":"keep decisions","sender":{"actor_id":"a1","kind":"human"}}`
+				instructions, sender = "keep decisions", &pb.ActorRef{ActorId: "a1", Kind: "human"}
+			} else {
+				run := adminJSON[dispatchResponse](t, ctx, server.URL, "POST", "/admin/runs",
+					`{"runtime_id":"fake","prompt":"test"}`, http.StatusCreated)
+				resp, err := client.ClaimRuns(ctx, connect.NewRequest(&pb.ClaimRunsRequest{MachineId: owner, MaxClaims: 1}))
+				if err != nil || len(resp.Msg.GetRuns()) != 1 || resp.Msg.GetRuns()[0].GetSpec().GetRunId() != run.RunID {
+					t.Fatalf("claim platform run: %v, %v", resp, err)
+				}
+				runID, sessionID = run.RunID, run.SessionID
+			}
+			path := "/admin/runs/" + runID + "/compact"
+			queued := adminJSON[commandResponse](t, ctx, server.URL, "POST", path, body, http.StatusAccepted)
+			poll := func() []*pb.CommandEnvelope {
+				t.Helper()
+				resp, err := client.PollCommands(ctx, connect.NewRequest(&pb.PollCommandsRequest{
+					MachineId: owner, ActiveRunIds: []string{runID},
+				}))
+				if err != nil {
+					t.Fatal(err)
+				}
+				return resp.Msg.GetCommands()
+			}
+			commands := poll()
+			if queued.CommandID == "" || len(commands) != 1 {
+				t.Fatalf("queue response %v, delivered commands %v", queued, commands)
+			}
+			cmd := commands[0]
+			if cmd.GetCommandId() != queued.CommandID || cmd.GetRunId() != runID || cmd.GetSessionId() != sessionID ||
+				cmd.GetCompact() == nil || cmd.GetCompact().GetInstructions() != instructions || !proto.Equal(cmd.GetSender(), sender) {
+				t.Fatalf("delivered compact command: %v", cmd)
+			}
+			result := &pb.CommandResult{CommandId: queued.CommandID, RunId: runID, Accepted: true,
+				DeliveryStatus: pb.DeliveryStatus_DELIVERY_STATUS_STARTED}
+			ack, err := client.AckCommand(ctx, connect.NewRequest(&pb.AckCommandRequest{MachineId: owner, Result: result}))
+			if err != nil || !ack.Msg.GetAccepted() {
+				t.Fatalf("acknowledge compact: %v, %v", ack, err)
+			}
+			receipt := adminJSON[commandResponse](t, ctx, server.URL, "GET", "/admin/commands/"+queued.CommandID, "", http.StatusOK)
+			if receipt.CommandID != queued.CommandID || !proto.Equal(receipt.Result, result) || len(poll()) != 0 {
+				t.Fatalf("compact receipt: %+v", receipt)
+			}
+		})
+	}
+}
+
 func hybridPlane(t *testing.T) (context.Context, *httptest.Server, agentdv1connect.ControlPlaneServiceClient) {
 	t.Helper()
 	cp := newMinimalCP(slog.New(slog.NewTextHandler(io.Discard, nil)), false)
@@ -318,10 +379,10 @@ func hybridPlane(t *testing.T) (context.Context, *httptest.Server, agentdv1conne
 	return ctx, server, agentdv1connect.NewControlPlaneServiceClient(server.Client(), server.URL)
 }
 
-func registerHybridMachine(t *testing.T, ctx context.Context, client agentdv1connect.ControlPlaneServiceClient, id string) {
+func registerHybridMachine(t *testing.T, ctx context.Context, client agentdv1connect.ControlPlaneServiceClient, id string, runtimes ...*pb.RuntimeDescriptor) {
 	t.Helper()
 	_, err := client.RegisterMachine(ctx, connect.NewRequest(&pb.RegisterMachineRequest{
-		Machine: &pb.MachineDescriptor{MachineId: id},
+		Machine: &pb.MachineDescriptor{MachineId: id, Runtimes: runtimes},
 	}))
 	if err != nil {
 		t.Fatal(err)
