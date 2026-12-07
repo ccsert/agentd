@@ -18,9 +18,12 @@ type activeRun struct {
 	runtimeID  string
 	streamID   string
 	leaseEpoch int64 // protected by the kernel's per-run lock
+	origin     agentdv1.RunOrigin
 	record     spi.RunRecord
 	session    spi.RuntimeSession
 	redactor   *Redactor
+	deadline   time.Time
+	inputs     inputQueue
 
 	commandMu     sync.Mutex
 	stopMu        sync.Mutex
@@ -34,6 +37,7 @@ type activeRun struct {
 
 type runStop struct {
 	cancelled bool
+	timedOut  bool
 	fenced    bool
 	abort     bool
 	force     bool
@@ -43,7 +47,7 @@ type runStop struct {
 func (ar *activeRun) requestStop(intent runStop) {
 	ar.stopMu.Lock()
 	defer ar.stopMu.Unlock()
-	if intent.fenced || (intent.cancelled && !ar.intent.fenced && !ar.intent.cancelled) {
+	if intent.fenced || ((intent.cancelled || intent.timedOut) && !ar.intent.fenced && !ar.intent.cancelled && !ar.intent.timedOut) {
 		ar.intent = intent
 	}
 	ar.intent.force = ar.intent.force || intent.force
@@ -151,7 +155,7 @@ func (k *Kernel) fenceStoredRun(ctx context.Context, rec spi.RunRecord) error {
 		Failure: fencingFailure(), CompletedAt: timestamppb.Now(),
 	}
 	terminal, err := k.persistTerminal(ctx, rec, report, seq, true)
-	if err == nil {
+	if terminal != nil {
 		k.broadcast(rec.StreamID, terminal)
 	}
 	return err
@@ -169,7 +173,7 @@ func waitForRun(ctx context.Context, ar *activeRun) error {
 // UpdateLeaseEpoch keeps the durable WAL and pending terminal on the epoch
 // returned by RenewLease, including a terminal persisted during the RPC.
 func (k *Kernel) UpdateLeaseEpoch(ctx context.Context, runID string, previous, current int64) error {
-	if current <= previous {
+	if previous <= 0 || current <= previous {
 		return nil
 	}
 	lock := k.runLock(runID)

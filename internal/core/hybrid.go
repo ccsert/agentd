@@ -1,0 +1,138 @@
+package core
+
+import (
+	"context"
+	"errors"
+	"sync"
+
+	"agentd.dev/agentd/internal/spi"
+	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
+	"google.golang.org/protobuf/proto"
+)
+
+type HybridPolicy struct {
+	Profile                 string
+	LocalSyncMode           agentdv1.LocalSyncMode
+	RemoteDispatchMode      string
+	MaxConcurrentRuns       int
+	MaxRemoteConcurrentRuns int
+}
+
+type PolicyError struct {
+	Code    agentdv1.FailureCode
+	Message string
+}
+
+func (e *PolicyError) Error() string { return e.Message }
+
+func policyRejected(message string) *PolicyError {
+	return &PolicyError{Code: agentdv1.FailureCode_FAILURE_CODE_POLICY_REJECTED, Message: message}
+}
+
+type hybridConfiguration struct {
+	mu     sync.RWMutex
+	policy HybridPolicy
+	bundle *agentdv1.CapabilityBundle // Immutable once installed.
+}
+
+func (k *Kernel) SetHybridPolicy(policy HybridPolicy) {
+	k.hybrid.mu.Lock()
+	defer k.hybrid.mu.Unlock()
+	if k.hybrid.policy.Profile != policy.Profile {
+		k.hybrid.bundle = nil
+	}
+	k.hybrid.policy = policy
+}
+
+func (k *Kernel) hybridSnapshot() (HybridPolicy, *agentdv1.CapabilityBundle) {
+	k.hybrid.mu.RLock()
+	defer k.hybrid.mu.RUnlock()
+	return k.hybrid.policy, k.hybrid.bundle
+}
+
+func (k *Kernel) LoadCachedCapabilityBundle(ctx context.Context) error {
+	k.hybrid.mu.Lock()
+	defer k.hybrid.mu.Unlock()
+	profile := k.hybrid.policy.Profile
+	if profile == "" {
+		return nil
+	}
+	bundle, found, err := k.store.GetCapabilityBundle(ctx, profile)
+	if err == nil && found {
+		k.hybrid.bundle = proto.CloneOf(bundle)
+	}
+	return err
+}
+
+func (k *Kernel) ApplyCapabilityBundle(ctx context.Context, bundle *agentdv1.CapabilityBundle) error {
+	if bundle == nil {
+		return errors.New("capability bundle is required")
+	}
+	bundle = proto.CloneOf(bundle)
+	k.hybrid.mu.Lock()
+	err := k.store.UpsertCapabilityBundle(ctx, k.hybrid.policy.Profile, bundle)
+	if err == nil {
+		k.hybrid.bundle = bundle
+	}
+	k.hybrid.mu.Unlock()
+	if err == nil && k.bus != nil {
+		k.bus.Publish(ctx, spi.Event{
+			Kind: spi.EventCapabilityBundleUpdated, CapabilityBundleVersion: bundle.GetBundleVersion(),
+		})
+	}
+	return err
+}
+
+func (k *Kernel) CapabilityBundleVersion() string {
+	_, bundle := k.hybridSnapshot()
+	return bundle.GetBundleVersion()
+}
+
+func (k *Kernel) ActiveCapabilityBundle() *agentdv1.CapabilityBundle {
+	_, bundle := k.hybridSnapshot()
+	return redactCapabilityBundle(bundle)
+}
+
+func (k *Kernel) GetEffectiveCapabilities() *agentdv1.GetEffectiveCapabilitiesResponse {
+	policy, bundle := k.hybridSnapshot()
+	_, ceiling := syncBounds(policy, bundle.GetPolicy())
+	return &agentdv1.GetEffectiveCapabilitiesResponse{
+		ActiveBundle:            redactCapabilityBundle(bundle),
+		EffectiveLocalSyncMode:  ceiling,
+		RemoteDispatchMode:      policy.remoteDispatchMode(),
+		MaxRemoteConcurrentRuns: int32(policy.MaxRemoteConcurrentRuns),
+	}
+}
+
+func (p HybridPolicy) remoteDispatchMode() string {
+	if p.RemoteDispatchMode == "" {
+		return "allow_all"
+	}
+	return p.RemoteDispatchMode
+}
+
+func (k *Kernel) reserveRun(runID string, origin agentdv1.RunOrigin, policy HybridPolicy) error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if policy.MaxConcurrentRuns > 0 && len(k.activeRuns)+len(k.openingRuns) >= policy.MaxConcurrentRuns {
+		return policyRejected("maximum concurrent runs reached")
+	}
+	if origin == originRemote && policy.MaxRemoteConcurrentRuns > 0 {
+		count := 0
+		for _, ar := range k.activeRuns {
+			if ar.origin == originRemote {
+				count++
+			}
+		}
+		for _, opening := range k.openingRuns {
+			if opening == originRemote {
+				count++
+			}
+		}
+		if count >= policy.MaxRemoteConcurrentRuns {
+			return policyRejected("maximum concurrent remote runs reached")
+		}
+	}
+	k.openingRuns[runID] = origin
+	return nil
+}

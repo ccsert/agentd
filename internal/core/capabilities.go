@@ -1,0 +1,339 @@
+package core
+
+import (
+	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
+	"maps"
+	"net/url"
+	"slices"
+	"strings"
+
+	"agentd.dev/agentd/internal/spi"
+	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
+	"google.golang.org/protobuf/proto"
+)
+
+const (
+	originLocal  = agentdv1.RunOrigin_RUN_ORIGIN_LOCAL
+	originRemote = agentdv1.RunOrigin_RUN_ORIGIN_CONTROL_PLANE
+	localOnly    = agentdv1.CollaborationMode_COLLABORATION_MODE_LOCAL_ONLY
+	shared       = agentdv1.CollaborationMode_COLLABORATION_MODE_SHARED
+	syncOff      = agentdv1.LocalSyncMode_LOCAL_SYNC_MODE_OFF
+	syncFull     = agentdv1.LocalSyncMode_LOCAL_SYNC_MODE_FULL_REDACTED
+	localDir     = agentdv1.WorkspaceMode_WORKSPACE_MODE_LOCAL_DIR
+)
+
+func originForEpoch(epoch int64) agentdv1.RunOrigin {
+	if epoch > 0 {
+		return originRemote
+	}
+	return originLocal
+}
+
+func localCollaborationAllowed(guard *agentdv1.PolicyGuardrails) bool {
+	return guard == nil || guard.GetAllowSharedLocalCollaboration()
+}
+
+// syncBounds treats the profile as the privacy ceiling. A platform floor is
+// bounded by that ceiling and by the platform's own maximum, if supplied.
+func syncBounds(policy HybridPolicy, guard *agentdv1.PolicyGuardrails) (floor, ceiling agentdv1.LocalSyncMode) {
+	ceiling = policy.LocalSyncMode
+	if ceiling < syncOff || ceiling > syncFull {
+		ceiling = syncOff
+	}
+	if maxMode := guard.GetMaxLocalSyncMode(); maxMode >= syncOff && maxMode <= syncFull {
+		ceiling = min(ceiling, maxMode)
+	}
+	return min(max(syncOff, guard.GetMinLocalSyncMode()), ceiling), ceiling
+}
+
+func applyRunPolicy(spec *agentdv1.RunSpec, origin agentdv1.RunOrigin, policy HybridPolicy, guard *agentdv1.PolicyGuardrails) error {
+	if origin == originRemote && policy.remoteDispatchMode() == "disabled" {
+		return policyRejected("remote dispatch is disabled")
+	}
+	if err := checkWorkspacePolicy(spec.GetWorkspace(), origin, policy, guard); err != nil {
+		return err
+	}
+	if slices.Contains(guard.GetDeniedRuntimes(), spec.GetRuntimeId()) ||
+		(len(guard.GetAllowedRuntimes()) > 0 && !slices.Contains(guard.GetAllowedRuntimes(), spec.GetRuntimeId())) {
+		return policyRejected("runtime is disallowed by policy")
+	}
+	if spec.GetModel() != "" && len(guard.GetAllowedModels()) > 0 && !slices.Contains(guard.GetAllowedModels(), spec.GetModel()) {
+		return policyRejected("model is disallowed by policy")
+	}
+	if limit := guard.GetMaxDurationSeconds(); limit > 0 && (spec.GetMaxDurationSeconds() < 0 || spec.GetMaxDurationSeconds() > limit) {
+		return policyRejected("requested run duration exceeds policy")
+	}
+	if origin == originLocal {
+		if spec.GetCollaborationMode() == shared && !localCollaborationAllowed(guard) {
+			return policyRejected("shared local collaboration is disabled by policy")
+		}
+		if spec.GetLocalSyncMode() < 0 || spec.GetLocalSyncMode() > syncFull {
+			return policyRejected("invalid local sync mode")
+		}
+		_, profileCeiling := syncBounds(policy, nil)
+		if spec.GetLocalSyncMode() > profileCeiling {
+			return policyRejected("requested local sync mode exceeds profile policy")
+		}
+	}
+	return nil
+}
+
+func checkWorkspacePolicy(workspace *agentdv1.WorkspaceSpec, origin agentdv1.RunOrigin, policy HybridPolicy, guard *agentdv1.PolicyGuardrails) error {
+	if workspace == nil {
+		return nil
+	}
+	if origin == originRemote && workspace.GetMode() == localDir &&
+		(policy.remoteDispatchMode() == "isolated_only" || guard.GetRequireIsolatedRemoteWorkspace()) {
+		return policyRejected("remote runs require an isolated workspace")
+	}
+	if allowed := guard.GetAllowedWorkspaceModes(); len(allowed) > 0 &&
+		workspace.GetMode() != agentdv1.WorkspaceMode_WORKSPACE_MODE_UNSPECIFIED && !slices.Contains(allowed, workspace.GetMode()) {
+		return policyRejected("workspace mode is disallowed by policy")
+	}
+	return nil
+}
+
+func mergeRunCapabilities(spec *agentdv1.RunSpec, origin agentdv1.RunOrigin, policy HybridPolicy, bundle *agentdv1.CapabilityBundle) error {
+	guard := bundle.GetPolicy()
+	if err := applyRunPolicy(spec, origin, policy, guard); err != nil {
+		return err
+	}
+	if limit := guard.GetMaxDurationSeconds(); limit > 0 && spec.GetMaxDurationSeconds() == 0 {
+		spec.MaxDurationSeconds = limit
+	}
+	if origin == originRemote {
+		spec.CollaborationMode, spec.LocalSyncMode = shared, syncOff
+	} else {
+		if spec.GetCollaborationMode() != shared {
+			spec.CollaborationMode = localOnly
+		}
+		floor, ceiling := syncBounds(policy, guard)
+		if spec.GetLocalSyncMode() == agentdv1.LocalSyncMode_LOCAL_SYNC_MODE_UNSPECIFIED {
+			spec.LocalSyncMode = ceiling
+		} else {
+			spec.LocalSyncMode = max(floor, min(spec.GetLocalSyncMode(), ceiling))
+		}
+	}
+	if bundle == nil {
+		return nil
+	}
+	if err := mergeMCPServers(spec, bundle.GetMcpServers()); err != nil {
+		return err
+	}
+	layers := slices.Clone(bundle.GetInstructionLayers())
+	slices.SortStableFunc(layers, func(a, b *agentdv1.InstructionLayer) int {
+		if priority := cmp.Compare(a.GetPriority(), b.GetPriority()); priority != 0 {
+			return priority
+		}
+		return cmp.Compare(a.GetId(), b.GetId())
+	})
+	instructions := make([]string, 0, len(layers)+1)
+	for _, layer := range layers {
+		if layer.GetContent() != "" {
+			instructions = append(instructions, layer.GetContent())
+		}
+	}
+	if spec.GetSystemInstructions() != "" {
+		instructions = append(instructions, spec.GetSystemInstructions())
+	}
+	spec.SystemInstructions = strings.Join(instructions, "\n\n")
+	if workspace := spec.GetWorkspace(); workspace != nil && len(bundle.GetEnvDefaults()) > 0 {
+		if workspace.EnvVars == nil {
+			workspace.EnvVars = make(map[string]string)
+		}
+		for key, value := range bundle.GetEnvDefaults() {
+			if _, exists := workspace.EnvVars[key]; !exists {
+				workspace.EnvVars[key] = value
+			}
+		}
+	}
+	return nil
+}
+
+func mergeMCPServers(spec *agentdv1.RunSpec, defaults []*agentdv1.McpServerSpec) error {
+	servers := make([]*agentdv1.McpServerSpec, 0, len(defaults)+len(spec.GetMcpServers()))
+	index := make(map[string]int)
+	locked := make(map[string]bool)
+	add := func(server *agentdv1.McpServerSpec) {
+		if i, exists := index[server.GetName()]; exists {
+			servers[i] = server
+			return
+		}
+		index[server.GetName()] = len(servers)
+		servers = append(servers, server)
+	}
+	for _, server := range defaults {
+		if server != nil {
+			locked[server.GetName()] = locked[server.GetName()] || server.GetLocked()
+			add(proto.CloneOf(server))
+		}
+	}
+	for _, server := range spec.GetMcpServers() {
+		if server != nil {
+			if locked[server.GetName()] {
+				return policyRejected("run cannot override a locked MCP server")
+			}
+			add(server)
+		}
+	}
+	spec.McpServers = servers
+	return nil
+}
+
+func newRunRedactor(spec *agentdv1.RunSpec) *Redactor {
+	r := NewRedactor()
+	for _, value := range spec.GetRunCredentials() {
+		r.registerKnownSecret(value)
+	}
+	registerMCPSecrets(r, spec.GetMcpServers())
+	registerEnvSecrets(r, spec.GetWorkspace().GetEnvVars())
+	return r
+}
+
+func registerMCPSecrets(r *Redactor, servers []*agentdv1.McpServerSpec) {
+	for _, server := range servers {
+		r.registerKnownSecret(server.GetBearerToken())
+		registerEnvSecrets(r, server.GetEnv())
+	}
+}
+
+func registerEnvSecrets(r *Redactor, env map[string]string) {
+	for key, value := range env {
+		if _, matched := r.Scrub(value); sensitiveEnvKey(key) || matched {
+			r.registerKnownSecret(value)
+		}
+	}
+}
+
+func sensitiveEnvKey(key string) bool {
+	key = strings.ToUpper(key)
+	for _, marker := range []string{
+		"TOKEN", "SECRET", "PASSWORD", "PASSWD", "API_KEY", "APIKEY", "PRIVATE_KEY",
+		"CREDENTIAL", "AUTH", "ACCESS_KEY", "COOKIE", "DSN", "CONNECTION_STRING",
+	} {
+		if strings.Contains(key, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+func redactCapabilityBundle(bundle *agentdv1.CapabilityBundle) *agentdv1.CapabilityBundle {
+	if bundle == nil {
+		return nil
+	}
+	bundle = proto.CloneOf(bundle)
+	bundle.ProtoReflect().SetUnknown(nil)
+	if stamp := bundle.GetUpdatedAt(); stamp != nil {
+		stamp.ProtoReflect().SetUnknown(nil)
+	}
+	r := NewRedactor()
+	registerMCPSecrets(r, bundle.GetMcpServers())
+	registerEnvSecrets(r, bundle.GetEnvDefaults())
+	bundle.BundleVersion = scrub(r, bundle.GetBundleVersion())
+	bundle.EnvDefaults = maskedEnv(r, bundle.GetEnvDefaults())
+	bundle.Metadata = scrubLabels(r, bundle.GetMetadata(), true)
+	for _, server := range bundle.GetMcpServers() {
+		if server == nil {
+			continue
+		}
+		server.ProtoReflect().SetUnknown(nil)
+		server.BearerToken = ""
+		server.Endpoint = scrub(r, safeRepositoryURL(server.GetEndpoint()))
+		server.Name, server.Command = scrub(r, server.GetName()), scrub(r, server.GetCommand())
+		server.Transport = scrub(r, server.GetTransport())
+		scrubStrings(r, server.Args)
+		scrubStrings(r, server.AllowedTools)
+		server.Env = maskedEnv(r, server.GetEnv())
+	}
+	for _, layer := range bundle.GetInstructionLayers() {
+		if layer != nil {
+			layer.ProtoReflect().SetUnknown(nil)
+			layer.Id, layer.Scope, layer.Content = scrub(r, layer.GetId()), scrub(r, layer.GetScope()), scrub(r, layer.GetContent())
+		}
+	}
+	if guard := bundle.GetPolicy(); guard != nil {
+		guard.ProtoReflect().SetUnknown(nil)
+		scrubStrings(r, guard.AllowedRuntimes)
+		scrubStrings(r, guard.DeniedRuntimes)
+		scrubStrings(r, guard.AllowedModels)
+	}
+	return bundle
+}
+
+func scrub(r *Redactor, value string) string {
+	out, _ := r.Scrub(value)
+	return out
+}
+
+func scrubStrings(r *Redactor, values []string) {
+	for i, value := range values {
+		values[i] = scrub(r, value)
+	}
+}
+
+func maskedEnv(r *Redactor, env map[string]string) map[string]string {
+	// Environment values may be credentials even when their names are generic.
+	out := maps.Clone(env)
+	for key := range out {
+		if _, sensitive := r.Scrub(key); sensitive {
+			delete(out, key)
+		} else {
+			out[key] = redactedMarker
+		}
+	}
+	return out
+}
+
+func scrubLabels(r *Redactor, labels map[string]string, redactSensitiveKeys bool) map[string]string {
+	out := maps.Clone(labels)
+	for key, value := range labels {
+		cleanKey, redacted := r.Scrub(key)
+		if redacted {
+			delete(out, key)
+			continue
+		}
+		if redactSensitiveKeys && sensitiveEnvKey(key) {
+			out[cleanKey] = redactedMarker
+		} else {
+			out[cleanKey] = scrub(r, value)
+		}
+	}
+	return out
+}
+
+func workspaceSummary(spec *agentdv1.WorkspaceSpec, prepared spi.PreparedWorkspace, r *Redactor) *agentdv1.WorkspaceSummary {
+	if spec == nil {
+		return nil
+	}
+	// Keep the workspace reference stable without exposing directory names.
+	ref := ""
+	if path := spec.GetLocalPath(); path != "" {
+		hash := sha256.Sum256([]byte(path))
+		ref = hex.EncodeToString(hash[:16])
+	}
+	return &agentdv1.WorkspaceSummary{
+		Mode: spec.GetMode(), RepoUrl: scrub(r, safeRepositoryURL(spec.GetRepoUrl())),
+		BaseRef: scrub(r, spec.GetBaseRef()), CheckoutBranch: scrub(r, spec.GetCheckoutBranch()),
+		HeadSha: scrub(r, prepared.HeadSHA), WorkspaceRef: ref,
+	}
+}
+
+func safeRepositoryURL(raw string) string {
+	if u, err := url.Parse(raw); err == nil && u.Host != "" && u.Opaque == "" {
+		u.User, u.RawQuery, u.Fragment, u.RawFragment, u.ForceQuery = nil, "", "", "", false
+		return u.String()
+	}
+	// Preserve host/path from SCP-style remotes while omitting user info.
+	if hostPath := raw[strings.LastIndex(raw, "@")+1:]; !strings.ContainsAny(hostPath, "?#% \\") {
+		host, path, ok := strings.Cut(hostPath, ":")
+		if ok && host != "" && !strings.Contains(host, "/") && !strings.HasPrefix(path, "//") && path != "" {
+			if strings.Contains(raw, "@") || strings.Contains(host, ".") {
+				return hostPath
+			}
+		}
+	}
+	return ""
+}

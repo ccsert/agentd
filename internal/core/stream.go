@@ -4,9 +4,11 @@ import (
 	"context"
 	"log/slog"
 	"sync"
+	"time"
 
 	"agentd.dev/agentd/internal/spi"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -111,7 +113,17 @@ func (k *Kernel) consumeSession(ar *activeRun) {
 	closed := make(chan struct{})
 	closer.Go(func() {
 		defer close(closed)
-		<-ar.stop
+		var deadline <-chan time.Time
+		if !ar.deadline.IsZero() {
+			timer := time.NewTimer(time.Until(ar.deadline))
+			defer timer.Stop()
+			deadline = timer.C
+		}
+		select {
+		case <-ar.stop:
+		case <-deadline:
+			ar.requestStop(runStop{timedOut: true, abort: true, reason: "maximum run duration exceeded"})
+		}
 		ar.closeSession()
 	})
 
@@ -119,10 +131,8 @@ func (k *Kernel) consumeSession(ar *activeRun) {
 	var outcome runOutcome
 	var seq uint64
 	events := ar.session.Events()
-	consume := func(rec *agentdv1.RecordEnvelope) {
-		if rec == nil {
-			return
-		}
+	persist := func(rec *agentdv1.RecordEnvelope) {
+		rec = proto.CloneOf(rec)
 		rec.StreamId, rec.RunId, rec.SessionId = ar.streamID, ar.runID, ar.sessionID
 		rec.Seq = seq + 1
 		if rec.GetObservedAt() == nil {
@@ -143,6 +153,27 @@ func (k *Kernel) consumeSession(ar *activeRun) {
 			rec.GetControlEvent().GetKind() == agentdv1.ControlEventKind_CONTROL_EVENT_KIND_RUN_TERMINAL {
 			ar.requestStop(runStop{})
 		}
+	}
+	flushInputs := func() {
+		for _, input := range ar.inputs.takeAccepted() {
+			persist(input)
+		}
+	}
+	consume := func(rec *agentdv1.RecordEnvelope) {
+		if rec == nil {
+			return
+		}
+		control := rec.GetControlEvent().GetKind()
+		switch {
+		case rec.GetSemanticEvent().GetKind() == agentdv1.SemanticEventKind_SEMANTIC_EVENT_KIND_USER_INPUT,
+			control == agentdv1.ControlEventKind_CONTROL_EVENT_KIND_INTERACTION_RESOLVED:
+			if ar.inputs.consumeEcho(rec) {
+				return
+			}
+		case control != agentdv1.ControlEventKind_CONTROL_EVENT_KIND_SESSION_OPENED:
+			flushInputs()
+		}
+		persist(rec)
 	}
 
 drain:
@@ -171,6 +202,7 @@ drain:
 		}
 	}
 	closer.Wait()
+	flushInputs()
 
 	lock := k.runLock(ar.runID)
 	lock.Lock()
@@ -183,6 +215,8 @@ drain:
 	lock.Unlock()
 	if err != nil {
 		slog.Error("persist run terminal", "run_id", ar.runID, "err", err)
+	}
+	if terminal == nil {
 		return
 	}
 	k.publishRecord(bg, ar, terminal)

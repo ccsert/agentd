@@ -12,35 +12,66 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
+type runCommand func(context.Context, *activeRun) (*agentdv1.CommandResult, error)
+
 func (k *Kernel) DeliverInput(ctx context.Context, runID, commandID string, sender *agentdv1.ActorRef, input *agentdv1.DeliverInputCommand) (*agentdv1.CommandResult, error) {
-	return k.execute(ctx, runID, commandID, func(ctx context.Context, ar *activeRun) (*agentdv1.CommandResult, error) {
-		return ar.session.Deliver(ctx, commandID, sender, input)
-	})
+	return k.execute(ctx, runID, commandID, false, deliverInput(commandID, sender, input))
+}
+
+func deliverInput(commandID string, sender *agentdv1.ActorRef, input *agentdv1.DeliverInputCommand) runCommand {
+	return func(ctx context.Context, ar *activeRun) (*agentdv1.CommandResult, error) {
+		var pending *pendingInput
+		if input.GetContent() != "" {
+			pending = ar.inputs.expect(userInputRecord(input.GetInputId(), sender, input.GetContent()))
+		}
+		res, err := ar.session.Deliver(ctx, commandID, sender, input)
+		ar.inputs.resolve(pending, err == nil && res.GetAccepted())
+		return res, err
+	}
 }
 
 func (k *Kernel) AbortRun(ctx context.Context, runID, commandID, reason string) (*agentdv1.CommandResult, error) {
-	return k.sessionCommand(ctx, runID, commandID, func(ctx context.Context, ar *activeRun) error {
+	return k.execute(ctx, runID, commandID, false, abortRun(reason))
+}
+
+func abortRun(reason string) runCommand {
+	return sessionCommand(func(ctx context.Context, ar *activeRun) error {
 		return ar.session.Abort(ctx, reason)
 	})
 }
 
 func (k *Kernel) WithdrawInput(ctx context.Context, runID, commandID, inputID string) (*agentdv1.CommandResult, error) {
-	return k.sessionCommand(ctx, runID, commandID, func(ctx context.Context, ar *activeRun) error {
+	return k.execute(ctx, runID, commandID, false, withdrawInput(inputID))
+}
+
+func withdrawInput(inputID string) runCommand {
+	return sessionCommand(func(ctx context.Context, ar *activeRun) error {
 		return ar.session.Withdraw(ctx, inputID)
 	})
 }
 
-func (k *Kernel) AnswerInteraction(ctx context.Context, runID, commandID string, _ *agentdv1.ActorRef, answer *agentdv1.AnswerInteractionCommand) (*agentdv1.CommandResult, error) {
-	return k.sessionCommand(ctx, runID, commandID, func(ctx context.Context, ar *activeRun) error {
-		return ar.session.AnswerInteraction(ctx, answer)
+func (k *Kernel) AnswerInteraction(ctx context.Context, runID, commandID string, sender *agentdv1.ActorRef, answer *agentdv1.AnswerInteractionCommand) (*agentdv1.CommandResult, error) {
+	return k.execute(ctx, runID, commandID, false, answerInteraction(commandID, sender, answer))
+}
+
+func answerInteraction(commandID string, sender *agentdv1.ActorRef, answer *agentdv1.AnswerInteractionCommand) runCommand {
+	return sessionCommand(func(ctx context.Context, ar *activeRun) error {
+		pending := ar.inputs.expect(interactionResolutionRecord(commandID, sender, answer))
+		err := ar.session.AnswerInteraction(ctx, answer)
+		ar.inputs.resolve(pending, err == nil)
+		return err
 	})
 }
 
 func (k *Kernel) CancelRun(ctx context.Context, runID, commandID, reason string, forceKill bool) (*agentdv1.CommandResult, error) {
-	res, err := k.sessionCommand(ctx, runID, commandID, func(ctx context.Context, ar *activeRun) error {
+	return k.cancelRun(ctx, runID, commandID, false, reason, forceKill)
+}
+
+func (k *Kernel) cancelRun(ctx context.Context, runID, commandID string, remote bool, reason string, forceKill bool) (*agentdv1.CommandResult, error) {
+	res, err := k.execute(ctx, runID, commandID, remote, sessionCommand(func(ctx context.Context, ar *activeRun) error {
 		ar.requestStop(runStop{abort: !forceKill, cancelled: true, reason: reason, force: forceKill})
 		return nil
-	})
+	}))
 	if err == nil && res.GetAccepted() {
 		if ar := k.activeRun(runID); ar != nil && ar.stopReason().cancelled {
 			err = waitForRun(ctx, ar)
@@ -54,40 +85,34 @@ func (k *Kernel) ExecuteCommand(ctx context.Context, cmd *agentdv1.CommandEnvelo
 	if runID == "" || commandID == "" {
 		return nil, errors.New("run_id and command_id are required")
 	}
+	var invoke runCommand
 	switch payload := cmd.GetCommand().(type) {
 	case *agentdv1.CommandEnvelope_DeliverInput:
-		return k.DeliverInput(ctx, runID, commandID, cmd.GetSender(), payload.DeliverInput)
+		invoke = deliverInput(commandID, cmd.GetSender(), payload.DeliverInput)
 	case *agentdv1.CommandEnvelope_Abort:
-		return k.AbortRun(ctx, runID, commandID, payload.Abort.GetReason())
+		invoke = abortRun(payload.Abort.GetReason())
 	case *agentdv1.CommandEnvelope_Withdraw:
-		return k.WithdrawInput(ctx, runID, commandID, payload.Withdraw.GetInputId())
+		invoke = withdrawInput(payload.Withdraw.GetInputId())
 	case *agentdv1.CommandEnvelope_AnswerInteraction:
-		return k.AnswerInteraction(ctx, runID, commandID, cmd.GetSender(), payload.AnswerInteraction)
+		invoke = answerInteraction(commandID, cmd.GetSender(), payload.AnswerInteraction)
 	case *agentdv1.CommandEnvelope_CancelRun:
-		return k.CancelRun(ctx, runID, commandID, payload.CancelRun.GetReason(), payload.CancelRun.GetForceKill())
-	default:
-		return &agentdv1.CommandResult{
-			RunId: runID, CommandId: commandID, ProcessedAt: timestamppb.Now(),
-			DeliveryStatus: agentdv1.DeliveryStatus_DELIVERY_STATUS_REJECTED_UNSUPPORTED,
-			Failure: &agentdv1.FailureDetail{
-				Code: agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: "unsupported command",
-			},
-		}, nil
+		return k.cancelRun(ctx, runID, commandID, true, payload.CancelRun.GetReason(), payload.CancelRun.GetForceKill())
 	}
+	return k.execute(ctx, runID, commandID, true, invoke)
 }
 
-func (k *Kernel) sessionCommand(ctx context.Context, runID, commandID string, invoke func(context.Context, *activeRun) error) (*agentdv1.CommandResult, error) {
-	return k.execute(ctx, runID, commandID, func(ctx context.Context, ar *activeRun) (*agentdv1.CommandResult, error) {
+func sessionCommand(invoke func(context.Context, *activeRun) error) runCommand {
+	return func(ctx context.Context, ar *activeRun) (*agentdv1.CommandResult, error) {
 		res := &agentdv1.CommandResult{Accepted: true}
 		if err := invoke(ctx, ar); err != nil {
 			res.Accepted = false
 			res.Failure = &agentdv1.FailureDetail{Code: agentdv1.FailureCode_FAILURE_CODE_INTERNAL, Message: err.Error()}
 		}
 		return res, nil
-	})
+	}
 }
 
-func (k *Kernel) execute(ctx context.Context, runID, commandID string, invoke func(context.Context, *activeRun) (*agentdv1.CommandResult, error)) (*agentdv1.CommandResult, error) {
+func (k *Kernel) execute(ctx context.Context, runID, commandID string, remote bool, invoke runCommand) (*agentdv1.CommandResult, error) {
 	if commandID != "" {
 		lock := &k.cmdLocks[maphash.String(k.lockSeed, commandID)%uint64(len(k.cmdLocks))]
 		lock.Lock()
@@ -105,9 +130,36 @@ func (k *Kernel) execute(ctx context.Context, runID, commandID string, invoke fu
 	}
 
 	ar := k.activeRun(runID)
-	res, err := invokeActive(ctx, ar, invoke)
-	if err != nil {
-		return nil, err
+	var res *agentdv1.CommandResult
+	if remote {
+		blocked, err := k.remoteCollaborationBlocked(ctx, runID)
+		if err != nil {
+			return nil, err
+		}
+		if blocked {
+			res = &agentdv1.CommandResult{
+				DeliveryStatus: agentdv1.DeliveryStatus_DELIVERY_STATUS_FAILED,
+				Failure: &agentdv1.FailureDetail{
+					Code:    agentdv1.FailureCode_FAILURE_CODE_COLLABORATION_DISABLED,
+					Message: "remote collaboration is disabled for this local run",
+				},
+			}
+		}
+	}
+	if res == nil && invoke == nil {
+		res = &agentdv1.CommandResult{
+			DeliveryStatus: agentdv1.DeliveryStatus_DELIVERY_STATUS_REJECTED_UNSUPPORTED,
+			Failure: &agentdv1.FailureDetail{
+				Code: agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: "unsupported command",
+			},
+		}
+	}
+	if res == nil {
+		var err error
+		res, err = invokeActive(ctx, ar, invoke)
+		if err != nil {
+			return nil, err
+		}
 	}
 	res.CommandId, res.RunId = commandID, runID
 	if res.GetProcessedAt() == nil {
@@ -131,7 +183,7 @@ func (k *Kernel) execute(ctx context.Context, runID, commandID string, invoke fu
 	return res, nil
 }
 
-func invokeActive(ctx context.Context, ar *activeRun, invoke func(context.Context, *activeRun) (*agentdv1.CommandResult, error)) (*agentdv1.CommandResult, error) {
+func invokeActive(ctx context.Context, ar *activeRun, invoke runCommand) (*agentdv1.CommandResult, error) {
 	if ar != nil {
 		ar.commandMu.Lock()
 		defer ar.commandMu.Unlock()

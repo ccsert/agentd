@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 
@@ -43,9 +44,19 @@ func (r *Redactor) RegisterSecret(secret string) {
 	if len(trimmed) < 8 {
 		return
 	}
+	r.registerKnownSecret(trimmed)
+}
+
+func (r *Redactor) registerKnownSecret(secret string) {
+	if secret == "" {
+		return
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.secrets = append(r.secrets, trimmed)
+	if !slices.Contains(r.secrets, secret) {
+		r.secrets = append(r.secrets, secret)
+		slices.SortStableFunc(r.secrets, func(a, b string) int { return len(b) - len(a) })
+	}
 }
 
 // Scrub replaces exact secrets and pattern matches in plain strings.
@@ -83,12 +94,24 @@ func (r *Redactor) Process(_ context.Context, env *agentdv1.RecordEnvelope) erro
 	changed := env.GetRedacted()
 	if ce := env.GetControlEvent(); ce != nil {
 		changed = r.scrubFailure(ce.GetFailure()) || changed
+		changed = r.scrubActor(ce.GetSender()) || changed
+		if req := ce.GetInteraction(); req != nil {
+			changed = r.scrubText(&req.Prompt) || changed
+			for i := range req.Options {
+				changed = r.scrubText(&req.Options[i]) || changed
+			}
+		}
 		if msg, c := r.Scrub(ce.GetMessage()); c {
 			ce.Message = msg
 			changed = true
 		}
 	}
 	if se := env.GetSemanticEvent(); se != nil {
+		changed = r.scrubActor(se.GetSender()) || changed
+		if inputID, exists := se.Attributes["input_id"]; exists && r.scrubText(&inputID) {
+			se.Attributes["input_id"] = inputID
+			changed = true
+		}
 		if t, c := r.Scrub(se.GetText()); c {
 			se.Text = t
 			changed = true
@@ -110,6 +133,26 @@ func (r *Redactor) Process(_ context.Context, env *agentdv1.RecordEnvelope) erro
 	}
 	env.Redacted = changed
 	return nil
+}
+
+func (r *Redactor) scrubText(value *string) bool {
+	out, changed := r.Scrub(*value)
+	*value = out
+	return changed
+}
+
+func (r *Redactor) scrubActor(actor *agentdv1.ActorRef) bool {
+	if actor == nil {
+		return false
+	}
+	changed := r.scrubText(&actor.DisplayName)
+	for key, value := range actor.Metadata {
+		if r.scrubText(&value) {
+			actor.Metadata[key] = value
+			changed = true
+		}
+	}
+	return changed
 }
 
 func (r *Redactor) scrubFailure(failure *agentdv1.FailureDetail) bool {

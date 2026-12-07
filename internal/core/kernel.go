@@ -2,6 +2,8 @@ package core
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"hash/maphash"
@@ -10,8 +12,8 @@ import (
 
 	"agentd.dev/agentd/internal/spi"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
-	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // Kernel is the plugin-agnostic, storage-agnostic, transport-agnostic execution
@@ -25,6 +27,7 @@ type Kernel struct {
 
 	mu          sync.RWMutex
 	activeRuns  map[string]*activeRun
+	openingRuns map[string]agentdv1.RunOrigin
 	pumps       map[*activeRun]struct{}
 	subscribers map[string]map[chan *agentdv1.RecordEnvelope]struct{}
 
@@ -34,6 +37,7 @@ type Kernel struct {
 	lockSeed  maphash.Seed
 	runLocks  [64]sync.Mutex
 	cmdLocks  [64]sync.Mutex
+	hybrid    hybridConfiguration
 }
 
 type sessionHost struct {
@@ -73,6 +77,7 @@ func NewKernel(
 		bus:         bus,
 		hooks:       hooks,
 		activeRuns:  make(map[string]*activeRun),
+		openingRuns: make(map[string]agentdv1.RunOrigin),
 		pumps:       make(map[*activeRun]struct{}),
 		subscribers: make(map[string]map[chan *agentdv1.RecordEnvelope]struct{}),
 	}
@@ -102,6 +107,9 @@ func (k *Kernel) StartRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoc
 	if spec == nil {
 		return nil, errors.New("run spec is required")
 	}
+	if leaseEpoch < 0 {
+		return nil, errors.New("lease epoch must be non-negative")
+	}
 	spec = proto.CloneOf(spec)
 	if spec.GetRunId() == "" {
 		spec.RunId = mustUUIDv7()
@@ -115,6 +123,7 @@ func (k *Kernel) StartRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoc
 	if k.stopping {
 		return nil, errors.New("kernel is shutting down")
 	}
+	origin := originForEpoch(leaseEpoch)
 
 	lock := k.runLock(spec.GetRunId())
 	for {
@@ -122,6 +131,15 @@ func (k *Kernel) StartRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoc
 		ar := k.activeRun(spec.GetRunId())
 		if ar == nil || leaseEpoch <= ar.leaseEpoch {
 			break
+		}
+		if ar.origin == originLocal {
+			lock.Unlock()
+			return nil, policyRejected("remote dispatch cannot replace a local run")
+		}
+		policy, bundle := k.hybridSnapshot()
+		if err := mergeRunCapabilities(proto.CloneOf(spec), origin, policy, bundle); err != nil {
+			lock.Unlock()
+			return nil, err
 		}
 		ar.requestStop(runStop{fenced: true, force: true})
 		lock.Unlock()
@@ -144,44 +162,59 @@ func (k *Kernel) StartRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoc
 			StreamId: previous.StreamID, State: previous.State,
 		}, nil
 	}
+	if err == nil && previous.LeaseEpoch == 0 {
+		return nil, policyRejected("remote dispatch cannot replace a local run")
+	}
+	policy, bundle := k.hybridSnapshot()
+	if err := mergeRunCapabilities(spec, origin, policy, bundle); err != nil {
+		return nil, err
+	}
+	if err := k.reserveRun(spec.GetRunId(), origin, policy); err != nil {
+		return nil, err
+	}
+	defer func() {
+		k.mu.Lock()
+		delete(k.openingRuns, spec.GetRunId())
+		k.mu.Unlock()
+	}()
 	if err == nil {
 		if err := k.fenceStoredRun(ctx, previous); err != nil {
 			return nil, err
 		}
 	}
-	return k.openRun(ctx, spec, leaseEpoch, previous.StreamID)
+	return k.openRun(ctx, spec, leaseEpoch, previous.StreamID, policy, bundle.GetPolicy())
 }
 
-func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch int64, previousStream string) (*agentdv1.StartRunResponse, error) {
+func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch int64, previousStream string, policy HybridPolicy, guard *agentdv1.PolicyGuardrails) (*agentdv1.StartRunResponse, error) {
 	drv, ok := k.runtimes.Get(spec.GetRuntimeId())
 	if !ok {
 		return nil, fmt.Errorf("runtime %q is not registered", spec.GetRuntimeId())
 	}
 
-	var workdir string
+	var prepared spi.PreparedWorkspace
 	if spec.GetWorkspace() != nil {
+		if k.workspaces == nil {
+			return nil, errors.New("workspace registry is unavailable")
+		}
 		provider, err := k.workspaces.Resolve(spec.GetWorkspace())
 		if err != nil {
 			return nil, fmt.Errorf("resolve workspace provider: %w", err)
 		}
-		prepared, err := provider.Prepare(ctx, spec.GetSessionId(), spec.GetWorkspace())
+		spec.Workspace.Mode = provider.Mode()
+		if err := checkWorkspacePolicy(spec.GetWorkspace(), originForEpoch(leaseEpoch), policy, guard); err != nil {
+			return nil, err
+		}
+		prepared, err = provider.Prepare(ctx, spec.GetSessionId(), spec.GetWorkspace())
 		if err != nil {
 			return nil, fmt.Errorf("prepare workspace via %s: %w", provider.Name(), err)
 		}
-		workdir = prepared.Path
 	}
 
-	redactor := NewRedactor()
-	for _, secretVal := range spec.GetRunCredentials() {
-		redactor.RegisterSecret(secretVal)
-	}
-	for _, mcp := range spec.GetMcpServers() {
-		redactor.RegisterSecret(mcp.GetBearerToken())
-	}
+	redactor := newRunRedactor(spec)
 
 	sess, err := drv.OpenSession(ctx, spi.OpenRequest{
 		Spec:            spec,
-		ResolvedWorkdir: workdir,
+		ResolvedWorkdir: prepared.Path,
 		Host:            &sessionHost{redactor: redactor, bus: k.bus},
 	})
 	if err != nil {
@@ -205,7 +238,7 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 		LeaseEpoch:          leaseEpoch,
 		State:               agentdv1.RunState_RUN_STATE_RUNNING,
 		NativeSessionHandle: sess.NativeSessionHandle(),
-		Workdir:             workdir,
+		Workdir:             prepared.Path,
 		StartedAt:           now,
 		UpdatedAt:           now,
 	}
@@ -213,14 +246,42 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 		sess.Close(context.WithoutCancel(ctx), true)
 		return nil, fmt.Errorf("persist run: %w", err)
 	}
+	meta := spi.RunHybridMeta{
+		RunID: record.RunID, Origin: originForEpoch(leaseEpoch),
+		CollaborationMode: spec.GetCollaborationMode(), LocalSyncMode: spec.GetLocalSyncMode(),
+		Model: scrub(redactor, spec.GetModel()), WorkspaceSummary: workspaceSummary(spec.GetWorkspace(), prepared, redactor),
+		CorrelationRef: scrubLabels(redactor, spec.GetCorrelationRef(), false),
+		Metadata:       scrubLabels(redactor, spec.GetMetadata(), false),
+	}
+	if err := k.store.UpsertRunHybridMeta(ctx, meta); err != nil {
+		cleanup := sess.Close(context.WithoutCancel(ctx), true)
+		report := &agentdv1.CompleteRunRequest{
+			TerminalState: agentdv1.RunState_RUN_STATE_FAILED, CleanupState: cleanup,
+			NativeSessionHandle: record.NativeSessionHandle, CompletedAt: timestamppb.Now(),
+			Failure: &agentdv1.FailureDetail{
+				Code: agentdv1.FailureCode_FAILURE_CODE_INTERNAL, Message: "failed to persist run hybrid metadata",
+			},
+		}
+		persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		_, finishErr := k.persistTerminal(persistCtx, record, report, 0, false)
+		return nil, errors.Join(fmt.Errorf("persist run hybrid metadata: %w", err), finishErr)
+	}
 
 	ar := &activeRun{
 		runID: record.RunID, sessionID: record.SessionID, runtimeID: record.RuntimeID,
-		streamID: streamID, leaseEpoch: leaseEpoch, record: record,
+		streamID: streamID, leaseEpoch: leaseEpoch, origin: meta.Origin, record: record,
 		session: sess, redactor: redactor, stop: make(chan struct{}), done: make(chan struct{}),
+	}
+	if duration := spec.GetMaxDurationSeconds(); duration > 0 {
+		ar.deadline = now.Add(time.Duration(duration) * time.Second)
+	}
+	if spec.GetPrompt() != "" {
+		ar.inputs.expect(userInputRecord(spec.GetInputId(), spec.GetSender(), spec.GetPrompt())).accepted = true
 	}
 
 	k.mu.Lock()
+	delete(k.openingRuns, spec.GetRunId())
 	k.activeRuns[spec.GetRunId()] = ar
 	k.pumps[ar] = struct{}{}
 	k.mu.Unlock()
@@ -243,34 +304,6 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 		SessionId: spec.GetSessionId(),
 		StreamId:  streamID,
 		State:     agentdv1.RunState_RUN_STATE_RUNNING,
-	}, nil
-}
-
-// GetRun fetches persisted run state and latest WAL sequence cursor.
-func (k *Kernel) GetRun(ctx context.Context, runID string) (*agentdv1.GetRunResponse, error) {
-	rec, err := k.store.GetRun(ctx, runID)
-	if err != nil {
-		return nil, err
-	}
-	latestSeq, _, err := k.store.GetStreamCursor(ctx, rec.StreamID)
-	if err != nil {
-		return nil, err
-	}
-	terminal, err := k.terminalEvent(ctx, rec, latestSeq)
-	if err != nil {
-		return nil, err
-	}
-	return &agentdv1.GetRunResponse{
-		RunId:               rec.RunID,
-		SessionId:           rec.SessionID,
-		RuntimeId:           rec.RuntimeID,
-		StreamId:            rec.StreamID,
-		State:               rec.State,
-		CleanupState:        rec.CleanupState,
-		NativeSessionHandle: rec.NativeSessionHandle,
-		LatestSeq:           latestSeq,
-		Usage:               terminal.GetUsage(),
-		Failure:             terminal.GetFailure(),
 	}, nil
 }
 
@@ -302,9 +335,12 @@ func (k *Kernel) Shutdown(ctx context.Context) error {
 }
 
 func mustUUIDv7() string {
-	id, err := uuid.NewV7()
-	if err != nil {
-		return uuid.NewString()
-	}
-	return id.String()
+	var id [16]byte
+	rand.Read(id[:])
+	var timestamp [8]byte
+	binary.BigEndian.PutUint64(timestamp[:], uint64(time.Now().UnixMilli()))
+	copy(id[:6], timestamp[2:])
+	id[6] = id[6]&0x0f | 0x70
+	id[8] = id[8]&0x3f | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:])
 }

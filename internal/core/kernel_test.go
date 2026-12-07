@@ -182,7 +182,7 @@ func TestKernelMicrokernelDispatchHooksBusAndGracefulShutdown(t *testing.T) {
 		RunId:     "run-42",
 		SessionId: "sess-42",
 		RuntimeId: "fake",
-		Prompt:    "hi",
+		Prompt:    "hi Bearer prompt_token_12345",
 		Workspace: &agentdv1.WorkspaceSpec{
 			Mode:      agentdv1.WorkspaceMode_WORKSPACE_MODE_LOCAL_DIR,
 			LocalPath: workDir,
@@ -191,6 +191,7 @@ func TestKernelMicrokernelDispatchHooksBusAndGracefulShutdown(t *testing.T) {
 	if err != nil {
 		t.Fatalf("start run: %v", err)
 	}
+	waitForAssistantText(t, kernel, started.GetStreamId(), "hello [REDACTED] and [REDACTED]")
 
 	// Idempotent command_id delivery executes only once.
 	for range 2 {
@@ -207,8 +208,6 @@ func TestKernelMicrokernelDispatchHooksBusAndGracefulShutdown(t *testing.T) {
 		t.Fatalf("expected command_id dedup to invoke driver once, got %d", got)
 	}
 
-	time.Sleep(100 * time.Millisecond)
-
 	// Verify mandatory kernel redactor + extra hook + EventBus all executed.
 	var records []*agentdv1.RecordEnvelope
 	if err := kernel.Subscribe(ctx, started.GetStreamId(), 0, false, func(rec *agentdv1.RecordEnvelope) error {
@@ -217,15 +216,16 @@ func TestKernelMicrokernelDispatchHooksBusAndGracefulShutdown(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("subscribe replay: %v", err)
 	}
-	if len(records) != 1 || !records[0].GetRedacted() {
-		t.Fatalf("expected 1 redacted WAL event, got %+v", records)
+	if len(records) != 2 || records[0].GetSemanticEvent().GetKind() != agentdv1.SemanticEventKind_SEMANTIC_EVENT_KIND_USER_INPUT ||
+		records[0].GetSemanticEvent().GetText() != "hi [REDACTED]" || !records[0].GetRedacted() || !records[1].GetRedacted() {
+		t.Fatalf("expected redacted prompt before assistant output, got %+v", records)
 	}
-	text := records[0].GetSemanticEvent().GetText()
+	text := records[1].GetSemanticEvent().GetText()
 	if strings.Contains(text, "leaked_token_12345") || strings.Contains(text, "host-registered-secret-8888") {
 		t.Fatalf("secret leaked past kernel redactor: %s", text)
 	}
-	if hook.count.Load() != 1 {
-		t.Fatalf("expected extra RecordHook to run once, got %d", hook.count.Load())
+	if hook.count.Load() != 2 {
+		t.Fatalf("expected extra RecordHook to see prompt and assistant output, got %d", hook.count.Load())
 	}
 
 	// Phased Shutdown drains WaitGroup cleanly.
@@ -418,7 +418,7 @@ func TestKernelFenceIgnoresSupersededEpochAndRetiresWAL(t *testing.T) {
 }
 
 func TestKernelExecuteCommandAbortDedup(t *testing.T) {
-	k, _, session := openTestRun(t, 0)
+	k, _, session := openTestRun(t, 1)
 	command := &agentdv1.CommandEnvelope{
 		RunId: "run", CommandId: "abort",
 		Command: &agentdv1.CommandEnvelope_Abort{Abort: &agentdv1.AbortCommand{Reason: "turn interrupted"}},

@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"unicode/utf8"
 
@@ -52,6 +53,9 @@ func (o *runOutcome) report(ar *activeRun) *agentdv1.CompleteRunRequest {
 	switch {
 	case intent.fenced:
 		state, failure = agentdv1.RunState_RUN_STATE_FAILED, fencingFailure()
+	case intent.timedOut:
+		state = agentdv1.RunState_RUN_STATE_FAILED
+		failure = &agentdv1.FailureDetail{Code: agentdv1.FailureCode_FAILURE_CODE_TIMEOUT, Message: intent.reason}
 	case intent.cancelled:
 		state = agentdv1.RunState_RUN_STATE_CANCELLED
 		message := intent.reason
@@ -155,8 +159,22 @@ func (k *Kernel) persistTerminal(ctx context.Context, rec spi.RunRecord, report 
 			Usage: report.GetUsage(), Failure: report.GetFailure(),
 		}},
 	}
+	summary := report.GetFinalSummary()
 	if rec.LeaseEpoch <= 0 || fenced {
 		report = nil
 	}
-	return terminal, k.store.FinishRun(ctx, rec, terminal, report, fenced)
+	if err := k.store.FinishRun(ctx, rec, terminal, report, fenced); err != nil {
+		return nil, err
+	}
+	// Bump the sync revision after the terminal state and resume handle are
+	// durable. An ACK for the previous snapshot cannot consume this update.
+	meta, found, err := k.store.GetRunHybridMeta(ctx, rec.RunID)
+	if err == nil && found {
+		meta.FinalSummary = summary
+		err = k.store.UpsertRunHybridMeta(ctx, meta)
+	}
+	if err != nil {
+		err = fmt.Errorf("update terminal run hybrid metadata: %w", err)
+	}
+	return terminal, err
 }
