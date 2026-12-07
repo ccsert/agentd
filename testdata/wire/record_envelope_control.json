@@ -1,0 +1,36 @@
+{
+  "streamId": "stream-7",
+  "seq": "42",
+  "observedAt": "2025-01-02T03:04:06.120Z",
+  "runId": "run-7",
+  "controlEvent": {
+    "kind": "CONTROL_EVENT_KIND_INTERACTION_REQUESTED",
+    "runState": "RUN_STATE_WAITING_INTERACTION",
+    "usage": {
+      "inputTokens": "9007199254740993",
+      "outputTokens": "81",
+      "cacheReadTokens": "12",
+      "cacheWriteTokens": "4",
+      "estimatedCostUsd": 0.125,
+      "includesChildren": true
+    },
+    "interaction": {
+      "requestId": "request-9",
+      "kind": "question",
+      "prompt": "Choose output formats",
+      "options": [
+        "markdown",
+        "text"
+      ],
+      "allowMultiSelect": true
+    },
+    "failure": {
+      "code": "FAILURE_CODE_RATE_LIMITED",
+      "message": "Previous attempt hit a rate limit",
+      "retryable": true,
+      "details": {
+        "retryAfterSeconds": "30"
+      }
+    }
+  }
+}

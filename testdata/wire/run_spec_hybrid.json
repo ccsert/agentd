@@ -1,0 +1,41 @@
+{
+  "runId": "run-7",
+  "sessionId": "session-7",
+  "runtimeId": "fixture-runtime",
+  "model": "fixture-model",
+  "prompt": "Inspect the fixture repository",
+  "workspace": {
+    "mode": "WORKSPACE_MODE_DOCKER",
+    "repoUrl": "https://git.example.test/fixture.git",
+    "baseRef": "refs/heads/main",
+    "envVars": {
+      "LANG": "C.UTF-8",
+      "TERM": "dumb"
+    },
+    "containerImage": "fixture-runner:1",
+    "containerWorkdir": "/workspace",
+    "networkMode": "none"
+  },
+  "mcpServers": [
+    {
+      "name": "catalog",
+      "transport": "http",
+      "endpoint": "https://mcp.example.test/catalog",
+      "allowedTools": [
+        "lookup",
+        "list"
+      ],
+      "locked": true
+    }
+  ],
+  "correlationRef": {
+    "key": "ref-42",
+    "namespace": "fixture"
+  },
+  "metadata": {
+    "source": "desktop",
+    "trace": "trace-7"
+  },
+  "collaborationMode": "COLLABORATION_MODE_SHARED",
+  "localSyncMode": "LOCAL_SYNC_MODE_FULL_REDACTED"
+}

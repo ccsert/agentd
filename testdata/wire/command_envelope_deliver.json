@@ -1,0 +1,20 @@
+{
+  "commandId": "command-3",
+  "runId": "run-7",
+  "sessionId": "session-7",
+  "issuedAt": "2025-01-02T03:04:06.120Z",
+  "sender": {
+    "actorId": "actor-7",
+    "displayName": "林",
+    "kind": "human",
+    "metadata": {
+      "locale": "zh-CN",
+      "source": "desktop"
+    }
+  },
+  "deliverInput": {
+    "inputId": "input-4",
+    "content": "请继续\nKeep the summary brief.",
+    "mode": "DELIVERY_MODE_AFTER_TURN"
+  }
+}

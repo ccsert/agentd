@@ -1,0 +1,49 @@
+{
+  "machineId": "machine-7",
+  "run": {
+    "runId": "run-7",
+    "sessionId": "session-7",
+    "runtimeId": "fixture-runtime",
+    "streamId": "stream-7",
+    "origin": "RUN_ORIGIN_LOCAL",
+    "collaborationMode": "COLLABORATION_MODE_SHARED",
+    "localSyncMode": "LOCAL_SYNC_MODE_FULL_REDACTED",
+    "state": "RUN_STATE_FAILED",
+    "cleanupState": "CLEANUP_STATE_CONFIRMED",
+    "nativeSessionHandle": "native-session-7",
+    "latestSeq": "9007199254740995",
+    "workspaceSummary": {
+      "mode": "WORKSPACE_MODE_DOCKER",
+      "repoUrl": "https://git.example.test/fixture.git",
+      "baseRef": "refs/heads/main",
+      "checkoutBranch": "fixture/wire",
+      "headSha": "0123456789abcdef0123456789abcdef01234567",
+      "workspaceRef": "sandbox-12"
+    },
+    "usage": {
+      "inputTokens": "9007199254740993",
+      "outputTokens": "81",
+      "cacheReadTokens": "12",
+      "cacheWriteTokens": "4",
+      "estimatedCostUsd": 0.125,
+      "includesChildren": true
+    },
+    "failure": {
+      "code": "FAILURE_CODE_TIMEOUT",
+      "message": "Run deadline exceeded",
+      "details": {
+        "phase": "execution"
+      }
+    },
+    "startedAt": "2025-01-02T03:04:05.123456789Z",
+    "updatedAt": "2025-01-02T03:04:07.654321Z",
+    "completedAt": "2025-01-02T03:04:07.654321Z",
+    "correlationRef": {
+      "key": "ref-42"
+    },
+    "metadata": {
+      "trace": "trace-7"
+    }
+  },
+  "finalSummary": "Run stopped after the time limit."
+}

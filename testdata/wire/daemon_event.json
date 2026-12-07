@@ -1,0 +1,24 @@
+{
+  "kind": "DAEMON_EVENT_KIND_COLLABORATION_UPDATED",
+  "occurredAt": "2025-01-02T03:04:06.120Z",
+  "run": {
+    "runId": "run-7",
+    "sessionId": "session-7",
+    "origin": "RUN_ORIGIN_LOCAL",
+    "collaborationMode": "COLLABORATION_MODE_SHARED",
+    "localSyncMode": "LOCAL_SYNC_MODE_FULL_REDACTED",
+    "state": "RUN_STATE_RUNNING",
+    "workspaceSummary": {
+      "mode": "WORKSPACE_MODE_DOCKER",
+      "repoUrl": "https://git.example.test/fixture.git",
+      "baseRef": "refs/heads/main",
+      "checkoutBranch": "fixture/wire",
+      "headSha": "0123456789abcdef0123456789abcdef01234567",
+      "workspaceRef": "sandbox-12"
+    },
+    "startedAt": "2025-01-02T03:04:05.123456789Z",
+    "updatedAt": "2025-01-02T03:04:06.120Z"
+  },
+  "capabilityBundleVersion": "bundle-8",
+  "connectedToControlPlane": true
+}

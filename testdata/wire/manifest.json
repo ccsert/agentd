@@ -1,0 +1,44 @@
+[
+  {
+    "name": "record_envelope_semantic",
+    "message": "agentd.v1.RecordEnvelope",
+    "binary": "record_envelope_semantic.binpb",
+    "json": "record_envelope_semantic.json"
+  },
+  {
+    "name": "record_envelope_control",
+    "message": "agentd.v1.RecordEnvelope",
+    "binary": "record_envelope_control.binpb",
+    "json": "record_envelope_control.json"
+  },
+  {
+    "name": "run_spec_hybrid",
+    "message": "agentd.v1.RunSpec",
+    "binary": "run_spec_hybrid.binpb",
+    "json": "run_spec_hybrid.json"
+  },
+  {
+    "name": "command_envelope_deliver",
+    "message": "agentd.v1.CommandEnvelope",
+    "binary": "command_envelope_deliver.binpb",
+    "json": "command_envelope_deliver.json"
+  },
+  {
+    "name": "capability_bundle",
+    "message": "agentd.v1.CapabilityBundle",
+    "binary": "capability_bundle.binpb",
+    "json": "capability_bundle.json"
+  },
+  {
+    "name": "sync_local_run_request",
+    "message": "agentd.v1.SyncLocalRunRequest",
+    "binary": "sync_local_run_request.binpb",
+    "json": "sync_local_run_request.json"
+  },
+  {
+    "name": "daemon_event",
+    "message": "agentd.v1.DaemonEvent",
+    "binary": "daemon_event.binpb",
+    "json": "daemon_event.json"
+  }
+]

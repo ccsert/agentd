@@ -1,0 +1,70 @@
+{
+  "bundleVersion": "bundle-8",
+  "updatedAt": "2025-01-02T03:04:05.123456789Z",
+  "mcpServers": [
+    {
+      "name": "catalog",
+      "transport": "http",
+      "endpoint": "https://mcp.example.test/catalog",
+      "allowedTools": [
+        "lookup",
+        "list"
+      ],
+      "locked": true
+    },
+    {
+      "name": "formatter",
+      "transport": "stdio",
+      "command": "fixture-formatter",
+      "args": [
+        "--format",
+        "text"
+      ],
+      "env": {
+        "LANG": "C.UTF-8"
+      }
+    }
+  ],
+  "instructionLayers": [
+    {
+      "id": "base",
+      "scope": "global",
+      "priority": -10,
+      "content": "Include evidence.",
+      "locked": true
+    },
+    {
+      "id": "session",
+      "scope": "session",
+      "priority": 20,
+      "content": "Use concise output."
+    }
+  ],
+  "policy": {
+    "allowedRuntimes": [
+      "fixture-runtime"
+    ],
+    "deniedRuntimes": [
+      "disabled-runtime"
+    ],
+    "allowedModels": [
+      "fixture-model"
+    ],
+    "allowedWorkspaceModes": [
+      "WORKSPACE_MODE_DOCKER",
+      "WORKSPACE_MODE_GIT_WORKTREE"
+    ],
+    "requireIsolatedRemoteWorkspace": true,
+    "maxDurationSeconds": 600,
+    "minLocalSyncMode": "LOCAL_SYNC_MODE_METADATA_USAGE",
+    "maxLocalSyncMode": "LOCAL_SYNC_MODE_FULL_REDACTED",
+    "allowSharedLocalCollaboration": true
+  },
+  "envDefaults": {
+    "LANG": "C.UTF-8",
+    "TERM": "dumb"
+  },
+  "metadata": {
+    "channel": "stable"
+  }
+}

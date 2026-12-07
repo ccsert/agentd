@@ -1,0 +1,32 @@
+{
+  "streamId": "stream-2",
+  "parentStreamId": "stream-1",
+  "seq": "9223372036854775809",
+  "observedAt": "2025-01-02T03:04:05.123456789Z",
+  "sessionId": "session-7",
+  "runId": "run-7",
+  "turnId": "turn-3",
+  "agentPath": [
+    "agent-parent",
+    "agent-child"
+  ],
+  "spanId": "span-3",
+  "redacted": true,
+  "semanticEvent": {
+    "kind": "SEMANTIC_EVENT_KIND_USER_INPUT",
+    "text": "复查配置 [REDACTED]",
+    "sender": {
+      "actorId": "actor-7",
+      "displayName": "林",
+      "kind": "human",
+      "metadata": {
+        "locale": "zh-CN",
+        "source": "desktop"
+      }
+    },
+    "attributes": {
+      "channel": "chat",
+      "format": "plain"
+    }
+  }
+}

@@ -1,0 +1,339 @@
+package agentdsdk_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	pb "agentd.dev/agentd/sdk/go/agentd/v1"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
+)
+
+const wireDir = "../../testdata/wire"
+
+type wireEntry struct {
+	Name    string `json:"name"`
+	Message string `json:"message"`
+	Binary  string `json:"binary"`
+	JSON    string `json:"json"`
+}
+
+type wireFixture struct {
+	name string
+	want proto.Message
+}
+
+func (f wireFixture) entry() wireEntry {
+	return wireEntry{
+		Name:    f.name,
+		Message: string(f.want.ProtoReflect().Descriptor().FullName()),
+		Binary:  f.name + ".binpb",
+		JSON:    f.name + ".json",
+	}
+}
+
+func TestWireConformance(t *testing.T) {
+	fixtures := wireFixtures()
+	wantManifest := make([]wireEntry, 0, len(fixtures))
+	for _, fixture := range fixtures {
+		wantManifest = append(wantManifest, fixture.entry())
+	}
+
+	// Regenerate explicitly with AGENTD_UPDATE_WIRE_FIXTURES=1 go test ./sdk/go -run '^TestWireConformance$'.
+	if os.Getenv("AGENTD_UPDATE_WIRE_FIXTURES") == "1" {
+		for _, fixture := range fixtures {
+			entry := fixture.entry()
+			writeWireFile(t, entry.Binary, encodeWireBinary(t, fixture.want))
+			writeWireFile(t, entry.JSON, encodeWireJSON(t, fixture.want))
+		}
+		manifest, err := json.MarshalIndent(wantManifest, "", "  ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeWireFile(t, "manifest.json", append(manifest, '\n'))
+	}
+
+	var manifest []wireEntry
+	if err := json.Unmarshal(readWireFile(t, "manifest.json"), &manifest); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(wantManifest, manifest) {
+		t.Fatalf("manifest mismatch\n got: %+v\nwant: %+v", manifest, wantManifest)
+	}
+
+	for i, entry := range manifest {
+		t.Run(entry.Name, func(t *testing.T) {
+			want := fixtures[i].want
+			newMessage := func() proto.Message { return want.ProtoReflect().New().Interface() }
+
+			binary := readWireFile(t, entry.Binary)
+			jsonData := readWireFile(t, entry.JSON)
+			fromBinary, fromJSON := newMessage(), newMessage()
+			if err := proto.Unmarshal(binary, fromBinary); err != nil {
+				t.Fatalf("decode binary: %v", err)
+			}
+			if err := protojson.Unmarshal(jsonData, fromJSON); err != nil {
+				t.Fatalf("decode ProtoJSON: %v", err)
+			}
+			assertWireEqual(t, "binary and ProtoJSON", fromBinary, fromJSON)
+			assertWireEqual(t, "decoded fixture and expected fields", fromBinary, want)
+
+			binaryRoundTrip := encodeWireBinary(t, fromJSON)
+			jsonRoundTrip := encodeWireJSON(t, fromBinary)
+			if !bytes.Equal(binaryRoundTrip, binary) {
+				t.Error("deterministic binary encoding differs from the golden file")
+			}
+			if !bytes.Equal(jsonRoundTrip, jsonData) {
+				t.Error("canonical ProtoJSON encoding differs from the golden file")
+			}
+
+			decodedBinary, decodedJSON := newMessage(), newMessage()
+			if err := proto.Unmarshal(binaryRoundTrip, decodedBinary); err != nil {
+				t.Fatalf("decode re-encoded binary: %v", err)
+			}
+			if err := protojson.Unmarshal(jsonRoundTrip, decodedJSON); err != nil {
+				t.Fatalf("decode re-encoded ProtoJSON: %v", err)
+			}
+			assertWireEqual(t, "binary round trip", decodedBinary, fromJSON)
+			assertWireEqual(t, "ProtoJSON round trip", decodedJSON, fromBinary)
+		})
+	}
+}
+
+func readWireFile(t *testing.T, name string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(wireDir, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+func writeWireFile(t *testing.T, name string, data []byte) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(wireDir, name), data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func encodeWireBinary(t *testing.T, msg proto.Message) []byte {
+	t.Helper()
+	data, err := (proto.MarshalOptions{Deterministic: true}).Marshal(msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+func encodeWireJSON(t *testing.T, msg proto.Message) []byte {
+	t.Helper()
+	data, err := protojson.Marshal(msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Normalize insignificant whitespace, which protojson can vary between builds.
+	var formatted bytes.Buffer
+	if err := json.Indent(&formatted, data, "", "  "); err != nil {
+		t.Fatal(err)
+	}
+	formatted.WriteByte('\n')
+	return formatted.Bytes()
+}
+
+func assertWireEqual(t *testing.T, label string, got, want proto.Message) {
+	t.Helper()
+	if !proto.Equal(got, want) {
+		t.Errorf("%s differ\n got: %v\nwant: %v", label, got, want)
+	}
+}
+
+func wireFixtures() []wireFixture {
+	actor := &pb.ActorRef{
+		ActorId:     "actor-7",
+		DisplayName: "林",
+		Kind:        "human",
+		Metadata:    map[string]string{"locale": "zh-CN", "source": "desktop"},
+	}
+	observed := &timestamppb.Timestamp{Seconds: 1735787045, Nanos: 123456789}
+	issued := &timestamppb.Timestamp{Seconds: 1735787046, Nanos: 120000000}
+	finished := &timestamppb.Timestamp{Seconds: 1735787047, Nanos: 654321000}
+	lockedMCP := &pb.McpServerSpec{
+		Name:         "catalog",
+		Transport:    "http",
+		Endpoint:     "https://mcp.example.test/catalog",
+		AllowedTools: []string{"lookup", "list"},
+		Locked:       true,
+	}
+	usage := &pb.UsageMetrics{
+		InputTokens:      9007199254740993, // 2^53+1 requires exact 64-bit decoding.
+		OutputTokens:     81,
+		CacheReadTokens:  12,
+		CacheWriteTokens: 4,
+		EstimatedCostUsd: 0.125,
+		IncludesChildren: true,
+	}
+	workspace := &pb.WorkspaceSummary{
+		Mode:           pb.WorkspaceMode_WORKSPACE_MODE_DOCKER,
+		RepoUrl:        "https://git.example.test/fixture.git",
+		BaseRef:        "refs/heads/main",
+		CheckoutBranch: "fixture/wire",
+		HeadSha:        "0123456789abcdef0123456789abcdef01234567",
+		WorkspaceRef:   "sandbox-12",
+	}
+	return []wireFixture{
+		{"record_envelope_semantic", &pb.RecordEnvelope{
+			StreamId:       "stream-2",
+			ParentStreamId: "stream-1",
+			Seq:            9223372036854775809, // 2^63+1 exercises the unsigned wire value.
+			ObservedAt:     observed,
+			SessionId:      "session-7",
+			RunId:          "run-7",
+			TurnId:         "turn-3",
+			AgentPath:      []string{"agent-parent", "agent-child"},
+			SpanId:         "span-3",
+			Redacted:       true,
+			Payload: &pb.RecordEnvelope_SemanticEvent{SemanticEvent: &pb.SemanticEvent{
+				Kind:       pb.SemanticEventKind_SEMANTIC_EVENT_KIND_USER_INPUT,
+				Text:       "复查配置 [REDACTED]",
+				Sender:     actor,
+				Attributes: map[string]string{"channel": "chat", "format": "plain"},
+			}},
+		}},
+		{"record_envelope_control", &pb.RecordEnvelope{
+			StreamId:   "stream-7",
+			Seq:        42,
+			ObservedAt: issued,
+			RunId:      "run-7",
+			Payload: &pb.RecordEnvelope_ControlEvent{ControlEvent: &pb.ControlEvent{
+				Kind:     pb.ControlEventKind_CONTROL_EVENT_KIND_INTERACTION_REQUESTED,
+				RunState: pb.RunState_RUN_STATE_WAITING_INTERACTION,
+				Usage:    usage,
+				Interaction: &pb.InteractionRequest{
+					RequestId:        "request-9",
+					Kind:             "question",
+					Prompt:           "Choose output formats",
+					Options:          []string{"markdown", "text"},
+					AllowMultiSelect: true,
+				},
+				Failure: &pb.FailureDetail{
+					Code:      pb.FailureCode_FAILURE_CODE_RATE_LIMITED,
+					Message:   "Previous attempt hit a rate limit",
+					Retryable: true,
+					Details:   map[string]string{"retryAfterSeconds": "30"},
+				},
+			}},
+		}},
+		{"run_spec_hybrid", &pb.RunSpec{
+			RunId:     "run-7",
+			SessionId: "session-7",
+			RuntimeId: "fixture-runtime",
+			Model:     "fixture-model",
+			Prompt:    "Inspect the fixture repository",
+			Workspace: &pb.WorkspaceSpec{
+				Mode:             pb.WorkspaceMode_WORKSPACE_MODE_DOCKER,
+				RepoUrl:          workspace.RepoUrl,
+				BaseRef:          workspace.BaseRef,
+				ContainerImage:   "fixture-runner:1",
+				ContainerWorkdir: "/workspace",
+				NetworkMode:      "none",
+				EnvVars:          map[string]string{"LANG": "C.UTF-8", "TERM": "dumb"},
+			},
+			McpServers:        []*pb.McpServerSpec{lockedMCP},
+			CollaborationMode: pb.CollaborationMode_COLLABORATION_MODE_SHARED,
+			LocalSyncMode:     pb.LocalSyncMode_LOCAL_SYNC_MODE_FULL_REDACTED,
+			CorrelationRef:    map[string]string{"key": "ref-42", "namespace": "fixture"},
+			Metadata:          map[string]string{"source": "desktop", "trace": "trace-7"},
+		}},
+		{"command_envelope_deliver", &pb.CommandEnvelope{
+			CommandId: "command-3",
+			RunId:     "run-7",
+			SessionId: "session-7",
+			IssuedAt:  issued,
+			Sender:    actor,
+			Command: &pb.CommandEnvelope_DeliverInput{DeliverInput: &pb.DeliverInputCommand{
+				InputId: "input-4",
+				Content: "请继续\nKeep the summary brief.",
+				Mode:    pb.DeliveryMode_DELIVERY_MODE_AFTER_TURN,
+			}},
+		}},
+		{"capability_bundle", &pb.CapabilityBundle{
+			BundleVersion: "bundle-8",
+			UpdatedAt:     observed,
+			McpServers: []*pb.McpServerSpec{
+				lockedMCP,
+				{
+					Name: "formatter", Transport: "stdio", Command: "fixture-formatter",
+					Args: []string{"--format", "text"}, Env: map[string]string{"LANG": "C.UTF-8"},
+				},
+			},
+			InstructionLayers: []*pb.InstructionLayer{
+				{Id: "base", Scope: "global", Priority: -10, Content: "Include evidence.", Locked: true},
+				{Id: "session", Scope: "session", Priority: 20, Content: "Use concise output."},
+			},
+			Policy: &pb.PolicyGuardrails{
+				AllowedRuntimes:                []string{"fixture-runtime"},
+				DeniedRuntimes:                 []string{"disabled-runtime"},
+				AllowedModels:                  []string{"fixture-model"},
+				AllowedWorkspaceModes:          []pb.WorkspaceMode{pb.WorkspaceMode_WORKSPACE_MODE_DOCKER, pb.WorkspaceMode_WORKSPACE_MODE_GIT_WORKTREE},
+				RequireIsolatedRemoteWorkspace: true,
+				MaxDurationSeconds:             600,
+				MinLocalSyncMode:               pb.LocalSyncMode_LOCAL_SYNC_MODE_METADATA_USAGE,
+				MaxLocalSyncMode:               pb.LocalSyncMode_LOCAL_SYNC_MODE_FULL_REDACTED,
+				AllowSharedLocalCollaboration:  true,
+			},
+			EnvDefaults: map[string]string{"LANG": "C.UTF-8", "TERM": "dumb"},
+			Metadata:    map[string]string{"channel": "stable"},
+		}},
+		{"sync_local_run_request", &pb.SyncLocalRunRequest{
+			MachineId:    "machine-7",
+			FinalSummary: "Run stopped after the time limit.",
+			Run: &pb.RunSummary{
+				RunId:               "run-7",
+				SessionId:           "session-7",
+				RuntimeId:           "fixture-runtime",
+				StreamId:            "stream-7",
+				Origin:              pb.RunOrigin_RUN_ORIGIN_LOCAL,
+				CollaborationMode:   pb.CollaborationMode_COLLABORATION_MODE_SHARED,
+				LocalSyncMode:       pb.LocalSyncMode_LOCAL_SYNC_MODE_FULL_REDACTED,
+				State:               pb.RunState_RUN_STATE_FAILED,
+				CleanupState:        pb.CleanupState_CLEANUP_STATE_CONFIRMED,
+				NativeSessionHandle: "native-session-7",
+				LatestSeq:           9007199254740995,
+				WorkspaceSummary:    workspace,
+				Usage:               usage,
+				Failure: &pb.FailureDetail{
+					Code:    pb.FailureCode_FAILURE_CODE_TIMEOUT,
+					Message: "Run deadline exceeded",
+					Details: map[string]string{"phase": "execution"},
+				},
+				StartedAt:      observed,
+				UpdatedAt:      finished,
+				CompletedAt:    finished,
+				CorrelationRef: map[string]string{"key": "ref-42"},
+				Metadata:       map[string]string{"trace": "trace-7"},
+			},
+		}},
+		{"daemon_event", &pb.DaemonEvent{
+			Kind:                    pb.DaemonEventKind_DAEMON_EVENT_KIND_COLLABORATION_UPDATED,
+			OccurredAt:              issued,
+			CapabilityBundleVersion: "bundle-8",
+			ConnectedToControlPlane: true,
+			Run: &pb.RunSummary{
+				RunId:             "run-7",
+				SessionId:         "session-7",
+				Origin:            pb.RunOrigin_RUN_ORIGIN_LOCAL,
+				CollaborationMode: pb.CollaborationMode_COLLABORATION_MODE_SHARED,
+				LocalSyncMode:     pb.LocalSyncMode_LOCAL_SYNC_MODE_FULL_REDACTED,
+				State:             pb.RunState_RUN_STATE_RUNNING,
+				WorkspaceSummary:  workspace,
+				StartedAt:         observed,
+				UpdatedAt:         issued,
+			},
+		}},
+	}
+}
