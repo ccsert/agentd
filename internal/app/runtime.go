@@ -21,7 +21,10 @@ import (
 	"agentd.dev/agentd/internal/runtimes/plugin"
 	"agentd.dev/agentd/internal/spi"
 	"agentd.dev/agentd/internal/store/sqlite"
+	"agentd.dev/agentd/internal/telemetry"
 	"agentd.dev/agentd/internal/transport"
+	"agentd.dev/agentd/internal/version"
+	"agentd.dev/agentd/internal/workspaces/docker"
 	"agentd.dev/agentd/internal/workspaces/gitworktree"
 	"agentd.dev/agentd/internal/workspaces/localdir"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
@@ -36,6 +39,7 @@ type Application struct {
 	MachineID string
 	Store     spi.Store
 	Bus       *events.Bus
+	Telemetry *telemetry.Provider
 	Runtimes  *spi.RuntimeRegistry
 	Workspace *spi.WorkspaceRegistry
 	Kernel    *core.Kernel
@@ -89,6 +93,7 @@ func BuildWorkspaces(cfg config.Config) *spi.WorkspaceRegistry {
 	reg := spi.NewWorkspaceRegistry(agentdv1.WorkspaceMode_WORKSPACE_MODE_GIT_WORKTREE)
 	reg.MustRegister(localdir.New(cfg.AllowedWorkspaceRoot))
 	reg.MustRegister(gitworktree.New(cfg.RepoCacheDir(), cfg.WorktreesDir()))
+	reg.MustRegister(docker.New(cfg.WorktreesDir(), cfg.AllowedWorkspaceRoot))
 	return reg
 }
 
@@ -126,9 +131,17 @@ func Compose(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Appl
 	}
 	wsReg := BuildWorkspaces(cfg)
 	bus := events.NewBus()
-	kernel := core.NewKernel(runtimes, wsReg, st, bus)
+	tel, err := telemetry.Setup(ctx, cfg.Telemetry, cfg.Profile, machineID, version.Version)
+	if err != nil {
+		closePlugins(plugins)
+		_ = st.Close()
+		return nil, fmt.Errorf("setup telemetry: %w", err)
+	}
+	tel.Attach(bus)
+	kernel := core.NewKernel(runtimes, wsReg, st, bus, tel.RecordHook())
 	reconciled, err := kernel.ReconcileInterruptedRuns(ctx)
 	if err != nil {
+		_ = tel.Shutdown(ctx)
 		closePlugins(plugins)
 		_ = st.Close()
 		return nil, fmt.Errorf("reconcile interrupted runs: %w", err)
@@ -145,6 +158,7 @@ func Compose(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Appl
 		MachineID: machineID,
 		Store:     st,
 		Bus:       bus,
+		Telemetry: tel,
 		Runtimes:  runtimes,
 		Workspace: wsReg,
 		Kernel:    kernel,
@@ -155,14 +169,14 @@ func Compose(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Appl
 
 // Run serves the local Connect/gRPC DaemonService and optional outbound
 // ControlPlaneService tunnel, executing Arka-style phased drain on ctx cancel:
-// 1) stop HTTP ingress & tunnel -> 2) drain Kernel WaitGroup -> 3) kill plugins -> 4) close SQLite last.
+// 1) stop HTTP ingress & tunnel -> 2) drain Kernel WaitGroup -> 3) flush telemetry -> 4) kill plugins -> 5) close SQLite last.
 func (a *Application) Run(ctx context.Context, localOnly bool) error {
 	defer func() {
-		// Drain the kernel before closing external plugins and SQLite.
+		// Drain the kernel before flushing telemetry, closing external plugins, and closing SQLite.
 		drainCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		_ = a.Kernel.Shutdown(drainCtx)
-		a.Close()
+		a.closeResources(drainCtx)
 	}()
 
 	addr := a.Config.ListenAddr
@@ -236,8 +250,17 @@ func (a *Application) Run(ctx context.Context, localOnly bool) error {
 	return nil
 }
 
-// Close releases loaded plugins and storage for short-lived CLI invocations.
+// Close releases telemetry, loaded plugins, and storage for short-lived CLI invocations.
 func (a *Application) Close() {
+	shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	a.closeResources(shutCtx)
+}
+
+func (a *Application) closeResources(ctx context.Context) {
+	if a.Telemetry != nil {
+		_ = a.Telemetry.Shutdown(ctx)
+	}
 	closePlugins(a.Plugins)
 	if a.Store != nil {
 		_ = a.Store.Close()
