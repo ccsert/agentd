@@ -4,7 +4,13 @@ project_name: agentd
 
 before:
   hooks:
+    - make version-check
+    - >-
+      make release-tag-check
+      'RELEASE_TAG={{ if .IsSnapshot }}v{{ .Version }}{{ else }}{{ .Tag }}{{ end }}'
+      'RELEASE_SNAPSHOT={{ .IsSnapshot }}'
     - go mod tidy
+    - git diff --exit-code HEAD -- go.mod go.sum
 
 builds:
   - id: agentd
@@ -35,6 +41,54 @@ archives:
       - LICENSE
       - NOTICE
       - README.md
+      - VERSION
 
 checksum:
   name_template: checksums.txt
+  algorithm: sha256
+
+sboms:
+  - artifacts: archive
+
+homebrew_casks:
+  - name: agentd
+    description: AI agent execution daemon and CLI
+    homepage: '{{ .GitURL }}'
+    binaries: [agentd]
+    directory: Casks
+    skip_upload: '{{ if and (index .Env "HOMEBREW_TAP") (index .Env "PACKAGE_PUBLISH_TOKEN") }}auto{{ else }}true{{ end }}'
+    repository:
+      owner: '{{ index .Env "GITHUB_REPOSITORY_OWNER" }}'
+      name: '{{ index .Env "HOMEBREW_TAP" }}'
+      token: '{{ index .Env "PACKAGE_PUBLISH_TOKEN" }}'
+
+scoops:
+  - name: agentd
+    description: AI agent execution daemon and CLI
+    homepage: '{{ .GitURL }}'
+    license: Apache-2.0
+    directory: bucket
+    skip_upload: '{{ if and (index .Env "SCOOP_BUCKET") (index .Env "PACKAGE_PUBLISH_TOKEN") }}auto{{ else }}true{{ end }}'
+    repository:
+      owner: '{{ index .Env "GITHUB_REPOSITORY_OWNER" }}'
+      name: '{{ index .Env "SCOOP_BUCKET" }}'
+      token: '{{ index .Env "PACKAGE_PUBLISH_TOKEN" }}'
+
+release:
+  prerelease: auto
+
+changelog:
+  sort: asc
+  groups:
+    - title: Features
+      regexp: '^feat(\([^)]*\))?!?:'
+      order: 0
+    - title: Fixes
+      regexp: '^fix(\([^)]*\))?!?:'
+      order: 1
+    - title: Protocol
+      regexp: '^proto(\([^)]*\))?!?:'
+      order: 2
+    - title: Documentation
+      regexp: '^docs(\([^)]*\))?!?:'
+      order: 3

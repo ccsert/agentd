@@ -1,12 +1,15 @@
-.PHONY: help lint-proto generate generate-proto generate-sqlc check-drift version-check version-sync version-bump version-set test test-go test-ts test-java verify build
+.PHONY: help lint-proto check-breaking generate generate-proto generate-sqlc check-drift version-check release-tag-check version-sync version-bump version-set test test-go test-ts test-java verify build cross-build
 
 VERSION := $(shell tr -d ' \n\r' < VERSION)
 COMMIT  := $(shell git rev-parse --short HEAD 2>/dev/null || echo none)
 LDFLAGS := -s -w -X agentd.dev/agentd/internal/version.Version=$(VERSION) -X agentd.dev/agentd/internal/version.Commit=$(COMMIT)
+BREAKING_AGAINST ?= .git\#branch=main
+export BUF_BREAKING_BASE := $(value BREAKING_AGAINST)
 
 help:
 	@echo "agentd 工程命令："
 	@echo "  make lint-proto    - 运行 buf lint 检查 proto/agentd/v1 规范"
+	@echo "  make check-breaking - 对比 Protobuf 契约，可用 BREAKING_AGAINST 指定基线"
 	@echo "  make generate      - 从唯一事实源生成 Go / Java / TS SDK 与 SQLite sqlc 代码"
 	@echo "  make check-drift   - 零契约漂移门禁"
 	@echo "  make version-check - 校验 VERSION (< 1.0.0 锁定) 与 Go / TS / Java 版本一致"
@@ -16,9 +19,13 @@ help:
 	@echo "  make test          - 运行 Go (-race) 单测、TS SDK typecheck 与 Java SDK 编译测试"
 	@echo "  make verify        - 全量门禁（lint-proto + version-check + check-drift + test）"
 	@echo "  make build         - 编译纯静态 Go 二进制 bin/agentd 与示例最小控制面"
+	@echo "  make cross-build   - 在 bin/cross-build/ 生成五个平台的 agentd 二进制"
 
 lint-proto:
 	go tool -modfile=tools/go.mod buf lint
+
+check-breaking:
+	go tool -modfile=tools/go.mod buf breaking --against "$$BUF_BREAKING_BASE"
 
 generate-proto:
 	@echo "==> [1/2] 从 proto/agentd/v1 生成 Go / TypeScript / Java SDK..."
@@ -42,6 +49,16 @@ check-drift: generate
 
 version-check:
 	go run ./scripts/version check
+
+release-tag-check:
+	@case "$$RELEASE_TAG" in \
+		v0.*) ;; \
+		*) echo "ERROR: Release tags and snapshot versions must remain pre-1.0 (v0.*) until explicitly unlocked." >&2; exit 1 ;; \
+	esac
+	@if [ "$$RELEASE_SNAPSHOT" != true ] && [ "$$RELEASE_TAG" != "v$$(cat VERSION)" ]; then \
+		echo "ERROR: Release tag '$$RELEASE_TAG' must match v$$(cat VERSION)." >&2; \
+		exit 1; \
+	fi
 
 version-sync:
 	go run ./scripts/version sync
@@ -69,3 +86,13 @@ verify: lint-proto version-check check-drift test
 build:
 	CGO_ENABLED=0 go build -ldflags "$(LDFLAGS)" -o bin/agentd ./cmd/agentd
 	CGO_ENABLED=0 go build -ldflags "$(LDFLAGS)" -o bin/minimal-control-plane ./examples/minimal-control-plane
+
+cross-build:
+	@set -e; \
+	for target in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64 windows/amd64; do \
+		echo "==> Building agentd for $$target"; \
+		binary=agentd; \
+		if [ "$${target%/*}" = windows ]; then binary=agentd.exe; fi; \
+		CGO_ENABLED=0 GOOS="$${target%/*}" GOARCH="$${target#*/}" \
+			go build -ldflags "$(LDFLAGS)" -o "bin/cross-build/$$target/$$binary" ./cmd/agentd; \
+	done
