@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"agentd.dev/agentd/internal/spi"
@@ -143,8 +144,32 @@ func (k *Kernel) terminalEvent(ctx context.Context, rec spi.RunRecord, seq uint6
 	return event, nil
 }
 
-func (k *Kernel) persistTerminal(ctx context.Context, rec spi.RunRecord, report *agentdv1.CompleteRunRequest, seq uint64, fenced bool) (*agentdv1.RecordEnvelope, error) {
+func (ar *activeRun) inspectWorkspace(ctx context.Context) *agentdv1.WorkspaceSummary {
+	if ar == nil || ar.record.Workdir == "" {
+		return nil
+	}
+	inspector, ok := ar.workspace.(spi.WorkspaceInspector)
+	if !ok {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	final, err := inspector.Inspect(ctx, ar.record.Workdir)
+	if err != nil || final == nil {
+		return nil
+	}
+	return &agentdv1.WorkspaceSummary{
+		Mode: final.GetMode(), CheckoutBranch: scrub(ar.redactor, final.GetCheckoutBranch()),
+		HeadSha: scrub(ar.redactor, final.GetHeadSha()), WorkspaceRef: scrub(ar.redactor, final.GetWorkspaceRef()),
+	}
+}
+
+func (k *Kernel) persistTerminal(ctx context.Context, rec spi.RunRecord, report *agentdv1.CompleteRunRequest, seq uint64, fenced bool, ar *activeRun) (*agentdv1.RecordEnvelope, error) {
 	report.RunId, report.LeaseEpoch = rec.RunID, rec.LeaseEpoch
+	workspace := ar.inspectWorkspace(ctx)
+	if workspace != nil {
+		report.WorkspaceBranch, report.WorkspaceHeadSha = workspace.GetCheckoutBranch(), workspace.GetHeadSha()
+	}
 	completed := report.GetCompletedAt().AsTime()
 	rec.State, rec.CleanupState = report.GetTerminalState(), report.GetCleanupState()
 	rec.NativeSessionHandle = report.GetNativeSessionHandle()
@@ -171,6 +196,17 @@ func (k *Kernel) persistTerminal(ctx context.Context, rec spi.RunRecord, report 
 	meta, found, err := k.store.GetRunHybridMeta(ctx, rec.RunID)
 	if err == nil && found {
 		meta.FinalSummary = summary
+		if workspace != nil {
+			if meta.WorkspaceSummary == nil {
+				meta.WorkspaceSummary = workspace
+			} else {
+				meta.WorkspaceSummary.CheckoutBranch = workspace.GetCheckoutBranch()
+				meta.WorkspaceSummary.HeadSha = workspace.GetHeadSha()
+				if workspace.GetWorkspaceRef() != "" {
+					meta.WorkspaceSummary.WorkspaceRef = workspace.GetWorkspaceRef()
+				}
+			}
+		}
 		err = k.store.UpsertRunHybridMeta(ctx, meta)
 	}
 	if err != nil {

@@ -2,7 +2,10 @@ package core
 
 import (
 	"crypto/sha256"
+	"net/url"
 	"slices"
+	"strconv"
+	"strings"
 	"sync"
 
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
@@ -16,9 +19,10 @@ type inputQueue struct {
 }
 
 type pendingInput struct {
-	key      inputIdentity
-	record   *agentdv1.RecordEnvelope
-	accepted bool
+	key        inputIdentity
+	record     *agentdv1.RecordEnvelope
+	accepted   bool
+	useSummary bool
 }
 
 type inputIdentity struct {
@@ -36,6 +40,54 @@ func userInputRecord(inputID string, sender *agentdv1.ActorRef, content string) 
 		event.Attributes = map[string]string{"input_id": inputID}
 	}
 	return &agentdv1.RecordEnvelope{Payload: &agentdv1.RecordEnvelope_SemanticEvent{SemanticEvent: event}}
+}
+
+func inputWALRecord(inputID string, sender *agentdv1.ActorRef, content string, parts []*agentdv1.InputPart) *agentdv1.RecordEnvelope {
+	if content != "" {
+		return userInputRecord(inputID, sender, content)
+	}
+	if len(parts) == 0 {
+		return nil
+	}
+	texts := make([]string, 0, len(parts))
+	redacted := false
+	for _, part := range parts {
+		switch part.GetKind() {
+		case "text":
+			texts = append(texts, part.GetText())
+		case "image":
+			uri, stripped := inputSummaryURI(part.GetUri())
+			redacted = redacted || stripped
+			texts = append(texts, strings.TrimSpace("Image: "+strings.Join([]string{part.GetLabel(), part.GetMimeType(), uri}, " ")))
+		case "file_ref":
+			path := part.GetPath()
+			if part.GetStartLine() > 0 {
+				path += ":" + strconv.Itoa(int(part.GetStartLine()))
+				if part.GetEndLine() > part.GetStartLine() {
+					path += "-" + strconv.Itoa(int(part.GetEndLine()))
+				}
+			}
+			texts = append(texts, strings.TrimSpace("File: "+strings.TrimSpace(part.GetLabel()+" "+path)))
+		default:
+			texts = append(texts, "[attachment]")
+		}
+	}
+	record := userInputRecord(inputID, sender, strings.Join(texts, "\n"))
+	record.Redacted = redacted
+	return record
+}
+
+// URI metadata can carry credentials, and opaque URIs can carry an entire
+// attachment. Keep a readable location and let the WAL redactor scrub it.
+func inputSummaryURI(raw string) (string, bool) {
+	uri, err := url.Parse(raw)
+	if err != nil || uri.Opaque != "" || strings.EqualFold(uri.Scheme, "data") {
+		return "", raw != ""
+	}
+	stripped := uri.User != nil || uri.RawQuery != "" || uri.ForceQuery || uri.Fragment != ""
+	uri.User, uri.RawQuery, uri.ForceQuery, uri.Fragment, uri.RawFragment = nil, "", false, "", ""
+	display, _ := url.PathUnescape(uri.String())
+	return display, stripped
 }
 
 func interactionResolutionRecord(commandID string, sender *agentdv1.ActorRef, answer *agentdv1.AnswerInteractionCommand) *agentdv1.RecordEnvelope {
@@ -76,8 +128,8 @@ func (key inputIdentity) matches(other inputIdentity) bool {
 
 // Register before calling the driver: it can echo synchronously, before returning
 // the receipt. Only an accepted receipt makes an omitted echo eligible to flush.
-func (q *inputQueue) expect(record *agentdv1.RecordEnvelope) *pendingInput {
-	pending := &pendingInput{key: inputKey(record), record: record}
+func (q *inputQueue) expect(record *agentdv1.RecordEnvelope, useSummary bool) *pendingInput {
+	pending := &pendingInput{key: inputKey(record), record: record, useSummary: useSummary}
 	q.mu.Lock()
 	q.pending = append(q.pending, pending)
 	q.mu.Unlock()
@@ -96,26 +148,32 @@ func (q *inputQueue) resolve(pending *pendingInput, accepted bool) {
 	}
 }
 
-// consumeEcho reports whether the corresponding input already exists in WAL.
+// consumeEcho drops inputs already in WAL. Parts-only inputs use the kernel's
+// summary even if the driver emits its own text for the same input ID.
 // Legacy driver events may carry only text and actor. Match such echoes in FIFO
 // order, with earlier synthesized inputs preceding newer pending ones.
-func (q *inputQueue) consumeEcho(record *agentdv1.RecordEnvelope) bool {
+func (q *inputQueue) consumeEcho(record *agentdv1.RecordEnvelope) *agentdv1.RecordEnvelope {
 	key := inputKey(record)
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	for i, previous := range q.flushed {
 		if previous.matches(key) {
 			q.flushed = slices.Delete(q.flushed, i, i+1)
-			return true
+			return nil
 		}
 	}
 	for i, pending := range q.pending {
 		if pending.key.matches(key) {
 			q.pending = slices.Delete(q.pending, i, i+1)
+			if pending.useSummary {
+				record = proto.CloneOf(record)
+				record.Payload = pending.record.Payload
+				record.Redacted = record.GetRedacted() || pending.record.GetRedacted()
+			}
 			break
 		}
 	}
-	return false
+	return record
 }
 
 func (q *inputQueue) takeAccepted() []*agentdv1.RecordEnvelope {

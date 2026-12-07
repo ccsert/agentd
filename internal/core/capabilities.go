@@ -2,6 +2,7 @@ package core
 
 import (
 	"cmp"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"maps"
@@ -95,7 +96,7 @@ func checkWorkspacePolicy(workspace *agentdv1.WorkspaceSpec, origin agentdv1.Run
 	return nil
 }
 
-func mergeRunCapabilities(spec *agentdv1.RunSpec, origin agentdv1.RunOrigin, policy HybridPolicy, bundle *agentdv1.CapabilityBundle) error {
+func (k *Kernel) mergeRunCapabilities(ctx context.Context, spec *agentdv1.RunSpec, origin agentdv1.RunOrigin, policy HybridPolicy, bundle *agentdv1.CapabilityBundle) error {
 	guard := bundle.GetPolicy()
 	if err := applyRunPolicy(spec, origin, policy, guard); err != nil {
 		return err
@@ -119,7 +120,8 @@ func mergeRunCapabilities(spec *agentdv1.RunSpec, origin agentdv1.RunOrigin, pol
 	if bundle == nil {
 		return nil
 	}
-	if err := mergeMCPServers(spec, bundle.GetMcpServers()); err != nil {
+	caps := k.probeOptionalMCP(ctx, spec.GetRuntimeId(), bundle.GetMcpServers())
+	if err := mergeMCPServers(spec, bundle.GetMcpServers(), caps); err != nil {
 		return err
 	}
 	layers := slices.Clone(bundle.GetInstructionLayers())
@@ -152,7 +154,30 @@ func mergeRunCapabilities(spec *agentdv1.RunSpec, origin agentdv1.RunOrigin, pol
 	return nil
 }
 
-func mergeMCPServers(spec *agentdv1.RunSpec, defaults []*agentdv1.McpServerSpec) error {
+func targetsRuntime(server *agentdv1.McpServerSpec, runtimeID string) bool {
+	targets := server.GetTargetRuntimes()
+	return len(targets) == 0 || slices.Contains(targets, runtimeID)
+}
+
+func (k *Kernel) probeOptionalMCP(ctx context.Context, runtimeID string, defaults []*agentdv1.McpServerSpec) *agentdv1.RuntimeCapabilities {
+	for _, server := range defaults {
+		if !server.GetOptional() || !targetsRuntime(server, runtimeID) {
+			continue
+		}
+		driver, ok := k.runtimes.Get(runtimeID)
+		if !ok {
+			return nil
+		}
+		desc, err := driver.Probe(ctx, agentdv1.ProbeLevel_PROBE_LEVEL_LOCAL)
+		if err == nil {
+			return desc.GetCapabilities()
+		}
+		return nil
+	}
+	return nil
+}
+
+func mergeMCPServers(spec *agentdv1.RunSpec, defaults []*agentdv1.McpServerSpec, caps *agentdv1.RuntimeCapabilities) error {
 	servers := make([]*agentdv1.McpServerSpec, 0, len(defaults)+len(spec.GetMcpServers()))
 	index := make(map[string]int)
 	locked := make(map[string]bool)
@@ -165,10 +190,16 @@ func mergeMCPServers(spec *agentdv1.RunSpec, defaults []*agentdv1.McpServerSpec)
 		servers = append(servers, server)
 	}
 	for _, server := range defaults {
-		if server != nil {
-			locked[server.GetName()] = locked[server.GetName()] || server.GetLocked()
-			add(proto.CloneOf(server))
+		if server == nil || !targetsRuntime(server, spec.GetRuntimeId()) {
+			continue
 		}
+		locked[server.GetName()] = locked[server.GetName()] || server.GetLocked()
+		if server.GetOptional() && caps != nil &&
+			((server.GetTransport() == "http" && !caps.GetSupportsMcpHttp()) ||
+				(server.GetTransport() == "stdio" && !caps.GetSupportsMcpStdio())) {
+			continue
+		}
+		add(proto.CloneOf(server))
 	}
 	for _, server := range spec.GetMcpServers() {
 		if server != nil {
@@ -246,6 +277,7 @@ func redactCapabilityBundle(bundle *agentdv1.CapabilityBundle) *agentdv1.Capabil
 		server.Transport = scrub(r, server.GetTransport())
 		scrubStrings(r, server.Args)
 		scrubStrings(r, server.AllowedTools)
+		scrubStrings(r, server.TargetRuntimes)
 		server.Env = maskedEnv(r, server.GetEnv())
 	}
 	for _, layer := range bundle.GetInstructionLayers() {

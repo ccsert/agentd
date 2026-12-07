@@ -92,7 +92,7 @@ func (k *Kernel) reconcileInterruptedRun(ctx context.Context, runID string) (*sp
 		},
 		CompletedAt: timestamppb.Now(),
 	}
-	terminal, err := k.persistTerminal(ctx, rec, report, seq, false)
+	terminal, err := k.persistTerminal(ctx, rec, report, seq, false, nil)
 	if err != nil {
 		return nil, fmt.Errorf("persist reconciliation terminal: %w", err)
 	}

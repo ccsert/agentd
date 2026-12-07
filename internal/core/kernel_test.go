@@ -244,7 +244,7 @@ func TestKernelMicrokernelDispatchHooksBusAndGracefulShutdown(t *testing.T) {
 
 type sessionDriver struct {
 	fakeDriver
-	session *fakeSession
+	session spi.RuntimeSession
 }
 
 func (d *sessionDriver) OpenSession(context.Context, spi.OpenRequest) (spi.RuntimeSession, error) {

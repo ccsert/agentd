@@ -38,6 +38,12 @@ type RuntimeSession interface {
 	Close(ctx context.Context, force bool) agentdv1.CleanupState
 }
 
+// CompactingSession is optionally implemented by RuntimeSessions that support
+// native conversation compaction.
+type CompactingSession interface {
+	Compact(ctx context.Context, commandID, instructions string) (*agentdv1.CommandResult, error)
+}
+
 // RuntimeDriver is the micro-kernel SPI implemented identically by built-in Go
 // protocol families (codex, claude, acp), zero-code YAML ACP manifests, and
 // polyglot out-of-process gRPC plugins (hashicorp/go-plugin).

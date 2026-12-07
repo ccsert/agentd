@@ -171,6 +171,16 @@ message WatchDaemonEventsResponse {
   DaemonEvent event = 1;
 }
 
+message CompactRunRequest {
+  string run_id = 1;
+  string command_id = 2;
+  string instructions = 3;
+}
+
+message CompactRunResponse {
+  CommandResult result = 1;
+}
+
 // DaemonService is served locally over UDS / loopback by agentd for direct
 // CLI, local SDK, IDE, and zero-control-plane workflows.
 service DaemonService {
@@ -187,4 +197,5 @@ service DaemonService {
   rpc WatchDaemonEvents(WatchDaemonEventsRequest) returns (stream WatchDaemonEventsResponse);
   rpc SetRunCollaboration(SetRunCollaborationRequest) returns (SetRunCollaborationResponse);
   rpc GetEffectiveCapabilities(GetEffectiveCapabilitiesRequest) returns (GetEffectiveCapabilitiesResponse);
+  rpc CompactRun(CompactRunRequest) returns (CompactRunResponse);
 }

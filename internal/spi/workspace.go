@@ -29,6 +29,12 @@ type WorkspaceProvider interface {
 	Prepare(ctx context.Context, sessionID string, spec *agentdv1.WorkspaceSpec) (PreparedWorkspace, error)
 }
 
+// WorkspaceInspector is optionally implemented by WorkspaceProviders that can
+// report final VCS metadata (branch, head SHA, and safe ref) at run completion.
+type WorkspaceInspector interface {
+	Inspect(ctx context.Context, path string) (*agentdv1.WorkspaceSummary, error)
+}
+
 // WorkspaceRegistry resolves a WorkspaceSpec dynamically to a registered provider
 // without hardcoding workspace branches in internal/core.
 type WorkspaceRegistry struct {

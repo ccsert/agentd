@@ -167,7 +167,7 @@ func (k *Kernel) consumeSession(ar *activeRun) {
 		switch {
 		case rec.GetSemanticEvent().GetKind() == agentdv1.SemanticEventKind_SEMANTIC_EVENT_KIND_USER_INPUT,
 			control == agentdv1.ControlEventKind_CONTROL_EVENT_KIND_INTERACTION_RESOLVED:
-			if ar.inputs.consumeEcho(rec) {
+			if rec = ar.inputs.consumeEcho(rec); rec == nil {
 				return
 			}
 		case control != agentdv1.ControlEventKind_CONTROL_EVENT_KIND_SESSION_OPENED:
@@ -207,7 +207,7 @@ drain:
 	lock := k.runLock(ar.runID)
 	lock.Lock()
 	report := outcome.report(ar)
-	terminal, err := k.persistTerminal(bg, ar.record, report, seq, ar.stopReason().fenced)
+	terminal, err := k.persistTerminal(bg, ar.record, report, seq, ar.stopReason().fenced, ar)
 	ar.finishErr = err
 	k.mu.Lock()
 	delete(k.activeRuns, ar.runID)

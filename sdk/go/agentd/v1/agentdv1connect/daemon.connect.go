@@ -67,6 +67,9 @@ const (
 	// DaemonServiceGetEffectiveCapabilitiesProcedure is the fully-qualified name of the DaemonService's
 	// GetEffectiveCapabilities RPC.
 	DaemonServiceGetEffectiveCapabilitiesProcedure = "/agentd.v1.DaemonService/GetEffectiveCapabilities"
+	// DaemonServiceCompactRunProcedure is the fully-qualified name of the DaemonService's CompactRun
+	// RPC.
+	DaemonServiceCompactRunProcedure = "/agentd.v1.DaemonService/CompactRun"
 )
 
 // DaemonServiceClient is a client for the agentd.v1.DaemonService service.
@@ -84,6 +87,7 @@ type DaemonServiceClient interface {
 	WatchDaemonEvents(context.Context, *connect.Request[v1.WatchDaemonEventsRequest]) (*connect.ServerStreamForClient[v1.WatchDaemonEventsResponse], error)
 	SetRunCollaboration(context.Context, *connect.Request[v1.SetRunCollaborationRequest]) (*connect.Response[v1.SetRunCollaborationResponse], error)
 	GetEffectiveCapabilities(context.Context, *connect.Request[v1.GetEffectiveCapabilitiesRequest]) (*connect.Response[v1.GetEffectiveCapabilitiesResponse], error)
+	CompactRun(context.Context, *connect.Request[v1.CompactRunRequest]) (*connect.Response[v1.CompactRunResponse], error)
 }
 
 // NewDaemonServiceClient constructs a client for the agentd.v1.DaemonService service. By default,
@@ -175,6 +179,12 @@ func NewDaemonServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			connect.WithSchema(daemonServiceMethods.ByName("GetEffectiveCapabilities")),
 			connect.WithClientOptions(opts...),
 		),
+		compactRun: connect.NewClient[v1.CompactRunRequest, v1.CompactRunResponse](
+			httpClient,
+			baseURL+DaemonServiceCompactRunProcedure,
+			connect.WithSchema(daemonServiceMethods.ByName("CompactRun")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -193,6 +203,7 @@ type daemonServiceClient struct {
 	watchDaemonEvents        *connect.Client[v1.WatchDaemonEventsRequest, v1.WatchDaemonEventsResponse]
 	setRunCollaboration      *connect.Client[v1.SetRunCollaborationRequest, v1.SetRunCollaborationResponse]
 	getEffectiveCapabilities *connect.Client[v1.GetEffectiveCapabilitiesRequest, v1.GetEffectiveCapabilitiesResponse]
+	compactRun               *connect.Client[v1.CompactRunRequest, v1.CompactRunResponse]
 }
 
 // GetStatus calls agentd.v1.DaemonService.GetStatus.
@@ -260,6 +271,11 @@ func (c *daemonServiceClient) GetEffectiveCapabilities(ctx context.Context, req 
 	return c.getEffectiveCapabilities.CallUnary(ctx, req)
 }
 
+// CompactRun calls agentd.v1.DaemonService.CompactRun.
+func (c *daemonServiceClient) CompactRun(ctx context.Context, req *connect.Request[v1.CompactRunRequest]) (*connect.Response[v1.CompactRunResponse], error) {
+	return c.compactRun.CallUnary(ctx, req)
+}
+
 // DaemonServiceHandler is an implementation of the agentd.v1.DaemonService service.
 type DaemonServiceHandler interface {
 	GetStatus(context.Context, *connect.Request[v1.GetStatusRequest]) (*connect.Response[v1.GetStatusResponse], error)
@@ -275,6 +291,7 @@ type DaemonServiceHandler interface {
 	WatchDaemonEvents(context.Context, *connect.Request[v1.WatchDaemonEventsRequest], *connect.ServerStream[v1.WatchDaemonEventsResponse]) error
 	SetRunCollaboration(context.Context, *connect.Request[v1.SetRunCollaborationRequest]) (*connect.Response[v1.SetRunCollaborationResponse], error)
 	GetEffectiveCapabilities(context.Context, *connect.Request[v1.GetEffectiveCapabilitiesRequest]) (*connect.Response[v1.GetEffectiveCapabilitiesResponse], error)
+	CompactRun(context.Context, *connect.Request[v1.CompactRunRequest]) (*connect.Response[v1.CompactRunResponse], error)
 }
 
 // NewDaemonServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -362,6 +379,12 @@ func NewDaemonServiceHandler(svc DaemonServiceHandler, opts ...connect.HandlerOp
 		connect.WithSchema(daemonServiceMethods.ByName("GetEffectiveCapabilities")),
 		connect.WithHandlerOptions(opts...),
 	)
+	daemonServiceCompactRunHandler := connect.NewUnaryHandler(
+		DaemonServiceCompactRunProcedure,
+		svc.CompactRun,
+		connect.WithSchema(daemonServiceMethods.ByName("CompactRun")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/agentd.v1.DaemonService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case DaemonServiceGetStatusProcedure:
@@ -390,6 +413,8 @@ func NewDaemonServiceHandler(svc DaemonServiceHandler, opts ...connect.HandlerOp
 			daemonServiceSetRunCollaborationHandler.ServeHTTP(w, r)
 		case DaemonServiceGetEffectiveCapabilitiesProcedure:
 			daemonServiceGetEffectiveCapabilitiesHandler.ServeHTTP(w, r)
+		case DaemonServiceCompactRunProcedure:
+			daemonServiceCompactRunHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -449,4 +474,8 @@ func (UnimplementedDaemonServiceHandler) SetRunCollaboration(context.Context, *c
 
 func (UnimplementedDaemonServiceHandler) GetEffectiveCapabilities(context.Context, *connect.Request[v1.GetEffectiveCapabilitiesRequest]) (*connect.Response[v1.GetEffectiveCapabilitiesResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.DaemonService.GetEffectiveCapabilities is not implemented"))
+}
+
+func (UnimplementedDaemonServiceHandler) CompactRun(context.Context, *connect.Request[v1.CompactRunRequest]) (*connect.Response[v1.CompactRunResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.DaemonService.CompactRun is not implemented"))
 }

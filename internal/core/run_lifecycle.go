@@ -21,6 +21,7 @@ type activeRun struct {
 	origin     agentdv1.RunOrigin
 	record     spi.RunRecord
 	session    spi.RuntimeSession
+	workspace  spi.WorkspaceProvider
 	redactor   *Redactor
 	deadline   time.Time
 	inputs     inputQueue
@@ -154,7 +155,7 @@ func (k *Kernel) fenceStoredRun(ctx context.Context, rec spi.RunRecord) error {
 		NativeSessionHandle: rec.NativeSessionHandle, Usage: event.GetUsage(),
 		Failure: fencingFailure(), CompletedAt: timestamppb.Now(),
 	}
-	terminal, err := k.persistTerminal(ctx, rec, report, seq, true)
+	terminal, err := k.persistTerminal(ctx, rec, report, seq, true, nil)
 	if terminal != nil {
 		k.broadcast(rec.StreamID, terminal)
 	}

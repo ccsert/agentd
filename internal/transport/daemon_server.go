@@ -24,6 +24,7 @@ import (
 // DaemonServer exposes DaemonService over Connect + gRPC + gRPC-Web on one
 // HTTP endpoint and delegates exclusively to the plugin-agnostic core.Kernel.
 type DaemonServer struct {
+	agentdv1connect.UnimplementedDaemonServiceHandler
 	cfg            config.Config
 	machineID      string
 	kernel         *core.Kernel

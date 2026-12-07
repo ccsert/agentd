@@ -21,12 +21,31 @@ func (k *Kernel) DeliverInput(ctx context.Context, runID, commandID string, send
 func deliverInput(commandID string, sender *agentdv1.ActorRef, input *agentdv1.DeliverInputCommand) runCommand {
 	return func(ctx context.Context, ar *activeRun) (*agentdv1.CommandResult, error) {
 		var pending *pendingInput
-		if input.GetContent() != "" {
-			pending = ar.inputs.expect(userInputRecord(input.GetInputId(), sender, input.GetContent()))
+		if record := inputWALRecord(input.GetInputId(), sender, input.GetContent(), input.GetParts()); record != nil {
+			pending = ar.inputs.expect(record, input.GetContent() == "")
 		}
 		res, err := ar.session.Deliver(ctx, commandID, sender, input)
 		ar.inputs.resolve(pending, err == nil && res.GetAccepted())
 		return res, err
+	}
+}
+
+// CompactRun requests native context compaction for an active session.
+func (k *Kernel) CompactRun(ctx context.Context, runID, commandID, instructions string) (*agentdv1.CommandResult, error) {
+	return k.execute(ctx, runID, commandID, false, compactRun(commandID, instructions))
+}
+
+func compactRun(commandID, instructions string) runCommand {
+	return func(ctx context.Context, ar *activeRun) (*agentdv1.CommandResult, error) {
+		if session, ok := ar.session.(spi.CompactingSession); ok {
+			return session.Compact(ctx, commandID, instructions)
+		}
+		return &agentdv1.CommandResult{
+			DeliveryStatus: agentdv1.DeliveryStatus_DELIVERY_STATUS_REJECTED_UNSUPPORTED,
+			Failure: &agentdv1.FailureDetail{
+				Code: agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: "runtime does not support native compaction",
+			},
+		}, nil
 	}
 }
 
@@ -56,7 +75,7 @@ func (k *Kernel) AnswerInteraction(ctx context.Context, runID, commandID string,
 
 func answerInteraction(commandID string, sender *agentdv1.ActorRef, answer *agentdv1.AnswerInteractionCommand) runCommand {
 	return sessionCommand(func(ctx context.Context, ar *activeRun) error {
-		pending := ar.inputs.expect(interactionResolutionRecord(commandID, sender, answer))
+		pending := ar.inputs.expect(interactionResolutionRecord(commandID, sender, answer), false)
 		err := ar.session.AnswerInteraction(ctx, answer)
 		ar.inputs.resolve(pending, err == nil)
 		return err
@@ -97,6 +116,8 @@ func (k *Kernel) ExecuteCommand(ctx context.Context, cmd *agentdv1.CommandEnvelo
 		invoke = answerInteraction(commandID, cmd.GetSender(), payload.AnswerInteraction)
 	case *agentdv1.CommandEnvelope_CancelRun:
 		return k.cancelRun(ctx, runID, commandID, true, payload.CancelRun.GetReason(), payload.CancelRun.GetForceKill())
+	case *agentdv1.CommandEnvelope_Compact:
+		invoke = compactRun(commandID, payload.Compact.GetInstructions())
 	}
 	return k.execute(ctx, runID, commandID, true, invoke)
 }

@@ -137,7 +137,7 @@ func (k *Kernel) StartRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoc
 			return nil, policyRejected("remote dispatch cannot replace a local run")
 		}
 		policy, bundle := k.hybridSnapshot()
-		if err := mergeRunCapabilities(proto.CloneOf(spec), origin, policy, bundle); err != nil {
+		if err := k.mergeRunCapabilities(ctx, proto.CloneOf(spec), origin, policy, bundle); err != nil {
 			lock.Unlock()
 			return nil, err
 		}
@@ -166,7 +166,7 @@ func (k *Kernel) StartRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoc
 		return nil, policyRejected("remote dispatch cannot replace a local run")
 	}
 	policy, bundle := k.hybridSnapshot()
-	if err := mergeRunCapabilities(spec, origin, policy, bundle); err != nil {
+	if err := k.mergeRunCapabilities(ctx, spec, origin, policy, bundle); err != nil {
 		return nil, err
 	}
 	if err := k.reserveRun(spec.GetRunId(), origin, policy); err != nil {
@@ -192,11 +192,13 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 	}
 
 	var prepared spi.PreparedWorkspace
+	var provider spi.WorkspaceProvider
 	if spec.GetWorkspace() != nil {
 		if k.workspaces == nil {
 			return nil, errors.New("workspace registry is unavailable")
 		}
-		provider, err := k.workspaces.Resolve(spec.GetWorkspace())
+		var err error
+		provider, err = k.workspaces.Resolve(spec.GetWorkspace())
 		if err != nil {
 			return nil, fmt.Errorf("resolve workspace provider: %w", err)
 		}
@@ -264,20 +266,20 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 		}
 		persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
-		_, finishErr := k.persistTerminal(persistCtx, record, report, 0, false)
+		_, finishErr := k.persistTerminal(persistCtx, record, report, 0, false, nil)
 		return nil, errors.Join(fmt.Errorf("persist run hybrid metadata: %w", err), finishErr)
 	}
 
 	ar := &activeRun{
 		runID: record.RunID, sessionID: record.SessionID, runtimeID: record.RuntimeID,
 		streamID: streamID, leaseEpoch: leaseEpoch, origin: meta.Origin, record: record,
-		session: sess, redactor: redactor, stop: make(chan struct{}), done: make(chan struct{}),
+		session: sess, workspace: provider, redactor: redactor, stop: make(chan struct{}), done: make(chan struct{}),
 	}
 	if duration := spec.GetMaxDurationSeconds(); duration > 0 {
 		ar.deadline = now.Add(time.Duration(duration) * time.Second)
 	}
-	if spec.GetPrompt() != "" {
-		ar.inputs.expect(userInputRecord(spec.GetInputId(), spec.GetSender(), spec.GetPrompt())).accepted = true
+	if input := inputWALRecord(spec.GetInputId(), spec.GetSender(), spec.GetPrompt(), spec.GetInputParts()); input != nil {
+		ar.inputs.expect(input, spec.GetPrompt() == "").accepted = true
 	}
 
 	k.mu.Lock()

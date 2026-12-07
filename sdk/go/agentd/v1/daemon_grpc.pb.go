@@ -32,6 +32,7 @@ const (
 	DaemonService_WatchDaemonEvents_FullMethodName        = "/agentd.v1.DaemonService/WatchDaemonEvents"
 	DaemonService_SetRunCollaboration_FullMethodName      = "/agentd.v1.DaemonService/SetRunCollaboration"
 	DaemonService_GetEffectiveCapabilities_FullMethodName = "/agentd.v1.DaemonService/GetEffectiveCapabilities"
+	DaemonService_CompactRun_FullMethodName               = "/agentd.v1.DaemonService/CompactRun"
 )
 
 // DaemonServiceClient is the client API for DaemonService service.
@@ -54,6 +55,7 @@ type DaemonServiceClient interface {
 	WatchDaemonEvents(ctx context.Context, in *WatchDaemonEventsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[WatchDaemonEventsResponse], error)
 	SetRunCollaboration(ctx context.Context, in *SetRunCollaborationRequest, opts ...grpc.CallOption) (*SetRunCollaborationResponse, error)
 	GetEffectiveCapabilities(ctx context.Context, in *GetEffectiveCapabilitiesRequest, opts ...grpc.CallOption) (*GetEffectiveCapabilitiesResponse, error)
+	CompactRun(ctx context.Context, in *CompactRunRequest, opts ...grpc.CallOption) (*CompactRunResponse, error)
 }
 
 type daemonServiceClient struct {
@@ -212,6 +214,16 @@ func (c *daemonServiceClient) GetEffectiveCapabilities(ctx context.Context, in *
 	return out, nil
 }
 
+func (c *daemonServiceClient) CompactRun(ctx context.Context, in *CompactRunRequest, opts ...grpc.CallOption) (*CompactRunResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CompactRunResponse)
+	err := c.cc.Invoke(ctx, DaemonService_CompactRun_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // DaemonServiceServer is the server API for DaemonService service.
 // All implementations must embed UnimplementedDaemonServiceServer
 // for forward compatibility.
@@ -232,6 +244,7 @@ type DaemonServiceServer interface {
 	WatchDaemonEvents(*WatchDaemonEventsRequest, grpc.ServerStreamingServer[WatchDaemonEventsResponse]) error
 	SetRunCollaboration(context.Context, *SetRunCollaborationRequest) (*SetRunCollaborationResponse, error)
 	GetEffectiveCapabilities(context.Context, *GetEffectiveCapabilitiesRequest) (*GetEffectiveCapabilitiesResponse, error)
+	CompactRun(context.Context, *CompactRunRequest) (*CompactRunResponse, error)
 	mustEmbedUnimplementedDaemonServiceServer()
 }
 
@@ -280,6 +293,9 @@ func (UnimplementedDaemonServiceServer) SetRunCollaboration(context.Context, *Se
 }
 func (UnimplementedDaemonServiceServer) GetEffectiveCapabilities(context.Context, *GetEffectiveCapabilitiesRequest) (*GetEffectiveCapabilitiesResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetEffectiveCapabilities not implemented")
+}
+func (UnimplementedDaemonServiceServer) CompactRun(context.Context, *CompactRunRequest) (*CompactRunResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CompactRun not implemented")
 }
 func (UnimplementedDaemonServiceServer) mustEmbedUnimplementedDaemonServiceServer() {}
 func (UnimplementedDaemonServiceServer) testEmbeddedByValue()                       {}
@@ -522,6 +538,24 @@ func _DaemonService_GetEffectiveCapabilities_Handler(srv interface{}, ctx contex
 	return interceptor(ctx, in, info, handler)
 }
 
+func _DaemonService_CompactRun_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CompactRunRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DaemonServiceServer).CompactRun(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DaemonService_CompactRun_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DaemonServiceServer).CompactRun(ctx, req.(*CompactRunRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // DaemonService_ServiceDesc is the grpc.ServiceDesc for DaemonService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -572,6 +606,10 @@ var DaemonService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetEffectiveCapabilities",
 			Handler:    _DaemonService_GetEffectiveCapabilities_Handler,
+		},
+		{
+			MethodName: "CompactRun",
+			Handler:    _DaemonService_CompactRun_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

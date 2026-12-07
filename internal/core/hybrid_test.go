@@ -98,7 +98,7 @@ func (w hybridWorkspace) Prepare(context.Context, string, *pb.WorkspaceSpec) (sp
 	return spi.PreparedWorkspace{Path: "/private/workspace", HeadSHA: "head"}, nil
 }
 
-func newHybridKernel(t *testing.T, st spi.Store, bus spi.EventBus, driver *hybridDriver) *core.Kernel {
+func newHybridKernel(t *testing.T, st spi.Store, bus spi.EventBus, driver spi.RuntimeDriver) *core.Kernel {
 	t.Helper()
 	rt := spi.NewRuntimeRegistry()
 	rt.MustRegister(driver)
