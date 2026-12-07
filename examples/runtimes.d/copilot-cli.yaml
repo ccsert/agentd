@@ -1,0 +1,10 @@
+apiVersion: agentd.dev/v1
+kind: RuntimeManifest
+metadata:
+  id: copilot-cli
+  displayName: GitHub Copilot CLI (ACP)
+spec:
+  protocolFamily: acp
+  executable: copilot
+  args: ["--acp"]
+  versionArgs: ["--version"]

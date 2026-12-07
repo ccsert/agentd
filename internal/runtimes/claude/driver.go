@@ -37,14 +37,14 @@ func (d *Driver) Family() agentdv1.ProtocolFamily {
 }
 func (d *Driver) Source() string { return "builtin" }
 
-func (d *Driver) Probe(ctx context.Context, _ agentdv1.ProbeLevel) (*agentdv1.RuntimeDescriptor, error) {
+func (d *Driver) Probe(ctx context.Context, level agentdv1.ProbeLevel) (*agentdv1.RuntimeDescriptor, error) {
 	path, err := exec.LookPath(d.executable)
 	installed := err == nil
 	ver := ""
 	if installed {
 		ver = probeVersion(ctx, path, "--version")
 	}
-	return &agentdv1.RuntimeDescriptor{
+	desc := &agentdv1.RuntimeDescriptor{
 		RuntimeId:      d.ID(),
 		DisplayName:    "Claude Code (stream-json)",
 		ProtocolFamily: d.Family(),
@@ -53,7 +53,11 @@ func (d *Driver) Probe(ctx context.Context, _ agentdv1.ProbeLevel) (*agentdv1.Ru
 		ExecutablePath: path,
 		Capabilities:   defaultCapabilities(),
 		Source:         d.Source(),
-	}, nil
+	}
+	if installed && (level == agentdv1.ProbeLevel_PROBE_LEVEL_ACCOUNT || level == agentdv1.ProbeLevel_PROBE_LEVEL_MODELS) {
+		probeInitialize(ctx, path, level, desc)
+	}
+	return desc, nil
 }
 
 func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.RuntimeSession, error) {

@@ -1,0 +1,10 @@
+apiVersion: agentd.dev/v1
+kind: RuntimeManifest
+metadata:
+  id: qwen-code
+  displayName: Qwen Code (ACP)
+spec:
+  protocolFamily: acp
+  executable: qwen
+  args: ["--acp"]
+  versionArgs: ["--version"]

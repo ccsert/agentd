@@ -1,0 +1,10 @@
+apiVersion: agentd.dev/v1
+kind: RuntimeManifest
+metadata:
+  id: kiro-cli
+  displayName: Kiro CLI (ACP)
+spec:
+  protocolFamily: acp
+  executable: kiro-cli
+  args: ["acp"]
+  versionArgs: ["--version"]

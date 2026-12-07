@@ -1,0 +1,10 @@
+apiVersion: agentd.dev/v1
+kind: RuntimeManifest
+metadata:
+  id: cursor-agent
+  displayName: Cursor Agent (ACP)
+spec:
+  protocolFamily: acp
+  executable: cursor-agent
+  args: ["acp"]
+  versionArgs: ["--version"]

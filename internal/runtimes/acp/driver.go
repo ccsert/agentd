@@ -66,6 +66,11 @@ func BuiltinPresets() []Spec {
 			Args: []string{"acp"}, VersionArgs: []string{"--version"}, Source: "builtin",
 			SupportsSteer: false, Attribution: agentdv1.AttributionTier_ATTRIBUTION_TIER_OPAQUE,
 		},
+		{
+			ID: "gemini", DisplayName: "Gemini CLI (ACP)", Executable: "gemini",
+			Args: []string{"--acp"}, VersionArgs: []string{"--version"}, Source: "builtin",
+			SupportsSteer: false, Attribution: agentdv1.AttributionTier_ATTRIBUTION_TIER_OPAQUE,
+		},
 	}
 }
 
@@ -114,14 +119,14 @@ func (d *Driver) ID() string                      { return d.spec.ID }
 func (d *Driver) Family() agentdv1.ProtocolFamily { return agentdv1.ProtocolFamily_PROTOCOL_FAMILY_ACP }
 func (d *Driver) Source() string                  { return d.spec.Source }
 
-func (d *Driver) Probe(ctx context.Context, _ agentdv1.ProbeLevel) (*agentdv1.RuntimeDescriptor, error) {
+func (d *Driver) Probe(ctx context.Context, level agentdv1.ProbeLevel) (*agentdv1.RuntimeDescriptor, error) {
 	path, err := exec.LookPath(d.spec.Executable)
 	installed := err == nil
 	ver := ""
 	if installed {
 		ver = probeVersion(ctx, path, d.spec.VersionArgs...)
 	}
-	return &agentdv1.RuntimeDescriptor{
+	desc := &agentdv1.RuntimeDescriptor{
 		RuntimeId:      d.spec.ID,
 		DisplayName:    d.spec.DisplayName,
 		ProtocolFamily: d.Family(),
@@ -130,7 +135,11 @@ func (d *Driver) Probe(ctx context.Context, _ agentdv1.ProbeLevel) (*agentdv1.Ru
 		ExecutablePath: path,
 		Capabilities:   d.capabilities(),
 		Source:         d.spec.Source,
-	}, nil
+	}
+	if installed && (level == agentdv1.ProbeLevel_PROBE_LEVEL_ACCOUNT || level == agentdv1.ProbeLevel_PROBE_LEVEL_MODELS) {
+		d.probeInitialize(ctx, path, level, desc)
+	}
+	return desc, nil
 }
 
 func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.RuntimeSession, error) {
@@ -258,8 +267,9 @@ func openNativeSession(ctx context.Context, conn *acpsdk.ClientSideConnection, h
 
 const steeringMethod = "_session/steering"
 
-func advertisesSteering(init acpsdk.InitializeResponse) bool {
-	for _, meta := range []acpsdk.Meta{init.AgentCapabilities.SessionCapabilities.Meta, init.AgentCapabilities.Meta, init.Meta} {
+func advertisesSteering(init acpsdk.InitializeResponse, sessionHints ...acpsdk.Meta) bool {
+	metadata := []acpsdk.Meta{init.AgentCapabilities.SessionCapabilities.Meta, init.AgentCapabilities.Meta, init.Meta}
+	for _, meta := range append(metadata, sessionHints...) {
 		for _, key := range []string{steeringMethod, "steering", "supportsSteer"} {
 			raw := meta[key]
 			if len(raw) == 0 {

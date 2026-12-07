@@ -1,0 +1,10 @@
+apiVersion: agentd.dev/v1
+kind: RuntimeManifest
+metadata:
+  id: hermes
+  displayName: Hermes Agent (ACP)
+spec:
+  protocolFamily: acp
+  executable: hermes
+  args: ["acp"]
+  versionArgs: ["--version"]
