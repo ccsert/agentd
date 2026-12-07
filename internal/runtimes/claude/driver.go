@@ -2,11 +2,15 @@ package claude
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
 	"time"
 
+	"agentd.dev/agentd/internal/procgroup"
 	"agentd.dev/agentd/internal/spi"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 )
@@ -17,18 +21,21 @@ var _ spi.RuntimeDriver = (*Driver)(nil)
 // stream-json protocol family via spi.RuntimeDriver.
 type Driver struct {
 	executable string
+	newCommand func(string, ...string) *exec.Cmd
 }
 
 func New(executable string) *Driver {
 	if strings.TrimSpace(executable) == "" {
 		executable = "claude"
 	}
-	return &Driver{executable: executable}
+	return &Driver{executable: executable, newCommand: exec.Command}
 }
 
-func (d *Driver) ID() string                     { return "claude" }
-func (d *Driver) Family() agentdv1.ProtocolFamily { return agentdv1.ProtocolFamily_PROTOCOL_FAMILY_CLAUDE }
-func (d *Driver) Source() string                 { return "builtin" }
+func (d *Driver) ID() string { return "claude" }
+func (d *Driver) Family() agentdv1.ProtocolFamily {
+	return agentdv1.ProtocolFamily_PROTOCOL_FAMILY_CLAUDE
+}
+func (d *Driver) Source() string { return "builtin" }
 
 func (d *Driver) Probe(ctx context.Context, _ agentdv1.ProbeLevel) (*agentdv1.RuntimeDescriptor, error) {
 	path, err := exec.LookPath(d.executable)
@@ -49,8 +56,110 @@ func (d *Driver) Probe(ctx context.Context, _ agentdv1.ProbeLevel) (*agentdv1.Ru
 	}, nil
 }
 
-func (d *Driver) OpenSession(_ context.Context, _ spi.OpenRequest) (spi.RuntimeSession, error) {
-	return nil, fmt.Errorf("claude stream-json live session executor scheduled for Phase 2 wire milestone (binary=%s)", d.executable)
+func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.RuntimeSession, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	spec := req.Spec
+	args := []string{"-p", "--output-format", "stream-json", "--input-format", "stream-json",
+		"--verbose", "--include-partial-messages", "--forward-subagent-text"}
+	switch spec.GetUserQuestionsMode() {
+	case "host":
+		args = append(args, "--permission-prompts", "host", "--permission-prompt-tool", "stdio")
+	case "", "unattended":
+		args = append(args, "--permission-prompts", "none")
+	default:
+		return nil, fmt.Errorf("unsupported Claude user questions mode %q", spec.GetUserQuestionsMode())
+	}
+	switch spec.GetUserConfigurationMode() {
+	case "exclude":
+		args = append(args, "--setting-sources", "", "--strict-mcp-config")
+	case "", "include":
+	default:
+		return nil, fmt.Errorf("unsupported Claude user configuration mode %q", spec.GetUserConfigurationMode())
+	}
+	for _, option := range []struct{ flag, value string }{
+		{"--resume", spec.GetNativeSessionHandle()},
+		{"--model", spec.GetModel()},
+		{"--append-system-prompt", spec.GetSystemInstructions()},
+		{"--effort", spec.GetReasoningEffort()},
+	} {
+		if option.value != "" {
+			if strings.HasPrefix(option.value, "-") {
+				args = append(args, option.flag+"="+option.value)
+			} else {
+				args = append(args, option.flag, option.value)
+			}
+		}
+	}
+	config, err := mcpConfig(req)
+	if err != nil {
+		return nil, err
+	}
+	if config != "" {
+		args = append(args, "--mcp-config", config)
+	}
+	cmd := d.newCommand(d.executable, args...)
+	cmd.Dir = req.ResolvedWorkdir
+	s, err := startSession(ctx, cmd, spec, config)
+	if err != nil && config != "" {
+		_ = os.Remove(config)
+	}
+	return s, err
+}
+
+type claudeMCPServer struct {
+	Type    string            `json:"type"`
+	URL     string            `json:"url,omitempty"`
+	Headers map[string]string `json:"headers,omitempty"`
+	Command string            `json:"command,omitempty"`
+	Args    []string          `json:"args,omitempty"`
+	Env     map[string]string `json:"env,omitempty"`
+}
+
+func mcpConfig(req spi.OpenRequest) (string, error) {
+	if len(req.Spec.GetMcpServers()) == 0 {
+		return "", nil
+	}
+	servers := make(map[string]claudeMCPServer)
+	for _, spec := range req.Spec.GetMcpServers() {
+		name := spec.GetName()
+		if name == "" {
+			return "", fmt.Errorf("Claude MCP server name is required")
+		}
+		if _, exists := servers[name]; exists {
+			return "", fmt.Errorf("duplicate Claude MCP server %q", name)
+		}
+		server := claudeMCPServer{Type: spec.GetTransport()}
+		switch server.Type {
+		case "http":
+			server.URL = spec.GetEndpoint()
+			if token := spec.GetBearerToken(); token != "" {
+				if req.Host != nil {
+					req.Host.RegisterSecret(token)
+				}
+				server.Headers = map[string]string{"Authorization": "Bearer " + token}
+			}
+		case "stdio":
+			server.Command, server.Args, server.Env = spec.GetCommand(), spec.GetArgs(), spec.GetEnv()
+		default:
+			return "", fmt.Errorf("unsupported Claude MCP transport %q", server.Type)
+		}
+		servers[name] = server
+	}
+	file, err := os.CreateTemp("", "agentd-claude-mcp-*.json")
+	if err != nil {
+		return "", fmt.Errorf("create Claude MCP config: %w", err)
+	}
+	err = json.NewEncoder(file).Encode(struct {
+		Servers map[string]claudeMCPServer `json:"mcpServers"`
+	}{Servers: servers})
+	closeErr := file.Close()
+	if err != nil || closeErr != nil {
+		_ = os.Remove(file.Name())
+		return "", fmt.Errorf("write Claude MCP config: %w", errors.Join(err, closeErr))
+	}
+	return file.Name(), nil
 }
 
 func defaultCapabilities() *agentdv1.RuntimeCapabilities {
@@ -71,7 +180,13 @@ func defaultCapabilities() *agentdv1.RuntimeCapabilities {
 func probeVersion(ctx context.Context, path string, args ...string) string {
 	pctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(pctx, path, args...).CombinedOutput()
+	cmd := exec.CommandContext(pctx, path, args...)
+	procgroup.Configure(cmd)
+	cmd.Cancel = func() error {
+		procgroup.Terminate(cmd, 100*time.Millisecond)
+		return nil
+	}
+	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return ""
 	}
