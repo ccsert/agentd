@@ -1,0 +1,5 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+set -eu
+kit_dir=${AGENTD_TS_PLUGIN_DIR:-"$HOME/.agentd/plugin-kits/ts-node"}
+exec node "$kit_dir/dist/index.js"

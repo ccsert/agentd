@@ -1,0 +1,5 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+set -eu
+kit_dir=${AGENTD_PYTHON_PLUGIN_DIR:-"$HOME/.agentd/plugin-kits/python-echo"}
+exec "$kit_dir/.venv/bin/python" "$kit_dir/server.py"

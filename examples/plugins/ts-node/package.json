@@ -1,0 +1,20 @@
+{
+  "name": "agentd-driver-ts-echo",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "build": "npm run generate && tsc && node -e \"require('node:fs').cpSync('../../../proto', 'dist/proto', { recursive: true })\"",
+    "generate": "proto-loader-gen-types --longs=String --enums=String --grpcLib=@grpc/grpc-js --includeDirs=../../../proto --outDir=generated agentd/v1/driver_plugin.proto"
+  },
+  "dependencies": {
+    "@grpc/grpc-js": "1.14.7",
+    "@grpc/proto-loader": "0.8.1",
+    "grpc-health-check": "2.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "typescript": "5.9.3"
+  }
+}

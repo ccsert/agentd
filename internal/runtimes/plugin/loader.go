@@ -17,6 +17,9 @@ import (
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 	goplugin "github.com/hashicorp/go-plugin"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 const PluginKey = "agentd_driver"
@@ -125,11 +128,20 @@ func DiscoverAndLoad(ctx context.Context, pluginsDir string, allowlist map[strin
 			if !ok {
 				continue
 			}
+			if h == "" {
+				for _, p := range loaded {
+					p.Close()
+				}
+				return nil, fmt.Errorf("plugin %s has an empty sha256 allowlist entry", binPath)
+			}
 			expectedHash = h
 		}
 		p, err := LoadFromBinary(ctx, binPath, expectedHash)
 		if err != nil {
-			return loaded, err
+			for _, p := range loaded {
+				p.Close()
+			}
+			return nil, err
 		}
 		loaded = append(loaded, p)
 	}
@@ -170,6 +182,8 @@ func (r *remoteDriver) OpenSession(ctx context.Context, req spi.OpenRequest) (sp
 	sess := &remoteSession{
 		id:           resp.GetPluginSessionId(),
 		streamID:     resp.GetStreamId(),
+		runID:        req.Spec.GetRunId(),
+		sessionID:    req.Spec.GetSessionId(),
 		nativeHandle: resp.GetNativeSessionHandle(),
 		caps:         resp.GetEffectiveCapabilities(),
 		rpc:          r.rpc,
@@ -184,12 +198,16 @@ func (r *remoteDriver) OpenSession(ctx context.Context, req spi.OpenRequest) (sp
 type remoteSession struct {
 	id           string
 	streamID     string
+	runID        string
+	sessionID    string
 	nativeHandle string
 	caps         *agentdv1.RuntimeCapabilities
 	rpc          agentdv1.DriverPluginServiceClient
 	events       chan *agentdv1.RecordEnvelope
 	cancel       context.CancelFunc
 	wg           sync.WaitGroup
+	closeOnce    sync.Once
+	cleanup      agentdv1.CleanupState
 }
 
 func (s *remoteSession) StreamID() string            { return s.streamID }
@@ -202,6 +220,26 @@ func (s *remoteSession) Events() <-chan *agentdv1.RecordEnvelope { return s.even
 func (s *remoteSession) pump(ctx context.Context) {
 	defer s.wg.Done()
 	defer close(s.events)
+	var lastSeq uint64
+	var lastTurnID string
+	var terminalSeen bool
+	defer func() {
+		if terminalSeen || ctx.Err() != nil {
+			return
+		}
+		s.emit(ctx, &agentdv1.RecordEnvelope{
+			StreamId: s.streamID, RunId: s.runID, SessionId: s.sessionID, NativeSessionId: s.nativeHandle,
+			TurnId: lastTurnID, Seq: lastSeq + 1, ObservedAt: timestamppb.Now(),
+			Payload: &agentdv1.RecordEnvelope_ControlEvent{ControlEvent: &agentdv1.ControlEvent{
+				Kind:         agentdv1.ControlEventKind_CONTROL_EVENT_KIND_RUN_TERMINAL,
+				RunState:     agentdv1.RunState_RUN_STATE_FAILED,
+				CleanupState: agentdv1.CleanupState_CLEANUP_STATE_UNKNOWN,
+				Failure: &agentdv1.FailureDetail{
+					Code: agentdv1.FailureCode_FAILURE_CODE_PROCESS_CRASHED, Message: "plugin record stream ended without a run terminal record",
+				},
+			}},
+		})
+	}()
 	stream, err := s.rpc.StreamPluginRecords(ctx, &agentdv1.StreamPluginRecordsRequest{
 		PluginSessionId: s.id,
 		AfterSeq:        0,
@@ -215,12 +253,21 @@ func (s *remoteSession) pump(ctx context.Context) {
 			return
 		}
 		if rec := msg.GetRecord(); rec != nil {
-			select {
-			case s.events <- rec:
-			case <-ctx.Done():
+			lastSeq, lastTurnID = rec.GetSeq(), rec.GetTurnId()
+			terminalSeen = terminalSeen || rec.GetControlEvent().GetKind() == agentdv1.ControlEventKind_CONTROL_EVENT_KIND_RUN_TERMINAL
+			if !s.emit(ctx, rec) {
 				return
 			}
 		}
+	}
+}
+
+func (s *remoteSession) emit(ctx context.Context, rec *agentdv1.RecordEnvelope) bool {
+	select {
+	case s.events <- rec:
+		return true
+	case <-ctx.Done():
+		return false
 	}
 }
 
@@ -238,40 +285,61 @@ func (s *remoteSession) Deliver(ctx context.Context, commandID string, sender *a
 }
 
 func (s *remoteSession) Abort(ctx context.Context, reason string) error {
-	_, err := s.rpc.AbortPluginSession(ctx, &agentdv1.AbortPluginSessionRequest{
+	resp, err := s.rpc.AbortPluginSession(ctx, &agentdv1.AbortPluginSessionRequest{
 		PluginSessionId: s.id,
 		Reason:          reason,
 	})
-	return err
+	return controlResult(err, resp.GetAccepted(), resp.GetFailure())
 }
 
 func (s *remoteSession) Withdraw(ctx context.Context, inputID string) error {
-	_, err := s.rpc.WithdrawPluginInput(ctx, &agentdv1.WithdrawPluginInputRequest{
+	resp, err := s.rpc.WithdrawPluginInput(ctx, &agentdv1.WithdrawPluginInputRequest{
 		PluginSessionId: s.id,
 		InputId:         inputID,
 	})
-	return err
+	return controlResult(err, resp.GetAccepted(), resp.GetFailure())
 }
 
 func (s *remoteSession) AnswerInteraction(ctx context.Context, cmd *agentdv1.AnswerInteractionCommand) error {
-	_, err := s.rpc.AnswerPluginInteraction(ctx, &agentdv1.AnswerPluginInteractionRequest{
+	resp, err := s.rpc.AnswerPluginInteraction(ctx, &agentdv1.AnswerPluginInteractionRequest{
 		PluginSessionId: s.id,
 		Answer:          cmd,
 	})
-	return err
+	return controlResult(err, resp.GetAccepted(), resp.GetFailure())
+}
+
+func controlResult(err error, accepted bool, failure *agentdv1.FailureDetail) error {
+	if err != nil || accepted {
+		return err
+	}
+	message := failure.GetMessage()
+	if message == "" {
+		message = "plugin rejected the command"
+	}
+	result := status.New(codes.FailedPrecondition, message)
+	if failure != nil {
+		withDetails, err := result.WithDetails(failure)
+		if err == nil {
+			result = withDetails
+		}
+	}
+	return result.Err()
 }
 
 func (s *remoteSession) Close(ctx context.Context, force bool) agentdv1.CleanupState {
-	s.cancel()
-	resp, err := s.rpc.ClosePluginSession(ctx, &agentdv1.ClosePluginSessionRequest{
-		PluginSessionId: s.id,
-		Force:           force,
+	s.closeOnce.Do(func() {
+		s.cancel()
+		resp, err := s.rpc.ClosePluginSession(ctx, &agentdv1.ClosePluginSessionRequest{
+			PluginSessionId: s.id,
+			Force:           force,
+		})
+		s.wg.Wait()
+		s.cleanup = agentdv1.CleanupState_CLEANUP_STATE_UNKNOWN
+		if err == nil {
+			s.cleanup = resp.GetCleanupState()
+		}
 	})
-	s.wg.Wait()
-	if err != nil {
-		return agentdv1.CleanupState_CLEANUP_STATE_UNKNOWN
-	}
-	return resp.GetCleanupState()
+	return s.cleanup
 }
 
 func fileSHA256(path string) (string, error) {
