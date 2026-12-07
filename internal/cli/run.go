@@ -17,6 +17,8 @@ type runOptions struct {
 	runtime, prompt, model, effort, system, resume string
 	sessionID, runID, inputID, actor, questions    string
 	workdir, repoURL, baseRef, branch              string
+	collaboration                                  agentdv1.CollaborationMode
+	syncMode                                       agentdv1.LocalSyncMode
 }
 
 func (opts *runOptions) bind(cmd *cobra.Command) {
@@ -54,6 +56,7 @@ func (opts runOptions) spec() (*agentdv1.RunSpec, error) {
 		Prompt: opts.prompt, Model: opts.model, ReasoningEffort: opts.effort,
 		SystemInstructions: opts.system, NativeSessionHandle: opts.resume,
 		Sender: cliActor(opts.actor), UserQuestionsMode: opts.questions,
+		CollaborationMode: opts.collaboration, LocalSyncMode: opts.syncMode,
 	}
 	switch {
 	case opts.repoURL != "":
@@ -96,6 +99,7 @@ func cliActor(id string) *agentdv1.ActorRef {
 func newRunCmd(flags *globalFlags) *cobra.Command {
 	var opts runOptions
 	var watch bool
+	var collaboration, syncMode string
 	cmd := &cobra.Command{
 		Use:          "run [prompt...]",
 		Short:        "Start a local run and watch its initial turn",
@@ -110,7 +114,21 @@ func newRunCmd(flags *globalFlags) *cobra.Command {
 			if strings.TrimSpace(opts.prompt) == "" && strings.TrimSpace(opts.resume) == "" {
 				return fmt.Errorf("a prompt or --resume is required")
 			}
-			return runDirect(cmd, flags, opts, watch)
+			run := opts
+			var err error
+			if cmd.Flags().Changed("collaboration") {
+				run.collaboration, err = parseHybridEnum[agentdv1.CollaborationMode]("collaboration", collaboration, collaborationPrefix)
+				if err != nil {
+					return err
+				}
+			}
+			if cmd.Flags().Changed("sync-mode") {
+				run.syncMode, err = parseHybridEnum[agentdv1.LocalSyncMode]("sync-mode", syncMode, syncModePrefix)
+				if err != nil {
+					return err
+				}
+			}
+			return runDirect(cmd, flags, run, watch)
 		},
 	}
 	opts.bind(cmd)
@@ -121,6 +139,8 @@ func newRunCmd(flags *globalFlags) *cobra.Command {
 	f.StringVar(&opts.repoURL, "repo-url", "", "repository URL for a Git worktree")
 	f.StringVar(&opts.baseRef, "base-ref", "", "Git worktree base ref")
 	f.StringVar(&opts.branch, "branch", "", "Git worktree checkout branch")
+	f.StringVar(&collaboration, "collaboration", "", "collaboration mode: local_only | shared (defaults to daemon policy)")
+	f.StringVar(&syncMode, "sync-mode", "", "local sync mode: off | metadata_usage | full_redacted (defaults to daemon policy)")
 	f.BoolVar(&watch, "watch", true, "follow events for the initial turn")
 	return cmd
 }
