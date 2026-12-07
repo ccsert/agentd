@@ -48,6 +48,7 @@ func (d *Driver) spawn(path string, req spi.OpenRequest, env []string) (*session
 		procgroup.Terminate(cmd, 0)
 		return nil, fmt.Errorf("start codex app-server: %w", err)
 	}
+	_ = procgroup.Assign(cmd)
 	s := newSession(req)
 	s.workers.Go(func() {
 		s.waitErr = cmd.Wait()

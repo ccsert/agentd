@@ -38,6 +38,7 @@ func startSession(cmd *exec.Cmd, nativeID acpsdk.SessionId, hostQuestions bool) 
 		output.Close()
 		return nil, nil, fmt.Errorf("start ACP process: %w", err)
 	}
+	_ = procgroup.Assign(cmd)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	streamID := uuid.NewString()

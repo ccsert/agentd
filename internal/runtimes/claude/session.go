@@ -85,6 +85,9 @@ func startSession(ctx context.Context, cmd *exec.Cmd, spec *pb.RunSpec, config s
 	cmd.Stdout, cmd.Stderr = childOut, childErr
 	procgroup.Configure(cmd)
 	err = cmd.Start()
+	if err == nil {
+		_ = procgroup.Assign(cmd)
+	}
 	_ = childOut.Close()
 	_ = childErr.Close()
 	if err != nil {

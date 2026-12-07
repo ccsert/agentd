@@ -17,6 +17,12 @@ func Configure(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 }
 
+// Assign is a no-op because Configure already isolates the process group.
+func Assign(_ *exec.Cmd) error { return nil }
+
+// Release is a no-op because Unix process groups have no handle to close.
+func Release(_ *exec.Cmd) {}
+
 // Terminate sends SIGTERM to the entire process group, waits up to grace, and
 // escalates to SIGKILL if any descendant survives.
 func Terminate(cmd *exec.Cmd, grace time.Duration) agentdv1.CleanupState {

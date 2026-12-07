@@ -3,8 +3,10 @@
 package procgroup
 
 import (
+	"errors"
 	"os"
 	"os/exec"
+	"syscall"
 	"testing"
 	"time"
 
@@ -23,6 +25,51 @@ func TestTerminateReapedLeaderConfirmsCleanup(t *testing.T) {
 	}
 	if got := Terminate(cmd, 200*time.Millisecond); got != agentdv1.CleanupState_CLEANUP_STATE_CONFIRMED {
 		t.Fatalf("expected CLEANUP_STATE_CONFIRMED after reaped leader, got %v", got)
+	}
+}
+
+func TestTerminateReapsSurvivingGrandchild(t *testing.T) {
+	enableSubreaper(t)
+	tree := startProcessTree(t, false)
+	reapOrphan(t, tree)
+	assertProcessAlive(t, tree.leader.Process.Pid)
+	assertProcessAlive(t, tree.grandchildPID)
+
+	if got := Terminate(tree.leader, 300*time.Millisecond); got != agentdv1.CleanupState_CLEANUP_STATE_CONFIRMED {
+		t.Errorf("terminate live leader and grandchild: %v", got)
+	}
+	_ = tree.wait(t)
+	assertProcessGone(t, tree.leader.Process.Pid)
+	assertProcessGone(t, tree.grandchildPID)
+}
+
+func TestTerminateReapedLeaderWithLiveGrandchild(t *testing.T) {
+	enableSubreaper(t)
+	tree := startProcessTree(t, true)
+	reapOrphan(t, tree)
+	if err := tree.wait(t); err != nil {
+		t.Fatalf("reap leader before termination: %v", err)
+	}
+	assertProcessGone(t, tree.leader.Process.Pid)
+	assertProcessAlive(t, tree.grandchildPID)
+
+	if got := Terminate(tree.leader, 300*time.Millisecond); got != agentdv1.CleanupState_CLEANUP_STATE_CONFIRMED {
+		t.Errorf("terminate grandchild after leader was reaped: %v", got)
+	}
+	assertProcessGone(t, tree.grandchildPID)
+}
+
+func assertProcessAlive(t *testing.T, pid int) {
+	t.Helper()
+	if err := syscall.Kill(pid, 0); err != nil {
+		t.Fatalf("PID %d should be alive: %v", pid, err)
+	}
+}
+
+func assertProcessGone(t *testing.T, pid int) {
+	t.Helper()
+	if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
+		t.Errorf("PID %d should be gone (ESRCH), got %v", pid, err)
 	}
 }
 
