@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -21,6 +22,7 @@ import (
 type globalFlags struct {
 	profile    string
 	configPath string
+	addr       string
 	jsonOut    bool
 }
 
@@ -34,6 +36,7 @@ func NewRootCmd() *cobra.Command {
 	}
 	root.PersistentFlags().StringVar(&flags.profile, "profile", "default", "isolated profile name")
 	root.PersistentFlags().StringVar(&flags.configPath, "config", "", "optional config.yaml override path")
+	root.PersistentFlags().StringVar(&flags.addr, "addr", "", "daemon base URL or host:port (defaults to the profile listen address)")
 	root.PersistentFlags().BoolVar(&flags.jsonOut, "json", false, "output machine-readable JSON")
 
 	root.AddCommand(
@@ -41,6 +44,14 @@ func NewRootCmd() *cobra.Command {
 		newRuntimeCmd(flags),
 		newProfileCmd(flags),
 		newVersionCmd(),
+		newStatusCmd(flags),
+		newRunCmd(flags),
+		newWatchCmd(flags),
+		newSteerCmd(flags),
+		newAbortCmd(flags),
+		newWithdrawCmd(flags),
+		newAnswerCmd(flags),
+		newChatCmd(flags),
 	)
 	return root
 }
@@ -58,7 +69,7 @@ func newDaemonCmd(flags *globalFlags) *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
-			return runDaemon(ctx, flags, localOnly)
+			return runDaemon(ctx, flags, localOnly, cmd.OutOrStdout())
 		},
 	}
 	runCmd.Flags().BoolVar(&localOnly, "local", false, "disable outbound control-plane tunnel and serve local API only")
@@ -66,9 +77,9 @@ func newDaemonCmd(flags *globalFlags) *cobra.Command {
 	installCmd := &cobra.Command{
 		Use:   "install",
 		Short: "Install agentd as a user background service (launchd / systemd / Windows Service)",
-		RunE: func(_ *cobra.Command, _ []string) error {
+		RunE: func(cmd *cobra.Command, _ []string) error {
 			svc, err := service.New(flags.profile, func(ctx context.Context) error {
-				return runDaemon(ctx, flags, false)
+				return runDaemon(ctx, flags, false, cmd.OutOrStdout())
 			})
 			if err != nil {
 				return err
@@ -76,15 +87,15 @@ func newDaemonCmd(flags *globalFlags) *cobra.Command {
 			if err := svc.Install(); err != nil {
 				return err
 			}
-			fmt.Printf("installed agentd OS service for profile %q\n", flags.profile)
-			return nil
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "installed agentd OS service for profile %q\n", flags.profile)
+			return err
 		},
 	}
 
 	uninstallCmd := &cobra.Command{
 		Use:   "uninstall",
 		Short: "Uninstall the agentd OS background service for this profile",
-		RunE: func(_ *cobra.Command, _ []string) error {
+		RunE: func(cmd *cobra.Command, _ []string) error {
 			svc, err := service.New(flags.profile, func(ctx context.Context) error { return nil })
 			if err != nil {
 				return err
@@ -92,8 +103,8 @@ func newDaemonCmd(flags *globalFlags) *cobra.Command {
 			if err := svc.Uninstall(); err != nil {
 				return err
 			}
-			fmt.Printf("uninstalled agentd OS service for profile %q\n", flags.profile)
-			return nil
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "uninstalled agentd OS service for profile %q\n", flags.profile)
+			return err
 		},
 	}
 
@@ -136,11 +147,11 @@ func newRuntimeCmd(flags *globalFlags) *cobra.Command {
 				return err
 			}
 			if flags.jsonOut {
-				enc := json.NewEncoder(os.Stdout)
+				enc := json.NewEncoder(cmd.OutOrStdout())
 				enc.SetIndent("", "  ")
 				return enc.Encode(runtimes)
 			}
-			w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+			w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
 			_, _ = fmt.Fprintln(w, "RUNTIME\tFAMILY\tSOURCE\tINSTALLED\tVERSION\tSTEER\tATTRIBUTION")
 			for _, rt := range runtimes {
 				_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%v\t%s\t%v\t%s\n",
@@ -169,12 +180,12 @@ func newProfileCmd(flags *globalFlags) *cobra.Command {
 	showCmd := &cobra.Command{
 		Use:   "show",
 		Short: "Print resolved profile configuration",
-		RunE: func(_ *cobra.Command, _ []string) error {
+		RunE: func(cmd *cobra.Command, _ []string) error {
 			cfg, err := config.Load(flags.profile, flags.configPath)
 			if err != nil {
 				return err
 			}
-			enc := json.NewEncoder(os.Stdout)
+			enc := json.NewEncoder(cmd.OutOrStdout())
 			enc.SetIndent("", "  ")
 			return enc.Encode(cfg)
 		},
@@ -187,14 +198,15 @@ func newVersionCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "version",
 		Short: "Print agentd version information",
-		Run: func(_ *cobra.Command, _ []string) {
-			fmt.Printf("agentd %s (commit %s)\n", version.Version, version.Commit)
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			_, err := fmt.Fprintf(cmd.OutOrStdout(), "agentd %s (commit %s)\n", version.Version, version.Commit)
+			return err
 		},
 	}
 }
 
-func runDaemon(ctx context.Context, flags *globalFlags, localOnly bool) error {
-	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+func runDaemon(ctx context.Context, flags *globalFlags, localOnly bool, out io.Writer) error {
+	logger := slog.New(slog.NewTextHandler(out, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	cfg, err := config.Load(flags.profile, flags.configPath)
 	if err != nil {
 		return err

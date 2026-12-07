@@ -1,0 +1,166 @@
+package cli
+
+import (
+	"context"
+	"fmt"
+	"path/filepath"
+	"strings"
+
+	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
+	"agentd.dev/agentd/sdk/go/agentd/v1/agentdv1connect"
+	"connectrpc.com/connect"
+	"github.com/google/uuid"
+	"github.com/spf13/cobra"
+)
+
+type runOptions struct {
+	runtime, prompt, model, effort, system, resume string
+	sessionID, runID, inputID, actor, questions    string
+	workdir, repoURL, baseRef, branch              string
+}
+
+func (opts *runOptions) bind(cmd *cobra.Command) {
+	f := cmd.Flags()
+	f.StringVar(&opts.runtime, "runtime", "", "runtime ID")
+	f.StringVar(&opts.prompt, "prompt", "", "initial prompt")
+	f.StringVar(&opts.model, "model", "", "model ID")
+	f.StringVar(&opts.effort, "effort", "", "reasoning effort")
+	f.StringVar(&opts.system, "system", "", "system instructions")
+	f.StringVar(&opts.resume, "resume", "", "native session handle to resume")
+	f.StringVar(&opts.workdir, "workdir", "", "local workspace directory")
+	f.StringVar(&opts.actor, "actor", "", "actor ID for input attribution")
+	f.StringVar(&opts.questions, "user-questions", "unattended", "interaction mode: unattended | host")
+	_ = cmd.MarkFlagRequired("runtime")
+}
+
+func (opts runOptions) spec() (*agentdv1.RunSpec, error) {
+	if strings.TrimSpace(opts.runtime) == "" {
+		return nil, fmt.Errorf("--runtime requires a runtime ID")
+	}
+	if opts.questions != "unattended" && opts.questions != "host" {
+		return nil, fmt.Errorf("invalid --user-questions %q (want unattended or host)", opts.questions)
+	}
+	id := opts.inputID
+	if opts.prompt != "" {
+		var err error
+		id, err = idOrNew(id)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	spec := &agentdv1.RunSpec{
+		RunId: opts.runID, SessionId: opts.sessionID, InputId: id, RuntimeId: opts.runtime,
+		Prompt: opts.prompt, Model: opts.model, ReasoningEffort: opts.effort,
+		SystemInstructions: opts.system, NativeSessionHandle: opts.resume,
+		Sender: cliActor(opts.actor), UserQuestionsMode: opts.questions,
+	}
+	switch {
+	case opts.repoURL != "":
+		spec.Workspace = &agentdv1.WorkspaceSpec{
+			Mode:    agentdv1.WorkspaceMode_WORKSPACE_MODE_GIT_WORKTREE,
+			RepoUrl: opts.repoURL, BaseRef: opts.baseRef, CheckoutBranch: opts.branch,
+		}
+	case opts.baseRef != "" || opts.branch != "":
+		return nil, fmt.Errorf("--base-ref and --branch require --repo-url")
+	case opts.workdir != "":
+		path, err := filepath.Abs(opts.workdir)
+		if err != nil {
+			return nil, fmt.Errorf("resolve --workdir: %w", err)
+		}
+		spec.Workspace = &agentdv1.WorkspaceSpec{
+			Mode: agentdv1.WorkspaceMode_WORKSPACE_MODE_LOCAL_DIR, LocalPath: path,
+		}
+	}
+	return spec, nil
+}
+
+func idOrNew(id string) (string, error) {
+	if id != "" {
+		return id, nil
+	}
+	generated, err := uuid.NewV7()
+	if err != nil {
+		return "", fmt.Errorf("generate UUIDv7: %w", err)
+	}
+	return generated.String(), nil
+}
+
+func cliActor(id string) *agentdv1.ActorRef {
+	if id == "" {
+		return nil
+	}
+	return &agentdv1.ActorRef{ActorId: id, DisplayName: id, Kind: "cli"}
+}
+
+func newRunCmd(flags *globalFlags) *cobra.Command {
+	var opts runOptions
+	var watch bool
+	cmd := &cobra.Command{
+		Use:          "run [prompt...]",
+		Short:        "Start a local run and watch its initial turn",
+		SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if len(args) > 0 {
+				if cmd.Flags().Changed("prompt") {
+					return fmt.Errorf("provide the prompt once, via --prompt or positional arguments")
+				}
+				opts.prompt = strings.Join(args, " ")
+			}
+			if strings.TrimSpace(opts.prompt) == "" && strings.TrimSpace(opts.resume) == "" {
+				return fmt.Errorf("a prompt or --resume is required")
+			}
+			return runDirect(cmd, flags, opts, watch)
+		},
+	}
+	opts.bind(cmd)
+	f := cmd.Flags()
+	f.StringVar(&opts.sessionID, "session-id", "", "logical session ID")
+	f.StringVar(&opts.runID, "run-id", "", "logical run ID")
+	f.StringVar(&opts.inputID, "input-id", "", "initial input ID")
+	f.StringVar(&opts.repoURL, "repo-url", "", "repository URL for a Git worktree")
+	f.StringVar(&opts.baseRef, "base-ref", "", "Git worktree base ref")
+	f.StringVar(&opts.branch, "branch", "", "Git worktree checkout branch")
+	f.BoolVar(&watch, "watch", true, "follow events for the initial turn")
+	return cmd
+}
+
+func runDirect(cmd *cobra.Command, flags *globalFlags, opts runOptions, watch bool) error {
+	spec, err := opts.spec()
+	if err != nil {
+		return err
+	}
+	client, err := flags.daemonClient()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := interruptContext(cmd)
+	defer cancel()
+	started, err := startRun(ctx, client, spec)
+	if err != nil {
+		return err
+	}
+	if !watch {
+		if flags.jsonOut {
+			return writeProtoLine(cmd.OutOrStdout(), started)
+		}
+		return writeRunHeader(cmd.OutOrStdout(), started)
+	}
+	if err := writeRunHeader(cmd.ErrOrStderr(), started); err != nil {
+		return err
+	}
+	var initialInput string
+	if spec.GetPrompt() != "" {
+		initialInput = spec.GetInputId()
+	}
+	return streamEvents(ctx, client, &agentdv1.SubscribeEventsRequest{RunId: started.GetRunId(), Follow: true},
+		&recordRenderer{out: cmd.OutOrStdout(), jsonOut: flags.jsonOut}, initialInput, true)
+}
+
+func startRun(ctx context.Context, client agentdv1connect.DaemonServiceClient, spec *agentdv1.RunSpec) (*agentdv1.StartRunResponse, error) {
+	resp, err := client.StartRun(ctx, connect.NewRequest(&agentdv1.StartRunRequest{Spec: spec}))
+	if err != nil {
+		return nil, fmt.Errorf("start run: %w", err)
+	}
+	return resp.Msg, nil
+}

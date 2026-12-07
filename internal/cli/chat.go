@@ -1,0 +1,190 @@
+package cli
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"sync"
+
+	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
+	"github.com/spf13/cobra"
+)
+
+func newChatCmd(flags *globalFlags) *cobra.Command {
+	var opts runOptions
+	cmd := &cobra.Command{
+		Use:          "chat",
+		Short:        "Start an interactive multi-turn session with the local daemon",
+		Args:         cobra.NoArgs,
+		SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return chatDirect(cmd, flags, opts)
+		},
+	}
+	opts.bind(cmd)
+	return cmd
+}
+
+func chatDirect(cmd *cobra.Command, flags *globalFlags, opts runOptions) (err error) {
+	spec, err := opts.spec()
+	if err != nil {
+		return err
+	}
+	client, err := flags.daemonClient()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := interruptContext(cmd)
+	defer cancel()
+	started, err := startRun(ctx, client, spec)
+	if err != nil {
+		return err
+	}
+	if err := writeRunHeader(cmd.ErrOrStderr(), started); err != nil {
+		return err
+	}
+
+	var outputMu sync.Mutex
+	out := chatOutput{out: cmd.OutOrStdout(), mu: &outputMu}
+	diagnostics := chatOutput{out: cmd.ErrOrStderr(), mu: &outputMu}
+	var wg sync.WaitGroup
+	var streamErr error
+	wg.Go(func() {
+		streamErr = streamEvents(ctx, client, &agentdv1.SubscribeEventsRequest{RunId: started.GetRunId(), Follow: true},
+			&recordRenderer{out: out, jsonOut: flags.jsonOut}, "", false)
+		cancel()
+	})
+	defer func() {
+		cancel()
+		wg.Wait()
+		err = errors.Join(err, streamErr)
+	}()
+
+	controls := runControls{client: client, runID: started.GetRunId(), sender: spec.GetSender()}
+	scanner := bufio.NewScanner(chatInput{read: cmd.InOrStdin(), done: ctx.Done()})
+	scanner.Buffer(make([]byte, 4096), 1024*1024)
+	for scanner.Scan() {
+		if ctx.Err() != nil {
+			return nil
+		}
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" {
+			continue
+		}
+		name, rest := splitChatWord(line)
+		if name == "/quit" || name == "/exit" {
+			return nil
+		}
+		if err := dispatchChat(ctx, controls, diagnostics, line, name, rest); err != nil && ctx.Err() == nil {
+			if _, writeErr := fmt.Fprintln(diagnostics, err); writeErr != nil {
+				return writeErr
+			}
+		}
+	}
+	if ctx.Err() != nil && errors.Is(scanner.Err(), context.Canceled) {
+		return nil
+	}
+	if err := scanner.Err(); err != nil {
+		return fmt.Errorf("read chat input: %w", err)
+	}
+	return nil
+}
+
+func dispatchChat(ctx context.Context, controls runControls, out io.Writer, line, name, rest string) error {
+	var result *agentdv1.CommandResult
+	var inputID string
+	var err error
+	switch name {
+	case "/abort":
+		result, err = controls.abort(ctx, rest, "")
+	case "/answer":
+		request, answer := splitChatWord(rest)
+		decision, text := splitChatWord(answer)
+		if request == "" || (decision != "approve" && decision != "deny") {
+			return fmt.Errorf("usage: /answer <request-id> <approve|deny> [text]")
+		}
+		result, err = controls.answer(ctx, &agentdv1.AnswerInteractionCommand{
+			RequestId: request, Approved: decision == "approve", AnswerText: text,
+		}, "")
+	case "/steer", "/interrupt":
+		if rest == "" {
+			return fmt.Errorf("usage: %s <text>", name)
+		}
+		mode := agentdv1.DeliveryMode_DELIVERY_MODE_NOW
+		if name == "/interrupt" {
+			mode = agentdv1.DeliveryMode_DELIVERY_MODE_INTERRUPT
+		}
+		result, inputID, err = controls.deliver(ctx, rest, mode, "", "")
+	default:
+		result, inputID, err = controls.deliver(ctx, line, agentdv1.DeliveryMode_DELIVERY_MODE_AFTER_TURN, "", "")
+	}
+	if err != nil {
+		return err
+	}
+	return writeHumanReceipt(out, result, inputID)
+}
+
+func splitChatWord(s string) (string, string) {
+	if i := strings.IndexAny(s, " \t"); i >= 0 {
+		return s[:i], strings.TrimSpace(s[i+1:])
+	}
+	return s, ""
+}
+
+type chatOutput struct {
+	out io.Writer
+	mu  *sync.Mutex
+}
+
+func (w chatOutput) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.out.Write(p)
+}
+
+// Reading stays on Cobra's calling goroutine. Cancellation can interrupt a
+// file or a ReadCloser; a custom Reader should return promptly from Read.
+type chatInput struct {
+	read io.Reader
+	done <-chan struct{}
+}
+
+func (in chatInput) Read(p []byte) (int, error) {
+	select {
+	case <-in.done:
+		return 0, context.Canceled
+	default:
+	}
+
+	var n int
+	var err error
+	switch r := in.read.(type) {
+	case *os.File:
+		n, err = readChatFile(in.done, r, p)
+	case io.ReadCloser:
+		finished := make(chan struct{})
+		var wg sync.WaitGroup
+		wg.Go(func() {
+			select {
+			case <-in.done:
+				_ = r.Close()
+			case <-finished:
+			}
+		})
+		n, err = r.Read(p)
+		close(finished)
+		wg.Wait()
+	default:
+		n, err = in.read.Read(p)
+	}
+	select {
+	case <-in.done:
+		return 0, context.Canceled
+	default:
+		return n, err
+	}
+}
