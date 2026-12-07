@@ -80,7 +80,7 @@ func (o *runOutcome) report(ar *activeRun) *agentdv1.CompleteRunRequest {
 
 func (o *runOutcome) runtimeOutcome() (agentdv1.RunState, *agentdv1.FailureDetail) {
 	event := o.lastTurn
-	if terminalState(o.terminal.GetRunState()) || o.terminal.GetFailure() != nil {
+	if runtimeTerminalState(o.terminal.GetRunState()) || o.terminal.GetFailure() != nil {
 		event = o.terminal
 	}
 	if event == nil {
@@ -89,7 +89,7 @@ func (o *runOutcome) runtimeOutcome() (agentdv1.RunState, *agentdv1.FailureDetai
 		}
 	}
 	state, failure := event.GetRunState(), event.GetFailure()
-	if !terminalState(state) {
+	if !runtimeTerminalState(state) {
 		switch failure.GetCode() {
 		case agentdv1.FailureCode_FAILURE_CODE_CANCELLED:
 			state = agentdv1.RunState_RUN_STATE_CANCELLED
@@ -111,7 +111,7 @@ func (o *runOutcome) runtimeOutcome() (agentdv1.RunState, *agentdv1.FailureDetai
 	return state, failure
 }
 
-func terminalState(state agentdv1.RunState) bool {
+func runtimeTerminalState(state agentdv1.RunState) bool {
 	switch state {
 	case agentdv1.RunState_RUN_STATE_SUCCEEDED, agentdv1.RunState_RUN_STATE_FAILED, agentdv1.RunState_RUN_STATE_CANCELLED:
 		return true
@@ -125,7 +125,7 @@ func fencingFailure() *agentdv1.FailureDetail {
 }
 
 func (k *Kernel) terminalEvent(ctx context.Context, rec spi.RunRecord, seq uint64) (*agentdv1.ControlEvent, error) {
-	if seq == 0 || !terminalState(rec.State) {
+	if seq == 0 || (!runtimeTerminalState(rec.State) && rec.State != agentdv1.RunState_RUN_STATE_UNKNOWN_RECONCILING) {
 		return nil, nil
 	}
 	records, err := k.store.ListRecordsAfter(ctx, rec.StreamID, seq-1, 1)

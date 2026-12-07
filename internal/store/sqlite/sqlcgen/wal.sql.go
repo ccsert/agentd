@@ -85,7 +85,9 @@ func (q *Queries) AppendEventWAL(ctx context.Context, arg AppendEventWALParams) 
 const createEventStream = `-- name: CreateEventStream :exec
 INSERT INTO event_streams (
     stream_id, parent_stream_id, run_id, session_id, latest_seq, acked_seq, created_at, updated_at
-) VALUES (?, ?, ?, ?, 0, 0, ?, ?)
+) VALUES (?1, ?2, ?3, ?4,
+          (SELECT COALESCE(MAX(seq), 0) FROM event_wal WHERE stream_id = ?1),
+          0, ?5, ?6)
 ON CONFLICT(stream_id) DO NOTHING
 `
 
@@ -299,6 +301,111 @@ func (q *Queries) ListHeldRunIDs(ctx context.Context, limit int64) ([]string, er
 			return nil, err
 		}
 		items = append(items, run_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listInterruptedRuns = `-- name: ListInterruptedRuns :many
+SELECT run_id, session_id, runtime_id, stream_id, lease_epoch,
+       state, cleanup_state, native_session_handle, workdir,
+       started_at, updated_at, completed_at
+FROM runs
+WHERE state IN ('claimed', 'running', 'waiting_interaction')
+ORDER BY started_at ASC, run_id ASC
+LIMIT ?
+`
+
+func (q *Queries) ListInterruptedRuns(ctx context.Context, limit int64) ([]Run, error) {
+	rows, err := q.db.QueryContext(ctx, listInterruptedRuns, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Run{}
+	for rows.Next() {
+		var i Run
+		if err := rows.Scan(
+			&i.RunID,
+			&i.SessionID,
+			&i.RuntimeID,
+			&i.StreamID,
+			&i.LeaseEpoch,
+			&i.State,
+			&i.CleanupState,
+			&i.NativeSessionHandle,
+			&i.Workdir,
+			&i.StartedAt,
+			&i.UpdatedAt,
+			&i.CompletedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listInterruptedRunsAfter = `-- name: ListInterruptedRunsAfter :many
+SELECT run_id, session_id, runtime_id, stream_id, lease_epoch,
+       state, cleanup_state, native_session_handle, workdir,
+       started_at, updated_at, completed_at
+FROM runs
+WHERE state IN ('claimed', 'running', 'waiting_interaction')
+  AND (started_at > ? OR (started_at = ? AND run_id > ?))
+ORDER BY started_at ASC, run_id ASC
+LIMIT ?
+`
+
+type ListInterruptedRunsAfterParams struct {
+	StartedAt   string `json:"started_at"`
+	StartedAt_2 string `json:"started_at_2"`
+	RunID       string `json:"run_id"`
+	Limit       int64  `json:"limit"`
+}
+
+func (q *Queries) ListInterruptedRunsAfter(ctx context.Context, arg ListInterruptedRunsAfterParams) ([]Run, error) {
+	rows, err := q.db.QueryContext(ctx, listInterruptedRunsAfter,
+		arg.StartedAt,
+		arg.StartedAt_2,
+		arg.RunID,
+		arg.Limit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Run{}
+	for rows.Next() {
+		var i Run
+		if err := rows.Scan(
+			&i.RunID,
+			&i.SessionID,
+			&i.RuntimeID,
+			&i.StreamID,
+			&i.LeaseEpoch,
+			&i.State,
+			&i.CleanupState,
+			&i.NativeSessionHandle,
+			&i.Workdir,
+			&i.StartedAt,
+			&i.UpdatedAt,
+			&i.CompletedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

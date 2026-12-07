@@ -8,7 +8,10 @@ import (
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 )
 
-var ErrRunNotFound = errors.New("run not found")
+var (
+	ErrRunNotFound    = errors.New("run not found")
+	ErrStreamNotFound = errors.New("event stream not found")
+)
 
 // RunRecord is the storage-agnostic durable run state read/written by internal/core.
 type RunRecord struct {
@@ -55,6 +58,9 @@ type Store interface {
 	GetRun(ctx context.Context, runID string) (RunRecord, error)
 	ListHeldRunIDs(ctx context.Context, limit int64) ([]string, error)
 	ListLeasedRuns(ctx context.Context, limit int64) ([]LeasedRun, error)
+	ListInterruptedRuns(ctx context.Context, limit int64) ([]RunRecord, error)
+	// ListInterruptedRunsAfter continues the scan using the last row from the previous page.
+	ListInterruptedRunsAfter(ctx context.Context, after RunRecord, limit int64) ([]RunRecord, error)
 	RenewRunLease(ctx context.Context, runID string, previous, current int64) error
 	FinishRun(ctx context.Context, rec RunRecord, terminal *agentdv1.RecordEnvelope, report *agentdv1.CompleteRunRequest, fenced bool) error
 

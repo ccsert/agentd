@@ -139,7 +139,7 @@ func (k *Kernel) consumeSession(ar *activeRun) {
 				k.publishRecord(bg, ar, rec)
 			}
 		}
-		if terminalState(rec.GetControlEvent().GetRunState()) &&
+		if runtimeTerminalState(rec.GetControlEvent().GetRunState()) &&
 			rec.GetControlEvent().GetKind() == agentdv1.ControlEventKind_CONTROL_EVENT_KIND_RUN_TERMINAL {
 			ar.requestStop(runStop{})
 		}

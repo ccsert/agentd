@@ -24,6 +24,34 @@ func (s *Store) ListLeasedRuns(ctx context.Context, limit int64) ([]spi.LeasedRu
 	return runs, nil
 }
 
+func (s *Store) ListInterruptedRuns(ctx context.Context, limit int64) ([]spi.RunRecord, error) {
+	if limit <= 0 {
+		limit = 128
+	}
+	return interruptedRunRecords(s.queries.ListInterruptedRuns(ctx, limit))
+}
+
+func (s *Store) ListInterruptedRunsAfter(ctx context.Context, after spi.RunRecord, limit int64) ([]spi.RunRecord, error) {
+	if limit <= 0 {
+		limit = 128
+	}
+	startedAt := after.StartedAt.UTC().Format(time.RFC3339Nano)
+	return interruptedRunRecords(s.queries.ListInterruptedRunsAfter(ctx, sqlcgen.ListInterruptedRunsAfterParams{
+		StartedAt: startedAt, StartedAt_2: startedAt, RunID: after.RunID, Limit: limit,
+	}))
+}
+
+func interruptedRunRecords(rows []sqlcgen.Run, err error) ([]spi.RunRecord, error) {
+	if err != nil {
+		return nil, err
+	}
+	runs := make([]spi.RunRecord, 0, len(rows))
+	for _, row := range rows {
+		runs = append(runs, toRunRecord(row))
+	}
+	return runs, nil
+}
+
 func (s *Store) RenewRunLease(ctx context.Context, runID string, previous, current int64) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {

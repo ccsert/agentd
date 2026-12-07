@@ -3,6 +3,7 @@ package sqlite_test
 import (
 	"context"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -174,4 +175,57 @@ func TestListUnackedEventStreams(t *testing.T) {
 	if err != nil || len(streams) != 0 {
 		t.Fatalf("expected all leased streams to be caught up: %+v, %v", streams, err)
 	}
+}
+
+func TestListInterruptedRuns(t *testing.T) {
+	ctx := t.Context()
+	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	earlier := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	later := earlier.Add(time.Second)
+	for _, fixture := range []struct {
+		id    string
+		state agentdv1.RunState
+		start time.Time
+	}{
+		{"waiting", agentdv1.RunState_RUN_STATE_WAITING_INTERACTION, earlier},
+		{"claimed", agentdv1.RunState_RUN_STATE_CLAIMED, earlier},
+		{"a-running", agentdv1.RunState_RUN_STATE_RUNNING, later},
+		{"queued", agentdv1.RunState_RUN_STATE_QUEUED, earlier},
+		{"succeeded", agentdv1.RunState_RUN_STATE_SUCCEEDED, earlier},
+		{"failed", agentdv1.RunState_RUN_STATE_FAILED, earlier},
+		{"cancelled", agentdv1.RunState_RUN_STATE_CANCELLED, earlier},
+		{"unknown", agentdv1.RunState_RUN_STATE_UNKNOWN_RECONCILING, earlier},
+	} {
+		if err := st.UpsertRun(ctx, spi.RunRecord{
+			RunID: fixture.id, StreamID: fixture.id + "-stream", SessionID: "session", RuntimeID: "fake",
+			State: fixture.state, LeaseEpoch: 3, CleanupState: agentdv1.CleanupState_CLEANUP_STATE_UNKNOWN,
+			NativeSessionHandle: "native", Workdir: t.TempDir(), StartedAt: fixture.start, UpdatedAt: later,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	assertPage := func(page []spi.RunRecord, err error, want ...string) {
+		t.Helper()
+		if err != nil || len(page) != len(want) {
+			t.Fatalf("list interrupted runs: got %+v, %v, want %v", page, err, want)
+		}
+		for i, id := range want {
+			run, err := st.GetRun(ctx, id)
+			if err != nil || !reflect.DeepEqual(page[i], run) {
+				t.Fatalf("run %d: got %+v, want %+v, %v", i, page[i], run, err)
+			}
+		}
+	}
+	all, err := st.ListInterruptedRuns(ctx, 10)
+	assertPage(all, err, "claimed", "waiting", "a-running")
+	first, err := st.ListInterruptedRuns(ctx, 1)
+	assertPage(first, err, "claimed")
+	rest, err := st.ListInterruptedRunsAfter(ctx, first[0], 2)
+	assertPage(rest, err, "waiting", "a-running")
 }

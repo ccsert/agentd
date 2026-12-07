@@ -53,6 +53,25 @@ WHERE lease_epoch > 0 AND state IN ('claimed', 'running', 'waiting_interaction')
 ORDER BY started_at ASC, run_id ASC
 LIMIT ?;
 
+-- name: ListInterruptedRuns :many
+SELECT run_id, session_id, runtime_id, stream_id, lease_epoch,
+       state, cleanup_state, native_session_handle, workdir,
+       started_at, updated_at, completed_at
+FROM runs
+WHERE state IN ('claimed', 'running', 'waiting_interaction')
+ORDER BY started_at ASC, run_id ASC
+LIMIT ?;
+
+-- name: ListInterruptedRunsAfter :many
+SELECT run_id, session_id, runtime_id, stream_id, lease_epoch,
+       state, cleanup_state, native_session_handle, workdir,
+       started_at, updated_at, completed_at
+FROM runs
+WHERE state IN ('claimed', 'running', 'waiting_interaction')
+  AND (started_at > ? OR (started_at = ? AND run_id > ?))
+ORDER BY started_at ASC, run_id ASC
+LIMIT ?;
+
 -- name: UpdateRunLease :execrows
 UPDATE runs SET lease_epoch = sqlc.arg(new_epoch)
 WHERE run_id = sqlc.arg(run_id) AND lease_epoch = sqlc.arg(previous_epoch);
@@ -60,7 +79,9 @@ WHERE run_id = sqlc.arg(run_id) AND lease_epoch = sqlc.arg(previous_epoch);
 -- name: CreateEventStream :exec
 INSERT INTO event_streams (
     stream_id, parent_stream_id, run_id, session_id, latest_seq, acked_seq, created_at, updated_at
-) VALUES (?, ?, ?, ?, 0, 0, ?, ?)
+) VALUES (sqlc.arg(stream_id), sqlc.arg(parent_stream_id), sqlc.arg(run_id), sqlc.arg(session_id),
+          (SELECT COALESCE(MAX(seq), 0) FROM event_wal WHERE stream_id = sqlc.arg(stream_id)),
+          0, sqlc.arg(created_at), sqlc.arg(updated_at))
 ON CONFLICT(stream_id) DO NOTHING;
 
 -- name: GetEventStream :one

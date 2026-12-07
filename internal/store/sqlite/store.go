@@ -143,6 +143,10 @@ func (s *Store) GetRun(ctx context.Context, runID string) (spi.RunRecord, error)
 	if err != nil {
 		return spi.RunRecord{}, err
 	}
+	return toRunRecord(row), nil
+}
+
+func toRunRecord(row sqlcgen.Run) spi.RunRecord {
 	rec := spi.RunRecord{
 		RunID:               row.RunID,
 		SessionID:           row.SessionID,
@@ -161,7 +165,7 @@ func (s *Store) GetRun(ctx context.Context, runID string) (spi.RunRecord, error)
 			rec.CompletedAt = &t
 		}
 	}
-	return rec, nil
+	return rec
 }
 
 func (s *Store) ListHeldRunIDs(ctx context.Context, limit int64) ([]string, error) {
@@ -286,6 +290,9 @@ func (s *Store) AdvanceAckedSeq(ctx context.Context, streamID string, ackedSeq u
 
 func (s *Store) GetStreamCursor(ctx context.Context, streamID string) (latestSeq, ackedSeq uint64, err error) {
 	row, err := s.queries.GetEventStream(ctx, streamID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, 0, spi.ErrStreamNotFound
+	}
 	if err != nil {
 		return 0, 0, err
 	}
