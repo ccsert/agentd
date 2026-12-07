@@ -16,10 +16,10 @@ function print(value: unknown): void {
 async function main(): Promise<void> {
   const [action, id, ...args] = process.argv.slice(2);
   const content = args.join(" ");
-  const allowed = ["status", "capabilities", "runs", "probe", "run", "steer", "abort"];
-  if (!allowed.includes(action) || (["run", "steer", "abort"].includes(action) && !id)
+  const allowed = ["status", "capabilities", "runs", "probe", "run", "steer", "abort", "compact"];
+  if (!allowed.includes(action) || (["run", "steer", "abort", "compact"].includes(action) && !id?.trim())
       || (["run", "steer"].includes(action) && !content.trim())) {
-    throw new Error("usage: status | capabilities | runs [cursor] | probe | run <runtime> <prompt> | steer <run-id> <message> | abort <run-id> [reason]");
+    throw new Error("usage: status | capabilities | runs [cursor] | probe | run <runtime> <prompt> | steer <run-id> <message> | abort <run-id> [reason] | compact <run-id> [instructions]");
   }
 
   // The SDK emits JavaScript for Node. Its source supplies the types even
@@ -29,7 +29,15 @@ async function main(): Promise<void> {
     await import(sdkURL.href);
   const addr = process.env.AGENTD_ADDR || "127.0.0.1:17420";
   const baseUrl = addr.includes("://") ? addr : `http://${addr}`;
-  const daemon = createDaemonClient(createConnectTransport({ baseUrl, useBinaryFormat: true }));
+  const token = process.env.AGENTD_LOCAL_TOKEN?.trim();
+  const daemon = createDaemonClient(createConnectTransport({
+    baseUrl,
+    useBinaryFormat: true,
+    interceptors: token ? [(next) => (request) => {
+      request.header.set("Authorization", `Bearer ${token}`);
+      return next(request);
+    }] : [],
+  }));
 
   switch (action) {
     case "status":
@@ -68,6 +76,9 @@ async function main(): Promise<void> {
       break;
     case "abort":
       print(await daemon.abortRun({ runId: id, commandId: crypto.randomUUID(), reason: content }));
+      break;
+    case "compact":
+      print(await daemon.compactRun({ runId: id, commandId: crypto.randomUUID(), instructions: content }));
       break;
   }
 }

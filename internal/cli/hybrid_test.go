@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -25,6 +26,7 @@ type hybridDaemon struct {
 	share        func(*agentdv1.SetRunCollaborationRequest) *agentdv1.SetRunCollaborationResponse
 	capabilities *agentdv1.GetEffectiveCapabilitiesResponse
 	watch        func(context.Context, *connect.ServerStream[agentdv1.WatchDaemonEventsResponse]) error
+	compact      func(*agentdv1.CompactRunRequest) *agentdv1.CommandResult
 }
 
 func (s *hybridDaemon) ListRuns(_ context.Context, req *connect.Request[agentdv1.ListRunsRequest]) (*connect.Response[agentdv1.ListRunsResponse], error) {
@@ -41,6 +43,87 @@ func (s *hybridDaemon) GetEffectiveCapabilities(context.Context, *connect.Reques
 
 func (s *hybridDaemon) WatchDaemonEvents(ctx context.Context, _ *connect.Request[agentdv1.WatchDaemonEventsRequest], stream *connect.ServerStream[agentdv1.WatchDaemonEventsResponse]) error {
 	return s.watch(ctx, stream)
+}
+
+func (s *hybridDaemon) CompactRun(_ context.Context, req *connect.Request[agentdv1.CompactRunRequest]) (*connect.Response[agentdv1.CompactRunResponse], error) {
+	return connect.NewResponse(&agentdv1.CompactRunResponse{Result: s.compact(req.Msg)}), nil
+}
+
+func TestCompactRun(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		json      bool
+		rejected  bool
+		commandID string
+	}{
+		{name: "human receipt"},
+		{name: "json receipt", json: true, commandID: "explicit"},
+		{name: "unsupported human receipt", rejected: true},
+		{name: "unsupported json receipt", rejected: true, json: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			receipts := make(chan *agentdv1.CommandResult, 1)
+			addr := serveCLI(t, &hybridDaemon{compact: func(req *agentdv1.CompactRunRequest) *agentdv1.CommandResult {
+				if req.GetRunId() != "run-1" || req.GetInstructions() != "keep decisions" {
+					t.Errorf("unexpected compact request: %v", req)
+				}
+				if tc.commandID == "" {
+					assertUUIDv7(t, req.GetCommandId())
+				} else if req.GetCommandId() != tc.commandID {
+					t.Errorf("command ID = %q, want %q", req.GetCommandId(), tc.commandID)
+				}
+				result := &agentdv1.CommandResult{
+					CommandId: req.GetCommandId(), RunId: req.GetRunId(), Accepted: !tc.rejected,
+					DeliveryStatus: agentdv1.DeliveryStatus_DELIVERY_STATUS_STARTED,
+				}
+				if tc.rejected {
+					result.DeliveryStatus = agentdv1.DeliveryStatus_DELIVERY_STATUS_REJECTED_UNSUPPORTED
+					result.Failure = &agentdv1.FailureDetail{
+						Code: agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: "runtime lacks native compaction",
+					}
+				}
+				receipts <- result
+				return result
+			}})
+			args := []string{"compact", "run-1", "--instructions", "keep decisions", fmt.Sprintf("--json=%t", tc.json)}
+			if tc.commandID != "" {
+				args = append(args, "--command-id", tc.commandID)
+			}
+			out, _, err := execCLI(t, addr, nil, args...)
+			if tc.rejected {
+				if err == nil {
+					t.Fatal("unsupported compaction must fail")
+				}
+				mustContain(t, err.Error(), "REJECTED_UNSUPPORTED", "FAILURE_CODE_UNSUPPORTED_OPTION", "runtime lacks native compaction")
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case result := <-receipts:
+				if tc.json {
+					assertHybridJSON(t, out, &agentdv1.CommandResult{}, result)
+				} else {
+					mustContain(t, out, fmt.Sprintf("accepted=%t", !tc.rejected), "command_id="+result.GetCommandId())
+					if tc.rejected {
+						mustContain(t, out, "status=REJECTED_UNSUPPORTED", "runtime lacks native compaction")
+					} else {
+						mustContain(t, out, "status=STARTED")
+					}
+				}
+			default:
+				t.Fatal("no CompactRun RPC received")
+			}
+		})
+	}
+}
+
+func TestCompactRunUnimplemented(t *testing.T) {
+	addr := serveCLI(t, &mockDaemon{})
+	out, _, err := execCLI(t, addr, nil, "compact", "run-1")
+	if connect.CodeOf(err) != connect.CodeUnimplemented || out != "" {
+		t.Fatalf("compact output = %q, error = %v", out, err)
+	}
+	mustContain(t, err.Error(), "compact run")
 }
 
 func TestRunsList(t *testing.T) {
@@ -173,6 +256,11 @@ func TestHybridRejectsInvalidFlagsBeforeRPC(t *testing.T) {
 		{[]string{"share", "run-1", "--mode", "shared", "--off"}, []string{"none of the others", "mode", "off"}},
 		{[]string{"run", "hello", "--runtime", "example", "--collaboration="}, []string{"invalid --collaboration", "local_only", "shared"}},
 		{[]string{"run", "hello", "--runtime", "example", "--sync-mode", "full"}, []string{"invalid --sync-mode", "off", "metadata_usage", "full_redacted"}},
+		{[]string{"run", "hello", "--runtime", "example", "--docker-image", "alpine", "--repo-url", "file:///repo"}, []string{"--docker-image", "--repo-url", "mutually exclusive"}},
+		{[]string{"run", "hello", "--runtime", "example", "--docker-network", "bridge"}, []string{"--docker-network", "require --docker-image"}},
+		{[]string{"run", "hello", "--runtime", "example", "--docker-workdir", "/code"}, []string{"--docker-workdir", "require --docker-image"}},
+		{[]string{"run", "hello", "--runtime", "example", "--docker-image", "alpine", "--branch", "main"}, []string{"--branch", "require --repo-url"}},
+		{[]string{"run", "--runtime", "example", "--attach", ""}, []string{"--attach", "non-empty path"}},
 	} {
 		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
 			// Every RPC is unimplemented, so a request reaching the fake cannot produce the validation errors below.
@@ -377,6 +465,84 @@ func TestRunForwardsHybridModes(t *testing.T) {
 		t.Fatal(err)
 	}
 	mustContain(t, out, "run_id=run-1")
+}
+
+func TestRunWorkspaceAndAttachments(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join("notes", "first, draft.md")
+	for _, tc := range []struct {
+		name      string
+		args      []string
+		prompt    string
+		workspace *agentdv1.WorkspaceSpec
+		parts     []*agentdv1.InputPart
+	}{
+		{
+			name: "docker with prompt and repeatable attachments",
+			args: []string{"review", "--docker-image", "alpine:3", "--docker-network", "bridge",
+				"--docker-workdir", "/code", "--workdir", dir, "--attach", file, "--attach", "image.png"},
+			prompt: "review",
+			workspace: &agentdv1.WorkspaceSpec{
+				Mode: agentdv1.WorkspaceMode_WORKSPACE_MODE_DOCKER, ContainerImage: "alpine:3",
+				NetworkMode: "bridge", ContainerWorkdir: "/code", LocalPath: dir,
+			},
+			parts: []*agentdv1.InputPart{
+				{Kind: "file_ref", Path: file, Label: "first, draft.md"},
+				{Kind: "file_ref", Path: "image.png", Label: "image.png"},
+			},
+		},
+		{
+			name: "worktree with only an attachment",
+			args: []string{"--repo-url", "file:///repo", "--base-ref", "main", "--branch", "isolated", "--attach", file},
+			workspace: &agentdv1.WorkspaceSpec{
+				Mode: agentdv1.WorkspaceMode_WORKSPACE_MODE_GIT_WORKTREE, RepoUrl: "file:///repo",
+				BaseRef: "main", CheckoutBranch: "isolated",
+			},
+			parts: []*agentdv1.InputPart{{Kind: "file_ref", Path: file, Label: "first, draft.md"}},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			received := make(chan *agentdv1.RunSpec, 1)
+			addr := serveCLI(t, &mockDaemon{start: func(spec *agentdv1.RunSpec) { received <- spec }})
+			out, _, err := execCLI(t, addr, nil, append([]string{"run", "--runtime", "example", "--watch=false"}, tc.args...)...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			mustContain(t, out, "run_id=run-1")
+			select {
+			case spec := <-received:
+				assertUUIDv7(t, spec.GetInputId())
+				if spec.GetPrompt() != tc.prompt || !proto.Equal(spec.GetWorkspace(), tc.workspace) ||
+					!slices.EqualFunc(spec.GetInputParts(), tc.parts, func(a, b *agentdv1.InputPart) bool { return proto.Equal(a, b) }) {
+					t.Fatalf("unexpected run spec: %v", spec)
+				}
+			default:
+				t.Fatal("no StartRun RPC received")
+			}
+		})
+	}
+}
+
+func TestRunWatchesAttachmentOnlyInitialTurn(t *testing.T) {
+	input := make(chan string, 1)
+	addr := serveCLI(t, &mockDaemon{
+		start: func(spec *agentdv1.RunSpec) { input <- spec.GetInputId() },
+		subscribe: func(ctx context.Context, _ *agentdv1.SubscribeEventsRequest, stream *connect.ServerStream[agentdv1.SubscribeEventsResponse]) error {
+			if err := sendRecords(stream, controlRecord(1, &agentdv1.ControlEvent{
+				Kind: agentdv1.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED, InputId: <-input,
+			})); err != nil {
+				return err
+			}
+			// The CLI should cancel its subscription on the attachment's turn boundary.
+			<-ctx.Done()
+			return nil
+		},
+	})
+	out, _, err := execCLI(t, addr, nil, "run", "--runtime", "example", "--attach", "notes.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustContain(t, out, "[turn ended]")
 }
 
 func assertHybridJSON(t *testing.T, out string, got, want proto.Message) {

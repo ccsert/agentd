@@ -1,6 +1,6 @@
 # TypeScript direct client
 
-Use a daemon build that includes the v0.5.0 discovery RPCs. From the repository root, start it on a loopback TCP address with `bin/agentd daemon run --local --listen 127.0.0.1:17420`. The example uses Node 24 and an unauthenticated loopback listener for local development.
+Use a daemon build that includes the discovery RPCs and `CompactRun`. From the repository root, start it on a loopback TCP address with `bin/agentd daemon run --local --listen 127.0.0.1:17420`. The example uses Node 24. To require local authentication, add `--local-auth` and set `AGENTD_LOCAL_TOKEN` in the client environment to the token from the profile's `daemon.token` file.
 
 ```sh
 pnpm --dir sdk/ts install --frozen-lockfile
@@ -20,5 +20,8 @@ The client defaults to `http://127.0.0.1:17420`. Set `AGENTD_ADDR` to override i
 
 ```sh
 node examples/ts-direct-client/index.ts steer "$run_id" "Make it one sentence"
+node examples/ts-direct-client/index.ts compact "$run_id" "Retain the decisions"
 node examples/ts-direct-client/index.ts abort "$run_id" "Stop the turn"
 ```
+
+`compact` accepts optional instructions and prints the daemon's receipt. The active runtime must support native compaction.

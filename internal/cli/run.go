@@ -17,6 +17,8 @@ type runOptions struct {
 	runtime, prompt, model, effort, system, resume string
 	sessionID, runID, inputID, actor, questions    string
 	workdir, repoURL, baseRef, branch              string
+	dockerImage, dockerNetwork, dockerWorkdir      string
+	attachments                                    []string
 	collaboration                                  agentdv1.CollaborationMode
 	syncMode                                       agentdv1.LocalSyncMode
 }
@@ -43,7 +45,7 @@ func (opts runOptions) spec() (*agentdv1.RunSpec, error) {
 		return nil, fmt.Errorf("invalid --user-questions %q (want unattended or host)", opts.questions)
 	}
 	id := opts.inputID
-	if opts.prompt != "" {
+	if opts.prompt != "" || len(opts.attachments) > 0 {
 		var err error
 		id, err = idOrNew(id)
 		if err != nil {
@@ -58,24 +60,61 @@ func (opts runOptions) spec() (*agentdv1.RunSpec, error) {
 		Sender: cliActor(opts.actor), UserQuestionsMode: opts.questions,
 		CollaborationMode: opts.collaboration, LocalSyncMode: opts.syncMode,
 	}
-	switch {
-	case opts.repoURL != "":
-		spec.Workspace = &agentdv1.WorkspaceSpec{
+	for _, p := range opts.attachments {
+		if strings.TrimSpace(p) == "" {
+			return nil, fmt.Errorf("--attach requires a non-empty path")
+		}
+		spec.InputParts = append(spec.InputParts, &agentdv1.InputPart{
+			Kind: "file_ref", Path: p, Label: filepath.Base(p),
+		})
+	}
+	workspace, err := opts.workspace()
+	if err != nil {
+		return nil, err
+	}
+	spec.Workspace = workspace
+	return spec, nil
+}
+
+func (opts runOptions) workspace() (*agentdv1.WorkspaceSpec, error) {
+	if opts.dockerImage != "" && opts.repoURL != "" {
+		return nil, fmt.Errorf("--docker-image and --repo-url are mutually exclusive")
+	}
+	if opts.dockerImage == "" && (opts.dockerNetwork != "" || opts.dockerWorkdir != "") {
+		return nil, fmt.Errorf("--docker-network and --docker-workdir require --docker-image")
+	}
+	if opts.repoURL == "" && (opts.baseRef != "" || opts.branch != "") {
+		return nil, fmt.Errorf("--base-ref and --branch require --repo-url")
+	}
+	if opts.repoURL != "" {
+		return &agentdv1.WorkspaceSpec{
 			Mode:    agentdv1.WorkspaceMode_WORKSPACE_MODE_GIT_WORKTREE,
 			RepoUrl: opts.repoURL, BaseRef: opts.baseRef, CheckoutBranch: opts.branch,
-		}
-	case opts.baseRef != "" || opts.branch != "":
-		return nil, fmt.Errorf("--base-ref and --branch require --repo-url")
-	case opts.workdir != "":
-		path, err := filepath.Abs(opts.workdir)
+		}, nil
+	}
+
+	var path string
+	if opts.workdir != "" {
+		var err error
+		path, err = filepath.Abs(opts.workdir)
 		if err != nil {
 			return nil, fmt.Errorf("resolve --workdir: %w", err)
 		}
-		spec.Workspace = &agentdv1.WorkspaceSpec{
-			Mode: agentdv1.WorkspaceMode_WORKSPACE_MODE_LOCAL_DIR, LocalPath: path,
-		}
 	}
-	return spec, nil
+	switch {
+	case opts.dockerImage != "":
+		return &agentdv1.WorkspaceSpec{
+			Mode: agentdv1.WorkspaceMode_WORKSPACE_MODE_DOCKER, LocalPath: path,
+			ContainerImage: opts.dockerImage, NetworkMode: opts.dockerNetwork,
+			ContainerWorkdir: opts.dockerWorkdir,
+		}, nil
+	case path != "":
+		return &agentdv1.WorkspaceSpec{
+			Mode: agentdv1.WorkspaceMode_WORKSPACE_MODE_LOCAL_DIR, LocalPath: path,
+		}, nil
+	default:
+		return nil, nil
+	}
 }
 
 func idOrNew(id string) (string, error) {
@@ -111,8 +150,8 @@ func newRunCmd(flags *globalFlags) *cobra.Command {
 				}
 				opts.prompt = strings.Join(args, " ")
 			}
-			if strings.TrimSpace(opts.prompt) == "" && strings.TrimSpace(opts.resume) == "" {
-				return fmt.Errorf("a prompt or --resume is required")
+			if strings.TrimSpace(opts.prompt) == "" && strings.TrimSpace(opts.resume) == "" && len(opts.attachments) == 0 {
+				return fmt.Errorf("a prompt, --attach, or --resume is required")
 			}
 			run := opts
 			var err error
@@ -139,6 +178,10 @@ func newRunCmd(flags *globalFlags) *cobra.Command {
 	f.StringVar(&opts.repoURL, "repo-url", "", "repository URL for a Git worktree")
 	f.StringVar(&opts.baseRef, "base-ref", "", "Git worktree base ref")
 	f.StringVar(&opts.branch, "branch", "", "Git worktree checkout branch")
+	f.StringVar(&opts.dockerImage, "docker-image", "", "Docker workspace container image")
+	f.StringVar(&opts.dockerNetwork, "docker-network", "", "Docker workspace network mode: none | bridge")
+	f.StringVar(&opts.dockerWorkdir, "docker-workdir", "", "working directory inside the Docker container")
+	f.StringArrayVar(&opts.attachments, "attach", nil, "attach a file reference (repeatable)")
 	f.StringVar(&collaboration, "collaboration", "", "collaboration mode: local_only | shared (defaults to daemon policy)")
 	f.StringVar(&syncMode, "sync-mode", "", "local sync mode: off | metadata_usage | full_redacted (defaults to daemon policy)")
 	f.BoolVar(&watch, "watch", true, "follow events for the initial turn")
@@ -170,7 +213,7 @@ func runDirect(cmd *cobra.Command, flags *globalFlags, opts runOptions, watch bo
 		return err
 	}
 	var initialInput string
-	if spec.GetPrompt() != "" {
+	if spec.GetPrompt() != "" || len(spec.GetInputParts()) > 0 {
 		initialInput = spec.GetInputId()
 	}
 	return streamEvents(ctx, client, &agentdv1.SubscribeEventsRequest{RunId: started.GetRunId(), Follow: true},

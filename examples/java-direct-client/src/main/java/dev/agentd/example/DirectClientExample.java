@@ -2,6 +2,7 @@ package dev.agentd.example;
 
 import dev.agentd.sdk.AgentdClients;
 import dev.agentd.v1.AbortRunRequest;
+import dev.agentd.v1.CompactRunRequest;
 import dev.agentd.v1.DaemonServiceGrpc.DaemonServiceBlockingStub;
 import dev.agentd.v1.DeliverInputCommand;
 import dev.agentd.v1.DeliverInputRequest;
@@ -17,7 +18,9 @@ import dev.agentd.v1.SubscribeEventsRequest;
 import dev.agentd.v1.WorkspaceMode;
 import dev.agentd.v1.WorkspaceSpec;
 import io.grpc.ManagedChannel;
+import io.grpc.Metadata;
 import io.grpc.netty.shaded.io.grpc.netty.NettyChannelBuilder;
+import io.grpc.stub.MetadataUtils;
 import java.net.URI;
 import java.util.Arrays;
 import java.util.List;
@@ -31,12 +34,12 @@ public final class DirectClientExample {
     String action = args.length == 0 ? "" : args[0];
     String id = args.length < 2 ? "" : args[1];
     String content = args.length < 3 ? "" : String.join(" ", Arrays.copyOfRange(args, 2, args.length));
-    if (!List.of("status", "capabilities", "runs", "probe", "run", "steer", "abort").contains(action)
-        || (List.of("run", "steer", "abort").contains(action) && id.isBlank())
+    if (!List.of("status", "capabilities", "runs", "probe", "run", "steer", "abort", "compact").contains(action)
+        || (List.of("run", "steer", "abort", "compact").contains(action) && id.isBlank())
         || (List.of("run", "steer").contains(action) && content.isBlank())) {
       throw new IllegalArgumentException(
           "usage: status | capabilities | runs [cursor] | probe | run <runtime> <prompt>"
-              + " | steer <run-id> <message> | abort <run-id> [reason]");
+              + " | steer <run-id> <message> | abort <run-id> [reason] | compact <run-id> [instructions]");
     }
 
     String addr = System.getenv().getOrDefault("AGENTD_ADDR", "127.0.0.1:17420");
@@ -49,6 +52,12 @@ public final class DirectClientExample {
         .build();
     try {
       DaemonServiceBlockingStub daemon = AgentdClients.blockingDaemon(channel);
+      String token = System.getenv("AGENTD_LOCAL_TOKEN");
+      if (token != null && !token.isBlank()) {
+        Metadata headers = new Metadata();
+        headers.put(Metadata.Key.of("authorization", Metadata.ASCII_STRING_MARSHALLER), "Bearer " + token.trim());
+        daemon = daemon.withInterceptors(MetadataUtils.newAttachHeadersInterceptor(headers));
+      }
       DaemonServiceBlockingStub unary = daemon.withDeadlineAfter(10, TimeUnit.SECONDS);
       switch (action) {
         case "status" -> System.out.println(unary.getStatus(GetStatusRequest.getDefaultInstance()));
@@ -74,6 +83,11 @@ public final class DirectClientExample {
             .setRunId(id)
             .setCommandId(newId())
             .setReason(content)
+            .build()));
+        case "compact" -> System.out.println(unary.compactRun(CompactRunRequest.newBuilder()
+            .setRunId(id)
+            .setCommandId(newId())
+            .setInstructions(content)
             .build()));
         default -> throw new IllegalArgumentException("unknown action " + action);
       }

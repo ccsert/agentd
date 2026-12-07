@@ -1,6 +1,6 @@
 # Java direct client
 
-Use a daemon build that includes the v0.5.0 discovery RPCs. From the repository root, start it on a loopback TCP address with `bin/agentd daemon run --local --listen 127.0.0.1:17420`. The Java 17 example uses plaintext HTTP/2 gRPC with an unauthenticated loopback listener for local development. Install the SDK from this checkout so Maven resolves the discovery RPCs at the version pinned in the example POM.
+Use a daemon build that includes the discovery RPCs and `CompactRun`. From the repository root, start it on a loopback TCP address with `bin/agentd daemon run --local --listen 127.0.0.1:17420`. The Java 17 example uses plaintext HTTP/2 gRPC. To require local authentication, add `--local-auth` and set `AGENTD_LOCAL_TOKEN` in the client environment to the token from the profile's `daemon.token` file. Install the SDK from this checkout so Maven resolves the RPCs at the version pinned in the example POM.
 
 ```sh
 mvn -f sdk/java/pom.xml -B install -DskipTests
@@ -26,5 +26,8 @@ On Windows, use `;` as the classpath separator. Set `AGENTD_ADDR` to override `1
 
 ```sh
 java -cp "$cp" dev.agentd.example.DirectClientExample steer "$run_id" "Make it one sentence"
+java -cp "$cp" dev.agentd.example.DirectClientExample compact "$run_id" "Retain the decisions"
 java -cp "$cp" dev.agentd.example.DirectClientExample abort "$run_id" "Stop the turn"
 ```
+
+`compact` accepts optional instructions and prints the daemon's receipt. The active runtime must support native compaction.
