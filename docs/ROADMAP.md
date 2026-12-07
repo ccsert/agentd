@@ -21,19 +21,19 @@
 | 版本 | 主题 | 状态 | 核心交付与验收标志 |
 |---|---|---|---|
 | **`v0.1.0`** | **Micro-Kernel Foundation & Multi-Language SDKs** | **已完成（基线）** | `proto/agentd/v1` 契约、Buf 本地离线生成 Go/TS SDK + Maven Java 17 `grpc-java` SDK、纯 `spi` + `core` 微内核、SQLite WAL (`sqlc`)、ACP 通用驱动、Host MCP Broker、`go-plugin` 插件加载器、Multi-Profile、最小参考控制面、`internal/archtest` 全量护栏 |
-| **`v0.2.0`** | **Live Protocol Families & Durable Sync Loop** | **下一阶段** | 落地 Clean-Room `codex`（`app-server` JSON-RPC）与 `claude`（`stream-json` 双向控制）真实会话执行器；落地 SQLite WAL → `ControlPlaneService` 后台增量游标推送与 `terminal_outbox` 重报协程；补齐 HTTP/2 `Attach` 双向流与 HTTP/1.1 降级自动切换；支持 `agentd run` / `agentd chat` 本地直连命令；跑通本机 `minimal-control-plane` ↔ `agentd` ↔ `opencode`/`codex`/`claude` 实测 |
-| **`v0.3.0`** | **Chaos Acceptance & Windows/Linux Hardening** | 规划中 | 落地 7 项自动化混沌故障验收测试（认领丢响应、旧 `lease_epoch` 围栏拒绝、断网 30s WAL 续传、`SIGKILL` 崩溃恢复、Steer/Turn 竞态、子进程树回收、双 Profile 强隔离）；补齐 Windows Job Object 进程树回收与 UDS/Named Pipe 本地传输 |
+| **`v0.2.0`** | **Live Protocol Families & Durable Sync Loop** | **已完成** | 落地 Clean-Room `codex`（`app-server` JSON-RPC）与 `claude`（`stream-json` 双向控制）真实会话执行器；深化 OpenCode/ACP 驱动；落地 SQLite WAL → `ControlPlaneService` 后台增量游标推送与 `terminal_outbox` 重报协程；补齐 HTTP/2 `Attach` 双向流与 HTTP/1.1 降级自动切换；补齐 `agentd status/run/watch/steer/abort/withdraw/answer/chat` 本地直连命令；扩展 `minimal-control-plane` 并补齐 Go/TS/Java 三语言直连互通示例 |
+| **`v0.3.0`** | **Chaos Acceptance & Windows/Linux Hardening** | **下一阶段** | 落地 7 项自动化混沌故障验收测试（认领丢响应、旧 `lease_epoch` 围栏拒绝、断网 30s WAL 续传、`SIGKILL` 崩溃恢复、Steer/Turn 竞态、子进程树回收、双 Profile 强隔离）；补齐 Windows Job Object 进程树回收与 UDS/Named Pipe 本地传输 |
 | **`v0.4.0`** | **Pluggable Sandboxes & Polyglot Plugin Kit** | 规划中 | 新增 `internal/workspaces/docker` 容器工作区插件；发布官方 Go / TypeScript(Node) / Python 外置插件示例模板（含可选 `agentd-driver-oar` 桥接示例）；接入可选 OpenTelemetry 指标与链路导出订阅器 |
 | **`v0.5.0`** | **Cross-Language Wire Conformance & Release Automation** | 规划中 | Go / Java / TypeScript 三语言共享黄金 wire fixtures 自动化互操作测试；启用 `buf breaking` 兼容门禁；GoReleaser 全平台静态发版 + Homebrew / Scoop + SBOM |
 | **`v1.0.0`** | **GA 协议稳定版** | 远期 | `agentd.v1` 协议长期向后兼容承诺、生产级运维手册与跨平台长期回归矩阵 |
 
 ---
 
-## 三、当前 `v0.2.0` 拆解清单（供下一轮执行认领）
+## 三、`v0.2.0` 交付清单（已全部完成）
 
-- [ ] **Codex Clean-Room Driver (`internal/runtimes/codex`)**：`codex app-server` stdio JSON-RPC 2.0 握手、`thread/start` / `thread/resume`、`turn/start`、`turn/steer`（带 `expectedTurnId`）、`turn/interrupt`、子线程 `nested` 归因与 `RecordEnvelope` 无损映射 + 假进程协议单测。
-- [ ] **Claude Code Clean-Room Driver (`internal/runtimes/claude`)**：`claude -p --output-format stream-json --input-format stream-json`、`--resume`、中途 `steer` 控制帧、`parent_tool_use_id` `attributed` 归因、权限/提问回调处理 + 假进程协议单测。
-- [ ] **OpenCode / ACP Driver 深化 (`internal/runtimes/acp`)**：补齐 OpenCode v2 子会话元数据提取与 `_session/steering` 能力探测、MCP Server 透传、真实假 ACP Server 端到端单测。
-- [ ] **Durable Uploader & Outbox Worker (`internal/transport`)**：后台按 `(stream_id, acked_seq)` 批量 `PushEvents` 并推进 `acked_seq`；后台消费 `terminal_outbox` 重报终态（409/410 转 `quarantined`）；支持 HTTP/2 `Attach` 优先、失败自动退避降级 HTTP/1.1 轮询。
-- [ ] **本地直连 CLI (`internal/cli`)**：补齐 `agentd run`、`agentd watch`、`agentd steer`、`agentd abort` 命令，全部经 `sdk/go` 调用本机 `DaemonService`。
-- [ ] **第二控制面端到端验证**：扩展 `examples/minimal-control-plane` 支持任务派发、实时事件查看与命令行 Steer，另补一个极简 Java/Spring 或 TypeScript 直连示例验证三语言互通。
+- [x] **Codex Clean-Room Driver (`internal/runtimes/codex`)**：`codex app-server` stdio JSON-RPC 2.0 握手、`thread/start` / `thread/resume`、`turn/start`、`turn/steer`（带 `expectedTurnId`）、`turn/interrupt`、子线程 `nested` 归因与 `RecordEnvelope` 无损映射 + 假进程协议单测。
+- [x] **Claude Code Clean-Room Driver (`internal/runtimes/claude`)**：`claude -p --output-format stream-json --input-format stream-json`、`--resume`、中途 `steer` 控制帧、`parent_tool_use_id` `attributed` 归因、权限/提问回调处理 + 假进程协议单测。
+- [x] **OpenCode / ACP Driver 深化 (`internal/runtimes/acp`)**：补齐 OpenCode v2 子会话元数据提取与 `_session/steering` 能力探测、MCP Server 透传、真实假 ACP Server 端到端单测。
+- [x] **Durable Uploader & Outbox Worker (`internal/transport`)**：后台按 `(stream_id, acked_seq)` 批量 `PushEvents` 并推进 `acked_seq`；后台消费 `terminal_outbox` 重报终态（409/410 转 `quarantined`）；支持 HTTP/2 `Attach` 优先、失败自动退避降级 HTTP/1.1 轮询。
+- [x] **本地直连 CLI (`internal/cli`)**：补齐 `agentd status`、`agentd run`、`agentd watch`、`agentd steer`、`agentd abort`、`agentd withdraw`、`agentd answer`、`agentd chat` 命令，全部经 `sdk/go` 调用本机 `DaemonService`。
+- [x] **第二控制面与三语言互通验证**：扩展 `examples/minimal-control-plane` 支持 HTTP/2 `Attach` + HTTP/1.1 降级、任务派发、实时事件查看与命令行 Steer；新增 `examples/ts-direct-client` 与 `examples/java-direct-client` 验证 Go / TypeScript / Java 三语言互通。
