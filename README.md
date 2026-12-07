@@ -33,6 +33,7 @@
 - [docs/architecture.md](docs/architecture.md)：微内核分层拓扑、融合直连/异步同步、能力双轨注入、SQLite WAL 状态机与安全边界
 - [docs/protocol-v1.md](docs/protocol-v1.md)：`proto/agentd/v1` 线协议规范（Machine Tunnel、Direct Client、Driver Plugin SPI、`RecordEnvelope` 与错误分类）
 - [docs/driver-spec.md](docs/driver-spec.md)：3 大内置协议族、声明式 `runtimes.d/*.yaml` 清单与 `hashicorp/go-plugin` 多语言插件开发规范
+- [docs/operations.md](docs/operations.md)：Profile 部署、混合同步与协作、隔离验证和 Pre-1.0 发布运维
 
 ## 快速开发命令
 

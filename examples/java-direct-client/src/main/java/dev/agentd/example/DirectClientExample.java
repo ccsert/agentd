@@ -6,7 +6,9 @@ import dev.agentd.v1.DaemonServiceGrpc.DaemonServiceBlockingStub;
 import dev.agentd.v1.DeliverInputCommand;
 import dev.agentd.v1.DeliverInputRequest;
 import dev.agentd.v1.DeliveryMode;
+import dev.agentd.v1.GetEffectiveCapabilitiesRequest;
 import dev.agentd.v1.GetStatusRequest;
+import dev.agentd.v1.ListRunsRequest;
 import dev.agentd.v1.ProbeLevel;
 import dev.agentd.v1.ProbeRuntimesRequest;
 import dev.agentd.v1.RunSpec;
@@ -29,11 +31,12 @@ public final class DirectClientExample {
     String action = args.length == 0 ? "" : args[0];
     String id = args.length < 2 ? "" : args[1];
     String content = args.length < 3 ? "" : String.join(" ", Arrays.copyOfRange(args, 2, args.length));
-    if (!List.of("status", "probe", "run", "steer", "abort").contains(action)
+    if (!List.of("status", "capabilities", "runs", "probe", "run", "steer", "abort").contains(action)
         || (List.of("run", "steer", "abort").contains(action) && id.isBlank())
         || (List.of("run", "steer").contains(action) && content.isBlank())) {
       throw new IllegalArgumentException(
-          "usage: status | probe | run <runtime> <prompt> | steer <run-id> <message> | abort <run-id> [reason]");
+          "usage: status | capabilities | runs [cursor] | probe | run <runtime> <prompt>"
+              + " | steer <run-id> <message> | abort <run-id> [reason]");
     }
 
     String addr = System.getenv().getOrDefault("AGENTD_ADDR", "127.0.0.1:17420");
@@ -49,6 +52,12 @@ public final class DirectClientExample {
       DaemonServiceBlockingStub unary = daemon.withDeadlineAfter(10, TimeUnit.SECONDS);
       switch (action) {
         case "status" -> System.out.println(unary.getStatus(GetStatusRequest.getDefaultInstance()));
+        case "capabilities" -> System.out.println(unary.getEffectiveCapabilities(
+            GetEffectiveCapabilitiesRequest.getDefaultInstance()));
+        case "runs" -> System.out.println(unary.listRuns(ListRunsRequest.newBuilder()
+            .setLimit(20)
+            .setCursor(id)
+            .build()));
         case "probe" -> System.out.println(unary.probeRuntimes(ProbeRuntimesRequest.newBuilder()
             .setLevel(ProbeLevel.PROBE_LEVEL_LOCAL)
             .build()));

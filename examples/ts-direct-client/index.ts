@@ -16,10 +16,10 @@ function print(value: unknown): void {
 async function main(): Promise<void> {
   const [action, id, ...args] = process.argv.slice(2);
   const content = args.join(" ");
-  const allowed = ["status", "probe", "run", "steer", "abort"];
+  const allowed = ["status", "capabilities", "runs", "probe", "run", "steer", "abort"];
   if (!allowed.includes(action) || (["run", "steer", "abort"].includes(action) && !id)
       || (["run", "steer"].includes(action) && !content.trim())) {
-    throw new Error("usage: status | probe | run <runtime> <prompt> | steer <run-id> <message> | abort <run-id> [reason]");
+    throw new Error("usage: status | capabilities | runs [cursor] | probe | run <runtime> <prompt> | steer <run-id> <message> | abort <run-id> [reason]");
   }
 
   // The SDK emits JavaScript for Node. Its source supplies the types even
@@ -34,6 +34,12 @@ async function main(): Promise<void> {
   switch (action) {
     case "status":
       print(await daemon.getStatus({}));
+      break;
+    case "capabilities":
+      print(await daemon.getEffectiveCapabilities({}));
+      break;
+    case "runs":
+      print(await daemon.listRuns({ limit: 20, cursor: id ?? "" }));
       break;
     case "probe":
       print(await daemon.probeRuntimes({ level: ProbeLevel.LOCAL }));
