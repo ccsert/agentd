@@ -16,7 +16,7 @@ import (
 )
 
 func (t *TunnelClient) startSyncWorkers(group *errgroup.Group, ctx context.Context, reg *registration, ready <-chan struct{}) {
-	start := func(interval time.Duration, operation func(context.Context, *registration) error) {
+	start := func(interval time.Duration, refresh <-chan struct{}, operation func(context.Context, *registration) error) {
 		group.Go(func() error {
 			if ready != nil {
 				select {
@@ -28,22 +28,29 @@ func (t *TunnelClient) startSyncWorkers(group *errgroup.Group, ctx context.Conte
 			retry := tunnelBackoff(interval, max(interval, 2*time.Second))
 			for ctx.Err() == nil {
 				delay := interval
-				if err := operation(ctx, reg); err != nil && ctx.Err() == nil {
+				err := operation(ctx, reg)
+				if errors.Is(err, errHybridRPCUnsupported) {
+					return nil
+				}
+				if err != nil && ctx.Err() == nil {
 					t.logger.Warn("control-plane sync deferred", "err", err)
 					delay = retry.NextBackOff()
 				} else {
 					retry.Reset()
 				}
-				if err := waitFor(ctx, delay); err != nil {
+				if err := waitFor(ctx, delay, refresh); err != nil {
 					return err
 				}
 			}
 			return ctx.Err()
 		})
 	}
-	start(syncInterval, t.uploadWAL)
-	start(syncInterval, t.flushTerminals)
-	start(min(reg.leaseTTL/3, 5*time.Second), t.renewLeases)
+	start(syncInterval, nil, t.uploadWAL)
+	start(syncInterval, nil, t.flushTerminals)
+	start(min(reg.leaseTTL/3, 5*time.Second), nil, t.renewLeases)
+	start(30*time.Second, reg.capRefresh, t.syncCapabilities)
+	start(syncInterval, nil, t.syncLocalRuns)
+	start(syncInterval, nil, t.uploadLocalWAL)
 }
 
 func (t *TunnelClient) uploadWAL(ctx context.Context, reg *registration) error {

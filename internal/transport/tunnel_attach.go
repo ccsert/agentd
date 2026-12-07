@@ -13,6 +13,7 @@ import (
 )
 
 func (t *TunnelClient) serveAttach(ctx context.Context, reg *registration) (bool, error) {
+	defer t.setConnected(ctx, false)
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	group, streamCtx := errgroup.WithContext(ctx)
@@ -39,6 +40,7 @@ func (t *TunnelClient) serveAttach(ctx context.Context, reg *registration) (bool
 			}
 			watchdog.Reset(timeout)
 			if !attached.Swap(true) {
+				t.setConnected(streamCtx, true)
 				close(ready)
 			}
 			switch msg := resp.GetMessage().(type) {
@@ -57,7 +59,7 @@ func (t *TunnelClient) serveAttach(ctx context.Context, reg *registration) (bool
 					return streamCtx.Err()
 				}
 			case *agentdv1.AttachResponse_Heartbeat:
-				if err := applyHeartbeat(reg, msg.Heartbeat); err != nil {
+				if err := t.applyHeartbeat(reg, msg.Heartbeat); err != nil {
 					return err
 				}
 			case *agentdv1.AttachResponse_EventsAck, *agentdv1.AttachResponse_CompleteAck:

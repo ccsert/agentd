@@ -1,0 +1,381 @@
+package transport
+
+import (
+	"context"
+	"encoding/base64"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"agentd.dev/agentd/internal/config"
+	"agentd.dev/agentd/internal/core"
+	"agentd.dev/agentd/internal/events"
+	"agentd.dev/agentd/internal/spi"
+	"agentd.dev/agentd/internal/store/sqlite"
+	pb "agentd.dev/agentd/sdk/go/agentd/v1"
+	"agentd.dev/agentd/sdk/go/agentd/v1/agentdv1connect"
+	"connectrpc.com/connect"
+)
+
+const (
+	fullSync     = pb.LocalSyncMode_LOCAL_SYNC_MODE_FULL_REDACTED
+	metadataSync = pb.LocalSyncMode_LOCAL_SYNC_MODE_METADATA_USAGE
+	sharedMode   = pb.CollaborationMode_COLLABORATION_MODE_SHARED
+)
+
+func hybridFixture(t *testing.T) (*sqlite.Store, *core.Kernel, *events.Bus) {
+	t.Helper()
+	store, err := sqlite.Open(t.Context(), filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	bus := events.NewBus()
+	kernel := core.NewKernel(spi.NewRuntimeRegistry(), nil, store, bus)
+	kernel.SetHybridPolicy(core.HybridPolicy{Profile: "hybrid", LocalSyncMode: fullSync})
+	return store, kernel, bus
+}
+
+func seedHybridRun(t *testing.T, store *sqlite.Store, id string, mode pb.LocalSyncMode) spi.RunRecord {
+	t.Helper()
+	ctx := t.Context()
+	run := spi.RunRecord{RunID: id, SessionID: id + "-session", StreamID: id + "-stream",
+		RuntimeID: "fixture", State: pb.RunState_RUN_STATE_RUNNING}
+	if err := store.UpsertRun(ctx, run); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.CreateEventStream(ctx, run.StreamID, "", id, run.SessionID); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.UpsertRunHybridMeta(ctx, spi.RunHybridMeta{
+		RunID: id, Origin: pb.RunOrigin_RUN_ORIGIN_LOCAL, LocalSyncMode: mode,
+		CollaborationMode: pb.CollaborationMode_COLLABORATION_MODE_LOCAL_ONLY,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AppendRecord(ctx, &pb.RecordEnvelope{
+		RunId: id, SessionId: run.SessionID, StreamId: run.StreamID, Seq: 1,
+		Payload: &pb.RecordEnvelope_SemanticEvent{SemanticEvent: &pb.SemanticEvent{
+			Kind: pb.SemanticEventKind_SEMANTIC_EVENT_KIND_ASSISTANT_TEXT_DELTA, Text: "assistant",
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return run
+}
+
+func waitHybrid(t *testing.T, label string, check func() bool) {
+	t.Helper()
+	timer := time.NewTimer(5 * time.Second)
+	defer timer.Stop()
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	for !check() {
+		select {
+		case <-timer.C:
+			t.Fatalf("timed out waiting for %s", label)
+		case <-ticker.C:
+		}
+	}
+}
+
+func TestDaemonHybridRPCsAndWatcherCleanup(t *testing.T) {
+	store, kernel, bus := hybridFixture(t)
+	cfg := config.Config{ControlPlaneEndpoint: "http://configured"}
+	daemon := NewDaemonServer(cfg, "machine", kernel).WithEventBus(bus).WithEventBus(bus)
+	server := httptest.NewServer(daemon.Handler())
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	client := agentdv1connect.NewDaemonServiceClient(server.Client(), server.URL)
+	status := func(want bool) {
+		t.Helper()
+		resp, err := client.GetStatus(ctx, connect.NewRequest(&pb.GetStatusRequest{}))
+		if err != nil || resp.Msg.GetConnectedToControlPlane() != want {
+			t.Fatalf("status: %v, %v", resp, err)
+		}
+	}
+	status(false)
+	withoutBus, err := NewDaemonServer(cfg, "machine", kernel).GetStatus(ctx, nil)
+	if err != nil || !withoutBus.Msg.GetConnectedToControlPlane() {
+		t.Fatalf("legacy GetStatus fallback: %v, %v", withoutBus, err)
+	}
+
+	watchCtx, stopWatch := context.WithCancel(ctx)
+	defer stopWatch()
+	stream, err := client.WatchDaemonEvents(watchCtx, connect.NewRequest(&pb.WatchDaemonEventsRequest{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	watchers := func(want int) bool {
+		daemon.events.mu.Lock()
+		defer daemon.events.mu.Unlock()
+		return len(daemon.events.watchers) == want
+	}
+	waitHybrid(t, "one event subscriber", func() bool { return watchers(1) })
+	next := func(kind pb.DaemonEventKind) *pb.DaemonEvent {
+		t.Helper()
+		if !stream.Receive() {
+			t.Fatalf("watch failed: %v", stream.Err())
+		}
+		event := stream.Msg().GetEvent()
+		if event.GetKind() != kind || !event.GetOccurredAt().IsValid() {
+			t.Fatalf("unexpected event: %v", event)
+		}
+		return event
+	}
+	bus.Publish(ctx, spi.Event{Kind: spi.EventControlPlaneStateChanged, ConnectedToControlPlane: true})
+	if !next(pb.DaemonEventKind_DAEMON_EVENT_KIND_CONTROL_PLANE_STATE_CHANGED).GetConnectedToControlPlane() {
+		t.Fatal("missing connected state on event")
+	}
+	status(true)
+	run := seedHybridRun(t, store, "local", fullSync)
+	seedHybridRun(t, store, "other", metadataSync)
+	bus.Publish(ctx, spi.Event{Kind: spi.EventRunStarted, RunID: run.RunID})
+	if event := next(pb.DaemonEventKind_DAEMON_EVENT_KIND_RUN_STARTED); event.GetRun().GetRunId() != run.RunID {
+		t.Fatalf("missing started run: %v", event)
+	}
+	list, err := client.ListRuns(ctx, connect.NewRequest(&pb.ListRunsRequest{Limit: 1}))
+	if err != nil || len(list.Msg.GetRuns()) != 1 || list.Msg.GetNextCursor() == "" {
+		t.Fatalf("first run page: %v, %v", list, err)
+	}
+	page, err := client.ListRuns(ctx, connect.NewRequest(&pb.ListRunsRequest{Limit: 1, Cursor: list.Msg.GetNextCursor()}))
+	if err != nil || len(page.Msg.GetRuns()) != 1 || page.Msg.GetRuns()[0].GetRunId() == list.Msg.GetRuns()[0].GetRunId() {
+		t.Fatalf("second run page: %v, %v", page, err)
+	}
+	for _, cursor := range []string{"?", base64.RawURLEncoding.EncodeToString([]byte("bad time|id"))} {
+		if _, err := client.ListRuns(ctx, connect.NewRequest(&pb.ListRunsRequest{Cursor: cursor})); connect.CodeOf(err) != connect.CodeInvalidArgument {
+			t.Fatalf("invalid cursor error: %v", err)
+		}
+	}
+	set := func(id string, mode pb.CollaborationMode) (*connect.Response[pb.SetRunCollaborationResponse], error) {
+		return client.SetRunCollaboration(ctx, connect.NewRequest(&pb.SetRunCollaborationRequest{RunId: id, CollaborationMode: mode}))
+	}
+	if _, err := set("missing", sharedMode); connect.CodeOf(err) != connect.CodeNotFound {
+		t.Fatalf("missing run error: %v", err)
+	}
+	if _, err := set(run.RunID, 0); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Fatalf("invalid collaboration policy error: %v", err)
+	}
+	if result, err := set(run.RunID, sharedMode); err != nil || result.Msg.GetRun().GetCollaborationMode() != sharedMode {
+		t.Fatalf("share run: %v, %v", result, err)
+	}
+	if got := next(pb.DaemonEventKind_DAEMON_EVENT_KIND_COLLABORATION_UPDATED).GetRun(); got.GetCollaborationMode() != sharedMode {
+		t.Fatalf("collaboration event: %v", got)
+	}
+	if err := kernel.ApplyCapabilityBundle(ctx, &pb.CapabilityBundle{BundleVersion: "v2",
+		Policy:     &pb.PolicyGuardrails{DeniedRuntimes: []string{"denied"}},
+		McpServers: []*pb.McpServerSpec{{Name: "locked", BearerToken: "fixture-token"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := next(pb.DaemonEventKind_DAEMON_EVENT_KIND_CAPABILITY_BUNDLE_UPDATED).GetCapabilityBundleVersion(); got != "v2" {
+		t.Fatalf("capability version: %q", got)
+	}
+	cap, err := client.GetEffectiveCapabilities(ctx, connect.NewRequest(&pb.GetEffectiveCapabilitiesRequest{}))
+	if err != nil || cap.Msg.GetActiveBundle().GetBundleVersion() != "v2" ||
+		cap.Msg.GetActiveBundle().GetMcpServers()[0].GetBearerToken() != "" {
+		t.Fatalf("capabilities: %v, %v", cap, err)
+	}
+	_, err = client.StartRun(ctx, connect.NewRequest(&pb.StartRunRequest{Spec: &pb.RunSpec{RuntimeId: "denied"}}))
+	if connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Fatalf("start policy error: %v", err)
+	}
+	run.State = pb.RunState_RUN_STATE_SUCCEEDED
+	if err := store.UpsertRun(ctx, run); err != nil {
+		t.Fatal(err)
+	}
+	bus.Publish(ctx, spi.Event{Kind: spi.EventRunCompleted, RunID: run.RunID})
+	if got := next(pb.DaemonEventKind_DAEMON_EVENT_KIND_RUN_COMPLETED).GetRun(); got.GetState() != run.State {
+		t.Fatalf("completed event: %v", got)
+	}
+	bus.Publish(ctx, spi.Event{Kind: spi.EventControlPlaneStateChanged})
+	if next(pb.DaemonEventKind_DAEMON_EVENT_KIND_CONTROL_PLANE_STATE_CHANGED).GetConnectedToControlPlane() {
+		t.Fatal("disconnect event reported connected")
+	}
+	status(false)
+	stopWatch()
+	waitHybrid(t, "event subscriber removed", func() bool { return watchers(0) })
+}
+
+type hybridTestPlane struct {
+	agentdv1connect.UnimplementedControlPlaneServiceHandler
+	lastClaim atomic.Int32
+	claimed   *pb.ClaimedRun
+	snapshots []*pb.SyncLocalRunRequest
+	pushes    []*pb.PushLocalEventsRequest
+	ackedSeq  uint64
+}
+
+func (p *hybridTestPlane) RegisterMachine(context.Context, *connect.Request[pb.RegisterMachineRequest]) (*connect.Response[pb.RegisterMachineResponse], error) {
+	return connect.NewResponse(&pb.RegisterMachineResponse{ServerCapabilities: []string{"poll_only"}, HeartbeatIntervalSeconds: 1}), nil
+}
+
+func (p *hybridTestPlane) Heartbeat(context.Context, *connect.Request[pb.HeartbeatRequest]) (*connect.Response[pb.HeartbeatResponse], error) {
+	return connect.NewResponse(&pb.HeartbeatResponse{CapabilityBundleVersion: "advertised"}), nil
+}
+
+func (p *hybridTestPlane) ClaimRuns(_ context.Context, req *connect.Request[pb.ClaimRunsRequest]) (*connect.Response[pb.ClaimRunsResponse], error) {
+	p.lastClaim.Store(req.Msg.GetMaxClaims())
+	return connect.NewResponse(&pb.ClaimRunsResponse{Runs: []*pb.ClaimedRun{p.claimed}}), nil
+}
+
+func (p *hybridTestPlane) SyncLocalRun(_ context.Context, req *connect.Request[pb.SyncLocalRunRequest]) (*connect.Response[pb.SyncLocalRunResponse], error) {
+	p.snapshots = append(p.snapshots, req.Msg)
+	return connect.NewResponse(&pb.SyncLocalRunResponse{Accepted: true}), nil
+}
+
+func (p *hybridTestPlane) PushLocalEvents(_ context.Context, req *connect.Request[pb.PushLocalEventsRequest]) (*connect.Response[pb.PushLocalEventsResponse], error) {
+	p.pushes = append(p.pushes, req.Msg)
+	return connect.NewResponse(&pb.PushLocalEventsResponse{AckedSeq: p.ackedSeq}), nil
+}
+
+func (p *hybridTestPlane) SyncCapabilityBundle(_ context.Context, req *connect.Request[pb.SyncCapabilityBundleRequest]) (*connect.Response[pb.SyncCapabilityBundleResponse], error) {
+	if req.Msg.GetCurrentVersion() == "advertised" {
+		return connect.NewResponse(&pb.SyncCapabilityBundleResponse{}), nil
+	}
+	return connect.NewResponse(&pb.SyncCapabilityBundleResponse{Changed: true, Bundle: &pb.CapabilityBundle{BundleVersion: "advertised"}}), nil
+}
+
+func hybridHTTPServer(t *testing.T, plane agentdv1connect.ControlPlaneServiceHandler) *httptest.Server {
+	t.Helper()
+	_, handler := agentdv1connect.NewControlPlaneServiceHandler(plane)
+	server := httptest.NewServer(handler)
+	t.Cleanup(server.Close)
+	return server
+}
+
+func TestTunnelHybridSyncWorkers(t *testing.T) {
+	store, kernel, _ := hybridFixture(t)
+	full := seedHybridRun(t, store, "full", fullSync)
+	seedHybridRun(t, store, "metadata", metadataSync)
+	seedHybridRun(t, store, "off", pb.LocalSyncMode_LOCAL_SYNC_MODE_OFF)
+	plane := &hybridTestPlane{ackedSeq: 2}
+	server := hybridHTTPServer(t, plane)
+	tunnel := NewTunnelClient(config.Config{Profile: "hybrid", ControlPlaneEndpoint: server.URL}, "machine", "", kernel, store, nil)
+	ctx := t.Context()
+	reg, err := tunnel.register(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tunnel.applyHeartbeat(reg, &pb.HeartbeatResponse{CapabilityBundleVersion: "advertised"}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-reg.capRefresh:
+	default:
+		t.Fatal("heartbeat did not trigger an immediate capability refresh")
+	}
+	if err := tunnel.syncCapabilities(ctx, reg); err != nil {
+		t.Fatal(err)
+	}
+	hb, err := tunnel.heartbeat(ctx, reg)
+	if err != nil || hb.GetCapabilityBundleVersion() != "advertised" {
+		t.Fatalf("cached bundle version missing from heartbeat: %v, %v", hb, err)
+	}
+	if err := tunnel.syncLocalRuns(ctx, reg); err != nil {
+		t.Fatal(err)
+	}
+	if len(plane.snapshots) != 2 {
+		t.Fatalf("unexpected snapshots: %v", plane.snapshots)
+	}
+	for _, snapshot := range plane.snapshots {
+		if snapshot.GetMachineId() != "machine" || snapshot.GetRun().GetLocalSyncMode() == pb.LocalSyncMode_LOCAL_SYNC_MODE_OFF {
+			t.Fatalf("invalid snapshot: %v", snapshot)
+		}
+	}
+	if pending, err := store.ListPendingLocalRunSyncs(ctx, 32); err != nil || len(pending) != 0 {
+		t.Fatalf("snapshots not acknowledged: %v, %v", pending, err)
+	}
+	if err := tunnel.uploadLocalWAL(ctx, reg); err == nil {
+		t.Fatal("out of range WAL acknowledgment was accepted")
+	}
+	if _, acked, err := store.GetStreamCursor(ctx, full.StreamID); err != nil || acked != 0 {
+		t.Fatalf("invalid acknowledgment moved the cursor to %d: %v", acked, err)
+	}
+	plane.ackedSeq = 1
+	if err := tunnel.uploadLocalWAL(ctx, reg); err != nil {
+		t.Fatal(err)
+	}
+	if _, acked, err := store.GetStreamCursor(ctx, full.StreamID); err != nil || acked != 1 {
+		t.Fatalf("valid acknowledgment did not move the cursor: %d, %v", acked, err)
+	}
+	if len(plane.pushes) != 2 {
+		t.Fatalf("unexpected local WAL pushes: %v", plane.pushes)
+	}
+	for _, push := range plane.pushes {
+		if push.GetMachineId() != "machine" || push.GetRunId() != full.RunID || push.GetStreamId() != full.StreamID || len(push.GetRecords()) != 1 {
+			t.Fatalf("non-full stream or wrong payload: %v", push)
+		}
+	}
+}
+
+type legacyHybridPlane struct {
+	hybridTestPlane
+}
+
+func (*legacyHybridPlane) SyncLocalRun(context.Context, *connect.Request[pb.SyncLocalRunRequest]) (*connect.Response[pb.SyncLocalRunResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("legacy RPC"))
+}
+func (*legacyHybridPlane) PushLocalEvents(context.Context, *connect.Request[pb.PushLocalEventsRequest]) (*connect.Response[pb.PushLocalEventsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("legacy RPC"))
+}
+func (*legacyHybridPlane) SyncCapabilityBundle(context.Context, *connect.Request[pb.SyncCapabilityBundleRequest]) (*connect.Response[pb.SyncCapabilityBundleResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("legacy RPC"))
+}
+
+func TestTunnelHybridLegacyAndDisabledDispatch(t *testing.T) {
+	store, kernel, bus := hybridFixture(t)
+	run := seedHybridRun(t, store, "local", fullSync)
+	plane := &legacyHybridPlane{}
+	plane.lastClaim.Store(-1)
+	plane.claimed = &pb.ClaimedRun{Spec: &pb.RunSpec{RunId: "unsolicited"}, Lease: &pb.LeaseRef{LeaseEpoch: 1}}
+	_, handler := agentdv1connect.NewControlPlaneServiceHandler(plane)
+	var capabilities, runs, pushes, claims atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case agentdv1connect.ControlPlaneServiceSyncCapabilityBundleProcedure:
+			capabilities.Add(1)
+		case agentdv1connect.ControlPlaneServiceSyncLocalRunProcedure:
+			runs.Add(1)
+		case agentdv1connect.ControlPlaneServicePushLocalEventsProcedure:
+			pushes.Add(1)
+		case agentdv1connect.ControlPlaneServiceClaimRunsProcedure:
+			claims.Add(1)
+		}
+		handler.ServeHTTP(w, r)
+	}))
+	defer server.Close()
+	cfg := config.Config{ControlPlaneEndpoint: server.URL, Profile: "hybrid",
+		MaxConcurrentRuns: 2, RemoteDispatchMode: config.RemoteDispatchModeDisabled}
+	daemon := NewDaemonServer(cfg, "machine", kernel).WithEventBus(bus)
+	tunnel := NewTunnelClient(cfg, "machine", "", kernel, store, nil).WithEventBus(bus)
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); _ = tunnel.RunLoop(ctx) }()
+	defer func() { cancel(); <-done }()
+	waitHybrid(t, "legacy RPC attempts and continued polling", func() bool {
+		return daemon.connectedToControlPlane() && capabilities.Load() > 0 && runs.Load() > 0 &&
+			pushes.Load() > 0 && claims.Load() >= 3
+	})
+	if plane.lastClaim.Load() != 0 || capabilities.Load() != 1 || runs.Load() != 1 || pushes.Load() != 1 {
+		t.Fatalf("legacy RPCs or claims retried unexpectedly: %d/%d/%d, MaxClaims=%d",
+			capabilities.Load(), runs.Load(), pushes.Load(), plane.lastClaim.Load())
+	}
+	if _, err := store.GetRun(ctx, "unsolicited"); !errors.Is(err, spi.ErrRunNotFound) {
+		t.Fatalf("disabled tunnel acted on a claim: %v", err)
+	}
+	if saved, err := store.GetRun(ctx, run.RunID); err != nil || saved.State != run.State {
+		t.Fatalf("legacy sync altered local run: %v, %v", saved, err)
+	}
+	cancel()
+	<-done
+	if daemon.connectedToControlPlane() {
+		t.Fatal("tunnel shutdown was not reflected in daemon status")
+	}
+}

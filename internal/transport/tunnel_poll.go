@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"time"
 
+	"agentd.dev/agentd/internal/config"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 	"connectrpc.com/connect"
 	"github.com/google/uuid"
@@ -14,6 +15,7 @@ import (
 )
 
 func (t *TunnelClient) servePolling(ctx context.Context, reg *registration, until time.Time) error {
+	defer t.setConnected(ctx, false)
 	if !until.IsZero() {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithDeadline(ctx, until)
@@ -33,7 +35,11 @@ func (t *TunnelClient) servePolling(ctx context.Context, reg *registration, unti
 			if err != nil {
 				return err
 			}
-			return applyHeartbeat(reg, resp.Msg)
+			if err := t.applyHeartbeat(reg, resp.Msg); err != nil {
+				return err
+			}
+			t.setConnected(ctx, true)
+			return nil
 		})
 	})
 	group.Go(func() error {
@@ -57,7 +63,20 @@ func (t *TunnelClient) claimRuns(ctx context.Context, reg *registration) error {
 	if err != nil {
 		return err
 	}
-	available := max(0, t.cfg.MaxConcurrentRuns-t.kernel.ActiveRunCount())
+	available := 0
+	if t.cfg.EffectiveRemoteDispatchMode() != config.RemoteDispatchModeDisabled {
+		remoteLimit := t.cfg.EffectiveMaxRemoteConcurrentRuns()
+		activeRemote := len(held)
+		if activeRemote == 256 && remoteLimit > activeRemote {
+			// The heartbeat lease list is bounded independently of admission.
+			leased, err := t.store.ListLeasedRuns(ctx, int64(remoteLimit))
+			if err != nil {
+				return err
+			}
+			activeRemote = len(leased)
+		}
+		available = max(0, min(t.cfg.MaxConcurrentRuns-t.kernel.ActiveRunCount(), remoteLimit-activeRemote))
+	}
 	req := &agentdv1.ClaimRunsRequest{
 		MachineId: reg.machineID, ClaimRequestId: uuid.NewString(), MaxClaims: int32(available), HeldRunIds: held,
 	}
@@ -79,7 +98,8 @@ func (t *TunnelClient) claimRuns(ctx context.Context, reg *registration) error {
 			return err
 		}
 	}
-	for _, claimed := range resp.Msg.GetRuns() {
+	runs := resp.Msg.GetRuns()
+	for _, claimed := range runs[:min(available, len(runs))] {
 		if !reg.draining.Load() {
 			t.startClaim(ctx, reg, claimed)
 		}
@@ -88,6 +108,9 @@ func (t *TunnelClient) claimRuns(ctx context.Context, reg *registration) error {
 }
 
 func (t *TunnelClient) startClaim(ctx context.Context, reg *registration, claimed *agentdv1.ClaimedRun) {
+	if t.cfg.EffectiveRemoteDispatchMode() == config.RemoteDispatchModeDisabled {
+		return
+	}
 	spec, lease := claimed.GetSpec(), claimed.GetLease()
 	runID := spec.GetRunId()
 	if runID == "" || lease.GetLeaseEpoch() <= 0 || (lease.GetRunId() != "" && lease.GetRunId() != runID) {
@@ -124,7 +147,7 @@ func (t *TunnelClient) executeCommand(ctx context.Context, cmd *agentdv1.Command
 }
 
 func (t *TunnelClient) pollCommands(ctx context.Context, reg *registration) error {
-	ids, err := t.kernel.HeldRunIDs(ctx)
+	ids, err := t.commandRunIDs(ctx)
 	if err != nil || len(ids) == 0 {
 		return err
 	}

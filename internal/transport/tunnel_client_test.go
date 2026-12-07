@@ -360,6 +360,61 @@ func TestTunnelAttachHTTP2RoundTrip(t *testing.T) {
 	})
 }
 
+func TestTunnelClaimAdmissionUsesTotalAndRemoteLimits(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		total  int
+		remote int
+		mode   string
+		want   int32
+	}{
+		{name: "remote bound", total: 4, remote: 2, want: 1},
+		{name: "total bound", total: 2, remote: 2, want: 0},
+		{name: "disabled", total: 4, remote: 2, mode: config.RemoteDispatchModeDisabled, want: 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			requests := make(chan *agentdv1.ClaimRunsRequest, 8)
+			plane := &testPlane{claim: func(req *agentdv1.ClaimRunsRequest) (*agentdv1.ClaimRunsResponse, error) {
+				select {
+				case requests <- req:
+				default:
+				}
+				resp := &agentdv1.ClaimRunsResponse{}
+				if tc.want == 0 {
+					resp.Runs = []*agentdv1.ClaimedRun{claimedRun("unsolicited")}
+				}
+				return resp, nil
+			}}
+			server := servePlane(t, plane, false, nil)
+			_, kernel, store, _ := tunnelFixture(t, server.URL)
+			ctx := t.Context()
+			for _, run := range []struct {
+				id    string
+				epoch int64
+			}{{"local", 0}, {"remote", 1}} {
+				result, err := kernel.StartRun(ctx, claimedRun(run.id).GetSpec(), run.epoch)
+				if err != nil || result.GetState() != agentdv1.RunState_RUN_STATE_RUNNING {
+					t.Fatalf("start fixture run %s: %v, %v", run.id, result, err)
+				}
+			}
+			tunnel := transport.NewTunnelClient(config.Config{
+				ControlPlaneEndpoint: server.URL, Profile: "test", MaxConcurrentRuns: tc.total,
+				MaxRemoteConcurrentRuns: tc.remote, RemoteDispatchMode: tc.mode,
+			}, "configured-machine", "test-token", kernel, store, slog.New(slog.NewTextHandler(io.Discard, nil)))
+			runTunnel(t, tunnel)
+			for range 2 {
+				req := receive(t, requests)
+				if req.GetMaxClaims() != tc.want || !slices.Equal(req.GetHeldRunIds(), []string{"remote"}) {
+					t.Fatalf("invalid claim request: %v", req)
+				}
+			}
+			if _, err := store.GetRun(ctx, "unsolicited"); !errors.Is(err, spi.ErrRunNotFound) {
+				t.Fatalf("unexpected assignment was executed: %v", err)
+			}
+		})
+	}
+}
+
 func TestTunnelPollingFallbackAndRelease(t *testing.T) {
 	for _, h2 := range []bool{false, true} {
 		t.Run(fmt.Sprintf("server_http2_%v", h2), func(t *testing.T) {

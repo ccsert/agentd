@@ -24,13 +24,12 @@ import (
 // DaemonServer exposes DaemonService over Connect + gRPC + gRPC-Web on one
 // HTTP endpoint and delegates exclusively to the plugin-agnostic core.Kernel.
 type DaemonServer struct {
-	agentdv1connect.UnimplementedDaemonServiceHandler
-
 	cfg            config.Config
 	machineID      string
 	kernel         *core.Kernel
 	startedAt      time.Time
 	localAuthToken string
+	events         daemonEvents
 }
 
 func NewDaemonServer(cfg config.Config, machineID string, kernel *core.Kernel) *DaemonServer {
@@ -103,7 +102,7 @@ func (s *DaemonServer) GetStatus(ctx context.Context, _ *connect.Request[agentdv
 			Runtimes:          runtimes,
 			MaxConcurrentRuns: int32(s.cfg.MaxConcurrentRuns),
 		},
-		ConnectedToControlPlane: s.cfg.ControlPlaneEndpoint != "",
+		ConnectedToControlPlane: s.connectedToControlPlane(),
 		ControlPlaneEndpoint:    s.cfg.ControlPlaneEndpoint,
 		ActiveRunCount:          int32(s.kernel.ActiveRunCount()),
 		StartedAt:               timestamppb.New(s.startedAt),
@@ -121,6 +120,10 @@ func (s *DaemonServer) ProbeRuntimes(ctx context.Context, req *connect.Request[a
 func (s *DaemonServer) StartRun(ctx context.Context, req *connect.Request[agentdv1.StartRunRequest]) (*connect.Response[agentdv1.StartRunResponse], error) {
 	resp, err := s.kernel.StartRun(ctx, req.Msg.GetSpec(), 0)
 	if err != nil {
+		var policy *core.PolicyError
+		if errors.As(err, &policy) {
+			return nil, connect.NewError(connect.CodeFailedPrecondition, policy)
+		}
 		return nil, connect.NewError(connect.CodeFailedPrecondition, err)
 	}
 	return connect.NewResponse(resp), nil

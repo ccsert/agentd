@@ -139,6 +139,17 @@ func Compose(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Appl
 	}
 	tel.Attach(bus)
 	kernel := core.NewKernel(runtimes, wsReg, st, bus, tel.RecordHook())
+	kernel.SetHybridPolicy(core.HybridPolicy{
+		Profile: cfg.Profile, LocalSyncMode: localSyncMode(cfg),
+		RemoteDispatchMode: cfg.EffectiveRemoteDispatchMode(), MaxConcurrentRuns: cfg.MaxConcurrentRuns,
+		MaxRemoteConcurrentRuns: cfg.EffectiveMaxRemoteConcurrentRuns(),
+	})
+	if err := kernel.LoadCachedCapabilityBundle(ctx); err != nil {
+		_ = tel.Shutdown(ctx)
+		closePlugins(plugins)
+		_ = st.Close()
+		return nil, fmt.Errorf("load cached capability bundle: %w", err)
+	}
 	reconciled, err := kernel.ReconcileInterruptedRuns(ctx)
 	if err != nil {
 		_ = tel.Shutdown(ctx)
@@ -167,6 +178,17 @@ func Compose(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Appl
 	}, nil
 }
 
+func localSyncMode(cfg config.Config) agentdv1.LocalSyncMode {
+	switch cfg.EffectiveLocalSyncMode() {
+	case config.LocalSyncModeFullRedacted:
+		return agentdv1.LocalSyncMode_LOCAL_SYNC_MODE_FULL_REDACTED
+	case config.LocalSyncModeMetadataUsage:
+		return agentdv1.LocalSyncMode_LOCAL_SYNC_MODE_METADATA_USAGE
+	default:
+		return agentdv1.LocalSyncMode_LOCAL_SYNC_MODE_OFF
+	}
+}
+
 // Run serves the local Connect/gRPC DaemonService and optional outbound
 // ControlPlaneService tunnel, executing Arka-style phased drain on ctx cancel:
 // 1) stop HTTP ingress & tunnel -> 2) drain Kernel WaitGroup -> 3) flush telemetry -> 4) kill plugins -> 5) close SQLite last.
@@ -189,7 +211,7 @@ func (a *Application) Run(ctx context.Context, localOnly bool) error {
 	}
 	defer ln.Close()
 
-	daemonSrv := transport.NewDaemonServer(a.Config, a.MachineID, a.Kernel)
+	daemonSrv := transport.NewDaemonServer(a.Config, a.MachineID, a.Kernel).WithEventBus(a.Bus)
 	if a.Config.LocalAuth {
 		token, err := localnet.EnsureLocalToken(a.Config.LocalTokenPath())
 		if err != nil {
@@ -238,7 +260,7 @@ func (a *Application) Run(ctx context.Context, localOnly bool) error {
 	if !localOnly && a.Config.ControlPlaneEndpoint != "" {
 		credStore := credentials.NewStore(a.Config.Profile, a.Config.DataDir)
 		token, _ := credStore.Get("control_plane_token")
-		tunnel := transport.NewTunnelClient(a.Config, a.MachineID, token, a.Kernel, a.Store, a.Logger)
+		tunnel := transport.NewTunnelClient(a.Config, a.MachineID, token, a.Kernel, a.Store, a.Logger).WithEventBus(a.Bus)
 		g.Go(func() error {
 			return tunnel.RunLoop(gctx)
 		})

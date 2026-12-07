@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -13,9 +14,53 @@ import (
 	"time"
 
 	"agentd.dev/agentd/internal/config"
+	"agentd.dev/agentd/internal/core"
 	"agentd.dev/agentd/internal/spi"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 )
+
+func TestComposeWiresHybridPolicyAndRestoresCachedBundle(t *testing.T) {
+	dir := t.TempDir()
+	cfg := config.Config{
+		Profile: "hybrid-compose", DataDir: dir,
+		RuntimesDir: filepath.Join(dir, "runtimes.d"), PluginsDir: filepath.Join(dir, "plugins"),
+		LocalSyncMode: config.LocalSyncModeFullRedacted, RemoteDispatchMode: config.RemoteDispatchModeDisabled,
+		MaxConcurrentRuns: 4, MaxRemoteConcurrentRuns: 2,
+	}
+	ctx := t.Context()
+	first, err := Compose(ctx, cfg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = first.Kernel.ApplyCapabilityBundle(ctx, &agentdv1.CapabilityBundle{
+		BundleVersion: "cached-v1",
+		McpServers:    []*agentdv1.McpServerSpec{{Name: "locked", Locked: true, BearerToken: "fixture-token"}},
+	})
+	first.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	restarted, err := Compose(ctx, cfg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer restarted.Close()
+	got := restarted.Kernel.GetEffectiveCapabilities()
+	if got.GetEffectiveLocalSyncMode() != agentdv1.LocalSyncMode_LOCAL_SYNC_MODE_FULL_REDACTED ||
+		got.GetRemoteDispatchMode() != config.RemoteDispatchModeDisabled || got.GetMaxRemoteConcurrentRuns() != 2 {
+		t.Fatalf("hybrid policy was not applied: %v", got)
+	}
+	bundle := got.GetActiveBundle()
+	servers := bundle.GetMcpServers()
+	if bundle.GetBundleVersion() != "cached-v1" || len(servers) != 1 || !servers[0].GetLocked() || servers[0].GetBearerToken() != "" {
+		t.Fatalf("cached capability bundle was not restored safely: %v", bundle)
+	}
+	_, err = restarted.Kernel.StartRun(ctx, &agentdv1.RunSpec{RuntimeId: "unused"}, 1)
+	var rejection *core.PolicyError
+	if !errors.As(err, &rejection) || rejection.Message != "remote dispatch is disabled" {
+		t.Fatalf("configured dispatch policy did not reject a remote run: %v", err)
+	}
+}
 
 func TestBuildWorkspacesIncludesDockerProvider(t *testing.T) {
 	cfg := config.Config{

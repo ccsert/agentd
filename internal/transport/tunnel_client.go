@@ -40,6 +40,8 @@ type TunnelClient struct {
 	unary     agentdv1connect.ControlPlaneServiceClient
 	attach    agentdv1connect.ControlPlaneServiceClient
 	logger    *slog.Logger
+	bus       spi.EventBus
+	connected atomic.Bool
 
 	lockSeed maphash.Seed
 	runLocks [64]sync.Mutex
@@ -47,12 +49,13 @@ type TunnelClient struct {
 }
 
 type registration struct {
-	client    agentdv1connect.ControlPlaneServiceClient
-	machineID string
-	heartbeat time.Duration
-	leaseTTL  time.Duration
-	pollOnly  bool
-	draining  atomic.Bool
+	client     agentdv1connect.ControlPlaneServiceClient
+	machineID  string
+	heartbeat  time.Duration
+	leaseTTL   time.Duration
+	pollOnly   bool
+	draining   atomic.Bool
+	capRefresh chan struct{}
 }
 
 func NewTunnelClient(cfg config.Config, machineID, token string, kernel *core.Kernel, store spi.Store, logger *slog.Logger, custom ...*http.Client) *TunnelClient {
@@ -144,7 +147,7 @@ func (t *TunnelClient) connectLoop(ctx context.Context) error {
 		}
 		delay := reconnect.NextBackOff()
 		t.logger.Warn("control-plane connection interrupted", "err", err, "retry_in", delay)
-		if err := waitFor(ctx, delay); err != nil {
+		if err := waitFor(ctx, delay, nil); err != nil {
 			return err
 		}
 	}
@@ -196,9 +199,10 @@ func (t *TunnelClient) register(ctx context.Context) (*registration, error) {
 	}
 	reg := &registration{
 		client: client, machineID: machineID,
-		heartbeat: intervalSeconds(resp.Msg.GetHeartbeatIntervalSeconds(), 15*time.Second),
-		leaseTTL:  intervalSeconds(resp.Msg.GetLeaseTtlSeconds(), 60*time.Second),
-		pollOnly:  slices.Contains(resp.Msg.GetServerCapabilities(), "poll_only"),
+		heartbeat:  intervalSeconds(resp.Msg.GetHeartbeatIntervalSeconds(), 15*time.Second),
+		leaseTTL:   intervalSeconds(resp.Msg.GetLeaseTtlSeconds(), 60*time.Second),
+		pollOnly:   slices.Contains(resp.Msg.GetServerCapabilities(), "poll_only"),
+		capRefresh: make(chan struct{}, 1),
 	}
 	return reg, nil
 }
@@ -210,15 +214,21 @@ func (t *TunnelClient) heartbeat(ctx context.Context, reg *registration) (*agent
 	}
 	return &agentdv1.HeartbeatRequest{
 		MachineId: reg.machineID, HeldRunIds: ids, Labels: t.cfg.Labels,
-		ActiveRunCount: int32(t.kernel.ActiveRunCount()),
+		ActiveRunCount: int32(t.kernel.ActiveRunCount()), CapabilityBundleVersion: t.kernel.CapabilityBundleVersion(),
 	}, nil
 }
 
-func applyHeartbeat(reg *registration, resp *agentdv1.HeartbeatResponse) error {
+func (t *TunnelClient) applyHeartbeat(reg *registration, resp *agentdv1.HeartbeatResponse) error {
 	if resp.GetReRegisterRequired() {
 		return errReRegister
 	}
 	reg.draining.Store(resp.GetDrainRequested())
+	if version := resp.GetCapabilityBundleVersion(); version != "" && version != t.kernel.CapabilityBundleVersion() {
+		select {
+		case reg.capRefresh <- struct{}{}:
+		default:
+		}
+	}
 	return nil
 }
 
@@ -240,12 +250,14 @@ func tunnelBackoff(initial, maximum time.Duration) *backoff.ExponentialBackOff {
 	)
 }
 
-func waitFor(ctx context.Context, delay time.Duration) error {
+func waitFor(ctx context.Context, delay time.Duration, wake <-chan struct{}) error {
 	timer := time.NewTimer(delay)
 	defer timer.Stop()
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
+	case <-wake:
+		return nil
 	case <-timer.C:
 		return nil
 	}
@@ -256,7 +268,7 @@ func runPeriodic(ctx context.Context, delay time.Duration, fn func(context.Conte
 		if err := fn(ctx); err != nil {
 			return err
 		}
-		if err := waitFor(ctx, delay); err != nil {
+		if err := waitFor(ctx, delay, nil); err != nil {
 			return err
 		}
 	}
