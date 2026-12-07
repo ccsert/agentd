@@ -1,0 +1,413 @@
+package codex
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"reflect"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"agentd.dev/agentd/internal/spi"
+	v1 "agentd.dev/agentd/sdk/go/agentd/v1"
+)
+
+func fakeDriver(t *testing.T, scenario string) *Driver {
+	t.Helper()
+	t.Setenv("AGENTD_CODEX_FAKE_APP_SERVER", scenario)
+	t.Setenv("GORACE", "atexit_sleep_ms=0")
+	driver := New(os.Args[0])
+	driver.prefixArgs = []string{"-test.run=^TestCodexFakeAppServer$", "--"}
+	return driver
+}
+
+type testHost struct {
+	mu      sync.Mutex
+	secrets []string
+}
+
+func (h *testHost) PublishEvent(context.Context, spi.Event) {}
+func (h *testHost) RegisterSecret(value string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.secrets = append(h.secrets, value)
+}
+func (h *testHost) registered(value string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return slices.Contains(h.secrets, value)
+}
+
+func openFake(t *testing.T, driver *Driver, spec *v1.RunSpec, host spi.HostRuntime) spi.RuntimeSession {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	s, err := driver.OpenSession(ctx, spi.OpenRequest{Spec: spec, ResolvedWorkdir: t.TempDir(), Host: host})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { closeSession(t, s) })
+	return s
+}
+
+func closeSession(t *testing.T, session spi.RuntimeSession) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if cleanup := session.Close(ctx, false); cleanup != v1.CleanupState_CLEANUP_STATE_CONFIRMED {
+		t.Errorf("cleanup = %s", cleanup)
+	}
+}
+
+type eventReader struct {
+	t       *testing.T
+	ch      <-chan *v1.RecordEnvelope
+	records []*v1.RecordEnvelope
+}
+
+func (r *eventReader) find(predicate func(*v1.RecordEnvelope) bool) *v1.RecordEnvelope {
+	r.t.Helper()
+	for _, record := range r.records {
+		if predicate(record) {
+			return record
+		}
+	}
+	timeout := time.NewTimer(5 * time.Second)
+	defer timeout.Stop()
+	for {
+		select {
+		case record, ok := <-r.ch:
+			if !ok {
+				r.t.Fatal("events closed before the expected record")
+			}
+			r.records = append(r.records, record)
+			if predicate(record) {
+				return record
+			}
+		case <-timeout.C:
+			r.t.Fatal("timed out waiting for record")
+		}
+	}
+}
+
+func (r *eventReader) control(kind v1.ControlEventKind, turn string) *v1.RecordEnvelope {
+	r.t.Helper()
+	return r.find(func(record *v1.RecordEnvelope) bool {
+		return record.GetControlEvent().GetKind() == kind && (turn == "" || record.GetTurnId() == turn)
+	})
+}
+
+func (r *eventReader) semantic(kind v1.SemanticEventKind, text string) *v1.RecordEnvelope {
+	r.t.Helper()
+	return r.find(func(record *v1.RecordEnvelope) bool {
+		event := record.GetSemanticEvent()
+		return event.GetKind() == kind && (text == "" || event.GetText() == text)
+	})
+}
+
+func (r *eventReader) drain() {
+	r.t.Helper()
+	timeout := time.NewTimer(5 * time.Second)
+	defer timeout.Stop()
+	for {
+		select {
+		case frame, ok := <-r.ch:
+			if !ok {
+				return
+			}
+			r.records = append(r.records, frame)
+		case <-timeout.C:
+			r.t.Fatal("events did not close")
+		}
+	}
+}
+
+func TestCodexStreamingAndClose(t *testing.T) {
+	host := &testHost{}
+	s := openFake(t, fakeDriver(t, "stream"), &v1.RunSpec{
+		RunId: "run", SessionId: "session", InputId: "input", Model: "fake-model",
+		ReasoningEffort: "high", Prompt: "initial", SystemInstructions: "test instructions",
+		RunCredentials: map[string]string{"MODEL_CREDENTIAL": "test-run-key"},
+		McpServers: []*v1.McpServerSpec{
+			{Name: "remote", Transport: "http", Endpoint: "http://127.0.0.1:4321/mcp", BearerToken: "test-bearer", AllowedTools: []string{"read"}},
+			{Name: "local", Transport: "stdio", Command: "mcp-example", Args: []string{"argument with spaces"}, Env: map[string]string{"SERVICE_SECRET": "test-mcp-env"}},
+		},
+	}, host)
+	r := &eventReader{t: t, ch: s.Events()}
+	opened := r.control(v1.ControlEventKind_CONTROL_EVENT_KIND_SESSION_OPENED, "")
+	if opened.GetNativeSessionId() != "root" || s.NativeSessionHandle() != "root" ||
+		opened.GetControlEvent().GetCapabilities().GetAttributionTier() != v1.AttributionTier_ATTRIBUTION_TIER_NESTED ||
+		opened.GetControlEvent().GetCapabilities().GetDurableNativeQueue() {
+		t.Fatalf("unexpected opened record: %v", opened)
+	}
+	for _, secret := range []string{"test-run-key", "test-bearer", "test-mcp-env"} {
+		if !host.registered(secret) {
+			t.Errorf("secret was not registered: %q", secret)
+		}
+	}
+	r.control(v1.ControlEventKind_CONTROL_EVENT_KIND_TURN_STARTED, "turn-1")
+	r.semantic(v1.SemanticEventKind_SEMANTIC_EVENT_KIND_ASSISTANT_TEXT_DELTA, "hello")
+	r.semantic(v1.SemanticEventKind_SEMANTIC_EVENT_KIND_REASONING_DELTA, "thinking")
+	r.semantic(v1.SemanticEventKind_SEMANTIC_EVENT_KIND_TOOL_CALL_STARTED, "")
+	r.semantic(v1.SemanticEventKind_SEMANTIC_EVENT_KIND_TOOL_CALL_DELTA, "clean")
+	if record := r.semantic(v1.SemanticEventKind_SEMANTIC_EVENT_KIND_TOOL_CALL_COMPLETED, "clean"); record.GetSpanId() != "command" {
+		t.Fatalf("tool span ID: %v", record)
+	}
+	usage := r.control(v1.ControlEventKind_CONTROL_EVENT_KIND_USAGE_REPORTED, "turn-1").GetControlEvent().GetUsage()
+	if usage.GetInputTokens() != 9 || usage.GetOutputTokens() != 4 || usage.GetCacheReadTokens() != 2 || usage.GetCacheWriteTokens() != 1 {
+		t.Fatalf("unexpected usage: %v", usage)
+	}
+	r.control(v1.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED, "turn-1")
+	native := r.find(func(record *v1.RecordEnvelope) bool {
+		return record.GetNativeFrame().GetFrameType() == "item/agentMessage/delta"
+	}).GetNativeFrame()
+	if native.GetProtocolFamily() != v1.ProtocolFamily_PROTOCOL_FAMILY_CODEX ||
+		native.GetDirection() != v1.FrameDirection_FRAME_DIRECTION_INBOUND ||
+		native.GetTruncated() || !json.Valid([]byte(native.GetRawJson())) || !strings.Contains(native.GetRawJson(), `"delta":"hello"`) {
+		t.Fatalf("unexpected native frame: %v", native)
+	}
+	deliver(t, s, v1.DeliveryMode_DELIVERY_MODE_NOW, "idle", v1.DeliveryStatus_DELIVERY_STATUS_REJECTED_NO_ACTIVE_TURN)
+	closeSession(t, s)
+	r.drain()
+	var terminals int
+	for i, record := range r.records {
+		if record.GetSeq() != uint64(i+1) || record.GetStreamId() != s.StreamID() ||
+			record.GetRunId() != "run" || record.GetSessionId() != "session" || record.GetObservedAt() == nil {
+			t.Errorf("record order and identifiers: %v", record)
+		}
+		if control := record.GetControlEvent(); control.GetKind() == v1.ControlEventKind_CONTROL_EVENT_KIND_RUN_TERMINAL {
+			terminals++
+			if control.GetRunState() != v1.RunState_RUN_STATE_SUCCEEDED || control.GetCleanupState() != v1.CleanupState_CLEANUP_STATE_CONFIRMED {
+				t.Errorf("unexpected terminal: %v", control)
+			}
+		}
+	}
+	if terminals != 1 || r.records[len(r.records)-1].GetControlEvent().GetKind() != v1.ControlEventKind_CONTROL_EVENT_KIND_SESSION_CLOSED {
+		t.Fatal("expected exactly one terminal and a final session-close record")
+	}
+}
+
+func TestCodexResumeAndRefusals(t *testing.T) {
+	t.Run("resume", func(t *testing.T) {
+		s := openFake(t, fakeDriver(t, "resume"), &v1.RunSpec{NativeSessionHandle: "previous"}, nil)
+		if s.NativeSessionHandle() != "previous" {
+			t.Fatalf("resume handle=%q", s.NativeSessionHandle())
+		}
+	})
+	t.Run("resume-rejected", func(t *testing.T) {
+		driver := fakeDriver(t, "resume-rejected")
+		s, err := driver.OpenSession(t.Context(), spi.OpenRequest{Spec: &v1.RunSpec{NativeSessionHandle: "previous"}})
+		if s != nil || err == nil || !strings.Contains(err.Error(), "FAILURE_CODE_RESUME_REJECTED") || !strings.Contains(err.Error(), "thread could not be resumed") {
+			t.Fatalf("resume rejection: %v, %v", s, err)
+		}
+	})
+	t.Run("unsupported-before-spawn", func(t *testing.T) {
+		s, err := New("agentd-codex-test-binary-does-not-exist").OpenSession(t.Context(), spi.OpenRequest{
+			Spec: &v1.RunSpec{UserConfigurationMode: "exclude"},
+		})
+		if s != nil || err == nil || !strings.Contains(err.Error(), "unsupported option user_configuration") {
+			t.Fatalf("unsupported configuration: %v, %v", s, err)
+		}
+	})
+}
+
+func deliver(t *testing.T, s spi.RuntimeSession, mode v1.DeliveryMode, id string, wanted v1.DeliveryStatus) {
+	t.Helper()
+	result, err := s.Deliver(t.Context(), "command-"+id, &v1.ActorRef{ActorId: "sender"},
+		&v1.DeliverInputCommand{InputId: id, Content: id, Mode: mode})
+	if err != nil || result.GetDeliveryStatus() != wanted || result.GetCommandId() != "command-"+id ||
+		result.GetAccepted() != accepted(wanted) {
+		t.Fatalf("deliver %s/%s: got %v (%v), want %s", id, mode, result, err, wanted)
+	}
+}
+
+func TestCodexDeliveryModes(t *testing.T) {
+	s := openFake(t, fakeDriver(t, "delivery"), &v1.RunSpec{Prompt: "initial"}, nil)
+	r := &eventReader{t: t, ch: s.Events()}
+	deliver(t, s, v1.DeliveryMode_DELIVERY_MODE_NOW, "steer", v1.DeliveryStatus_DELIVERY_STATUS_INJECTED)
+	deliver(t, s, v1.DeliveryMode_DELIVERY_MODE_NOW, "stale", v1.DeliveryStatus_DELIVERY_STATUS_REJECTED_NO_ACTIVE_TURN)
+	deliver(t, s, v1.DeliveryMode_DELIVERY_MODE_WHEN_IDLE, "busy", v1.DeliveryStatus_DELIVERY_STATUS_REJECTED_BUSY)
+	deliver(t, s, v1.DeliveryMode_DELIVERY_MODE_AFTER_TURN, "next", v1.DeliveryStatus_DELIVERY_STATUS_QUEUED_LOCAL_WAL)
+	deliver(t, s, v1.DeliveryMode_DELIVERY_MODE_UNSPECIFIED, "withdraw-me", v1.DeliveryStatus_DELIVERY_STATUS_QUEUED_LOCAL_WAL)
+	if err := s.Withdraw(t.Context(), "withdraw-me"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Withdraw(t.Context(), "withdraw-me"); err == nil {
+		t.Fatal("withdrawn input remained queued")
+	}
+	deliver(t, s, v1.DeliveryMode_DELIVERY_MODE_NOW, "finish", v1.DeliveryStatus_DELIVERY_STATUS_INJECTED)
+	for _, status := range []v1.DeliveryStatus{v1.DeliveryStatus_DELIVERY_STATUS_QUEUED_LOCAL_WAL, v1.DeliveryStatus_DELIVERY_STATUS_STARTED} {
+		r.find(func(record *v1.RecordEnvelope) bool {
+			e := record.GetControlEvent()
+			return e.GetKind() == v1.ControlEventKind_CONTROL_EVENT_KIND_DELIVERY_ACK && e.GetInputId() == "next" &&
+				e.GetDeliveryStatus() == status && e.GetSender().GetActorId() == "sender"
+		})
+	}
+	if r.semantic(v1.SemanticEventKind_SEMANTIC_EVENT_KIND_USER_INPUT, "next").GetTurnId() != "turn-2" {
+		t.Fatal("queue input was not delivered to the next turn")
+	}
+	deliver(t, s, v1.DeliveryMode_DELIVERY_MODE_INTERRUPT, "replacement", v1.DeliveryStatus_DELIVERY_STATUS_INTERRUPTED_AND_STARTED)
+	ended := r.control(v1.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED, "turn-2")
+	started := r.control(v1.ControlEventKind_CONTROL_EVENT_KIND_TURN_STARTED, "turn-3")
+	if ended.GetSeq() >= started.GetSeq() || ended.GetControlEvent().GetRunState() != v1.RunState_RUN_STATE_CANCELLED {
+		t.Fatalf("interrupt ordering: %v -> %v", ended, started)
+	}
+	deliver(t, s, v1.DeliveryMode_DELIVERY_MODE_AFTER_TURN, "cancel-queue", v1.DeliveryStatus_DELIVERY_STATUS_QUEUED_LOCAL_WAL)
+	if err := s.Abort(t.Context(), "stop"); err != nil {
+		t.Fatal(err)
+	}
+	r.control(v1.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED, "turn-3")
+	if err := s.Withdraw(t.Context(), "cancel-queue"); err == nil {
+		t.Fatal("abort retained queued input")
+	}
+	deliver(t, s, v1.DeliveryMode_DELIVERY_MODE_WHEN_IDLE, "new-turn", v1.DeliveryStatus_DELIVERY_STATUS_STARTED)
+}
+
+func TestCodexInterruptRequiresCompletion(t *testing.T) {
+	s := openFake(t, fakeDriver(t, "interrupt-timeout"), &v1.RunSpec{Prompt: "initial"}, nil)
+	ctx, cancel := context.WithTimeout(t.Context(), 250*time.Millisecond)
+	defer cancel()
+	result, err := s.Deliver(ctx, "interrupt", nil, &v1.DeliverInputCommand{
+		InputId: "replacement", Content: "replace", Mode: v1.DeliveryMode_DELIVERY_MODE_INTERRUPT,
+	})
+	if err != nil || result.GetDeliveryStatus() != v1.DeliveryStatus_DELIVERY_STATUS_ABORT_PENDING ||
+		result.GetFailure().GetCode() != v1.FailureCode_FAILURE_CODE_TIMEOUT {
+		t.Fatalf("interrupt timeout: %v, %v", result, err)
+	}
+	deliver(t, s, v1.DeliveryMode_DELIVERY_MODE_WHEN_IDLE, "busy", v1.DeliveryStatus_DELIVERY_STATUS_REJECTED_BUSY)
+}
+
+func TestCodexNestedAttribution(t *testing.T) {
+	s := openFake(t, fakeDriver(t, "nested"), &v1.RunSpec{Prompt: "initial"}, nil)
+	r := &eventReader{t: t, ch: s.Events()}
+	for _, child := range []string{"child", "grandchild"} {
+		r.find(func(record *v1.RecordEnvelope) bool {
+			event := record.GetSemanticEvent()
+			return event.GetKind() == v1.SemanticEventKind_SEMANTIC_EVENT_KIND_SUBAGENT_LINKED &&
+				event.GetChildSessionId() == child && record.GetNativeSessionId() == child
+		})
+	}
+	record := r.semantic(v1.SemanticEventKind_SEMANTIC_EVENT_KIND_ASSISTANT_TEXT_DELTA, "nested text")
+	if !slices.Equal(record.GetAgentPath(), []string{"child", "spawn-tool"}) || record.GetTurnId() != "grandchild-turn" {
+		t.Fatalf("nested attribution: %v", record)
+	}
+	r.control(v1.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED, "child-turn")
+	deliver(t, s, v1.DeliveryMode_DELIVERY_MODE_NOW, "root-steer", v1.DeliveryStatus_DELIVERY_STATUS_INJECTED)
+}
+
+func TestCodexInteractions(t *testing.T) {
+	for _, mode := range []string{"host", "unattended"} {
+		t.Run(mode, func(t *testing.T) {
+			host := &testHost{}
+			s := openFake(t, fakeDriver(t, mode), &v1.RunSpec{Prompt: "initial", UserQuestionsMode: mode}, host)
+			r := &eventReader{t: t, ch: s.Events()}
+			if s.EffectiveCapabilities().GetSupportsUserQuestions() != (mode == "host") {
+				t.Fatal("incorrect effective question capability")
+			}
+			for i, id := range []string{"approval-1", "71:1", "71:2"} {
+				r.find(func(record *v1.RecordEnvelope) bool {
+					e := record.GetControlEvent()
+					return e.GetKind() == v1.ControlEventKind_CONTROL_EVENT_KIND_INTERACTION_REQUESTED && e.GetInteraction().GetRequestId() == id
+				})
+				if mode == "host" {
+					answer := &v1.AnswerInteractionCommand{RequestId: id}
+					switch i {
+					case 0:
+						answer.Approved = true
+					case 1:
+						answer.SelectedOptions = []string{"one"}
+					case 2:
+						answer.AnswerText = "test-answer-secret"
+					}
+					if err := s.AnswerInteraction(t.Context(), answer); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			r.control(v1.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED, "turn-1")
+			for _, id := range []string{"approval-1", "71:1", "71:2"} {
+				r.find(func(record *v1.RecordEnvelope) bool {
+					e := record.GetControlEvent()
+					return e.GetKind() == v1.ControlEventKind_CONTROL_EVENT_KIND_INTERACTION_RESOLVED && e.GetInteraction().GetRequestId() == id
+				})
+			}
+			if mode == "host" && !host.registered("test-answer-secret") {
+				t.Fatal("secret answer was not registered")
+			}
+			if err := s.AnswerInteraction(t.Context(), &v1.AnswerInteractionCommand{RequestId: "approval-1"}); err == nil {
+				t.Fatal("resolved request accepted a duplicate answer")
+			}
+		})
+	}
+}
+
+func TestCodexOversizedFrame(t *testing.T) {
+	s := openFake(t, fakeDriver(t, "oversized"), &v1.RunSpec{Prompt: "initial"}, nil)
+	r := &eventReader{t: t, ch: s.Events()}
+	for _, method := range []string{"item/reasoning/textDelta", "item/agentMessage/delta"} {
+		record := r.find(func(record *v1.RecordEnvelope) bool {
+			return record.GetNativeFrame().GetFrameType() == method && record.GetNativeFrame().GetTruncated()
+		})
+		data := record.GetNativeFrame().GetRawJson()
+		if len(data) > maxNativeBytes || !json.Valid([]byte(data)) {
+			t.Fatalf("invalid truncated raw JSON: %q", data)
+		}
+	}
+	r.semantic(v1.SemanticEventKind_SEMANTIC_EVENT_KIND_REASONING_DELTA, strings.Repeat("x", maxNativeBytes))
+	r.semantic(v1.SemanticEventKind_SEMANTIC_EVENT_KIND_ASSISTANT_TEXT_DELTA, "next frame")
+	r.control(v1.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED, "turn-1")
+}
+
+func TestCodexProcessExit(t *testing.T) {
+	for _, scenario := range []string{"crash", "closed"} {
+		t.Run(scenario, func(t *testing.T) {
+			spec := &v1.RunSpec{}
+			if scenario == "crash" {
+				spec.Prompt = "initial"
+			}
+			s := openFake(t, fakeDriver(t, scenario), spec, nil)
+			r := &eventReader{t: t, ch: s.Events()}
+			terminal := r.control(v1.ControlEventKind_CONTROL_EVENT_KIND_RUN_TERMINAL, "").GetControlEvent()
+			if scenario == "crash" {
+				if terminal.GetRunState() != v1.RunState_RUN_STATE_FAILED || terminal.GetFailure().GetCode() != v1.FailureCode_FAILURE_CODE_PROCESS_CRASHED ||
+					!strings.Contains(terminal.GetFailure().GetEvidence(), "17") {
+					t.Fatalf("unexpected crash terminal: %v", terminal)
+				}
+			} else if terminal.GetRunState() != v1.RunState_RUN_STATE_SUCCEEDED || terminal.GetFailure() != nil {
+				t.Fatalf("thread/closed should finish cleanly: %v", terminal)
+			}
+			r.control(v1.ControlEventKind_CONTROL_EVENT_KIND_SESSION_CLOSED, "")
+			r.drain()
+		})
+	}
+}
+
+func TestCodexProbe(t *testing.T) {
+	for _, scenario := range []string{"online", "offline"} {
+		for _, level := range []v1.ProbeLevel{v1.ProbeLevel_PROBE_LEVEL_LOCAL, v1.ProbeLevel_PROBE_LEVEL_ACCOUNT, v1.ProbeLevel_PROBE_LEVEL_MODELS} {
+			t.Run(fmt.Sprintf("%s/%s", scenario, level), func(t *testing.T) {
+				desc, err := fakeDriver(t, scenario).Probe(t.Context(), level)
+				if err != nil || !desc.GetInstalled() || desc.GetVersion() != "codex-cli fake" {
+					t.Fatalf("probe: %v, %v", desc, err)
+				}
+				account := scenario == "online" && level != v1.ProbeLevel_PROBE_LEVEL_LOCAL
+				if desc.GetAuthenticated() != account {
+					t.Fatalf("probe auth: %v", desc)
+				}
+				if scenario == "online" && level == v1.ProbeLevel_PROBE_LEVEL_MODELS {
+					models := desc.GetModels()
+					if len(models) != 2 || models[0].GetId() != "model" || !reflect.DeepEqual(models[0].GetReasoningEfforts(), []string{"high"}) ||
+						models[1].GetId() != "second" {
+						t.Fatalf("probe models: %v", models)
+					}
+				} else if len(desc.GetModels()) != 0 {
+					t.Fatalf("unexpected probe models: %v", desc.GetModels())
+				}
+			})
+		}
+	}
+}

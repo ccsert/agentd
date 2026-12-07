@@ -2,21 +2,27 @@ package codex
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"sort"
 	"strings"
 	"time"
 
+	"agentd.dev/agentd/internal/procgroup"
 	"agentd.dev/agentd/internal/spi"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 )
 
 var _ spi.RuntimeDriver = (*Driver)(nil)
 
-// Driver implements the self-contained Clean-Room Codex app-server (JSON-RPC v2
-// over stdio) protocol family via spi.RuntimeDriver.
+// Driver runs an isolated Codex app-server for each session.
 type Driver struct {
 	executable string
+	// Prefix arguments let protocol tests run the Go test binary directly.
+	prefixArgs []string
 }
 
 func New(executable string) *Driver {
@@ -26,59 +32,326 @@ func New(executable string) *Driver {
 	return &Driver{executable: executable}
 }
 
-func (d *Driver) ID() string                     { return "codex" }
-func (d *Driver) Family() agentdv1.ProtocolFamily { return agentdv1.ProtocolFamily_PROTOCOL_FAMILY_CODEX }
-func (d *Driver) Source() string                 { return "builtin" }
+func (d *Driver) ID() string { return "codex" }
+func (d *Driver) Family() agentdv1.ProtocolFamily {
+	return agentdv1.ProtocolFamily_PROTOCOL_FAMILY_CODEX
+}
+func (d *Driver) Source() string { return "builtin" }
 
-func (d *Driver) Probe(ctx context.Context, _ agentdv1.ProbeLevel) (*agentdv1.RuntimeDescriptor, error) {
-	path, err := exec.LookPath(d.executable)
-	installed := err == nil
-	ver := ""
-	if installed {
-		ver = probeVersion(ctx, path, "--version")
-	}
-	return &agentdv1.RuntimeDescriptor{
-		RuntimeId:      d.ID(),
-		DisplayName:    "Codex (app-server)",
-		ProtocolFamily: d.Family(),
-		Installed:      installed,
-		Version:        ver,
-		ExecutablePath: path,
-		Capabilities:   defaultCapabilities(),
-		Source:         d.Source(),
-	}, nil
+func (d *Driver) args(args ...string) []string {
+	return append(append([]string(nil), d.prefixArgs...), args...)
 }
 
-func (d *Driver) OpenSession(_ context.Context, req spi.OpenRequest) (spi.RuntimeSession, error) {
-	if req.Spec != nil && req.Spec.GetUserConfigurationMode() == "exclude" {
-		return nil, fmt.Errorf("unsupported option user_configuration=exclude on codex: temporary-home exclusion corrupts shared rollout indexes")
+func (d *Driver) Probe(ctx context.Context, level agentdv1.ProbeLevel) (*agentdv1.RuntimeDescriptor, error) {
+	path, err := exec.LookPath(d.executable)
+	desc := &agentdv1.RuntimeDescriptor{
+		RuntimeId: d.ID(), DisplayName: "Codex (app-server)", ProtocolFamily: d.Family(),
+		Installed: err == nil, ExecutablePath: path, Capabilities: defaultCapabilities(), Source: d.Source(),
 	}
-	return nil, fmt.Errorf("codex app-server live session executor scheduled for Phase 2 wire milestone (binary=%s)", d.executable)
+	if err != nil {
+		return desc, nil
+	}
+
+	versionCtx, cancelVersion := context.WithTimeout(ctx, 3*time.Second)
+	cmd := exec.CommandContext(versionCtx, path, d.args("--version")...)
+	procgroup.Configure(cmd)
+	cmd.Cancel = func() error {
+		procgroup.Terminate(cmd, cleanupGrace)
+		return nil
+	}
+	cmd.WaitDelay = cleanupGrace
+	if out, err := cmd.Output(); err == nil {
+		desc.Version = strings.TrimSpace(strings.SplitN(string(out), "\n", 2)[0])
+	}
+	cancelVersion()
+	if level != agentdv1.ProbeLevel_PROBE_LEVEL_ACCOUNT && level != agentdv1.ProbeLevel_PROBE_LEVEL_MODELS {
+		return desc, nil
+	}
+
+	probeCtx, cancelProbe := context.WithTimeout(ctx, 5*time.Second)
+	defer cancelProbe()
+	s, err := d.spawn(path, spi.OpenRequest{}, nil)
+	if err != nil {
+		return desc, nil
+	}
+	defer s.Close(context.Background(), true)
+	if err := s.initialize(probeCtx); err != nil {
+		return desc, nil
+	}
+	var account struct {
+		Account *struct {
+			Type  string `json:"type"`
+			Email string `json:"email"`
+		} `json:"account"`
+		RequiresAuth *bool `json:"requiresOpenaiAuth"`
+	}
+	if err := s.call(probeCtx, "account/read", struct {
+		RefreshToken bool `json:"refreshToken"`
+	}{}, &account); err == nil {
+		desc.Authenticated = account.Account != nil || (account.RequiresAuth != nil && !*account.RequiresAuth)
+		if account.Account != nil {
+			desc.AccountLabel = account.Account.Type
+			if account.Account.Email != "" {
+				desc.AccountLabel = account.Account.Email
+			}
+		}
+	}
+	if level == agentdv1.ProbeLevel_PROBE_LEVEL_MODELS {
+		desc.Models = s.probeModels(probeCtx)
+	}
+	return desc, nil
+}
+
+func (s *session) probeModels(ctx context.Context) []*agentdv1.ModelDescriptor {
+	var models []*agentdv1.ModelDescriptor
+	cursor := ""
+	seen := map[string]bool{"": true}
+	for range 16 {
+		var page struct {
+			Data []struct {
+				ID          string `json:"id"`
+				Model       string `json:"model"`
+				DisplayName string `json:"displayName"`
+				Efforts     []struct {
+					Effort string `json:"reasoningEffort"`
+				} `json:"supportedReasoningEfforts"`
+			} `json:"data"`
+			NextCursor string `json:"nextCursor"`
+		}
+		err := s.call(ctx, "model/list", struct {
+			Cursor string `json:"cursor,omitempty"`
+		}{cursor}, &page)
+		if err != nil {
+			break
+		}
+		for _, entry := range page.Data {
+			id := entry.Model
+			if id == "" {
+				id = entry.ID
+			}
+			model := &agentdv1.ModelDescriptor{Id: id, DisplayName: entry.DisplayName}
+			for _, effort := range entry.Efforts {
+				model.ReasoningEfforts = append(model.ReasoningEfforts, effort.Effort)
+			}
+			models = append(models, model)
+		}
+		cursor = page.NextCursor
+		if seen[cursor] {
+			break
+		}
+		seen[cursor] = true
+	}
+	return models
+}
+
+func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.RuntimeSession, error) {
+	env, params, err := sessionConfig(req)
+	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	path, err := exec.LookPath(d.executable)
+	if err != nil {
+		return nil, fmt.Errorf("find codex executable: %w", err)
+	}
+	s, err := d.spawn(path, req, env)
+	if err != nil {
+		return nil, err
+	}
+	openCtx, cancel := context.WithTimeout(ctx, rpcTimeout)
+	defer cancel()
+	if err := s.open(openCtx, params, req.Spec); err != nil {
+		s.Close(context.Background(), true)
+		return nil, err
+	}
+	return s, nil
+}
+
+func (s *session) open(ctx context.Context, params threadParams, spec *agentdv1.RunSpec) error {
+	if err := s.initialize(ctx); err != nil {
+		return err
+	}
+	method := "thread/start"
+	if params.ThreadID != "" {
+		method = "thread/resume"
+	}
+	var result struct {
+		Thread threadInfo `json:"thread"`
+	}
+	if err := s.call(ctx, method, params, &result); err != nil {
+		var rejected *rpcError
+		if method == "thread/resume" && errors.As(err, &rejected) && explicitResumeRejection(rejected) {
+			return fmt.Errorf("%s: %w", agentdv1.FailureCode_FAILURE_CODE_RESUME_REJECTED, err)
+		}
+		return err
+	}
+	if result.Thread.ID == "" {
+		return fmt.Errorf("codex %s response did not contain a thread ID", method)
+	}
+	if spec.GetPrompt() == "" {
+		return nil
+	}
+	input := delivery{inputID: spec.GetInputId(), content: spec.GetPrompt(), sender: spec.GetSender()}
+	s.mu.Lock()
+	if s.busyLocked() {
+		s.queue = append(s.queue, input)
+		s.mu.Unlock()
+		return nil
+	}
+	turn := s.reserveLocked()
+	s.mu.Unlock()
+	_, err := s.startTurn(ctx, turn, input)
+	return err
+}
+
+func explicitResumeRejection(err *rpcError) bool {
+	message := strings.ToLower(err.Message)
+	for _, phrase := range []string{
+		"invalid session id", "invalid thread id", "no rollout", "thread not found",
+		"session not found", "no such thread", "could not be resumed", "cannot resume", "resume rejected",
+	} {
+		if strings.Contains(message, phrase) {
+			return true
+		}
+	}
+	return false
 }
 
 func defaultCapabilities() *agentdv1.RuntimeCapabilities {
 	return &agentdv1.RuntimeCapabilities{
-		SupportsResume:        true,
-		SupportsSteer:         true,
-		SupportsWithdraw:      false,
-		DurableNativeQueue:    true,
-		SupportsCompact:       true,
-		SupportsUserQuestions: true,
-		SupportsMcpHttp:       true,
-		SupportsMcpStdio:      true,
-		AttributionTier:       agentdv1.AttributionTier_ATTRIBUTION_TIER_NESTED,
+		SupportsResume: true, SupportsSteer: true, SupportsWithdraw: true, SupportsUserQuestions: true,
+		SupportsMcpHttp: true, SupportsMcpStdio: true, AttributionTier: agentdv1.AttributionTier_ATTRIBUTION_TIER_NESTED,
 		RefusedOptions: map[string]string{
 			"user_configuration_exclude": "Codex does not provide a safe user-config exclusion without isolating rollout indexes.",
 		},
 	}
 }
 
-func probeVersion(ctx context.Context, path string, args ...string) string {
-	pctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	out, err := exec.CommandContext(pctx, path, args...).CombinedOutput()
-	if err != nil {
-		return ""
+type threadParams struct {
+	ThreadID         string                     `json:"threadId,omitempty"`
+	Model            string                     `json:"model,omitempty"`
+	Cwd              string                     `json:"cwd,omitempty"`
+	BaseInstructions string                     `json:"baseInstructions,omitempty"`
+	ApprovalPolicy   string                     `json:"approvalPolicy,omitempty"`
+	ExcludeTurns     bool                       `json:"excludeTurns,omitempty"`
+	Config           map[string]json.RawMessage `json:"config,omitempty"`
+}
+
+type mcpConfig struct {
+	URL            string            `json:"url,omitempty"`
+	Command        string            `json:"command,omitempty"`
+	Args           []string          `json:"args,omitempty"`
+	Env            map[string]string `json:"env,omitempty"`
+	BearerTokenEnv string            `json:"bearer_token_env_var,omitempty"`
+	EnabledTools   []string          `json:"enabled_tools,omitempty"`
+}
+
+func sessionConfig(req spi.OpenRequest) ([]string, threadParams, error) {
+	spec := req.Spec
+	if spec == nil {
+		return nil, threadParams{}, errors.New("run spec is required")
 	}
-	return strings.TrimSpace(strings.Split(strings.TrimSpace(string(out)), "\n")[0])
+	switch spec.GetUserConfigurationMode() {
+	case "", "include":
+	case "exclude":
+		return nil, threadParams{}, errors.New("unsupported option user_configuration=exclude on codex: temporary-home exclusion corrupts shared rollout indexes")
+	default:
+		return nil, threadParams{}, fmt.Errorf("unsupported option user_configuration=%q on codex", spec.GetUserConfigurationMode())
+	}
+	params := threadParams{
+		ThreadID: spec.GetNativeSessionHandle(), Model: spec.GetModel(), Cwd: req.ResolvedWorkdir,
+		BaseInstructions: spec.GetSystemInstructions(), ExcludeTurns: spec.GetNativeSessionHandle() != "",
+	}
+	switch spec.GetUserQuestionsMode() {
+	case "", "unattended":
+	case "host":
+		params.ApprovalPolicy = "on-request"
+	default:
+		return nil, threadParams{}, fmt.Errorf("unsupported option user_questions_mode=%q on codex", spec.GetUserQuestionsMode())
+	}
+
+	env := make(map[string]string)
+	register := func(value string) {
+		if req.Host != nil && value != "" {
+			req.Host.RegisterSecret(value)
+		}
+	}
+	for _, values := range []map[string]string{spec.GetWorkspace().GetEnvVars(), spec.GetRunCredentials()} {
+		for key, value := range values {
+			if key == "" || strings.ContainsAny(key, "=\x00") || strings.ContainsRune(value, 0) {
+				return nil, threadParams{}, errors.New("invalid codex environment entry")
+			}
+			env[key] = value
+			register(value)
+		}
+	}
+	for _, key := range []string{"OPENAI_API_KEY", "CODEX_API_KEY"} {
+		if _, overridden := env[key]; !overridden {
+			register(os.Getenv(key))
+		}
+	}
+
+	servers := make(map[string]mcpConfig, len(spec.GetMcpServers()))
+	for i, server := range spec.GetMcpServers() {
+		name := server.GetName()
+		if strings.TrimSpace(name) == "" {
+			return nil, threadParams{}, errors.New("codex MCP server name is required")
+		}
+		if _, exists := servers[name]; exists {
+			return nil, threadParams{}, fmt.Errorf("duplicate codex MCP server %q", name)
+		}
+		conf := mcpConfig{EnabledTools: server.GetAllowedTools()}
+		switch server.GetTransport() {
+		case "http":
+			conf.URL = server.GetEndpoint()
+			if conf.URL == "" || server.GetCommand() != "" || len(server.GetArgs()) != 0 || len(server.GetEnv()) != 0 {
+				return nil, threadParams{}, fmt.Errorf("invalid HTTP MCP configuration for codex server %q", name)
+			}
+			if token := server.GetBearerToken(); token != "" {
+				if strings.ContainsRune(token, 0) {
+					return nil, threadParams{}, errors.New("invalid codex MCP bearer token")
+				}
+				key := fmt.Sprintf("AGENTD_CODEX_MCP_TOKEN_%d", i)
+				for {
+					_, supplied := env[key]
+					if _, inherited := os.LookupEnv(key); !supplied && !inherited {
+						break
+					}
+					key += "_"
+				}
+				env[key], conf.BearerTokenEnv = token, key
+				register(token)
+			}
+		case "stdio":
+			if server.GetCommand() == "" || server.GetEndpoint() != "" || server.GetBearerToken() != "" {
+				return nil, threadParams{}, fmt.Errorf("invalid stdio MCP configuration for codex server %q", name)
+			}
+			conf.Command, conf.Args, conf.Env = server.GetCommand(), server.GetArgs(), server.GetEnv()
+			for _, value := range conf.Env {
+				register(value)
+			}
+		default:
+			return nil, threadParams{}, fmt.Errorf("unsupported codex MCP transport %q", server.GetTransport())
+		}
+		servers[name] = conf
+	}
+	if len(servers) != 0 {
+		data, err := json.Marshal(servers)
+		if err != nil {
+			return nil, threadParams{}, fmt.Errorf("encode codex MCP configuration: %w", err)
+		}
+		params.Config = map[string]json.RawMessage{"mcp_servers": data}
+	}
+	keys := make([]string, 0, len(env))
+	for key := range env {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	entries := make([]string, 0, len(keys))
+	for _, key := range keys {
+		entries = append(entries, key+"="+env[key])
+	}
+	return entries, params, nil
 }
