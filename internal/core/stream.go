@@ -11,44 +11,55 @@ import (
 )
 
 // Subscribe replays persisted WAL records after afterSeq and optionally follows
-// live RecordEnvelope events for a stream.
+// live RecordEnvelope events for a stream until the run terminates or ctx ends.
 func (k *Kernel) Subscribe(ctx context.Context, streamID string, afterSeq uint64, follow bool, emit func(*agentdv1.RecordEnvelope) error) error {
 	var liveCh chan *agentdv1.RecordEnvelope
+	streamActive := false
 	if follow {
 		liveCh = make(chan *agentdv1.RecordEnvelope, 128)
 		k.mu.Lock()
-		if k.subscribers[streamID] == nil {
-			k.subscribers[streamID] = make(map[chan *agentdv1.RecordEnvelope]struct{})
-		}
-		k.subscribers[streamID][liveCh] = struct{}{}
-		k.mu.Unlock()
-		defer func() {
-			k.mu.Lock()
-			delete(k.subscribers[streamID], liveCh)
-			if len(k.subscribers[streamID]) == 0 {
-				delete(k.subscribers, streamID)
+		streamActive = k.streamActiveLocked(streamID)
+		if streamActive {
+			if k.subscribers[streamID] == nil {
+				k.subscribers[streamID] = make(map[chan *agentdv1.RecordEnvelope]struct{})
 			}
-			k.mu.Unlock()
-		}()
+			k.subscribers[streamID][liveCh] = struct{}{}
+		}
+		k.mu.Unlock()
+		if streamActive {
+			defer func() {
+				k.mu.Lock()
+				delete(k.subscribers[streamID], liveCh)
+				if len(k.subscribers[streamID]) == 0 {
+					delete(k.subscribers, streamID)
+				}
+				k.mu.Unlock()
+			}()
+		}
 	}
 
 	lastSent := afterSeq
-	for {
-		batch, err := k.store.ListRecordsAfter(ctx, streamID, lastSent, 200)
-		if err != nil {
-			return err
-		}
-		for _, rec := range batch {
-			if err := emit(rec); err != nil {
+	replay := func() error {
+		for {
+			batch, err := k.store.ListRecordsAfter(ctx, streamID, lastSent, 200)
+			if err != nil {
 				return err
 			}
-			lastSent = rec.GetSeq()
-		}
-		if len(batch) < 200 {
-			break
+			for _, rec := range batch {
+				if err := emit(rec); err != nil {
+					return err
+				}
+				lastSent = rec.GetSeq()
+			}
+			if len(batch) < 200 {
+				return nil
+			}
 		}
 	}
-	if !follow {
+	if err := replay(); err != nil {
+		return err
+	}
+	if !follow || !streamActive {
 		return nil
 	}
 
@@ -58,7 +69,7 @@ func (k *Kernel) Subscribe(ctx context.Context, streamID string, afterSeq uint64
 			return ctx.Err()
 		case rec, ok := <-liveCh:
 			if !ok {
-				return nil
+				return replay()
 			}
 			if rec.GetSeq() <= lastSent {
 				continue
@@ -71,10 +82,28 @@ func (k *Kernel) Subscribe(ctx context.Context, streamID string, afterSeq uint64
 	}
 }
 
+func (k *Kernel) streamActiveLocked(streamID string) bool {
+	for ar := range k.pumps {
+		if ar.streamID == streamID {
+			return true
+		}
+	}
+	return false
+}
+
+func (k *Kernel) closeSubscribersLocked(streamID string) {
+	subs := k.subscribers[streamID]
+	for ch := range subs {
+		close(ch)
+	}
+	delete(k.subscribers, streamID)
+}
+
 func (k *Kernel) consumeSession(ar *activeRun) {
 	defer func() {
 		k.mu.Lock()
 		delete(k.pumps, ar)
+		k.closeSubscribersLocked(ar.streamID)
 		close(ar.done)
 		k.mu.Unlock()
 	}()

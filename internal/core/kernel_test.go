@@ -433,3 +433,53 @@ func TestKernelExecuteCommandAbortDedup(t *testing.T) {
 		t.Fatal("abort was not dispatched to the runtime")
 	}
 }
+
+func TestKernelSubscribeFollowCompletesOnRunTerminal(t *testing.T) {
+	k, _, session := openTestRun(t, 0)
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+
+	run, err := k.GetRun(ctx, "run")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var got []*agentdv1.RecordEnvelope
+	done := make(chan error, 1)
+	go func() {
+		done <- k.Subscribe(ctx, run.GetStreamId(), 0, true, func(rec *agentdv1.RecordEnvelope) error {
+			got = append(got, rec)
+			return nil
+		})
+	}()
+
+	session.events <- &agentdv1.RecordEnvelope{
+		Payload: &agentdv1.RecordEnvelope_SemanticEvent{SemanticEvent: &agentdv1.SemanticEvent{
+			Kind: agentdv1.SemanticEventKind_SEMANTIC_EVENT_KIND_ASSISTANT_TEXT_DELTA, Text: "done",
+		}},
+	}
+	session.events <- &agentdv1.RecordEnvelope{
+		Payload: &agentdv1.RecordEnvelope_ControlEvent{ControlEvent: &agentdv1.ControlEvent{
+			Kind: agentdv1.ControlEventKind_CONTROL_EVENT_KIND_RUN_TERMINAL, RunState: agentdv1.RunState_RUN_STATE_SUCCEEDED,
+		}},
+	}
+
+	if err := <-done; err != nil {
+		t.Fatalf("live follow subscribe returned error: %v", err)
+	}
+	if len(got) < 2 || got[len(got)-1].GetControlEvent().GetKind() != agentdv1.ControlEventKind_CONTROL_EVENT_KIND_RUN_TERMINAL {
+		t.Fatalf("expected final RUN_TERMINAL record from follow stream, got %d records", len(got))
+	}
+
+	// Following an already-terminated stream should replay and return immediately.
+	var replayed []*agentdv1.RecordEnvelope
+	if err := k.Subscribe(ctx, run.GetStreamId(), 0, true, func(rec *agentdv1.RecordEnvelope) error {
+		replayed = append(replayed, rec)
+		return nil
+	}); err != nil {
+		t.Fatalf("post-terminal follow subscribe returned error: %v", err)
+	}
+	if len(replayed) != len(got) {
+		t.Fatalf("expected %d replayed records, got %d", len(got), len(replayed))
+	}
+}

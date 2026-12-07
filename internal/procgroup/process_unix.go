@@ -3,6 +3,7 @@
 package procgroup
 
 import (
+	"errors"
 	"os/exec"
 	"syscall"
 	"time"
@@ -24,22 +25,32 @@ func Terminate(cmd *exec.Cmd, grace time.Duration) agentdv1.CleanupState {
 	}
 	pgid, err := syscall.Getpgid(cmd.Process.Pid)
 	if err != nil {
-		_ = cmd.Process.Kill()
-		return agentdv1.CleanupState_CLEANUP_STATE_UNKNOWN
+		// If the group leader was already reaped (ESRCH), Setpgid guarantees its
+		// PID is still the process group ID for any surviving descendants.
+		if !errors.Is(err, syscall.ESRCH) {
+			_ = cmd.Process.Kill()
+			return agentdv1.CleanupState_CLEANUP_STATE_UNKNOWN
+		}
+		pgid = cmd.Process.Pid
 	}
 
-	_ = syscall.Kill(-pgid, syscall.SIGTERM)
-	deadline := time.Now().Add(grace)
-	for time.Now().Before(deadline) {
-		if err := syscall.Kill(-pgid, 0); err != nil {
+	if err := syscall.Kill(-pgid, syscall.SIGTERM); err != nil {
+		if errors.Is(err, syscall.ESRCH) {
 			return agentdv1.CleanupState_CLEANUP_STATE_CONFIRMED
 		}
-		time.Sleep(50 * time.Millisecond)
+		return agentdv1.CleanupState_CLEANUP_STATE_UNKNOWN
+	}
+	deadline := time.Now().Add(grace)
+	for time.Now().Before(deadline) {
+		if errors.Is(syscall.Kill(-pgid, 0), syscall.ESRCH) {
+			return agentdv1.CleanupState_CLEANUP_STATE_CONFIRMED
+		}
+		time.Sleep(25 * time.Millisecond)
 	}
 
 	_ = syscall.Kill(-pgid, syscall.SIGKILL)
 	time.Sleep(50 * time.Millisecond)
-	if err := syscall.Kill(-pgid, 0); err != nil {
+	if errors.Is(syscall.Kill(-pgid, 0), syscall.ESRCH) {
 		return agentdv1.CleanupState_CLEANUP_STATE_CONFIRMED
 	}
 	return agentdv1.CleanupState_CLEANUP_STATE_TIMEOUT
