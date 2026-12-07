@@ -71,7 +71,7 @@ func TestDaemonServerUnixSocket(t *testing.T) {
 		t.Skip("requires Unix sockets")
 	}
 	_, kernel, _, driver := tunnelFixture(t, "")
-	dir, err := os.MkdirTemp("", "ad-")
+	dir, err := os.MkdirTemp("/tmp", "ag-")
 	if err != nil {
 		t.Fatal(err)
 	}

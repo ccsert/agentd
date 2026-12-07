@@ -58,7 +58,7 @@ func TestUnixListenerLifecycle(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("requires Unix sockets")
 	}
-	dir, err := os.MkdirTemp("", "agentd-")
+	dir, err := os.MkdirTemp("/tmp", "ag-")
 	if err != nil {
 		t.Fatal(err)
 	}

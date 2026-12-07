@@ -164,7 +164,11 @@ waitForServe:
 
 func shortDaemonTestDir(t *testing.T) string {
 	t.Helper()
-	dir, err := os.MkdirTemp("", "ad-")
+	base := ""
+	if runtime.GOOS != "windows" {
+		base = "/tmp"
+	}
+	dir, err := os.MkdirTemp(base, "ad-")
 	if err != nil {
 		t.Fatal(err)
 	}
