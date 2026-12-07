@@ -9,6 +9,22 @@ import (
 	"context"
 )
 
+const bumpRunHybridSyncRevision = `-- name: BumpRunHybridSyncRevision :exec
+UPDATE run_hybrid_meta
+SET sync_revision = sync_revision + 1, updated_at = ?
+WHERE run_id = ?
+`
+
+type BumpRunHybridSyncRevisionParams struct {
+	UpdatedAt string `json:"updated_at"`
+	RunID     string `json:"run_id"`
+}
+
+func (q *Queries) BumpRunHybridSyncRevision(ctx context.Context, arg BumpRunHybridSyncRevisionParams) error {
+	_, err := q.db.ExecContext(ctx, bumpRunHybridSyncRevision, arg.UpdatedAt, arg.RunID)
+	return err
+}
+
 const getCapabilityBundle = `-- name: GetCapabilityBundle :one
 SELECT profile_name, bundle_version, payload_proto, updated_at FROM capability_bundles WHERE profile_name = ?
 `

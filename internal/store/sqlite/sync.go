@@ -91,8 +91,16 @@ func (s *Store) FinishRun(ctx context.Context, rec spi.RunRecord, terminal *agen
 			return err
 		}
 	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	// Atomically advance local hybrid sync revision with terminal state so even
+	// SIGKILL crash reconciliation or crashes before summary update still sync.
+	if err := q.BumpRunHybridSyncRevision(ctx, sqlcgen.BumpRunHybridSyncRevisionParams{
+		UpdatedAt: now,
+		RunID:     rec.RunID,
+	}); err != nil {
+		return err
+	}
 	if fenced {
-		now := time.Now().UTC().Format(time.RFC3339Nano)
 		// Retire the upload cursors while preserving the local WAL for replay.
 		if err := q.RetireRunStreams(ctx, sqlcgen.RetireRunStreamsParams{RunID: rec.RunID, UpdatedAt: now}); err != nil {
 			return err

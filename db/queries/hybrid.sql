@@ -23,6 +23,11 @@ UPDATE run_hybrid_meta
 SET collaboration_mode = ?, sync_revision = sync_revision + 1, updated_at = ?
 WHERE run_id = ?;
 
+-- name: BumpRunHybridSyncRevision :exec
+UPDATE run_hybrid_meta
+SET sync_revision = sync_revision + 1, updated_at = ?
+WHERE run_id = ?;
+
 -- name: MarkLocalRunSyncAcked :execrows
 UPDATE run_hybrid_meta
 SET acked_sync_revision = MAX(acked_sync_revision, MIN(CAST(sqlc.arg(revision) AS INTEGER), sync_revision))
