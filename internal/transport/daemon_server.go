@@ -2,10 +2,12 @@ package transport
 
 import (
 	"context"
+	"crypto/subtle"
 	"errors"
 	"net/http"
 	"os"
 	"runtime"
+	"strings"
 	"time"
 
 	"agentd.dev/agentd/internal/config"
@@ -20,12 +22,13 @@ import (
 )
 
 // DaemonServer exposes DaemonService over Connect + gRPC + gRPC-Web on one
-// h2c HTTP/2 port and delegates exclusively to the plugin-agnostic core.Kernel.
+// HTTP endpoint and delegates exclusively to the plugin-agnostic core.Kernel.
 type DaemonServer struct {
-	cfg       config.Config
-	machineID string
-	kernel    *core.Kernel
-	startedAt time.Time
+	cfg            config.Config
+	machineID      string
+	kernel         *core.Kernel
+	startedAt      time.Time
+	localAuthToken string
 }
 
 func NewDaemonServer(cfg config.Config, machineID string, kernel *core.Kernel) *DaemonServer {
@@ -37,15 +40,42 @@ func NewDaemonServer(cfg config.Config, machineID string, kernel *core.Kernel) *
 	}
 }
 
+// WithLocalAuthToken configures optional bearer authentication before serving.
+func (s *DaemonServer) WithLocalAuthToken(token string) *DaemonServer {
+	s.localAuthToken = token
+	return s
+}
+
 func (s *DaemonServer) Handler() http.Handler {
 	mux := http.NewServeMux()
 	path, handler := agentdv1connect.NewDaemonServiceHandler(s)
+	if token := s.localAuthToken; token != "" {
+		handler = requireLocalBearer(handler, token)
+	}
 	mux.Handle(path, handler)
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok\n"))
 	})
 	return h2c.NewHandler(mux, &http2.Server{})
+}
+
+func requireLocalBearer(next http.Handler, token string) http.Handler {
+	expected := []byte(token)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth := r.Header.Values("Authorization")
+		if len(auth) == 1 {
+			scheme, value, _ := strings.Cut(auth[0], " ")
+			if strings.EqualFold(scheme, "Bearer") && subtle.ConstantTimeCompare([]byte(value), expected) == 1 {
+				next.ServeHTTP(w, r)
+				return
+			}
+		}
+		w.Header().Set("WWW-Authenticate", "Bearer")
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"code":"unauthenticated","message":"local bearer token required"}`))
+	})
 }
 
 func (s *DaemonServer) GetStatus(ctx context.Context, _ *connect.Request[agentdv1.GetStatusRequest]) (*connect.Response[agentdv1.GetStatusResponse], error) {

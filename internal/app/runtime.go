@@ -4,14 +4,17 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"agentd.dev/agentd/internal/config"
 	"agentd.dev/agentd/internal/core"
 	"agentd.dev/agentd/internal/credentials"
 	"agentd.dev/agentd/internal/events"
+	"agentd.dev/agentd/internal/localnet"
 	"agentd.dev/agentd/internal/runtimes/acp"
 	"agentd.dev/agentd/internal/runtimes/claude"
 	"agentd.dev/agentd/internal/runtimes/codex"
@@ -142,27 +145,55 @@ func Compose(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Appl
 // ControlPlaneService tunnel, executing Arka-style phased drain on ctx cancel:
 // 1) stop HTTP ingress & tunnel -> 2) drain Kernel WaitGroup -> 3) kill plugins -> 4) close SQLite last.
 func (a *Application) Run(ctx context.Context, localOnly bool) error {
+	defer func() {
+		// Drain the kernel before closing external plugins and SQLite.
+		drainCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = a.Kernel.Shutdown(drainCtx)
+		a.Close()
+	}()
+
+	addr := a.Config.ListenAddr
+	if strings.TrimSpace(addr) == "auto" {
+		addr = a.Config.DefaultLocalSocketAddr()
+	}
+	ln, endpoint, err := localnet.Listen(addr)
+	if err != nil {
+		return fmt.Errorf("listen for local daemon API: %w", err)
+	}
+	defer ln.Close()
+
 	daemonSrv := transport.NewDaemonServer(a.Config, a.MachineID, a.Kernel)
+	if a.Config.LocalAuth {
+		token, err := localnet.EnsureLocalToken(a.Config.LocalTokenPath())
+		if err != nil {
+			return fmt.Errorf("enable local daemon authentication: %w", err)
+		}
+		daemonSrv.WithLocalAuthToken(token)
+		a.Logger.Info("local daemon bearer authentication active")
+	}
+
+	g, gctx := errgroup.WithContext(ctx)
 	protocols := &http.Protocols{}
 	protocols.SetHTTP1(true)
 	protocols.SetUnencryptedHTTP2(true)
 	httpSrv := &http.Server{
 		Protocols:         protocols,
-		Addr:              a.Config.ListenAddr,
 		Handler:           daemonSrv.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
+		BaseContext:       func(net.Listener) context.Context { return gctx },
 	}
 
-	g, gctx := errgroup.WithContext(ctx)
 	g.Go(func() error {
 		a.Logger.Info("agentd listening (Connect + gRPC h2c)",
-			"addr", a.Config.ListenAddr,
+			"addr", ln.Addr().String(),
+			"network", endpoint.Network,
 			"profile", a.Config.Profile,
 			"machine_id", a.MachineID,
 			"runtimes", len(a.Runtimes.IDs()),
 			"workspaces", a.Workspace.Names(),
 		)
-		if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		if err := httpSrv.Serve(ln); err != nil && err != http.ErrServerClosed {
 			return fmt.Errorf("local daemon server: %w", err)
 		}
 		return nil
@@ -171,7 +202,11 @@ func (a *Application) Run(ctx context.Context, localOnly bool) error {
 		<-gctx.Done()
 		shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		return httpSrv.Shutdown(shutCtx)
+		if err := httpSrv.Shutdown(shutCtx); err != nil {
+			_ = httpSrv.Close()
+			return err
+		}
+		return nil
 	})
 
 	if !localOnly && a.Config.ControlPlaneEndpoint != "" {
@@ -183,16 +218,7 @@ func (a *Application) Run(ctx context.Context, localOnly bool) error {
 		})
 	}
 
-	runErr := g.Wait()
-
-	// Phased graceful drain: Kernel -> External Plugins -> SQLite Store last.
-	drainCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	_ = a.Kernel.Shutdown(drainCtx)
-	closePlugins(a.Plugins)
-	_ = a.Store.Close()
-
-	if runErr != nil && ctx.Err() == nil {
+	if runErr := g.Wait(); runErr != nil && ctx.Err() == nil {
 		return runErr
 	}
 	return nil

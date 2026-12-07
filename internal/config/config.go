@@ -1,10 +1,13 @@
 package config
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/knadh/koanf/parsers/yaml"
@@ -19,6 +22,7 @@ type Config struct {
 	Profile              string            `koanf:"profile"`
 	DataDir              string            `koanf:"data_dir"`
 	ListenAddr           string            `koanf:"listen_addr"`
+	LocalAuth            bool              `koanf:"local_auth"`
 	ControlPlaneEndpoint string            `koanf:"control_plane_endpoint"`
 	TrustTier            string            `koanf:"trust_tier"` // "personal" or "shared_isolated"
 	MaxConcurrentRuns    int               `koanf:"max_concurrent_runs"`
@@ -119,6 +123,43 @@ func Load(profile, configPath string) (Config, error) {
 // StateDBPath returns the isolated SQLite WAL database path for this profile.
 func (c Config) StateDBPath() string {
 	return filepath.Join(c.DataDir, "state.db")
+}
+
+// SocketPath returns the profile's Unix socket file path.
+func (c Config) SocketPath() string {
+	return filepath.Join(c.DataDir, "agentd.sock")
+}
+
+// DefaultLocalSocketAddr returns the profile's platform-specific endpoint.
+func (c Config) DefaultLocalSocketAddr() string {
+	if runtime.GOOS != "windows" {
+		socket := c.SocketPath()
+		if abs, err := filepath.Abs(socket); err == nil {
+			socket = abs
+		}
+		return (&url.URL{Scheme: "unix", Path: socket}).String()
+	}
+	profile := c.Profile
+	if profile == "" {
+		profile = "default"
+	}
+	prefix := strings.Map(func(r rune) rune {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') ||
+			(r >= '0' && r <= '9') || r == '-' || r == '_' {
+			return r
+		}
+		return '-'
+	}, profile)
+	if prefix != profile || len(prefix) > 64 {
+		digest := sha256.Sum256([]byte(profile))
+		prefix = fmt.Sprintf("%s-%x", prefix[:min(len(prefix), 64)], digest[:8])
+	}
+	return "npipe:////./pipe/agentd-" + prefix
+}
+
+// LocalTokenPath returns the profile's local DaemonService credential path.
+func (c Config) LocalTokenPath() string {
+	return filepath.Join(c.DataDir, "daemon.token")
 }
 
 // RepoCacheDir returns the shared bare git repository cache directory for this profile.

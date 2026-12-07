@@ -2,50 +2,92 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"os"
 	"os/signal"
 	"strings"
 	"syscall"
 
 	"agentd.dev/agentd/internal/config"
+	"agentd.dev/agentd/internal/localnet"
 	"agentd.dev/agentd/sdk/go/agentd/v1/agentdv1connect"
+	"connectrpc.com/connect"
 	"github.com/spf13/cobra"
 )
 
-var daemonHTTPClient = &http.Client{Transport: &http.Transport{
-	// Connect server streaming works over HTTP/1.1 on cleartext daemon
-	// listeners (including h2c listeners). TLS also negotiates HTTP/2.
-	ForceAttemptHTTP2: true,
-}}
-
 func (flags *globalFlags) daemonClient() (agentdv1connect.DaemonServiceClient, error) {
-	addr := flags.addr
-	if addr == "" {
-		cfg, err := config.Load(flags.profile, flags.configPath)
+	addr := strings.TrimSpace(flags.addr)
+	var cfg config.Config
+	resolvedProfile := addr == "" || addr == "auto"
+	if resolvedProfile {
+		var err error
+		cfg, err = config.Load(flags.profile, flags.configPath)
 		if err != nil {
 			return nil, err
 		}
-		addr = cfg.ListenAddr
-	}
-	addr = strings.TrimSpace(addr)
-	if !strings.Contains(addr, "://") {
-		if strings.HasPrefix(addr, ":") {
-			addr = "127.0.0.1" + addr
+		if addr == "" {
+			addr = strings.TrimSpace(cfg.ListenAddr)
 		}
-		addr = "http://" + addr
+		if addr == "auto" {
+			addr = cfg.DefaultLocalSocketAddr()
+		}
 	}
-	endpoint, err := url.Parse(addr)
+	endpoint, err := localnet.ParseEndpoint(addr)
 	if err != nil {
-		return nil, fmt.Errorf("invalid daemon address: %w", err)
+		return nil, err
 	}
-	if (endpoint.Scheme != "http" && endpoint.Scheme != "https") || endpoint.Hostname() == "" ||
-		endpoint.User != nil || endpoint.ForceQuery || endpoint.RawQuery != "" || endpoint.Fragment != "" {
-		return nil, fmt.Errorf("daemon address must be an HTTP(S) base URL or host:port")
+	httpClient, baseURL, err := localnet.NewHTTPClient(addr)
+	if err != nil {
+		return nil, err
 	}
-	return agentdv1connect.NewDaemonServiceClient(daemonHTTPClient, strings.TrimRight(endpoint.String(), "/")), nil
+
+	token := flags.token
+	if token == "" {
+		token = os.Getenv("AGENTD_LOCAL_TOKEN")
+	}
+	if token == "" && endpoint.IsLocal() {
+		if !resolvedProfile {
+			cfg, err = config.Load(flags.profile, flags.configPath)
+			if err != nil {
+				return nil, err
+			}
+		}
+		token, err = localnet.ReadLocalToken(cfg.LocalTokenPath())
+		if err != nil && (cfg.LocalAuth || !errors.Is(err, os.ErrNotExist)) {
+			return nil, fmt.Errorf("read profile daemon token: %w", err)
+		}
+	}
+	if token == "" {
+		return agentdv1connect.NewDaemonServiceClient(httpClient, baseURL), nil
+	}
+
+	// Keep credentials scoped to the caller's endpoint.
+	httpClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return agentdv1connect.NewDaemonServiceClient(httpClient, baseURL,
+		connect.WithInterceptors(localBearer("Bearer "+token))), nil
+}
+
+type localBearer string
+
+func (auth localBearer) WrapUnary(next connect.UnaryFunc) connect.UnaryFunc {
+	return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
+		req.Header().Set("Authorization", string(auth))
+		return next(ctx, req)
+	}
+}
+
+func (auth localBearer) WrapStreamingClient(next connect.StreamingClientFunc) connect.StreamingClientFunc {
+	return func(ctx context.Context, spec connect.Spec) connect.StreamingClientConn {
+		conn := next(ctx, spec)
+		conn.RequestHeader().Set("Authorization", string(auth))
+		return conn
+	}
+}
+
+func (localBearer) WrapStreamingHandler(next connect.StreamingHandlerFunc) connect.StreamingHandlerFunc {
+	return next
 }
 
 func interruptContext(cmd *cobra.Command) (context.Context, context.CancelFunc) {

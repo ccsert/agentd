@@ -23,6 +23,7 @@ type globalFlags struct {
 	profile    string
 	configPath string
 	addr       string
+	token      string
 	jsonOut    bool
 }
 
@@ -36,7 +37,8 @@ func NewRootCmd() *cobra.Command {
 	}
 	root.PersistentFlags().StringVar(&flags.profile, "profile", "default", "isolated profile name")
 	root.PersistentFlags().StringVar(&flags.configPath, "config", "", "optional config.yaml override path")
-	root.PersistentFlags().StringVar(&flags.addr, "addr", "", "daemon base URL or host:port (defaults to the profile listen address)")
+	root.PersistentFlags().StringVar(&flags.addr, "addr", "", "daemon endpoint (host:port, HTTP(S), unix://, npipe://, or auto)")
+	root.PersistentFlags().StringVar(&flags.token, "token", "", "daemon Bearer token (defaults to AGENTD_LOCAL_TOKEN or the local profile token)")
 	root.PersistentFlags().BoolVar(&flags.jsonOut, "json", false, "output machine-readable JSON")
 
 	root.AddCommand(
@@ -62,24 +64,27 @@ func newDaemonCmd(flags *globalFlags) *cobra.Command {
 		Short: "Run or manage the agentd OS background service",
 	}
 
-	var localOnly bool
+	var localOnly, localAuth bool
+	var listen string
 	runCmd := &cobra.Command{
 		Use:   "run",
 		Short: "Run agentd in the foreground (Connect/gRPC local API + optional outbound control-plane tunnel)",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
-			return runDaemon(ctx, flags, localOnly, cmd.OutOrStdout())
+			return runDaemon(ctx, flags, localOnly, listen, localAuth, cmd.OutOrStdout())
 		},
 	}
 	runCmd.Flags().BoolVar(&localOnly, "local", false, "disable outbound control-plane tunnel and serve local API only")
+	runCmd.Flags().StringVar(&listen, "listen", "", "listen endpoint (host:port, unix://, npipe://, or auto for the profile socket)")
+	runCmd.Flags().BoolVar(&localAuth, "local-auth", false, "require the profile's local Bearer token")
 
 	installCmd := &cobra.Command{
 		Use:   "install",
 		Short: "Install agentd as a user background service (launchd / systemd / Windows Service)",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			svc, err := service.New(flags.profile, func(ctx context.Context) error {
-				return runDaemon(ctx, flags, false, cmd.OutOrStdout())
+				return runDaemon(ctx, flags, false, "", false, cmd.OutOrStdout())
 			})
 			if err != nil {
 				return err
@@ -205,12 +210,16 @@ func newVersionCmd() *cobra.Command {
 	}
 }
 
-func runDaemon(ctx context.Context, flags *globalFlags, localOnly bool, out io.Writer) error {
+func runDaemon(ctx context.Context, flags *globalFlags, localOnly bool, listen string, localAuth bool, out io.Writer) error {
 	logger := slog.New(slog.NewTextHandler(out, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	cfg, err := config.Load(flags.profile, flags.configPath)
 	if err != nil {
 		return err
 	}
+	if listen != "" {
+		cfg.ListenAddr = listen
+	}
+	cfg.LocalAuth = cfg.LocalAuth || localAuth
 	application, err := app.Compose(ctx, cfg, logger)
 	if err != nil {
 		return err

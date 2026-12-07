@@ -3,10 +3,56 @@ package config_test
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"agentd.dev/agentd/internal/config"
+	"agentd.dev/agentd/internal/localnet"
 )
+
+func TestLocalTransportProfileConfig(t *testing.T) {
+	cfg, err := config.DefaultConfig("work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.LocalAuth || cfg.ListenAddr != "127.0.0.1:17420" {
+		t.Fatalf("local defaults: addr=%q auth=%t", cfg.ListenAddr, cfg.LocalAuth)
+	}
+	cfg.DataDir = filepath.Join(os.TempDir(), "ag with space #")
+	if cfg.LocalTokenPath() != filepath.Join(cfg.DataDir, "daemon.token") {
+		t.Fatalf("unexpected token path: %s", cfg.LocalTokenPath())
+	}
+	endpoint, err := localnet.ParseEndpoint(cfg.DefaultLocalSocketAddr())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS == "windows" {
+		if endpoint.Address != `\\.\pipe\agentd-work` {
+			t.Fatalf("unexpected profile pipe: %+v", endpoint)
+		}
+		a, b := cfg, cfg
+		a.Profile, b.Profile = "work/ops", "work-ops"
+		if a.DefaultLocalSocketAddr() == b.DefaultLocalSocketAddr() {
+			t.Fatal("two profiles share the same sanitized pipe name")
+		}
+	} else if endpoint.Address != cfg.SocketPath() || endpoint.Network != "unix" {
+		t.Fatalf("unexpected profile socket: %+v", endpoint)
+	}
+
+	configPath := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(configPath, []byte("listen_addr: auto\nlocal_auth: true\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := config.Load("work", configPath)
+	if err != nil || loaded.ListenAddr != "auto" || !loaded.LocalAuth {
+		t.Fatalf("local YAML config: addr=%q auth=%t, %v", loaded.ListenAddr, loaded.LocalAuth, err)
+	}
+	t.Setenv("AGENTD_LOCAL_AUTH", "false")
+	loaded, err = config.Load("work", configPath)
+	if err != nil || loaded.LocalAuth {
+		t.Fatalf("local auth env override: %t, %v", loaded.LocalAuth, err)
+	}
+}
 
 func TestLoadDeclarativeRuntimeManifests(t *testing.T) {
 	dir := t.TempDir()

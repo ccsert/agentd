@@ -2,20 +2,157 @@ package transport_test
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
+	"time"
 
 	"agentd.dev/agentd/internal/app"
 	"agentd.dev/agentd/internal/config"
 	"agentd.dev/agentd/internal/core"
 	"agentd.dev/agentd/internal/events"
+	"agentd.dev/agentd/internal/localnet"
 	"agentd.dev/agentd/internal/store/sqlite"
 	"agentd.dev/agentd/internal/transport"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 	"agentd.dev/agentd/sdk/go/agentd/v1/agentdv1connect"
 	"connectrpc.com/connect"
 )
+
+func TestDaemonServerLocalAuth(t *testing.T) {
+	_, kernel, _, driver := tunnelFixture(t, "")
+	const token = "local-test-token"
+	handler := transport.NewDaemonServer(config.Config{}, "machine", kernel).WithLocalAuthToken(token).Handler()
+	ts := httptest.NewServer(handler)
+	t.Cleanup(ts.Close)
+	client := agentdv1connect.NewDaemonServiceClient(ts.Client(), ts.URL)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	for _, bad := range [][]string{nil, {"Bearer wrong"}, {"Basic " + token}, {"Bearer " + token, "Bearer wrong"}} {
+		status := connect.NewRequest(&agentdv1.GetStatusRequest{})
+		status.Header()["Authorization"] = bad
+		if _, err := client.GetStatus(ctx, status); connect.CodeOf(err) != connect.CodeUnauthenticated {
+			t.Fatalf("GetStatus with invalid credential: %v", err)
+		}
+		sub := connect.NewRequest(&agentdv1.SubscribeEventsRequest{StreamId: "ignored"})
+		sub.Header()["Authorization"] = bad
+		stream, err := client.SubscribeEvents(ctx, sub)
+		if err == nil {
+			if stream.Receive() {
+				t.Fatal("received an event with an invalid credential")
+			}
+			err = stream.Err()
+			_ = stream.Close()
+		}
+		if connect.CodeOf(err) != connect.CodeUnauthenticated {
+			t.Fatalf("SubscribeEvents with invalid credential: %v", err)
+		}
+	}
+	raw := httptest.NewRecorder()
+	handler.ServeHTTP(raw, httptest.NewRequest(http.MethodPost, agentdv1connect.DaemonServiceGetStatusProcedure, nil))
+	if raw.Code != http.StatusUnauthorized || raw.Header().Get("WWW-Authenticate") != "Bearer" {
+		t.Fatalf("unauthenticated HTTP status=%d, headers=%v", raw.Code, raw.Header())
+	}
+	health := httptest.NewRecorder()
+	handler.ServeHTTP(health, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	if health.Code != http.StatusOK {
+		t.Fatalf("public health HTTP status = %d", health.Code)
+	}
+	assertDaemonStreamRoundTrip(t, ctx, client, driver, token, "auth-run")
+}
+
+func TestDaemonServerUnixSocket(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires Unix sockets")
+	}
+	_, kernel, _, driver := tunnelFixture(t, "")
+	dir, err := os.MkdirTemp("", "ad-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	raw := "unix://" + filepath.Join(dir, "daemon.sock")
+	ln, _, err := localnet.Listen(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := &http.Server{Handler: transport.NewDaemonServer(config.Config{}, "machine", kernel).Handler()}
+	served := make(chan error, 1)
+	go func() { served <- server.Serve(ln) }()
+	t.Cleanup(func() {
+		_ = server.Close()
+		_ = ln.Close()
+		if err := <-served; !errors.Is(err, http.ErrServerClosed) {
+			t.Errorf("serve exit: %v", err)
+		}
+	})
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	for _, useH2 := range []bool{false, true} {
+		httpClient, base, err := localnet.NewHTTPClient(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		runID := "unix-http1"
+		options := []connect.ClientOption(nil)
+		if useH2 {
+			protocols := &http.Protocols{}
+			protocols.SetUnencryptedHTTP2(true)
+			httpClient.Transport.(*http.Transport).Protocols = protocols
+			options = append(options, connect.WithGRPC())
+			runID = "unix-h2c"
+		}
+		client := agentdv1connect.NewDaemonServiceClient(httpClient, base, options...)
+		t.Cleanup(httpClient.CloseIdleConnections)
+		assertDaemonStreamRoundTrip(t, ctx, client, driver, "", runID)
+	}
+}
+
+func assertDaemonStreamRoundTrip(t *testing.T, ctx context.Context, client agentdv1connect.DaemonServiceClient, driver *tunnelDriver, token, runID string) {
+	t.Helper()
+	status := connect.NewRequest(&agentdv1.GetStatusRequest{})
+	start := connect.NewRequest(&agentdv1.StartRunRequest{
+		Spec: &agentdv1.RunSpec{RunId: runID, RuntimeId: driver.ID()},
+	})
+	sub := connect.NewRequest(&agentdv1.SubscribeEventsRequest{RunId: runID, Follow: true})
+	if token != "" {
+		for _, req := range []connect.AnyRequest{status, start, sub} {
+			req.Header().Set("Authorization", "Bearer "+token)
+		}
+	}
+	if resp, err := client.GetStatus(ctx, status); err != nil || resp.Msg.GetMachine().GetMachineId() != "machine" {
+		t.Fatalf("status: %v, %v", resp, err)
+	}
+	if _, err := client.StartRun(ctx, start); err != nil {
+		t.Fatal(err)
+	}
+	session := receive(t, driver.sessions)
+	session.emitText("hello")
+	stream, err := client.SubscribeEvents(ctx, sub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	if !stream.Receive() || stream.Msg().GetRecord().GetSemanticEvent().GetText() != "hello" {
+		t.Fatalf("first streamed record: %v, %v", stream.Msg(), stream.Err())
+	}
+	session.succeed()
+	if !stream.Receive() || stream.Msg().GetRecord().GetControlEvent().GetRunState() != agentdv1.RunState_RUN_STATE_SUCCEEDED {
+		t.Fatalf("runtime terminal record: %v, %v", stream.Msg(), stream.Err())
+	}
+	if !stream.Receive() || stream.Msg().GetRecord().GetControlEvent().GetCleanupState() != agentdv1.CleanupState_CLEANUP_STATE_CONFIRMED {
+		t.Fatalf("persisted terminal record: %v, %v", stream.Msg(), stream.Err())
+	}
+	if stream.Receive() || stream.Err() != nil {
+		t.Fatalf("stream did not end cleanly: %v", stream.Err())
+	}
+}
 
 func TestDaemonServerConnectRoundtrip(t *testing.T) {
 	ctx := context.Background()

@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -149,6 +150,29 @@ func TestStatus(t *testing.T) {
 	var status agentdv1.GetStatusResponse
 	if err := protojson.Unmarshal([]byte(out), &status); err != nil || status.GetActiveRunCount() != 2 {
 		t.Fatalf("status JSON %q: %v", out, err)
+	}
+}
+
+func TestCLIDoesNotForwardBearerOnRedirect(t *testing.T) {
+	var reached atomic.Bool
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		reached.Store(true)
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	t.Cleanup(target.Close)
+	redirect := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer explicit-token" {
+			t.Error("original request is missing authorization")
+		}
+		http.Redirect(w, r, target.URL+r.URL.Path, http.StatusTemporaryRedirect)
+	}))
+	t.Cleanup(redirect.Close)
+
+	if _, _, err := execCLI(t, redirect.URL, nil, "--token", "explicit-token", "status"); err == nil {
+		t.Fatal("status unexpectedly succeeded after a redirect")
+	}
+	if reached.Load() {
+		t.Fatal("authenticated request was forwarded to a different endpoint")
 	}
 }
 
