@@ -33,6 +33,10 @@ type Config struct {
 	PluginAllowlist      map[string]string `koanf:"plugin_sha256_allowlist"`
 	LogLevel             string            `koanf:"log_level"`
 	Telemetry            TelemetryConfig   `koanf:"telemetry"`
+
+	LocalSyncMode           string `koanf:"local_sync_mode"`
+	RemoteDispatchMode      string `koanf:"remote_dispatch_mode"`
+	MaxRemoteConcurrentRuns int    `koanf:"max_remote_concurrent_runs"` // 0 inherits MaxConcurrentRuns.
 }
 
 const (
@@ -97,6 +101,8 @@ func DefaultConfig(profile string) (Config, error) {
 			ServiceName:           DefaultTelemetryServiceName,
 			ExportIntervalSeconds: DefaultTelemetryExportIntervalSeconds,
 		},
+		LocalSyncMode:      LocalSyncModeOff,
+		RemoteDispatchMode: RemoteDispatchModeIsolatedOnly,
 	}, nil
 }
 
@@ -135,6 +141,9 @@ func Load(profile, configPath string) (Config, error) {
 	}
 	if cfg.MaxConcurrentRuns <= 0 {
 		cfg.MaxConcurrentRuns = 1
+	}
+	if err := cfg.Validate(); err != nil {
+		return Config{}, fmt.Errorf("invalid config: %w", err)
 	}
 	return cfg, nil
 }

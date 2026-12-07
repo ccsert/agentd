@@ -4,11 +4,143 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"agentd.dev/agentd/internal/config"
 	"agentd.dev/agentd/internal/localnet"
 )
+
+func TestDefaultHybridConfig(t *testing.T) {
+	cfg, err := config.DefaultConfig("work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.LocalSyncMode != "off" || cfg.RemoteDispatchMode != "isolated_only" || cfg.MaxRemoteConcurrentRuns != 0 {
+		t.Fatalf("hybrid defaults: local=%q remote=%q limit=%d", cfg.LocalSyncMode, cfg.RemoteDispatchMode, cfg.MaxRemoteConcurrentRuns)
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("invalid defaults: %v", err)
+	}
+}
+
+func TestLoadHybridConfig(t *testing.T) {
+	configPath := filepath.Join(t.TempDir(), "config.yaml")
+	const yaml = `local_sync_mode: metadata_usage
+remote_dispatch_mode: disabled
+max_remote_concurrent_runs: 2
+`
+	if err := os.WriteFile(configPath, []byte(yaml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := config.Load("work", configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.LocalSyncMode != config.LocalSyncModeMetadataUsage || cfg.RemoteDispatchMode != config.RemoteDispatchModeDisabled || cfg.MaxRemoteConcurrentRuns != 2 {
+		t.Fatalf("hybrid YAML config: local=%q remote=%q limit=%d", cfg.LocalSyncMode, cfg.RemoteDispatchMode, cfg.MaxRemoteConcurrentRuns)
+	}
+
+	t.Setenv("AGENTD_LOCAL_SYNC_MODE", "full_redacted")
+	t.Setenv("AGENTD_REMOTE_DISPATCH_MODE", "allow_all")
+	t.Setenv("AGENTD_MAX_REMOTE_CONCURRENT_RUNS", "3")
+	cfg, err = config.Load("work", configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.LocalSyncMode != config.LocalSyncModeFullRedacted || cfg.RemoteDispatchMode != config.RemoteDispatchModeAllowAll || cfg.MaxRemoteConcurrentRuns != 3 {
+		t.Fatalf("hybrid env override: local=%q remote=%q limit=%d", cfg.LocalSyncMode, cfg.RemoteDispatchMode, cfg.MaxRemoteConcurrentRuns)
+	}
+}
+
+func TestLoadRejectsInvalidHybridConfig(t *testing.T) {
+	for _, tc := range []struct {
+		key   string
+		value string
+	}{
+		{key: "local_sync_mode", value: "full"},
+		{key: "remote_dispatch_mode", value: "isolated"},
+		{key: "max_remote_concurrent_runs", value: "-1"},
+	} {
+		t.Run(tc.key+"/yaml", func(t *testing.T) {
+			configPath := filepath.Join(t.TempDir(), "config.yaml")
+			if err := os.WriteFile(configPath, []byte(tc.key+": "+tc.value+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := config.Load("work", configPath); err == nil || !strings.Contains(err.Error(), tc.key) {
+				t.Fatalf("Load error = %v, want error for %s", err, tc.key)
+			}
+		})
+		t.Run(tc.key+"/env", func(t *testing.T) {
+			t.Setenv("AGENTD_"+strings.ToUpper(tc.key), tc.value)
+			configPath := filepath.Join(t.TempDir(), "config.yaml")
+			if _, err := config.Load("work", configPath); err == nil || !strings.Contains(err.Error(), tc.key) {
+				t.Fatalf("Load error = %v, want error for %s", err, tc.key)
+			}
+		})
+	}
+}
+
+func TestEffectiveHybridModes(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		cfg        config.Config
+		wantLocal  string
+		wantRemote string
+	}{
+		{
+			name: "zero value", cfg: config.Config{},
+			wantLocal: config.LocalSyncModeOff, wantRemote: config.RemoteDispatchModeAllowAll,
+		},
+		{
+			name:      "whitespace only",
+			cfg:       config.Config{LocalSyncMode: " \t", RemoteDispatchMode: "\n "},
+			wantLocal: config.LocalSyncModeOff, wantRemote: config.RemoteDispatchModeAllowAll,
+		},
+		{
+			name:      "trim valid modes",
+			cfg:       config.Config{LocalSyncMode: " metadata_usage ", RemoteDispatchMode: "\tdisabled "},
+			wantLocal: config.LocalSyncModeMetadataUsage, wantRemote: config.RemoteDispatchModeDisabled,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := tc.cfg.Validate(); err != nil {
+				t.Fatalf("Validate: %v", err)
+			}
+			if got := tc.cfg.EffectiveLocalSyncMode(); got != tc.wantLocal {
+				t.Errorf("EffectiveLocalSyncMode = %q, want %q", got, tc.wantLocal)
+			}
+			if got := tc.cfg.EffectiveRemoteDispatchMode(); got != tc.wantRemote {
+				t.Errorf("EffectiveRemoteDispatchMode = %q, want %q", got, tc.wantRemote)
+			}
+		})
+	}
+}
+
+func TestEffectiveMaxRemoteConcurrentRuns(t *testing.T) {
+	for _, tc := range []struct {
+		name                string
+		total, remote, want int
+	}{
+		{name: "inherit", total: 4, remote: 0, want: 4},
+		{name: "independent limit", total: 4, remote: 2, want: 2},
+		{name: "equal limits", total: 4, remote: 4, want: 4},
+		{name: "clamp to total", total: 4, remote: 6, want: 4},
+		{name: "zero value", total: 0, remote: 0, want: 1},
+		{name: "non-positive total", total: -1, remote: 3, want: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := config.Config{MaxConcurrentRuns: tc.total, MaxRemoteConcurrentRuns: tc.remote}
+			if err := cfg.Validate(); err != nil {
+				t.Fatalf("Validate: %v", err)
+			}
+			if got := cfg.EffectiveMaxRemoteConcurrentRuns(); got != tc.want {
+				t.Errorf("EffectiveMaxRemoteConcurrentRuns = %d, want %d", got, tc.want)
+			}
+		})
+	}
+}
 
 func TestLoadTelemetryConfig(t *testing.T) {
 	configPath := filepath.Join(t.TempDir(), "config.yaml")
