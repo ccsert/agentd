@@ -48,7 +48,8 @@ internal/
 ├── events/              # 轻量线程安全进程内 EventBus
 ├── procgroup/           # 跨平台进程组隔离与树回收（Unix Setpgid / Windows Process Group）
 ├── runtimes/            # 自治 Runtime 插件包（acp / codex / claude / plugin），禁止互引与直连 SQL/传输
-├── workspaces/          # 自治工作区/沙箱插件包（localdir / gitworktree / 未来 docker, microvm）
+├── workspaces/          # 自治工作区/沙箱插件包（localdir / gitworktree / docker，未来 microvm）
+├── telemetry/           # 可选 OpenTelemetry 指标与链路订阅器（经 spi.EventBus + spi.RecordHook 解耦挂载）
 ├── store/sqlite/        # 单一持久层实现 spi.Store（modernc.org/sqlite WAL + sqlcgen）
 ├── transport/           # Connect/gRPC DaemonServer 与出站 TunnelClient（仅依赖 spi + core）
 ├── mcpbroker/           # 官方 modelcontextprotocol/go-sdk 回环 HTTP Broker

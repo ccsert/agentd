@@ -9,13 +9,16 @@ import (
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 )
 
-// PreparedWorkspace holds the resolved execution directory and optional Git metadata.
+// PreparedWorkspace holds the resolved execution directory and optional Git or
+// container sandbox metadata.
 type PreparedWorkspace struct {
-	Driver    string
-	Path      string
-	Branch    string
-	HeadSHA   string
-	ManagedWT bool
+	Driver           string
+	Path             string
+	Branch           string
+	HeadSHA          string
+	ManagedWT        bool
+	ContainerID      string
+	ContainerWorkdir string
 }
 
 // WorkspaceProvider is the pluggable workspace/sandbox SPI (local_dir, git_worktree,

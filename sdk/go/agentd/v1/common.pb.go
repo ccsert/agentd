@@ -437,6 +437,7 @@ const (
 	WorkspaceMode_WORKSPACE_MODE_UNSPECIFIED  WorkspaceMode = 0
 	WorkspaceMode_WORKSPACE_MODE_GIT_WORKTREE WorkspaceMode = 1
 	WorkspaceMode_WORKSPACE_MODE_LOCAL_DIR    WorkspaceMode = 2
+	WorkspaceMode_WORKSPACE_MODE_DOCKER       WorkspaceMode = 3
 )
 
 // Enum value maps for WorkspaceMode.
@@ -445,11 +446,13 @@ var (
 		0: "WORKSPACE_MODE_UNSPECIFIED",
 		1: "WORKSPACE_MODE_GIT_WORKTREE",
 		2: "WORKSPACE_MODE_LOCAL_DIR",
+		3: "WORKSPACE_MODE_DOCKER",
 	}
 	WorkspaceMode_value = map[string]int32{
 		"WORKSPACE_MODE_UNSPECIFIED":  0,
 		"WORKSPACE_MODE_GIT_WORKTREE": 1,
 		"WORKSPACE_MODE_LOCAL_DIR":    2,
+		"WORKSPACE_MODE_DOCKER":       3,
 	}
 )
 
@@ -765,6 +768,9 @@ type WorkspaceSpec struct {
 	LocalPath          string                 `protobuf:"bytes,5,opt,name=local_path,json=localPath,proto3" json:"local_path,omitempty"`
 	EnvVars            map[string]string      `protobuf:"bytes,6,rep,name=env_vars,json=envVars,proto3" json:"env_vars,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	RepoCredentialsRef string                 `protobuf:"bytes,7,opt,name=repo_credentials_ref,json=repoCredentialsRef,proto3" json:"repo_credentials_ref,omitempty"`
+	ContainerImage     string                 `protobuf:"bytes,8,opt,name=container_image,json=containerImage,proto3" json:"container_image,omitempty"`
+	ContainerWorkdir   string                 `protobuf:"bytes,9,opt,name=container_workdir,json=containerWorkdir,proto3" json:"container_workdir,omitempty"`
+	NetworkMode        string                 `protobuf:"bytes,10,opt,name=network_mode,json=networkMode,proto3" json:"network_mode,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -844,6 +850,27 @@ func (x *WorkspaceSpec) GetEnvVars() map[string]string {
 func (x *WorkspaceSpec) GetRepoCredentialsRef() string {
 	if x != nil {
 		return x.RepoCredentialsRef
+	}
+	return ""
+}
+
+func (x *WorkspaceSpec) GetContainerImage() string {
+	if x != nil {
+		return x.ContainerImage
+	}
+	return ""
+}
+
+func (x *WorkspaceSpec) GetContainerWorkdir() string {
+	if x != nil {
+		return x.ContainerWorkdir
+	}
+	return ""
+}
+
+func (x *WorkspaceSpec) GetNetworkMode() string {
+	if x != nil {
+		return x.NetworkMode
 	}
 	return ""
 }
@@ -2239,7 +2266,7 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\bmetadata\x18\x04 \x03(\v2!.agentd.v1.ActorRef.MetadataEntryR\bmetadata\x1a;\n" +
 	"\rMetadataEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xeb\x02\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xe4\x03\n" +
 	"\rWorkspaceSpec\x12,\n" +
 	"\x04mode\x18\x01 \x01(\x0e2\x18.agentd.v1.WorkspaceModeR\x04mode\x12\x19\n" +
 	"\brepo_url\x18\x02 \x01(\tR\arepoUrl\x12\x19\n" +
@@ -2248,7 +2275,11 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\n" +
 	"local_path\x18\x05 \x01(\tR\tlocalPath\x12@\n" +
 	"\benv_vars\x18\x06 \x03(\v2%.agentd.v1.WorkspaceSpec.EnvVarsEntryR\aenvVars\x120\n" +
-	"\x14repo_credentials_ref\x18\a \x01(\tR\x12repoCredentialsRef\x1a:\n" +
+	"\x14repo_credentials_ref\x18\a \x01(\tR\x12repoCredentialsRef\x12'\n" +
+	"\x0fcontainer_image\x18\b \x01(\tR\x0econtainerImage\x12+\n" +
+	"\x11container_workdir\x18\t \x01(\tR\x10containerWorkdir\x12!\n" +
+	"\fnetwork_mode\x18\n" +
+	" \x01(\tR\vnetworkMode\x1a:\n" +
 	"\fEnvVarsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xc0\x02\n" +
@@ -2454,11 +2485,12 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\x19CLEANUP_STATE_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17CLEANUP_STATE_CONFIRMED\x10\x01\x12\x19\n" +
 	"\x15CLEANUP_STATE_TIMEOUT\x10\x02\x12\x19\n" +
-	"\x15CLEANUP_STATE_UNKNOWN\x10\x03*n\n" +
+	"\x15CLEANUP_STATE_UNKNOWN\x10\x03*\x89\x01\n" +
 	"\rWorkspaceMode\x12\x1e\n" +
 	"\x1aWORKSPACE_MODE_UNSPECIFIED\x10\x00\x12\x1f\n" +
 	"\x1bWORKSPACE_MODE_GIT_WORKTREE\x10\x01\x12\x1c\n" +
-	"\x18WORKSPACE_MODE_LOCAL_DIR\x10\x02*\xd0\x03\n" +
+	"\x18WORKSPACE_MODE_LOCAL_DIR\x10\x02\x12\x19\n" +
+	"\x15WORKSPACE_MODE_DOCKER\x10\x03*\xd0\x03\n" +
 	"\vFailureCode\x12\x1c\n" +
 	"\x18FAILURE_CODE_UNSPECIFIED\x10\x00\x12&\n" +
 	"\"FAILURE_CODE_RUNTIME_NOT_INSTALLED\x10\x01\x12#\n" +

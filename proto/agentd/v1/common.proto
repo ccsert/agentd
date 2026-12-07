@@ -77,6 +77,7 @@ enum WorkspaceMode {
   WORKSPACE_MODE_UNSPECIFIED = 0;
   WORKSPACE_MODE_GIT_WORKTREE = 1;
   WORKSPACE_MODE_LOCAL_DIR = 2;
+  WORKSPACE_MODE_DOCKER = 3;
 }
 
 enum FailureCode {
@@ -126,6 +127,9 @@ message WorkspaceSpec {
   string local_path = 5;
   map<string, string> env_vars = 6;
   string repo_credentials_ref = 7;
+  string container_image = 8;
+  string container_workdir = 9;
+  string network_mode = 10;
 }
 
 message McpServerSpec {
