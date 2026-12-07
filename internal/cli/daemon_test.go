@@ -218,9 +218,10 @@ func assertCLIWALRoundTrip(t *testing.T, addr string, flags []string) {
 		t.Fatal(err)
 	}
 	records := decodeRecords(t, out)
-	if len(records) != 2 || records[0].GetSeq() != 2 || records[1].GetSeq() != 3 ||
-		records[1].GetControlEvent().GetKind() != agentdv1.ControlEventKind_CONTROL_EVENT_KIND_RUN_TERMINAL ||
-		records[1].GetControlEvent().GetRunState() != agentdv1.RunState_RUN_STATE_SUCCEEDED {
+	if len(records) != 3 || records[0].GetSeq() != 2 || records[1].GetSeq() != 3 || records[2].GetSeq() != 4 ||
+		records[0].GetSemanticEvent().GetText() != "fake reply: ping" ||
+		records[2].GetControlEvent().GetKind() != agentdv1.ControlEventKind_CONTROL_EVENT_KIND_RUN_TERMINAL ||
+		records[2].GetControlEvent().GetRunState() != agentdv1.RunState_RUN_STATE_SUCCEEDED {
 		t.Fatalf("unexpected WAL replay: %v", records)
 	}
 }

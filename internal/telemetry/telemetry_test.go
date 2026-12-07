@@ -151,8 +151,10 @@ func TestKernelTelemetry(t *testing.T) {
 	checkSum(t, metrics["agentd.runs.completed"], 1, runtime, state)
 	checkSum(t, metrics["agentd.runs.active"], 0, runtime)
 	checkSum(t, metrics["agentd.commands.acked"], 1, runtime)
+	checkSum(t, metrics["agentd.records.processed"], 1, attribute.String("payload_type", "semantic_event"), attribute.Bool("redacted", false))
 	checkSum(t, metrics["agentd.records.processed"], 3, attribute.String("payload_type", "semantic_event"), attribute.Bool("redacted", true))
-	checkSum(t, metrics["agentd.records.processed"], 6, attribute.String("payload_type", "control_event"), attribute.Bool("redacted", false))
+	checkSum(t, metrics["agentd.records.processed"], 5, attribute.String("payload_type", "control_event"), attribute.Bool("redacted", false))
+	checkSum(t, metrics["agentd.records.processed"], 1, attribute.String("payload_type", "control_event"), attribute.Bool("redacted", true))
 	checkSum(t, metrics["agentd.records.processed"], 1, attribute.String("payload_type", "native_frame"), attribute.Bool("redacted", true))
 	checkSum(t, metrics["agentd.tokens.input"], 100)
 	checkSum(t, metrics["agentd.tokens.output"], 42)
@@ -189,10 +191,10 @@ func TestKernelTelemetry(t *testing.T) {
 	for _, event := range span.Events {
 		names = append(names, event.Name)
 		if event.Name == "tool.started" {
-			checkAttributes(t, event.Attributes, attribute.Bool("redacted", true), attribute.Int64("seq", 3), attribute.Bool("is_error", false))
+			checkAttributes(t, event.Attributes, attribute.Bool("redacted", true), attribute.Int64("seq", 4), attribute.Bool("is_error", false))
 		}
 		if event.Name == "tool.completed" {
-			checkAttributes(t, event.Attributes, attribute.Bool("redacted", true), attribute.Int64("seq", 4), attribute.Bool("is_error", true))
+			checkAttributes(t, event.Attributes, attribute.Bool("redacted", true), attribute.Int64("seq", 5), attribute.Bool("is_error", true))
 		}
 	}
 	if want := []string{"turn.started", "tool.started", "tool.completed", "interaction.requested", "interaction.resolved", "turn.ended"}; !slices.Equal(names, want) {

@@ -327,24 +327,32 @@ func readProfileStream(ctx context.Context, p *chaosProfile, req *pb.SubscribeEv
 
 func (p *chaosProfile) assertProfileRecords(t *testing.T, run *pb.StartRunResponse, kind string, records []*pb.RecordEnvelope) {
 	t.Helper()
-	var markers, terminals int
+	var inputs, markers, terminals int
 	for i, rec := range records {
 		if rec.GetRunId() != run.GetRunId() || rec.GetStreamId() != run.GetStreamId() ||
 			rec.GetSessionId() != run.GetSessionId() || rec.GetSeq() != uint64(i+1) {
 			t.Fatalf("foreign or out-of-order record on profile %s: %v", p.app.Config.Profile, rec)
 		}
 		if ev := rec.GetSemanticEvent(); ev != nil {
-			markers++
-			if text := p.app.Config.Profile + "/" + kind + " [REDACTED]"; ev.GetText() != text || !rec.GetRedacted() {
-				t.Fatalf("unexpected event in %s stream: %v", p.app.Config.Profile, rec)
+			switch ev.GetKind() {
+			case pb.SemanticEventKind_SEMANTIC_EVENT_KIND_USER_INPUT:
+				inputs++
+				if ev.GetText() != kind {
+					t.Fatalf("unexpected user input in %s stream: %v", p.app.Config.Profile, rec)
+				}
+			default:
+				markers++
+				if text := p.app.Config.Profile + "/" + kind + " [REDACTED]"; ev.GetText() != text || !rec.GetRedacted() {
+					t.Fatalf("unexpected event in %s stream: %v", p.app.Config.Profile, rec)
+				}
 			}
 		}
 		if rec.GetControlEvent().GetKind() == pb.ControlEventKind_CONTROL_EVENT_KIND_RUN_TERMINAL {
 			terminals++
 		}
 	}
-	if markers != 1 || terminals != 1 {
-		t.Fatalf("%s %s: expected one profile marker and one terminal, got %d and %d", p.app.Config.Profile, kind, markers, terminals)
+	if inputs != 1 || markers != 1 || terminals != 1 {
+		t.Fatalf("%s %s: expected one user input, one profile marker, and one terminal, got %d, %d, and %d", p.app.Config.Profile, kind, inputs, markers, terminals)
 	}
 }
 
