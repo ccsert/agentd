@@ -22,8 +22,8 @@
 |---|---|---|---|
 | **`v0.1.0`** | **Micro-Kernel Foundation & Multi-Language SDKs** | **已完成（基线）** | `proto/agentd/v1` 契约、Buf 本地离线生成 Go/TS SDK + Maven Java 17 `grpc-java` SDK、纯 `spi` + `core` 微内核、SQLite WAL (`sqlc`)、ACP 通用驱动、Host MCP Broker、`go-plugin` 插件加载器、Multi-Profile、最小参考控制面、`internal/archtest` 全量护栏 |
 | **`v0.2.0`** | **Live Protocol Families & Durable Sync Loop** | **已完成** | 落地 Clean-Room `codex`（`app-server` JSON-RPC）与 `claude`（`stream-json` 双向控制）真实会话执行器；深化 OpenCode/ACP 驱动；落地 SQLite WAL → `ControlPlaneService` 后台增量游标推送与 `terminal_outbox` 重报协程；补齐 HTTP/2 `Attach` 双向流与 HTTP/1.1 降级自动切换；补齐 `agentd status/run/watch/steer/abort/withdraw/answer/chat` 本地直连命令；扩展 `minimal-control-plane` 并补齐 Go/TS/Java 三语言直连互通示例 |
-| **`v0.3.0`** | **Chaos Acceptance & Windows/Linux Hardening** | **下一阶段** | 落地 7 项自动化混沌故障验收测试（认领丢响应、旧 `lease_epoch` 围栏拒绝、断网 30s WAL 续传、`SIGKILL` 崩溃恢复、Steer/Turn 竞态、子进程树回收、双 Profile 强隔离）；补齐 Windows Job Object 进程树回收与 UDS/Named Pipe 本地传输 |
-| **`v0.4.0`** | **Pluggable Sandboxes & Polyglot Plugin Kit** | 规划中 | 新增 `internal/workspaces/docker` 容器工作区插件；发布官方 Go / TypeScript(Node) / Python 外置插件示例模板（含可选 `agentd-driver-oar` 桥接示例）；接入可选 OpenTelemetry 指标与链路导出订阅器 |
+| **`v0.3.0`** | **Chaos Acceptance & Windows/Linux Hardening** | **已完成** | 落地全部 7 项自动化混沌故障验收门禁（`internal/chaos`：认领丢响应、旧 `lease_epoch` 围栏拒绝、断网 WAL 续传、真实 `SIGKILL` 崩溃重启对账、Steer/Turn 竞态、孙进程树回收、双 Profile 强隔离）；落地 `Kernel.ReconcileInterruptedRuns` 启动对账；补齐纯 Go Windows Job Object 进程树回收与 UDS/Windows Named Pipe 本地传输 + 每 Profile 高熵本地 Bearer Token 鉴权 |
+| **`v0.4.0`** | **Pluggable Sandboxes & Polyglot Plugin Kit** | **下一阶段** | 新增 `internal/workspaces/docker` 容器工作区插件；发布官方 Go / TypeScript(Node) / Python 外置插件示例模板（含可选 `agentd-driver-oar` 桥接示例）；接入可选 OpenTelemetry 指标与链路导出订阅器 |
 | **`v0.5.0`** | **Cross-Language Wire Conformance & Release Automation** | 规划中 | Go / Java / TypeScript 三语言共享黄金 wire fixtures 自动化互操作测试；启用 `buf breaking` 兼容门禁；GoReleaser 全平台静态发版 + Homebrew / Scoop + SBOM |
 | **`v1.0.0`** | **GA 协议稳定版** | 远期 | `agentd.v1` 协议长期向后兼容承诺、生产级运维手册与跨平台长期回归矩阵 |
 
@@ -37,3 +37,19 @@
 - [x] **Durable Uploader & Outbox Worker (`internal/transport`)**：后台按 `(stream_id, acked_seq)` 批量 `PushEvents` 并推进 `acked_seq`；后台消费 `terminal_outbox` 重报终态（409/410 转 `quarantined`）；支持 HTTP/2 `Attach` 优先、失败自动退避降级 HTTP/1.1 轮询。
 - [x] **本地直连 CLI (`internal/cli`)**：补齐 `agentd status`、`agentd run`、`agentd watch`、`agentd steer`、`agentd abort`、`agentd withdraw`、`agentd answer`、`agentd chat` 命令，全部经 `sdk/go` 调用本机 `DaemonService`。
 - [x] **第二控制面与三语言互通验证**：扩展 `examples/minimal-control-plane` 支持 HTTP/2 `Attach` + HTTP/1.1 降级、任务派发、实时事件查看与命令行 Steer；新增 `examples/ts-direct-client` 与 `examples/java-direct-client` 验证 Go / TypeScript / Java 三语言互通。
+
+---
+
+## 四、`v0.3.0` 交付清单（已全部完成）
+
+- [x] **Windows Job Object 与跨平台进程树回收 (`internal/procgroup`)**：纯 Go `golang.org/x/sys/windows` 实现 `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` + `TerminateJobObject` + 活动进程数确认；在 `codex`/`claude`/`acp` 挂载 `procgroup.Assign(cmd)`；Unix 覆盖活组长与已回收组长双场景孙进程 `ESRCH` 回收测试。
+- [x] **UDS / Windows Named Pipe 本地传输与本地鉴权 (`internal/localnet` + `internal/transport` + `internal/cli`)**：支持 `unix://`（0600 权限 + `flock` 陈旧 socket 探活）、纯 Go `npipe://`（仅当前用户 DACL + `PIPE_REJECT_REMOTE_CLIENTS`）、每 Profile 32 字节高熵本地 Bearer Token（`crypto/subtle` 常量时间校验）与 `--listen auto --local-auth`。
+- [x] **Daemon 崩溃恢复对账 (`internal/core/reconcile.go`)**：新增游标分页 `ListInterruptedRuns` 与 `Kernel.ReconcileInterruptedRuns`，在 `app.Compose` 启动阶段将遗留运行态原子收敛为 `RUN_STATE_UNKNOWN_RECONCILING` + `FAILURE_CODE_RESUME_UNSAFE` 并入队 `terminal_outbox`。
+- [x] **7 项自动化混沌故障验收门禁 (`internal/chaos`)**：
+  1. `TestChaos1LostClaimResponse`（认领提交后强断 TCP + `held_run_ids` 精确对账与 `release_run_ids` 清理）
+  2. `TestChaos2StaleLeaseEpochFencing`（双节点租约重分配 + 旧 `lease_epoch` 在 `PushEvents`/`RenewLease`/`CompleteRun` 全面围栏拒绝）
+  3. `TestChaos3NetworkOutageWALResumption`（断网期间 SQLite WAL 持续缓存 250+ 帧，恢复后按 `(stream_id, seq)` 无丢帧无重复续传，支持 `AGENTD_CHAOS_OUTAGE_DURATION=30s`）
+  4. `TestChaos4SIGKILLCrashRecovery`（真实子进程 `SIGKILL` + 同 `state.db` 重启重报终态与在途 Run 对账）
+  5. `TestChaos5SteerTurnEndRace`（20 轮真实 ACP 子进程 Turn 结束边界并发 `NOW`/`AFTER_TURN` 竞态压测 + `command_id` 幂等）
+  6. `TestChaos6DescendantProcessTreeReaping`（真实孙进程树在 `CancelRun` 普通/强杀路径全部 `ESRCH` 并确认 `CLEANUP_STATE_CONFIRMED`）
+  7. `TestChaos7DualProfileStrictIsolation`（双 Profile 并发运行验证 UDS、本地 Token、凭据、工作区白名单/符号链接穿越、Git Worktree 与 SQLite WAL 零交叉）
