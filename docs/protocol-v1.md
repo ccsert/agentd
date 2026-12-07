@@ -49,8 +49,38 @@ RecordEnvelope {
 
 ### 关键不变量
 1. **幂等写入**：控制面按 `(stream_id, seq)` 主键/唯一索引执行 `INSERT ... ON CONFLICT DO NOTHING`，并返回已连续落盘的最大 `acked_seq`。
-2. **Resume != Replay**：底层 CLI 原生 `resume` 只保证模型上下文续接，不保证重放历史事件；完整历史回放永远由 `agentd` WAL 与控制面持久化流负责，重开进程开启新 `stream_id` 并通过 `parent_stream_id` 串联。
-3. **归因诚实性**：Runtime 无法可靠区分父子代理时，能力快照声明 `ATTRIBUTION_TIER_OPAQUE`，绝不靠正则猜文本伪造 `agent_path`。
+2. **Resume != Replay**：底层 CLI 原生 `resume` 只保证模型上下文续接，不保证重放历史事件；完整历史回放永远由 `agentd` WAL 与控制面持久化流负责，重开进程开启新 `stream_id` 并通过 `parent_stream_id` 串联。内核的凭据脱敏仅针对出网与落盘事件流，不影响原机底层 CLI 的原生会话上下文。
+3. **用户输入必落流**：所有启动 `prompt`、后续 `DeliverInput` 内容与交互应答必须经脱敏后作为标准 `RecordEnvelope`（`SEMANTIC_EVENT_KIND_USER_INPUT` / `CONTROL_EVENT_KIND_INTERACTION_RESOLVED`）原子写入本地 WAL，确保多端镜像与平台侧续聊具备完整无缺的对话历史。
+4. **归因诚实性**：Runtime 无法可靠区分父子代理时，能力快照声明 `ATTRIBUTION_TIER_OPAQUE`，绝不靠正则猜文本伪造 `agent_path`。
+
+---
+
+## 2.5 混合直连同步、能力双轨注入与跨端协同扩展（`v0.5.0` 增量契约）
+
+所有新增契约严格向后兼容 `agentd.v1`（仅追加新枚举、新消息与新 RPC，不改动既有字段号与语义）：
+
+### A. Run 归属、协同授权与本地上报模式（`common.proto`）
+- **`RunOrigin`**：`RUN_ORIGIN_LOCAL`（本机直连发起，`lease_epoch = 0`，不受控制面 Lease Fencing 干扰）| `RUN_ORIGIN_CONTROL_PLANE`（控制面派发，`lease_epoch > 0`）。
+- **`CollaborationMode`**：`COLLABORATION_MODE_LOCAL_ONLY`（本地 Run 默认：平台侧只读，拒绝远端控制指令）| `COLLABORATION_MODE_SHARED`（本地显式开启：允许经平台鉴权的协作者经 `ControlPlaneService` 发送 `DeliverInput`/`AnswerInteraction`/`Abort` 或按 `native_session_handle` 续接会话）。
+- **`LocalSyncMode`**：`LOCAL_SYNC_MODE_OFF` | `LOCAL_SYNC_MODE_METADATA_USAGE` | `LOCAL_SYNC_MODE_FULL_REDACTED`（平台侧交互式查看全文与续聊的前置条件）。
+- **`CapabilityBundle` 与 `PolicyGuardrails`**：强类型载荷（禁止 `map[string]any`），涵盖 `bundle_version`、`mcp_servers`（支持 `locked` 防覆盖标志）、`instruction_layers`（按 `priority` 有序拼接）、`policy`（允许的 runtime/模型/工作区模式、远端隔离约束、同步模式边界）与 `env_defaults`。
+
+### B. `ControlPlaneService` 增量 RPC（`control_plane.proto`）
+| RPC | 方向与语义 | 关键不变量 |
+|---|---|---|
+| `SyncLocalRun` | `agentd` → 平台 | 异步同步 `RUN_ORIGIN_LOCAL` 的元数据、状态、`collaboration_mode`、用量、终态及续接锚点（`session_id` / `native_session_handle` / `workspace_summary`）；无 Lease Fencing 杀断语义 |
+| `PushLocalEvents` | `agentd` → 平台 | 仅在 `LOCAL_SYNC_MODE_FULL_REDACTED` 下按 `(stream_id, seq)` 批量续传脱敏 WAL 记录并推进独立观测游标 |
+| `SyncCapabilityBundle` | `agentd` → 平台 | 按 `current_version` 增量拉取平台下发的 `CapabilityBundle` 与 `PolicyGuardrails`；`HeartbeatResponse` / `AttachResponse` 携带最新 `capability_bundle_version` 触发及时刷新 |
+
+> 平台对 `COLLABORATION_MODE_SHARED` 本地会话下发的控制指令仍复用 `CommandEnvelope`（携带 `sender: ActorRef`）；若目标本地会话处于 `COLLABORATION_MODE_LOCAL_ONLY`，`agentd` 必须直接拒绝并返回 `FAILURE_CODE_COLLABORATION_DISABLED`。
+
+### C. `DaemonService` 增量 RPC（`daemon.proto`）
+| RPC | 方向与语义 |
+|---|---|
+| `ListRuns` | 分页查询本机全部活跃与历史 Run（同时覆盖本地与平台派发 Run，支持按 `origin`、`state`、`session_id` 过滤，强制带 `limit` 与游标） |
+| `WatchDaemonEvents` | 服务端流，实时广播守护进程级事件（Run 创建/终态、能力包生效版本变更、协同开关变更、控制面隧道连接状态变更） |
+| `SetRunCollaboration` | 本机显式切换指定本地 Run 的 `CollaborationMode`（`LOCAL_ONLY` ↔ `SHARED`），触发异步同步通知平台 |
+| `GetEffectiveCapabilities` | 返回当前 Profile 合并后的有效能力与策略快照（敏感凭据脱敏），供本地编排壳渲染与校验 |
 
 ---
 
@@ -84,6 +114,8 @@ RecordEnvelope {
 - `FAILURE_CODE_RESUME_UNSAFE`（原进程在中途异常损坏，禁止盲目自动续接）
 - `FAILURE_CODE_LEASE_EXPIRED` / `FAILURE_CODE_FENCING_REJECTED`（租约失效，立即停写并进入对账）
 - `FAILURE_CODE_WORKSPACE_ERROR`（Git 克隆/Worktree 冲突/路径越界）
+- `FAILURE_CODE_COLLABORATION_DISABLED`（目标本地 Run 处于 `COLLABORATION_MODE_LOCAL_ONLY`，拒绝远端控制指令）
+- `FAILURE_CODE_POLICY_REJECTED`（违反平台硬安全护栏、锁定能力条目或本机远端接单隔离策略）
 - `FAILURE_CODE_CANCELLED` / `FAILURE_CODE_TIMEOUT` / `FAILURE_CODE_PROCESS_CRASHED`
 
 ---

@@ -24,7 +24,8 @@
 | **`v0.2.0`** | **Live Protocol Families & Durable Sync Loop** | **已完成** | 落地 Clean-Room `codex`（`app-server` JSON-RPC）与 `claude`（`stream-json` 双向控制）真实会话执行器；深化 OpenCode/ACP 驱动；落地 SQLite WAL → `ControlPlaneService` 后台增量游标推送与 `terminal_outbox` 重报协程；补齐 HTTP/2 `Attach` 双向流与 HTTP/1.1 降级自动切换；补齐 `agentd status/run/watch/steer/abort/withdraw/answer/chat` 本地直连命令；扩展 `minimal-control-plane` 并补齐 Go/TS/Java 三语言直连互通示例 |
 | **`v0.3.0`** | **Chaos Acceptance & Windows/Linux Hardening** | **已完成** | 落地全部 7 项自动化混沌故障验收门禁（`internal/chaos`：认领丢响应、旧 `lease_epoch` 围栏拒绝、断网 WAL 续传、真实 `SIGKILL` 崩溃重启对账、Steer/Turn 竞态、孙进程树回收、双 Profile 强隔离）；落地 `Kernel.ReconcileInterruptedRuns` 启动对账；补齐纯 Go Windows Job Object 进程树回收与 UDS/Windows Named Pipe 本地传输 + 每 Profile 高熵本地 Bearer Token 鉴权 |
 | **`v0.4.0`** | **Pluggable Sandboxes & Polyglot Plugin Kit** | **已完成** | 新增 `WORKSPACE_MODE_DOCKER` 协议扩展与 `internal/workspaces/docker` 容器工作区插件；加固 `internal/runtimes/plugin` 加载器并发布 Go / TypeScript(Node) / Python 外置插件模板与 `oar-bridge` 桥接示例；接入 Profile 私有、默认关闭的可选 OpenTelemetry 指标与链路订阅器（OTLP/HTTP） |
-| **`v0.5.0`** | **Cross-Language Wire Conformance & Release Automation** | **下一阶段** | Go / Java / TypeScript 三语言共享黄金 wire fixtures 自动化互操作测试；启用 `buf breaking` 兼容门禁；GoReleaser 全平台静态发版 + Homebrew / Scoop + SBOM |
+| **`v0.5.0`** | **Local-First Hybrid Sync, Capability Injection & Collaborative Primitives** | **开发中** | 落地 `RunOrigin` / `CollaborationMode` / `LocalSyncMode`（`off` / `metadata_usage` / `full_redacted`）契约与 SQLite 迁移；补齐本地 Run 异步 WAL 上报通道（`SyncLocalRun` / `PushLocalEvents`，无 Lease Fencing 干扰且内核保证 `USER_INPUT` 统一落流）与续接锚点同步；落地平台 `CapabilityBundle` / `PolicyGuardrails` 下发、离线缓存与四层确定性合并；补齐 `DaemonService` 的 `ListRuns` / `WatchDaemonEvents` / `SetRunCollaboration` / `GetEffectiveCapabilities` 及远端接单隔离配额护栏；扩展 `minimal-control-plane` 验证本地直连+平台异步同步+能力下发+跨端协同闭环 |
+| **`v0.6.0`** | **Cross-Language Wire Conformance & Release Automation** | **已规划** | Go / Java / TypeScript 三语言共享黄金 wire fixtures 自动化互操作测试；启用 `buf breaking` 兼容门禁；GoReleaser 全平台静态发版 + Homebrew / Scoop + SBOM |
 | **`v1.0.0`** | **GA 协议稳定版** | 远期 | `agentd.v1` 协议长期向后兼容承诺、生产级运维手册与跨平台长期回归矩阵 |
 
 ---
@@ -61,3 +62,13 @@
 - [x] **Docker 容器工作区插件 (`proto/agentd/v1/common.proto` + `internal/workspaces/docker`)**：扩展 `WORKSPACE_MODE_DOCKER` 与 `container_image` / `container_workdir` / `network_mode` 契约字段并同步重新生成 Go / TS / Java SDK；落地 `internal/workspaces/docker`（零 CGO，纯 `exec.Command` + `internal/procgroup`），默认 `network_mode=none`、宿主机目录白名单校验、归属标签强校验、`env` 值经进程环境透传防 `ps` 泄漏，并通过假 CLI 竞态测试与本机真实 Docker 容器端到端验证。
 - [x] **多语言外置插件套件与加载器加固 (`internal/runtimes/plugin` + `examples/plugins`)**：加固 `DiscoverAndLoad`（空摘要与篡改摘要启动前 fail-closed 拒绝、部分加载失败回收已启子进程）、`remoteSession`（断流自动合成 `FAILED / PROCESS_CRASHED` 终态、检查 `accepted` 控制回执、`sync.Once` 并发安全 `Close`）；发布 `go-echo`、`ts-node`、`python-echo` 与 `oar-bridge`（NDJSON 无损保留 `NativeFrame` 并投影标准事件）四套 Apache-2.0 模板与完整开发/SHA-256 白名单指南。
 - [x] **可选 OpenTelemetry 指标与链路订阅器 (`internal/telemetry` + `internal/config` + `internal/app`)**：配置默认关闭，启用后经官方纯 Go OTLP/HTTP exporter 导出 Profile 私有指标与链路（仅采集结构化无敏感内容字段，且真实内核测试验证脱敏 `Redactor` 永远先于遥测 Hook 执行）；在单一组合根 `internal/app/runtime.go` 完成 Docker Workspace 注册与 OpenTelemetry 装配及分阶段优雅排空收尾。
+
+---
+
+## 六、`v0.5.0` 交付清单（开发中）
+
+- [ ] **契约与三语言 SDK 增量扩展 (`proto/agentd/v1` + `sdk/{go,ts,java}`)**：向后兼容新增 `RunOrigin`、`CollaborationMode`、`LocalSyncMode`、`CapabilityBundle`、`PolicyGuardrails`、`FAILURE_CODE_COLLABORATION_DISABLED` / `FAILURE_CODE_POLICY_REJECTED`；扩展 `ControlPlaneService`（`SyncLocalRun` / `PushLocalEvents` / `SyncCapabilityBundle`）与 `DaemonService`（`ListRuns` / `WatchDaemonEvents` / `SetRunCollaboration` / `GetEffectiveCapabilities`），全量通过 `make lint-proto && make generate`。
+- [ ] **SQLite 迁移与本地异步同步状态 (`db/migrations/0002_*.sql` + `internal/store/sqlite`)**：为 `runs` 增补 `origin`、`collaboration_mode`、`local_sync_mode` 与续接工作区摘要字段；新增本地 Run 异步上报游标/outbox 状态与 `capability_bundle` 本地缓存表；所有 `:many` 查询保持显式 `LIMIT`。
+- [ ] **内核输入统一落流、协同守卫与四层能力合并 (`internal/core` + `internal/spi`)**：确保 `StartRun` 初始 `prompt` 与 `DeliverInput` / `AnswerInteraction` 经 `Redactor` 脱敏后稳定产出 `USER_INPUT` / `INTERACTION_RESOLVED` 记录落 WAL；对 `RUN_ORIGIN_LOCAL + LOCAL_ONLY` 默认拒绝平台侧控制指令；落地「平台硬护栏 > 本地编排层覆盖 > 平台默认能力 > Profile 配置」确定性合成器与 `remote_dispatch_mode` / `max_remote_concurrent_runs` 准入保护。
+- [ ] **混合同步传输与守护发现接口 (`internal/transport` + `internal/config` + `internal/app`)**：在 `TunnelClient` 补齐无 Lease Fencing 干扰的本地 Run 异步上报协程（支持 `off` / `metadata_usage` / `full_redacted`）与能力包增量同步协程；在 `DaemonServer` 实现 `ListRuns`、`WatchDaemonEvents`、`SetRunCollaboration`、`GetEffectiveCapabilities`。
+- [ ] **参考控制面与端到端协同验收 (`examples/minimal-control-plane` + 集成测试)**：扩展最小控制面演示“本地直连发起 → 平台异步接收脱敏全量流 → 下发能力包生效 → 本地开启共享后平台侧直接续聊/协作”，并验证未开启共享时平台指令被 fail-closed 拒绝。

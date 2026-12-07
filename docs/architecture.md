@@ -1,6 +1,6 @@
 # agentd 系统架构规格说明书
 
-> **状态**：v1.0-draft（Phase 1 规格基线）  
+> **状态**：v1.1-draft（含 `v0.5.0` 混合直连同步、能力双轨注入与跨端协同规格）  
 > **定位**：100% 业务无关、开放、纯原生 Go 单二进制（`CGO_ENABLED=0`）的通用 AI Agent 执行守护进程、CLI 与多语言 SDK 底座。
 
 ---
@@ -67,43 +67,78 @@ internal/
 3. 关闭已加载的外置 `hashicorp/go-plugin` 子进程；
 4. 最后关闭 SQLite WAL 连接，保证零半写与零游标丢失。
 
-## 4. 系统拓扑与双运行模式
+## 4. 系统拓扑与三类融合运行模式
 
 ```mermaid
 flowchart LR
-  subgraph ControlPlanes["任意外部控制面 / 本地消费方"]
-    CP1["DevForge (Go SDK)"]
-    CP2["Java / Spring Boot (grpc-java)"]
-    CP3["TS / Node / CLI (connect-es)"]
+  subgraph Platform["任意研发 / Agent 平台 (唯一控制面，如 DevForge / Java / TS)"]
+    CP["ControlPlaneService\n• 能力与策略下发\n• 多端遥测汇聚与回放\n• 跨端协同路由与 RBAC 鉴权"]
   end
 
-  subgraph Machine["用户机器 / 算力主机 (单进程 Profile 隔离)"]
-    AgentD["agentd 守护进程"]
-    WAL[("SQLite WAL\n(state.db)")]
-    GitCache[("Bare Git Cache\n+ Linked Worktrees")]
-    MCP["Loopback MCP Broker\n(127.0.0.1 + Random Bearer)"]
-    BuiltIn["内置 3 协议族\n(Codex / Claude / ACP)"]
-    ExtPlugin["可选外置插件\n(hashicorp/go-plugin)"]
+  subgraph MachineA["用户机器 A (单进程 Profile 隔离)"]
+    ShellA["本地编排壳 A\n(如 T3 式壳 / CLI / IDE)"]
+    AgentDA["agentd A\n(异步并发多端 Run)"]
+    WALA[("SQLite WAL\n(state.db)")]
+    MCPA["Loopback MCP Broker\n(127.0.0.1 + Random Bearer)"]
 
-    AgentD <--> WAL
-    AgentD --> GitCache
-    AgentD <--> MCP
-    AgentD --> BuiltIn
-    AgentD -.-> ExtPlugin
+    ShellA -->|"模式 B：本机直连\n(UDS / 127.0.0.1 + Token)"| AgentDA
+    AgentDA <--> WALA
+    AgentDA <--> MCPA
   end
 
-  AgentD -->|"模式 A：主动出站 Tunnel\n(HTTP/2 Connect/gRPC + HTTP/1.1 兜底)"| CP1
-  AgentD -->|"模式 A：主动出站 Tunnel"| CP2
-  CP3 -->|"模式 B：本机直连\n(UDS / 127.0.0.1 + Token)"| AgentD
+  subgraph MachineB["用户机器 B (单进程 Profile 隔离)"]
+    ShellB["本地编排壳 B"]
+    AgentDB["agentd B\n(同时跑 B 本地 Run + 平台/A 远程 Run)"]
+    GitCacheB[("Bare Git Cache\n+ Linked Worktrees / Docker")]
+
+    ShellB -->|"本机直连 (可观测本地+远程 Run)"| AgentDB
+    AgentDB --> GitCacheB
+  end
+
+  AgentDA <-->|"模式 A/C：出站 Tunnel\n(能力下发 + 本地 Run 异步上报)"| CP
+  ShellA -.->|"跨端操作 B (经平台鉴权转发)"| CP
+  CP <-->|"模式 A：出站 Tunnel\n(派发隔离 Run / 协同 DeliverInput / 上报事件)"| AgentDB
 ```
 
-### 模式 A：主动出站隧道模式（接入远程控制面）
-- `agentd` 主动向控制面建立出站 TLS 连接，**宿主机不监听公网入站端口**，可直接穿透内网/NAT/办公机。
-- 首选 HTTP/2 双向流 `Attach`（实时下发 Run / 控制命令 / 心跳）；当企业反向代理不支持 HTTP/2 双向流时，无缝降级为同套 Protobuf 契约的 HTTP/1.1 `ClaimRuns`（长轮询）+ `PushEvents`（批量上传）+ `PollCommands`。
+> **唯一控制面原则**：不引入独立于平台之外的第二层“中心编排服务”。跨机器协同（如用户 A 操作用户 B 的 `agentd`）统一由平台侧完成身份认证、业务 RBAC 鉴权与隧道路由；本机编排壳只需在传输层区分目标（本机直连 `DaemonService` vs 经平台代理转发到远端 `agentd`），上层消息模型与事件流完全复用 `agentd.v1`。
 
-### 模式 B：本机直连模式（零控制面独立运行）
+### 模式 A：主动出站隧道模式（平台派单与跨端协同）
+- `agentd` 主动向控制面建立出站 TLS 连接，**宿主机不监听公网入站端口**，可直接穿透内网/NAT/办公机。
+- 首选 HTTP/2 双向流 `Attach`（实时下发 Run / 控制命令 / 能力包更新通知 / 心跳）；当企业反向代理不支持 HTTP/2 双向流时，无缝降级为同套 Protobuf 契约的 HTTP/1.1 `ClaimRuns`（长轮询）+ `PushEvents`（批量上传）+ `PollCommands`。
+
+### 模式 B：纯本机直连模式（零控制面独立运行）
 - `agentd daemon run --local` 仅监听本机 Unix Domain Socket（Windows 为 Named Pipe 或 `127.0.0.1` 随机端口 + 高熵 Bearer Token）。
-- 任意 Go / Java / TypeScript 应用或 `agentd run` / `agentd chat` CLI 直接调用 `DaemonService`，无需部署任何中心服务端。
+- 任意 Go / Java / TypeScript 应用、本地编排壳或 `agentd run` / `agentd chat` CLI 直接调用 `DaemonService`，无需部署任何中心服务端。
+
+### 模式 C：本地直连 + 平台异步融合模式（推荐生产常态）
+- **数据面本地直连，控制/观测面异步上云**：本机编排壳直连 `DaemonService` 发起新对话与本地编排，零网络延迟、断网照常工作；同一 `agentd` 守护进程同时维持与平台的出站隧道。
+- **按 Run 归属严格隔离控制权（平台不干扰本地编排）**：
+  - `RUN_ORIGIN_LOCAL`（本地编排层发起，`lease_epoch = 0`）：控制权归本机编排层，**不受平台 Lease Fencing 杀断**；平台默认只读接收其异步上报，拒绝平台侧控制指令（除非本地显式将该会话切换为 `COLLABORATION_MODE_SHARED`）。
+  - `RUN_ORIGIN_CONTROL_PLANE`（平台或跨端协作者派发，`lease_epoch > 0`）：受控制面租约管辖，默认强制在隔离 Worktree / Docker 工作区执行，与本机正在进行的本地对话异步并发、互不干扰；同时本机编排壳也可通过 `DaemonService` 实时观测或参与协作。
+- **平台与编排层双轨注入（Capability & Policy Layering）**：
+  - 平台通过 `SyncCapabilityBundle` 向 `agentd` 下发组织/租户级的默认 MCP Servers、System Instructions / Skills 片段、环境变量默认值、受管 ACP Manifest 与硬安全护栏，并在本地 SQLite 缓存以支持离线生效。
+  - 启动 Run 时按确定性四层优先级合并：
+    1. **平台硬安全护栏（Hard Policy Guardrails）**：不可被本地编排层降级绕过（例如禁用高危 runtime、模型白名单、强制远程任务走隔离沙箱、强制脱敏）；
+    2. **本机编排层 / 单 Run 覆盖（Orchestrator Overlay）**：编排壳注入的会话级 MCP、工作流提示词与模型参数（不得覆盖平台标记 `locked = true` 的条目）；
+    3. **平台默认能力注入（Platform Defaults）**：平台统一下发的默认 MCP、Instructions / Skills（按 `priority` 有序拼接而非粗暴覆盖）；
+    4. **本机 Profile 基础配置（Local Profile Config）**。
+  - **宿主回调工具边界**：编排层或平台提供的动态回调工具优先经官方 `internal/mcpbroker`（Loopback MCP Server）暴露给 Agent，保持微内核与具体 CLI 内部实现解耦。
+
+### 本地 Run 异步同步粒度与平台侧续聊不变量
+- Profile 通过 `local_sync_mode` 配置本地 Run 上报粒度（单 Run 可降级但不可高于 Profile 上限）：
+  - `off`：本地 Run 不上报平台；
+  - `metadata_usage`：仅异步上报元数据、状态、Token 用量与终态摘要（平台端仅作只读观测与计费审计）；
+  - `full_redacted`：经内核 `Redactor` 脱敏后异步上报完整 `RecordEnvelope` 流（含用户输入、思考/文本、工具调用、交互记录与终态）及续接锚点（`session_id`、`native_session_handle`、`runtime_id`、`model`、`workspace_summary`、`collaboration_mode`）。
+- **脱敏与续聊兼容性（`Resume != Replay`）**：
+  - `core.Redactor` 仅替换敏感凭据（Bearer/API Key/JWT/PEM/动态注册 secret）为 `[REDACTED]`，**不破坏业务对话文本、代码修改与工具上下文**。
+  - **同机续接**：活跃 Run 直接通过 `DeliverInput` 注入本机运行中的底层进程；已结束 Run 由平台携带 `session_id` + `native_session_handle` + 工作区锚点在本机触发原生 `resume`，底层 CLI 直接加载本机原生完整上下文，不受事件流脱敏影响。
+  - **跨机交接**：若原机器离线需在其他机器接力，平台基于已同步的 `full_redacted` 完整事件流构建交接上下文并配合 Git 远端分支续作，脱敏机制恰好防止原机器私人凭据跨机泄漏。
+  - **平台侧交互续聊前提**：仅当本地会话满足 `local_sync_mode = full_redacted`（确保人类与协作者在平台侧可见完整对话与事件流，且内核保证 `USER_INPUT` 统一入 WAL）并显式开启 `COLLABORATION_MODE_SHARED`（或为平台派发 Run）时，平台侧才允许直接继续对话或接入协同。
+
+### 远端接单保护边界（Resource & Isolation Guardrails）
+- 每个 Profile 可独立配置远端派单保护策略，确保多端协作绝不拖垮或污染本地开发工作流：
+  - `remote_dispatch_mode`：`disabled`（仅同步与拉取能力，不接收平台派单）/ `isolated_only`（默认：接收平台派单但强制 Worktree 或 Docker 隔离工作区，禁止触碰本地原地目录）/ `allow_all`；
+  - `max_remote_concurrent_runs`：独立于总 `max_concurrent_runs` 的远端并发上限，为本地直连编排保留专属执行槽位。
 
 ---
 

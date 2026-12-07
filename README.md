@@ -19,27 +19,31 @@
   - Protobuf + Buf + `protovalidate` 为唯一事实源；
   - 单端口 **`connect-go`** 原生兼顾 Connect（HTTP/1.1 + HTTP/2）、标准 **gRPC** 与 **gRPC-Web**；
   - 官方生成 **Go (`connect-go`)**、**Java (`grpc-java`)** 与 **TypeScript (`connect-es`)** 三套强类型 SDK。
-- **双拓扑运行**：
-  - **主动出站隧道模式**：接入远程多租户控制面，宿主机零入站端口暴露，支持 Multi-Profile 物理隔离；
-  - **本机直连模式（UDS / Loopback）**：无需任何远程控制面，供本机脚本、CI 或桌面应用直接驱动。
+- **三类融合拓扑与可插拔工作区/观测**：
+  - **主动出站隧道模式**：接入远程唯一控制面（如 DevForge），宿主机零入站端口暴露，支持 Multi-Profile 物理隔离与跨端协同；
+  - **纯本机直连模式（UDS / Named Pipe / Loopback + 高熵 Bearer Token）**：无需远程控制面，供本机编排壳、CLI、脚本或桌面应用直接驱动；
+  - **本地直连 + 平台异步融合模式（`v0.5.0`）**：本机编排壳直连 `agentd` 零延迟工作，同时异步通过 SQLite WAL 上报脱敏记录流并接收平台能力与安全策略下发；
+  - 内置 `localdir`、`gitworktree` 与 `docker` 可插拔工作区，支持默认关闭的 Profile 私有 OpenTelemetry（OTLP/HTTP）指标与链路订阅。
 
 ## 文档与工程规范索引
 
 - [AGENTS.md](AGENTS.md)：协作宪法、10 条微内核工程红线（`internal/archtest` 强制守卫）与 5 套扩展 Playbooks
 - [docs/ROADMAP.md](docs/ROADMAP.md)：`v0.1` → `v1.0` 演进路线图与明确 Non-Goals 边界
-- [docs/CONVENTIONS.md](docs/CONVENTIONS.md)：成熟开源框架白名单、禁用依赖黑名单、Go / Protobuf / SQLite / Git 开发约定
-- [docs/architecture.md](docs/architecture.md)：微内核分层拓扑、SQLite WAL 状态机、Multi-Profile、Worktree 与安全边界
+- [docs/CONVENTIONS.md](docs/CONVENTIONS.md)：成熟开源框架白名单、禁用依赖黑名单、Pre-1.0 版本管理与开发约定
+- [docs/architecture.md](docs/architecture.md)：微内核分层拓扑、融合直连/异步同步、能力双轨注入、SQLite WAL 状态机与安全边界
 - [docs/protocol-v1.md](docs/protocol-v1.md)：`proto/agentd/v1` 线协议规范（Machine Tunnel、Direct Client、Driver Plugin SPI、`RecordEnvelope` 与错误分类）
 - [docs/driver-spec.md](docs/driver-spec.md)：3 大内置协议族、声明式 `runtimes.d/*.yaml` 清单与 `hashicorp/go-plugin` 多语言插件开发规范
 
 ## 快速开发命令
 
 ```bash
-make generate      # 使用 Buf + sqlc 从单一事实源生成 Go / Java / TS SDK 与 SQLite 访问层
-make check-drift   # 零契约漂移检查
-make test          # 运行 Go (-race) 单元测试、TS SDK 类型检查与 Java SDK 编译检查
-make verify        # 全量门禁（check-drift + buf lint + test）
-make build         # 编译静态单二进制 bin/agentd 与示例最小控制面
+make generate       # 使用 Buf + sqlc 从单一事实源生成 Go / Java / TS SDK 与 SQLite 访问层
+make version-check  # 校验 VERSION (< 1.0.0 锁定) 与 Go / TS / Java 清单一致
+make version-bump PART=patch|minor|dev|release # 自动升级 pre-1.0 版本并同步清单
+make check-drift    # 零契约漂移检查
+make test           # 运行 Go (-race) 单元测试、TS SDK 类型检查与 Java SDK 编译检查
+make verify         # 全量门禁（lint-proto + version-check + check-drift + test）
+make build          # 编译注入版本号与 commit 的静态单二进制 bin/agentd 与示例最小控制面
 ```
 
 ## 开源许可
