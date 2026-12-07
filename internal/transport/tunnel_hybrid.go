@@ -56,9 +56,16 @@ func (t *TunnelClient) syncLocalRuns(ctx context.Context, reg *registration) err
 		default:
 			continue
 		}
+		run := item.Run
+		if summary, summaryErr := t.kernel.GetRunSummary(ctx, run.GetRunId()); summaryErr == nil && summary != nil {
+			// Populate terminal usage and failure from WAL while keeping item.SyncRevision
+			// as the acknowledgement watermark so concurrent updates are never skipped.
+			run.Usage = summary.GetUsage()
+			run.Failure = summary.GetFailure()
+		}
 		rpcCtx, cancel := context.WithTimeout(ctx, rpcTimeout)
 		resp, err := reg.client.SyncLocalRun(rpcCtx, connect.NewRequest(&agentdv1.SyncLocalRunRequest{
-			MachineId: reg.machineID, Run: item.Run, FinalSummary: item.FinalSummary,
+			MachineId: reg.machineID, Run: run, FinalSummary: item.FinalSummary,
 		}))
 		cancel()
 		if err != nil {
