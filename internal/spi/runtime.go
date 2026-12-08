@@ -15,6 +15,7 @@ type OpenRequest struct {
 	Spec            *agentdv1.RunSpec
 	ResolvedWorkdir string
 	ScratchDir      string
+	SessionStoreDir string
 	Host            HostRuntime
 	Skills          *MaterializedSkills
 }

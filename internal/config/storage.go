@@ -16,6 +16,13 @@ func (c Config) EffectiveArtifactsDir() string {
 	return c.ArtifactsDir
 }
 
+func (c Config) RuntimeSessionsDir() string {
+	if c.DataDir == "" {
+		return ""
+	}
+	return filepath.Join(c.DataDir, "runtime-sessions")
+}
+
 func (c Config) EffectiveMaxSnapshotBytes() int64 {
 	if c.MaxSnapshotBytes <= 0 {
 		return 128 << 20
