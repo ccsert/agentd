@@ -5,6 +5,7 @@ import (
 	"errors"
 	"hash/maphash"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"agentd.dev/agentd/internal/spi"
@@ -13,22 +14,25 @@ import (
 )
 
 type activeRun struct {
-	scopeToken  string
-	broker      spi.AgentBrokerSession
-	prepared    spi.PreparedWorkspace
-	hookContext *agentdv1.HookRunContext
-	runID       string
-	sessionID   string
-	runtimeID   string
-	streamID    string
-	leaseEpoch  int64 // protected by the kernel's per-run lock
-	origin      agentdv1.RunOrigin
-	record      spi.RunRecord
-	session     spi.RuntimeSession
-	workspace   spi.WorkspaceProvider
-	redactor    *Redactor
-	deadline    time.Time
-	inputs      inputQueue
+	scopeToken       string
+	broker           spi.AgentBrokerSession
+	prepared         spi.PreparedWorkspace
+	hookContext      *agentdv1.HookRunContext
+	runID            string
+	sessionID        string
+	runtimeID        string
+	streamID         string
+	leaseEpoch       int64 // protected by the kernel's per-run lock
+	origin           agentdv1.RunOrigin
+	record           spi.RunRecord
+	session          spi.RuntimeSession
+	workspace        spi.WorkspaceProvider
+	redactor         *Redactor
+	deadline         time.Time
+	inputs           inputQueue
+	interactions     map[string]bool
+	interactionSlots atomic.Int32
+	interactionCalls atomic.Int32
 
 	commandMu     sync.Mutex
 	stopMu        sync.Mutex
@@ -161,7 +165,7 @@ func (k *Kernel) fenceStoredRun(ctx context.Context, rec spi.RunRecord) error {
 	}
 	terminal, err := k.persistTerminal(ctx, rec, report, seq, true, nil)
 	if terminal != nil {
-		k.broadcast(rec.StreamID, terminal)
+		k.broadcast(rec.StreamID)
 	}
 	return err
 }

@@ -11,9 +11,11 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"golang.org/x/net/netutil"
 )
 
 // Broker exposes host-owned MCP tools to spawned agent runtimes over a
@@ -50,9 +52,11 @@ func Start(name, version string, register func(srv *mcp.Server)) (*Broker, error
 		return nil, fmt.Errorf("listen loopback mcp broker: %w", err)
 	}
 
+	ln = netutil.LimitListener(ln, 32)
 	mcpHandler := mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server {
 		return srv
-	}, nil)
+	}, &mcp.StreamableHTTPOptions{SessionTimeout: 60 * time.Second})
+	var newSession sync.Mutex
 
 	secured := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Reject browser cross-origin DNS-rebinding attempts.
@@ -65,6 +69,24 @@ func Start(name, version string, register func(srv *mcp.Server)) (*Broker, error
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
+		const maxBody = 1 << 20
+		if r.ContentLength > maxBody {
+			http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+		if r.Method == http.MethodPost && r.Header.Get("Mcp-Session-Id") == "" {
+			newSession.Lock()
+			defer newSession.Unlock()
+			count := 0
+			for range srv.Sessions() {
+				count++
+			}
+			if count >= 32 {
+				http.Error(w, "session limit reached", http.StatusServiceUnavailable)
+				return
+			}
+		}
 		mcpHandler.ServeHTTP(w, r)
 	})
 
@@ -73,6 +95,7 @@ func Start(name, version string, register func(srv *mcp.Server)) (*Broker, error
 		BaseContext:       func(net.Listener) context.Context { return serveCtx },
 		Handler:           secured,
 		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       60 * time.Second,
 	}
 	done := make(chan struct{})
 	go func() {

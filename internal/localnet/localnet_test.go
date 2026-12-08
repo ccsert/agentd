@@ -224,3 +224,10 @@ func TestEnsureLocalToken(t *testing.T) {
 		t.Fatal("accepted an invalid token")
 	}
 }
+
+func TestListenRejectsHTTPS(t *testing.T) {
+	if ln, _, err := localnet.Listen("https://127.0.0.1:0"); err == nil {
+		ln.Close()
+		t.Fatal("HTTPS listener bound a plaintext server")
+	}
+}

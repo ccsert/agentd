@@ -116,7 +116,7 @@ func TestDaemonHybridRPCsAndWatcherCleanup(t *testing.T) {
 	watchers := func(want int) bool {
 		daemon.events.mu.Lock()
 		defer daemon.events.mu.Unlock()
-		return len(daemon.events.watchers) == want
+		return daemon.events.watchers == want
 	}
 	waitHybrid(t, "one event subscriber", func() bool { return watchers(1) })
 	next := func(kind pb.DaemonEventKind) *pb.DaemonEvent {
@@ -184,7 +184,7 @@ func TestDaemonHybridRPCsAndWatcherCleanup(t *testing.T) {
 		t.Fatalf("capabilities: %v, %v", cap, err)
 	}
 	_, err = client.StartRun(ctx, connect.NewRequest(&pb.StartRunRequest{Spec: &pb.RunSpec{RuntimeId: "denied"}}))
-	if connect.CodeOf(err) != connect.CodeFailedPrecondition {
+	if connect.CodeOf(err) != connect.CodePermissionDenied {
 		t.Fatalf("start policy error: %v", err)
 	}
 	run.State = pb.RunState_RUN_STATE_SUCCEEDED
@@ -690,5 +690,40 @@ func TestForkRunHookDenialMapsToPermissionDenied(t *testing.T) {
 	_, err = srv.ForkRun(t.Context(), connect.NewRequest(&pb.ForkRunRequest{SourceRunId: source.Msg.GetRunId()}))
 	if connect.CodeOf(err) != connect.CodePermissionDenied {
 		t.Fatalf("fork hook denial: %v", err)
+	}
+}
+
+func TestDaemonWatchReplayAndResync(t *testing.T) {
+	_, kernel, bus := hybridFixture(t)
+	daemon := NewDaemonServer(config.Config{}, "machine", kernel).WithEventBus(bus)
+	server := httptest.NewServer(daemon.Handler())
+	defer server.Close()
+	client := agentdv1connect.NewDaemonServiceClient(server.Client(), server.URL)
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	event := spi.Event{Kind: spi.EventControlPlaneStateChanged}
+	for range 3 {
+		bus.Publish(ctx, event)
+	}
+	replay, err := client.WatchDaemonEvents(ctx, connect.NewRequest(&pb.WatchDaemonEventsRequest{AfterSeq: 1}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []uint64{2, 3} {
+		if !replay.Receive() || replay.Msg().GetEvent().GetSeq() != want || replay.Msg().GetEvent().GetResyncRequired() {
+			t.Fatalf("seq %d: %v / %v", want, replay.Msg(), replay.Err())
+		}
+	}
+	replay.Close()
+	for range daemonEventHistory {
+		bus.Publish(ctx, event)
+	}
+	stale, err := client.WatchDaemonEvents(ctx, connect.NewRequest(&pb.WatchDaemonEventsRequest{AfterSeq: 1}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stale.Close()
+	if !stale.Receive() || !stale.Msg().GetEvent().GetResyncRequired() || stale.Msg().GetEvent().GetSeq() != 3+daemonEventHistory {
+		t.Fatalf("resync: %v / %v", stale.Msg(), stale.Err())
 	}
 }

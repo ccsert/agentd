@@ -3,6 +3,8 @@ package config
 import (
 	"fmt"
 	"strings"
+
+	"agentd.dev/agentd/internal/localnet"
 )
 
 const (
@@ -17,6 +19,9 @@ const (
 
 // Validate checks the profile's local sync and remote dispatch settings.
 func (c Config) Validate() error {
+	if err := c.ValidateListen(); err != nil {
+		return err
+	}
 	switch mode := c.EffectiveLocalSyncMode(); mode {
 	case LocalSyncModeOff, LocalSyncModeMetadataUsage, LocalSyncModeFullRedacted:
 	default:
@@ -33,6 +38,20 @@ func (c Config) Validate() error {
 	return nil
 }
 
+// ValidateListen checks the listener after configuration and flag overrides.
+func (c Config) ValidateListen() error {
+	if addr := strings.TrimSpace(c.ListenAddr); !c.LocalAuth && addr != "" && addr != "auto" {
+		ep, err := localnet.ParseEndpoint(addr)
+		if err != nil {
+			return fmt.Errorf("listen_addr: %w", err)
+		}
+		if ep.Network == "tcp" && (strings.HasPrefix(ep.Address, ":") || !ep.IsLocal()) {
+			return fmt.Errorf("local_auth is required for a non-loopback TCP listener")
+		}
+	}
+	return nil
+}
+
 // EffectiveLocalSyncMode returns the trimmed mode, defaulting to off.
 func (c Config) EffectiveLocalSyncMode() string {
 	if mode := strings.TrimSpace(c.LocalSyncMode); mode != "" {
@@ -41,13 +60,12 @@ func (c Config) EffectiveLocalSyncMode() string {
 	return LocalSyncModeOff
 }
 
-// EffectiveRemoteDispatchMode preserves allow_all for zero-value configurations.
-// DefaultConfig explicitly selects isolated_only for profiles.
+// EffectiveRemoteDispatchMode defaults to isolated_only.
 func (c Config) EffectiveRemoteDispatchMode() string {
 	if mode := strings.TrimSpace(c.RemoteDispatchMode); mode != "" {
 		return mode
 	}
-	return RemoteDispatchModeAllowAll
+	return RemoteDispatchModeIsolatedOnly
 }
 
 // EffectiveMaxRemoteConcurrentRuns returns the remote limit bounded by the total limit.

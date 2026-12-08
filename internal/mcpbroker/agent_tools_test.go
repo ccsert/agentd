@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -274,5 +275,33 @@ func TestAgentBrokerSecurityAndClose(t *testing.T) {
 	}
 	if ctx.Err() != nil {
 		t.Fatalf("listener check timed out: %v", ctx.Err())
+	}
+}
+
+func TestBrokerRejectsOversizedRequest(t *testing.T) {
+	broker, err := Start("size-limit", "1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer broker.Close(t.Context())
+	for _, chunked := range []bool{false, true} {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, broker.Endpoint(), strings.NewReader(strings.Repeat(" ", (1<<20)+1)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+broker.BearerToken())
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		if chunked {
+			req.ContentLength = -1
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusRequestEntityTooLarge {
+			t.Errorf("chunked=%v: HTTP %d", chunked, resp.StatusCode)
+		}
 	}
 }

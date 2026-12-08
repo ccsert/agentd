@@ -33,6 +33,11 @@ const (
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
+	// DaemonServiceApplyWorkspaceMergeProcedure is the fully-qualified name of the DaemonService's
+	// ApplyWorkspaceMerge RPC.
+	DaemonServiceApplyWorkspaceMergeProcedure = "/agentd.v1.DaemonService/ApplyWorkspaceMerge"
+	// DaemonServiceRunGCProcedure is the fully-qualified name of the DaemonService's RunGC RPC.
+	DaemonServiceRunGCProcedure = "/agentd.v1.DaemonService/RunGC"
 	// DaemonServiceGetStatusProcedure is the fully-qualified name of the DaemonService's GetStatus RPC.
 	DaemonServiceGetStatusProcedure = "/agentd.v1.DaemonService/GetStatus"
 	// DaemonServiceProbeRuntimesProcedure is the fully-qualified name of the DaemonService's
@@ -88,6 +93,8 @@ const (
 
 // DaemonServiceClient is a client for the agentd.v1.DaemonService service.
 type DaemonServiceClient interface {
+	ApplyWorkspaceMerge(context.Context, *connect.Request[v1.ApplyWorkspaceMergeRequest]) (*connect.Response[v1.ApplyWorkspaceMergeResponse], error)
+	RunGC(context.Context, *connect.Request[v1.RunGCRequest]) (*connect.Response[v1.RunGCResponse], error)
 	GetStatus(context.Context, *connect.Request[v1.GetStatusRequest]) (*connect.Response[v1.GetStatusResponse], error)
 	ProbeRuntimes(context.Context, *connect.Request[v1.ProbeRuntimesRequest]) (*connect.Response[v1.ProbeRuntimesResponse], error)
 	StartRun(context.Context, *connect.Request[v1.StartRunRequest]) (*connect.Response[v1.StartRunResponse], error)
@@ -120,6 +127,18 @@ func NewDaemonServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 	baseURL = strings.TrimRight(baseURL, "/")
 	daemonServiceMethods := v1.File_agentd_v1_daemon_proto.Services().ByName("DaemonService").Methods()
 	return &daemonServiceClient{
+		applyWorkspaceMerge: connect.NewClient[v1.ApplyWorkspaceMergeRequest, v1.ApplyWorkspaceMergeResponse](
+			httpClient,
+			baseURL+DaemonServiceApplyWorkspaceMergeProcedure,
+			connect.WithSchema(daemonServiceMethods.ByName("ApplyWorkspaceMerge")),
+			connect.WithClientOptions(opts...),
+		),
+		runGC: connect.NewClient[v1.RunGCRequest, v1.RunGCResponse](
+			httpClient,
+			baseURL+DaemonServiceRunGCProcedure,
+			connect.WithSchema(daemonServiceMethods.ByName("RunGC")),
+			connect.WithClientOptions(opts...),
+		),
 		getStatus: connect.NewClient[v1.GetStatusRequest, v1.GetStatusResponse](
 			httpClient,
 			baseURL+DaemonServiceGetStatusProcedure,
@@ -239,6 +258,8 @@ func NewDaemonServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 
 // daemonServiceClient implements DaemonServiceClient.
 type daemonServiceClient struct {
+	applyWorkspaceMerge      *connect.Client[v1.ApplyWorkspaceMergeRequest, v1.ApplyWorkspaceMergeResponse]
+	runGC                    *connect.Client[v1.RunGCRequest, v1.RunGCResponse]
 	getStatus                *connect.Client[v1.GetStatusRequest, v1.GetStatusResponse]
 	probeRuntimes            *connect.Client[v1.ProbeRuntimesRequest, v1.ProbeRuntimesResponse]
 	startRun                 *connect.Client[v1.StartRunRequest, v1.StartRunResponse]
@@ -258,6 +279,16 @@ type daemonServiceClient struct {
 	getRunDiff               *connect.Client[v1.GetRunDiffRequest, v1.GetRunDiffResponse]
 	checkMergeWorkspaces     *connect.Client[v1.CheckMergeWorkspacesRequest, v1.CheckMergeWorkspacesResponse]
 	listSiblingRuns          *connect.Client[v1.ListSiblingRunsRequest, v1.ListSiblingRunsResponse]
+}
+
+// ApplyWorkspaceMerge calls agentd.v1.DaemonService.ApplyWorkspaceMerge.
+func (c *daemonServiceClient) ApplyWorkspaceMerge(ctx context.Context, req *connect.Request[v1.ApplyWorkspaceMergeRequest]) (*connect.Response[v1.ApplyWorkspaceMergeResponse], error) {
+	return c.applyWorkspaceMerge.CallUnary(ctx, req)
+}
+
+// RunGC calls agentd.v1.DaemonService.RunGC.
+func (c *daemonServiceClient) RunGC(ctx context.Context, req *connect.Request[v1.RunGCRequest]) (*connect.Response[v1.RunGCResponse], error) {
+	return c.runGC.CallUnary(ctx, req)
 }
 
 // GetStatus calls agentd.v1.DaemonService.GetStatus.
@@ -357,6 +388,8 @@ func (c *daemonServiceClient) ListSiblingRuns(ctx context.Context, req *connect.
 
 // DaemonServiceHandler is an implementation of the agentd.v1.DaemonService service.
 type DaemonServiceHandler interface {
+	ApplyWorkspaceMerge(context.Context, *connect.Request[v1.ApplyWorkspaceMergeRequest]) (*connect.Response[v1.ApplyWorkspaceMergeResponse], error)
+	RunGC(context.Context, *connect.Request[v1.RunGCRequest]) (*connect.Response[v1.RunGCResponse], error)
 	GetStatus(context.Context, *connect.Request[v1.GetStatusRequest]) (*connect.Response[v1.GetStatusResponse], error)
 	ProbeRuntimes(context.Context, *connect.Request[v1.ProbeRuntimesRequest]) (*connect.Response[v1.ProbeRuntimesResponse], error)
 	StartRun(context.Context, *connect.Request[v1.StartRunRequest]) (*connect.Response[v1.StartRunResponse], error)
@@ -385,6 +418,18 @@ type DaemonServiceHandler interface {
 // and JSON codecs. They also support gzip compression.
 func NewDaemonServiceHandler(svc DaemonServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
 	daemonServiceMethods := v1.File_agentd_v1_daemon_proto.Services().ByName("DaemonService").Methods()
+	daemonServiceApplyWorkspaceMergeHandler := connect.NewUnaryHandler(
+		DaemonServiceApplyWorkspaceMergeProcedure,
+		svc.ApplyWorkspaceMerge,
+		connect.WithSchema(daemonServiceMethods.ByName("ApplyWorkspaceMerge")),
+		connect.WithHandlerOptions(opts...),
+	)
+	daemonServiceRunGCHandler := connect.NewUnaryHandler(
+		DaemonServiceRunGCProcedure,
+		svc.RunGC,
+		connect.WithSchema(daemonServiceMethods.ByName("RunGC")),
+		connect.WithHandlerOptions(opts...),
+	)
 	daemonServiceGetStatusHandler := connect.NewUnaryHandler(
 		DaemonServiceGetStatusProcedure,
 		svc.GetStatus,
@@ -501,6 +546,10 @@ func NewDaemonServiceHandler(svc DaemonServiceHandler, opts ...connect.HandlerOp
 	)
 	return "/agentd.v1.DaemonService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case DaemonServiceApplyWorkspaceMergeProcedure:
+			daemonServiceApplyWorkspaceMergeHandler.ServeHTTP(w, r)
+		case DaemonServiceRunGCProcedure:
+			daemonServiceRunGCHandler.ServeHTTP(w, r)
 		case DaemonServiceGetStatusProcedure:
 			daemonServiceGetStatusHandler.ServeHTTP(w, r)
 		case DaemonServiceProbeRuntimesProcedure:
@@ -547,6 +596,14 @@ func NewDaemonServiceHandler(svc DaemonServiceHandler, opts ...connect.HandlerOp
 
 // UnimplementedDaemonServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedDaemonServiceHandler struct{}
+
+func (UnimplementedDaemonServiceHandler) ApplyWorkspaceMerge(context.Context, *connect.Request[v1.ApplyWorkspaceMergeRequest]) (*connect.Response[v1.ApplyWorkspaceMergeResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.DaemonService.ApplyWorkspaceMerge is not implemented"))
+}
+
+func (UnimplementedDaemonServiceHandler) RunGC(context.Context, *connect.Request[v1.RunGCRequest]) (*connect.Response[v1.RunGCResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.DaemonService.RunGC is not implemented"))
+}
 
 func (UnimplementedDaemonServiceHandler) GetStatus(context.Context, *connect.Request[v1.GetStatusRequest]) (*connect.Response[v1.GetStatusResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.DaemonService.GetStatus is not implemented"))

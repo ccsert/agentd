@@ -14,6 +14,8 @@ import (
 
 const maxDiffPatchBytes = 1 << 20
 
+var ErrWorkspacePrecondition = errors.New("workspace precondition failed")
+
 func (k *Kernel) workspaceRedactor(runID string) *Redactor {
 	if ar := k.activeRun(runID); ar != nil {
 		return ar.redactor
@@ -45,8 +47,12 @@ func (k *Kernel) ScopedRunDiff(ctx context.Context, principal ScopedRunPrincipal
 	lock := k.runLock(req.GetRunId())
 	lock.Lock()
 	defer lock.Unlock()
-	if _, err := k.ScopedTarget(ctx, principal, req.GetRunId()); err != nil {
+	if _, err := k.scopedTarget(ctx, principal, req.GetRunId()); err != nil {
 		return nil, err
+	}
+	target := k.activeRun(req.GetRunId())
+	if req.GetIncludePatch() && target == nil {
+		return nil, policyRejected("patches are unavailable for inactive runs")
 	}
 	return k.GetRunDiff(ctx, req)
 }
@@ -70,7 +76,7 @@ func (k *Kernel) GetRunDiff(ctx context.Context, req *pb.GetRunDiffRequest) (*pb
 	}
 	limit = min(limit, maxDiffPatchBytes)
 	redactor := k.workspaceRedactor(id)
-	result, err := differ.Diff(ctx, rec.Workdir, req.GetIncludePatch(), limit)
+	result, err := differ.Diff(ctx, rec.Workdir, req.GetIncludePatch(), 8*maxDiffPatchBytes)
 	if err != nil {
 		return nil, errors.New(scrub(redactor, err.Error()))
 	}
@@ -89,6 +95,9 @@ func (k *Kernel) GetRunDiff(ctx context.Context, req *pb.GetRunDiffRequest) (*pb
 	if !req.GetIncludePatch() {
 		result.Patch, result.PatchTruncated = "", false
 	} else {
+		if result.PatchTruncated {
+			result.Patch = ""
+		}
 		result.Patch = strings.ToValidUTF8(scrub(redactor, result.Patch), "")
 		if len(result.Patch) > limit {
 			for !utf8.RuneStart(result.Patch[limit]) {
@@ -171,7 +180,7 @@ func boundedSiblingLimit(limit int) int {
 
 func (k *Kernel) ListSiblingRuns(ctx context.Context, req *pb.ListSiblingRunsRequest) (*pb.ListSiblingRunsResponse, error) {
 	id, group := req.GetRunId(), req.GetWorkspaceGroup()
-	if group == "" && id != "" {
+	if id != "" {
 		rec, err := k.store.GetRun(ctx, id)
 		if err != nil {
 			return nil, err
@@ -180,14 +189,24 @@ func (k *Kernel) ListSiblingRuns(ctx context.Context, req *pb.ListSiblingRunsReq
 		if err != nil {
 			return nil, err
 		}
+		if group != "" && group != meta.WorkspaceGroup {
+			return nil, fmt.Errorf("%w: run_id does not belong to workspace_group", ErrInvalidSessionRequest)
+		}
 		group = meta.WorkspaceGroup
 	}
 	if strings.TrimSpace(group) == "" {
 		return nil, fmt.Errorf("%w: workspace_group or a grouped run_id is required", ErrInvalidSessionRequest)
 	}
-	siblings, err := k.store.ListRunsByWorkspaceGroup(ctx, group, id, int64(boundedSiblingLimit(int(req.GetLimit()))))
+	limit := boundedSiblingLimit(int(req.GetLimit()))
+	siblings, err := k.store.ListRunsByWorkspaceGroup(ctx, group, id, int64(limit+1), req.GetCursor())
 	if err != nil {
 		return nil, err
+	}
+	response := &pb.ListSiblingRunsResponse{WorkspaceGroup: group}
+	if len(siblings) > limit {
+		siblings = siblings[:limit]
+		response.Truncated = true
+		response.NextCursor = siblings[limit-1].GetRunId()
 	}
 	for _, sibling := range siblings {
 		r := k.workspaceRedactor(sibling.GetRunId())
@@ -195,5 +214,6 @@ func (k *Kernel) ListSiblingRuns(ctx context.Context, req *pb.ListSiblingRunsReq
 		sibling.Branch, sibling.FinalSummary = scrub(r, sibling.Branch), scrub(r, sibling.FinalSummary)
 		sibling.BaseSha, sibling.HeadSha = scrub(r, sibling.BaseSha), scrub(r, sibling.HeadSha)
 	}
-	return &pb.ListSiblingRunsResponse{WorkspaceGroup: group, Siblings: siblings}, nil
+	response.Siblings = siblings
+	return response, nil
 }

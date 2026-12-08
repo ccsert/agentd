@@ -97,5 +97,9 @@ SELECT sqlc.embed(r), sqlc.embed(h)
 FROM run_hybrid_meta h JOIN runs r ON r.run_id = h.run_id
 WHERE h.workspace_group != '' AND h.workspace_group = sqlc.arg(workspace_group)
   AND h.run_id != sqlc.arg(excluded_run_id)
+AND (sqlc.arg(after_run_id) = '' OR (h.updated_at, h.run_id) < (
+      SELECT c.updated_at, c.run_id FROM run_hybrid_meta c
+      WHERE c.workspace_group = h.workspace_group AND c.run_id = sqlc.arg(after_run_id)
+  ))
 ORDER BY h.updated_at DESC, h.run_id DESC
 LIMIT sqlc.arg(row_limit);

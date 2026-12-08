@@ -25,6 +25,7 @@ type ScopedRunPrincipal struct {
 	RunID          string
 	WorkspaceGroup string
 	Visibility     pb.AgentVisibility
+	revoked        <-chan struct{}
 }
 
 type scopedRunToken struct {
@@ -65,9 +66,33 @@ func (k *Kernel) WithLocalEndpoint(endpoint string) *Kernel {
 	return k
 }
 
+func (k *Kernel) WithLocalAuthEnabled(enabled bool) *Kernel {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.localAuthEnabled = enabled
+	return k
+}
+
 func (k *Kernel) ValidateScopedToken(token string) (ScopedRunPrincipal, bool) {
 	scope := k.lookupScopedToken(token)
 	return scope.principal, scope.revoked != nil
+}
+
+// ScopedRequestContext cancels a request as soon as its token is revoked.
+func (k *Kernel) ScopedRequestContext(ctx context.Context, token string) (context.Context, context.CancelFunc, bool) {
+	scope := k.lookupScopedToken(token)
+	if scope.revoked == nil {
+		return ctx, func() {}, false
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	go func() {
+		select {
+		case <-scope.revoked:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	return ctx, cancel, true
 }
 
 func (k *Kernel) lookupScopedToken(token string) scopedRunToken {
@@ -85,6 +110,15 @@ func (k *Kernel) lookupScopedToken(token string) scopedRunToken {
 	return matched
 }
 
+func (k *Kernel) checkLocalScopeAuth(spec *pb.RunSpec) error {
+	k.mu.RLock()
+	defer k.mu.RUnlock()
+	if spec.GetAgentVisibility() >= visibilityRead && k.localEndpoint != "" && !k.localAuthEnabled {
+		return policyRejected("agent_visibility requires local_auth when a daemon endpoint is configured")
+	}
+	return nil
+}
+
 func (k *Kernel) openAgentScope(ctx context.Context, spec *pb.RunSpec, r *Redactor) (token string, broker spi.AgentBrokerSession, err error) {
 	if spec.GetAgentVisibility() < visibilityRead {
 		return "", nil, nil
@@ -96,10 +130,16 @@ func (k *Kernel) openAgentScope(ctx context.Context, spec *pb.RunSpec, r *Redact
 	token = hex.EncodeToString(key[:])
 	scope := ScopedRunPrincipal{RunID: spec.GetRunId(), WorkspaceGroup: spec.GetWorkspaceGroup(), Visibility: spec.GetAgentVisibility()}
 	k.mu.Lock()
+	if k.localEndpoint != "" && !k.localAuthEnabled {
+		k.mu.Unlock()
+		return "", nil, policyRejected("agent_visibility requires local_auth when a daemon endpoint is configured")
+	}
 	if k.scopedTokens == nil {
 		k.scopedTokens = make(map[string]scopedRunToken)
 	}
-	k.scopedTokens[token] = scopedRunToken{principal: scope, revoked: make(chan struct{})}
+	revoked := make(chan struct{})
+	scope.revoked = revoked
+	k.scopedTokens[token] = scopedRunToken{principal: scope, revoked: revoked}
 	factory, endpoint := k.agentBroker, k.localEndpoint
 	k.mu.Unlock()
 
@@ -130,7 +170,7 @@ func (k *Kernel) openAgentScope(ctx context.Context, spec *pb.RunSpec, r *Redact
 	return token, broker, err
 }
 
-func (k *Kernel) closeAgentScope(token string, broker spi.AgentBrokerSession) {
+func (k *Kernel) revokeAgentScope(token string) {
 	if token != "" {
 		k.mu.Lock()
 		if scope, ok := k.scopedTokens[token]; ok {
@@ -139,6 +179,10 @@ func (k *Kernel) closeAgentScope(token string, broker spi.AgentBrokerSession) {
 		}
 		k.mu.Unlock()
 	}
+}
+
+func (k *Kernel) closeAgentScope(token string, broker spi.AgentBrokerSession) {
+	k.revokeAgentScope(token)
 	if broker != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -149,7 +193,14 @@ func (k *Kernel) closeAgentScope(token string, broker spi.AgentBrokerSession) {
 var _ spi.AgentContextProvider = (*Kernel)(nil)
 
 func (k *Kernel) requesterScope(ctx context.Context, runID string) (ScopedRunPrincipal, error) {
-	if k.activeRun(runID) == nil {
+	k.mu.RLock()
+	ar := k.activeRuns[runID]
+	var scoped scopedRunToken
+	if ar != nil {
+		scoped = k.scopedTokens[ar.scopeToken]
+	}
+	k.mu.RUnlock()
+	if scoped.revoked == nil {
 		return ScopedRunPrincipal{}, policyRejected("requester run is not active")
 	}
 	meta, found, err := k.store.GetRunHybridMeta(ctx, runID)
@@ -159,14 +210,28 @@ func (k *Kernel) requesterScope(ctx context.Context, runID string) (ScopedRunPri
 	if !found || meta.WorkspaceGroup == "" || meta.AgentVisibility < visibilityRead || meta.AgentVisibility > visibilityCollaborate {
 		return ScopedRunPrincipal{}, policyRejected("sibling visibility is disabled")
 	}
-	return ScopedRunPrincipal{RunID: runID, WorkspaceGroup: meta.WorkspaceGroup, Visibility: meta.AgentVisibility}, nil
+	return scoped.principal, nil
 }
 
 // ScopedTarget resolves a run and its stream together so a scoped caller cannot
 // substitute a stream ID from another group.
 func (k *Kernel) ScopedTarget(ctx context.Context, principal ScopedRunPrincipal, target string) (*pb.RunSummary, error) {
+	lock := k.runLock(target)
+	lock.Lock()
+	defer lock.Unlock()
+	return k.scopedTarget(ctx, principal, target)
+}
+
+func (k *Kernel) scopedTarget(ctx context.Context, principal ScopedRunPrincipal, target string) (*pb.RunSummary, error) {
 	if target == "" || principal.WorkspaceGroup == "" || principal.Visibility < visibilityRead || principal.Visibility > visibilityCollaborate {
 		return nil, policyRejected("run is outside the workspace group")
+	}
+	current, err := k.requesterScope(ctx, principal.RunID)
+	if err != nil {
+		return nil, err
+	}
+	if current != principal {
+		return nil, policyRejected("requester scope changed")
 	}
 	run, err := k.GetRunSummary(ctx, target)
 	if err != nil {
@@ -193,7 +258,7 @@ func (k *Kernel) ScopedStream(ctx context.Context, principal ScopedRunPrincipal,
 	lock := k.runLock(runID)
 	lock.Lock()
 	defer lock.Unlock()
-	run, err := k.ScopedTarget(ctx, principal, runID)
+	run, err := k.scopedTarget(ctx, principal, runID)
 	if err != nil {
 		return "", err
 	}
@@ -287,7 +352,7 @@ func (k *Kernel) DeliverScopedInput(ctx context.Context, principal ScopedRunPrin
 	lock := k.runLock(target)
 	lock.Lock()
 	defer lock.Unlock()
-	run, err := k.ScopedTarget(ctx, principal, target)
+	run, err := k.scopedTarget(ctx, principal, target)
 	if err != nil {
 		return nil, err
 	}

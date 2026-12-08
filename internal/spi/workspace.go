@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"sync"
+	"time"
 
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 )
@@ -128,4 +129,12 @@ func (r *WorkspaceRegistry) Names() []string {
 	}
 	sort.Strings(names)
 	return names
+}
+
+type WorkspaceMergeApplier interface {
+	ApplyMerge(ctx context.Context, workdirs []string, expectedMergedTreeSHA, targetBaseRef string) (*agentdv1.ApplyWorkspaceMergeResponse, error)
+}
+
+type WorkspacePruner interface {
+	PruneOrphans(ctx context.Context, activeWorkdirs map[string]struct{}, olderThan time.Duration, dryRun bool) (pruned int64, freedBytes int64, warnings []string, err error)
 }

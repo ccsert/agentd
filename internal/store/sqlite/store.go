@@ -2,10 +2,12 @@ package sqlite
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -282,6 +284,9 @@ func (s *Store) ListUnackedEventStreams(ctx context.Context, limit int64) ([]spi
 }
 
 func (s *Store) ListRecordsAfter(ctx context.Context, streamID string, afterSeq uint64, limit int64) ([]*agentdv1.RecordEnvelope, error) {
+	if afterSeq > math.MaxInt64 {
+		return nil, errors.New("record cursor exceeds SQLite integer range")
+	}
 	if limit <= 0 {
 		limit = 200
 	}
@@ -333,7 +338,10 @@ func (s *Store) GetStreamCursor(ctx context.Context, streamID string) (latestSeq
 }
 
 func (s *Store) GetCommandResult(ctx context.Context, commandID string) (*agentdv1.CommandResult, bool, error) {
-	row, err := s.queries.GetCommandDedup(ctx, commandID)
+	row, err := s.queries.GetCommandDedup(ctx, commandReceiptKey(commandID))
+	if errors.Is(err, sql.ErrNoRows) {
+		row, err = s.queries.GetCommandDedup(ctx, commandID)
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, false, nil
 	}
@@ -347,18 +355,26 @@ func (s *Store) GetCommandResult(ctx context.Context, commandID string) (*agentd
 	return &res, true, nil
 }
 
-func (s *Store) SaveCommandResult(ctx context.Context, res *agentdv1.CommandResult) error {
+func (s *Store) SaveCommandResult(ctx context.Context, res *agentdv1.CommandResult, key ...string) error {
 	raw, err := proto.Marshal(res)
 	if err != nil {
 		return err
 	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
+	id := res.GetCommandId()
+	if len(key) > 0 {
+		id = key[0]
+	}
 	return s.queries.SaveCommandDedup(ctx, sqlcgen.SaveCommandDedupParams{
-		CommandID:   res.GetCommandId(),
+		CommandID:   commandReceiptKey(id),
 		RunID:       res.GetRunId(),
 		ResultProto: raw,
 		ProcessedAt: now,
 	})
+}
+
+func commandReceiptKey(id string) string {
+	return fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(id)))
 }
 
 func stateToString(s agentdv1.RunState) string {

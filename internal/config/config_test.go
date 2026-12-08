@@ -91,12 +91,12 @@ func TestEffectiveHybridModes(t *testing.T) {
 	}{
 		{
 			name: "zero value", cfg: config.Config{},
-			wantLocal: config.LocalSyncModeOff, wantRemote: config.RemoteDispatchModeAllowAll,
+			wantLocal: config.LocalSyncModeOff, wantRemote: config.RemoteDispatchModeIsolatedOnly,
 		},
 		{
 			name:      "whitespace only",
 			cfg:       config.Config{LocalSyncMode: " \t", RemoteDispatchMode: "\n "},
-			wantLocal: config.LocalSyncModeOff, wantRemote: config.RemoteDispatchModeAllowAll,
+			wantLocal: config.LocalSyncModeOff, wantRemote: config.RemoteDispatchModeIsolatedOnly,
 		},
 		{
 			name:      "trim valid modes",
@@ -195,7 +195,7 @@ func TestLocalTransportProfileConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.LocalAuth || cfg.ListenAddr != "127.0.0.1:17420" {
+	if !cfg.LocalAuth || cfg.ListenAddr != "127.0.0.1:17420" {
 		t.Fatalf("local defaults: addr=%q auth=%t", cfg.ListenAddr, cfg.LocalAuth)
 	}
 	cfg.DataDir = filepath.Join(os.TempDir(), "ag with space #")
@@ -275,5 +275,23 @@ spec:
 	}
 	if _, err := config.LoadRuntimeManifests(badDir); err == nil {
 		t.Fatalf("expected error for shell metacharacters in spec.executable")
+	}
+}
+
+func TestUnauthenticatedListenAddressMustBeLocal(t *testing.T) {
+	for _, address := range []string{":17420", "0.0.0.0:17420", "[::]:17420", "192.0.2.1:17420"} {
+		cfg := config.Config{ListenAddr: address}
+		if err := cfg.Validate(); err == nil {
+			t.Errorf("accepted unauthenticated %s", address)
+		}
+		cfg.LocalAuth = true
+		if err := cfg.Validate(); err != nil {
+			t.Errorf("rejected authenticated %s: %v", address, err)
+		}
+	}
+	for _, address := range []string{"127.0.0.1:17420", "[::1]:17420", "localhost:17420", "auto"} {
+		if err := (config.Config{ListenAddr: address}).Validate(); err != nil {
+			t.Errorf("rejected local address %s: %v", address, err)
+		}
 	}
 }

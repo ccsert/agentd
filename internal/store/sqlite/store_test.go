@@ -229,3 +229,17 @@ func TestListInterruptedRuns(t *testing.T) {
 	rest, err := st.ListInterruptedRunsAfter(ctx, first[0], 2)
 	assertPage(rest, err, "waiting", "a-running")
 }
+
+func TestRecordCursorRejectsSQLiteOverflow(t *testing.T) {
+	st, err := sqlite.Open(t.Context(), filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if _, err := st.ListRecordsAfter(t.Context(), "stream", 1<<63-1, 1); err != nil {
+		t.Fatalf("max signed cursor: %v", err)
+	}
+	if _, err := st.ListRecordsAfter(t.Context(), "stream", 1<<63, 1); err == nil {
+		t.Fatal("accepted a cursor outside SQLite's integer range")
+	}
+}

@@ -62,10 +62,29 @@ func TestScopedRunBearerAuthorization(t *testing.T) {
 	ts := httptest.NewServer(transport.NewDaemonServer(config.Config{}, "machine", k).WithLocalAuthToken("operator").Handler())
 	defer ts.Close()
 	client := agentdv1connect.NewDaemonServiceClient(ts.Client(), ts.URL)
+	if _, err := client.ApplyWorkspaceMerge(ctx, bearerRequest(&pb.ApplyWorkspaceMergeRequest{}, readToken)); connect.CodeOf(err) != connect.CodePermissionDenied {
+		t.Fatalf("scoped merge: %v", err)
+	}
+	if _, err := client.RunGC(ctx, bearerRequest(&pb.RunGCRequest{}, readToken)); connect.CodeOf(err) != connect.CodePermissionDenied {
+		t.Fatalf("scoped GC: %v", err)
+	}
+
 	listed, err := client.ListSiblingRuns(ctx, bearerRequest(&pb.ListSiblingRunsRequest{}, readToken))
 	if err != nil || len(listed.Msg.GetSiblings()) != 2 {
 		t.Fatalf("siblings: %v / %v", listed, err)
 	}
+
+	first, err := client.ListSiblingRuns(ctx, bearerRequest(&pb.ListSiblingRunsRequest{Limit: 1}, readToken))
+	if err != nil || len(first.Msg.GetSiblings()) != 1 || !first.Msg.GetTruncated() || first.Msg.GetNextCursor() == "" {
+		t.Fatalf("first sibling page: %v / %v", first, err)
+	}
+	second, err := client.ListSiblingRuns(ctx, bearerRequest(&pb.ListSiblingRunsRequest{Limit: 1, Cursor: first.Msg.GetNextCursor()}, readToken))
+	if err != nil || len(second.Msg.GetSiblings()) != 1 || second.Msg.GetTruncated() ||
+		second.Msg.GetSiblings()[0].GetRunId() == first.Msg.GetSiblings()[0].GetRunId() {
+		t.Fatalf("second sibling page: %v / %v", second, err)
+	}
+	_, err = client.ListSiblingRuns(ctx, bearerRequest(&pb.ListSiblingRunsRequest{RunId: "caller", WorkspaceGroup: "other"}, "operator"))
+	requireCode(err, connect.CodeInvalidArgument)
 
 	_, err = client.ListSiblingRuns(ctx, bearerRequest(&pb.ListSiblingRunsRequest{WorkspaceGroup: "other"}, readToken))
 	requireCode(err, connect.CodePermissionDenied)

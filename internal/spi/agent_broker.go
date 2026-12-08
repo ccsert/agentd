@@ -19,6 +19,11 @@ type AgentBrokerSession interface {
 	Close(ctx context.Context) error
 }
 
+// AgentBrokerRevoker cancels active scoped requests without waiting for them.
+type AgentBrokerRevoker interface {
+	Revoke()
+}
+
 type AgentBrokerFactory interface {
 	Open(ctx context.Context, runID, workspaceGroup string, visibility agentdv1.AgentVisibility, api AgentContextProvider) (AgentBrokerSession, error)
 }

@@ -173,10 +173,14 @@ func (r *Redactor) scrubActor(actor *agentdv1.ActorRef) bool {
 		return false
 	}
 	changed := r.scrubText(&actor.DisplayName)
+	changed = r.scrubText(&actor.ActorId) || changed
+	changed = r.scrubText(&actor.Kind) || changed
 	for key, value := range actor.Metadata {
-		if r.scrubText(&value) {
-			actor.Metadata[key] = value
-			changed = true
+		_, keyChanged := r.Scrub(key)
+		_, valueChanged := r.Scrub(value)
+		if keyChanged || valueChanged {
+			actor.Metadata = scrubLabels(r, actor.Metadata, false)
+			return true
 		}
 	}
 	return changed

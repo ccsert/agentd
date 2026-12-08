@@ -25,6 +25,10 @@ func requestScope(ctx context.Context) (scopedAuth, bool) {
 func workspaceRPCError(err error) error {
 	var policy *core.PolicyError
 	switch {
+	case errors.Is(err, core.ErrWorkspaceMaintenance):
+		return connect.NewError(connect.CodeFailedPrecondition, err)
+	case errors.Is(err, core.ErrIdempotencyConflict):
+		return connect.NewError(connect.CodeAlreadyExists, err)
 	case errors.Is(err, spi.ErrRunNotFound):
 		return connect.NewError(connect.CodeNotFound, err)
 	case errors.Is(err, core.ErrInvalidSessionRequest):
@@ -69,9 +73,31 @@ func (s *DaemonServer) ListSiblingRuns(ctx context.Context, req *connect.Request
 			(msg.GetRunId() != "" && msg.GetRunId() != scope.principal.RunID) {
 			return nil, connect.NewError(connect.CodePermissionDenied, errors.New("request is outside the caller's sibling scope"))
 		}
-		msg = &pb.ListSiblingRunsRequest{RunId: scope.principal.RunID, WorkspaceGroup: scope.principal.WorkspaceGroup, Limit: msg.GetLimit()}
+		msg = &pb.ListSiblingRunsRequest{RunId: scope.principal.RunID, WorkspaceGroup: scope.principal.WorkspaceGroup, Limit: msg.GetLimit(), Cursor: msg.GetCursor()}
 	}
 	result, err := s.kernel.ListSiblingRuns(ctx, msg)
+	if err != nil {
+		return nil, workspaceRPCError(err)
+	}
+	return connect.NewResponse(result), nil
+}
+
+func (s *DaemonServer) ApplyWorkspaceMerge(ctx context.Context, req *connect.Request[pb.ApplyWorkspaceMergeRequest]) (*connect.Response[pb.ApplyWorkspaceMergeResponse], error) {
+	if _, ok := requestScope(ctx); ok {
+		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("RPC is outside the run token scope"))
+	}
+	result, err := s.kernel.ApplyWorkspaceMerge(ctx, req.Msg)
+	if err != nil {
+		return nil, workspaceRPCError(err)
+	}
+	return connect.NewResponse(result), nil
+}
+
+func (s *DaemonServer) RunGC(ctx context.Context, req *connect.Request[pb.RunGCRequest]) (*connect.Response[pb.RunGCResponse], error) {
+	if _, ok := requestScope(ctx); ok {
+		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("RPC is outside the run token scope"))
+	}
+	result, err := s.kernel.RunGC(ctx, req.Msg)
 	if err != nil {
 		return nil, workspaceRPCError(err)
 	}

@@ -73,7 +73,7 @@ func (s *Store) RenewRunLease(ctx context.Context, runID string, previous, curre
 	return tx.Commit()
 }
 
-func (s *Store) FinishRun(ctx context.Context, rec spi.RunRecord, terminal *agentdv1.RecordEnvelope, report *agentdv1.CompleteRunRequest, fenced bool) error {
+func (s *Store) FinishRun(ctx context.Context, rec spi.RunRecord, terminal *agentdv1.RecordEnvelope, report *agentdv1.CompleteRunRequest, fenced bool, metadata ...spi.TerminalRunMetadata) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -92,13 +92,35 @@ func (s *Store) FinishRun(ctx context.Context, rec spi.RunRecord, terminal *agen
 		}
 	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	// Atomically advance local hybrid sync revision with terminal state so even
-	// SIGKILL crash reconciliation or crashes before summary update still sync.
-	if err := q.BumpRunHybridSyncRevision(ctx, sqlcgen.BumpRunHybridSyncRevisionParams{
-		UpdatedAt: now,
-		RunID:     rec.RunID,
-	}); err != nil {
-		return err
+	updated := false
+	if len(metadata) > 0 {
+		meta, found, err := getRunHybridMeta(ctx, q, rec.RunID)
+		if err != nil {
+			return err
+		}
+		if found {
+			meta.FinalSummary = metadata[0].FinalSummary
+			if ws := metadata[0].WorkspaceSummary; ws != nil {
+				if meta.WorkspaceSummary == nil {
+					meta.WorkspaceSummary = ws
+				} else {
+					meta.WorkspaceSummary.CheckoutBranch = ws.GetCheckoutBranch()
+					meta.WorkspaceSummary.HeadSha = ws.GetHeadSha()
+					if ws.GetWorkspaceRef() != "" {
+						meta.WorkspaceSummary.WorkspaceRef = ws.GetWorkspaceRef()
+					}
+				}
+			}
+			if err := upsertRunHybridMeta(ctx, q, meta); err != nil {
+				return err
+			}
+			updated = true
+		}
+	}
+	if !updated {
+		if err := q.BumpRunHybridSyncRevision(ctx, sqlcgen.BumpRunHybridSyncRevisionParams{UpdatedAt: now, RunID: rec.RunID}); err != nil {
+			return err
+		}
 	}
 	if fenced {
 		// Retire the upload cursors while preserving the local WAL for replay.

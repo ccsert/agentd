@@ -19,6 +19,8 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
+	DaemonService_ApplyWorkspaceMerge_FullMethodName      = "/agentd.v1.DaemonService/ApplyWorkspaceMerge"
+	DaemonService_RunGC_FullMethodName                    = "/agentd.v1.DaemonService/RunGC"
 	DaemonService_GetStatus_FullMethodName                = "/agentd.v1.DaemonService/GetStatus"
 	DaemonService_ProbeRuntimes_FullMethodName            = "/agentd.v1.DaemonService/ProbeRuntimes"
 	DaemonService_StartRun_FullMethodName                 = "/agentd.v1.DaemonService/StartRun"
@@ -44,6 +46,8 @@ const (
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type DaemonServiceClient interface {
+	ApplyWorkspaceMerge(ctx context.Context, in *ApplyWorkspaceMergeRequest, opts ...grpc.CallOption) (*ApplyWorkspaceMergeResponse, error)
+	RunGC(ctx context.Context, in *RunGCRequest, opts ...grpc.CallOption) (*RunGCResponse, error)
 	GetStatus(ctx context.Context, in *GetStatusRequest, opts ...grpc.CallOption) (*GetStatusResponse, error)
 	ProbeRuntimes(ctx context.Context, in *ProbeRuntimesRequest, opts ...grpc.CallOption) (*ProbeRuntimesResponse, error)
 	StartRun(ctx context.Context, in *StartRunRequest, opts ...grpc.CallOption) (*StartRunResponse, error)
@@ -71,6 +75,26 @@ type daemonServiceClient struct {
 
 func NewDaemonServiceClient(cc grpc.ClientConnInterface) DaemonServiceClient {
 	return &daemonServiceClient{cc}
+}
+
+func (c *daemonServiceClient) ApplyWorkspaceMerge(ctx context.Context, in *ApplyWorkspaceMergeRequest, opts ...grpc.CallOption) (*ApplyWorkspaceMergeResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ApplyWorkspaceMergeResponse)
+	err := c.cc.Invoke(ctx, DaemonService_ApplyWorkspaceMerge_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *daemonServiceClient) RunGC(ctx context.Context, in *RunGCRequest, opts ...grpc.CallOption) (*RunGCResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RunGCResponse)
+	err := c.cc.Invoke(ctx, DaemonService_RunGC_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (c *daemonServiceClient) GetStatus(ctx context.Context, in *GetStatusRequest, opts ...grpc.CallOption) (*GetStatusResponse, error) {
@@ -285,6 +309,8 @@ func (c *daemonServiceClient) ListSiblingRuns(ctx context.Context, in *ListSibli
 // All implementations must embed UnimplementedDaemonServiceServer
 // for forward compatibility.
 type DaemonServiceServer interface {
+	ApplyWorkspaceMerge(context.Context, *ApplyWorkspaceMergeRequest) (*ApplyWorkspaceMergeResponse, error)
+	RunGC(context.Context, *RunGCRequest) (*RunGCResponse, error)
 	GetStatus(context.Context, *GetStatusRequest) (*GetStatusResponse, error)
 	ProbeRuntimes(context.Context, *ProbeRuntimesRequest) (*ProbeRuntimesResponse, error)
 	StartRun(context.Context, *StartRunRequest) (*StartRunResponse, error)
@@ -314,6 +340,12 @@ type DaemonServiceServer interface {
 // pointer dereference when methods are called.
 type UnimplementedDaemonServiceServer struct{}
 
+func (UnimplementedDaemonServiceServer) ApplyWorkspaceMerge(context.Context, *ApplyWorkspaceMergeRequest) (*ApplyWorkspaceMergeResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ApplyWorkspaceMerge not implemented")
+}
+func (UnimplementedDaemonServiceServer) RunGC(context.Context, *RunGCRequest) (*RunGCResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RunGC not implemented")
+}
 func (UnimplementedDaemonServiceServer) GetStatus(context.Context, *GetStatusRequest) (*GetStatusResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetStatus not implemented")
 }
@@ -390,6 +422,42 @@ func RegisterDaemonServiceServer(s grpc.ServiceRegistrar, srv DaemonServiceServe
 		t.testEmbeddedByValue()
 	}
 	s.RegisterService(&DaemonService_ServiceDesc, srv)
+}
+
+func _DaemonService_ApplyWorkspaceMerge_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ApplyWorkspaceMergeRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DaemonServiceServer).ApplyWorkspaceMerge(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DaemonService_ApplyWorkspaceMerge_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DaemonServiceServer).ApplyWorkspaceMerge(ctx, req.(*ApplyWorkspaceMergeRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _DaemonService_RunGC_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RunGCRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DaemonServiceServer).RunGC(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DaemonService_RunGC_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DaemonServiceServer).RunGC(ctx, req.(*RunGCRequest))
+	}
+	return interceptor(ctx, in, info, handler)
 }
 
 func _DaemonService_GetStatus_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
@@ -727,6 +795,14 @@ var DaemonService_ServiceDesc = grpc.ServiceDesc{
 	ServiceName: "agentd.v1.DaemonService",
 	HandlerType: (*DaemonServiceServer)(nil),
 	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "ApplyWorkspaceMerge",
+			Handler:    _DaemonService_ApplyWorkspaceMerge_Handler,
+		},
+		{
+			MethodName: "RunGC",
+			Handler:    _DaemonService_RunGC_Handler,
+		},
 		{
 			MethodName: "GetStatus",
 			Handler:    _DaemonService_GetStatus_Handler,

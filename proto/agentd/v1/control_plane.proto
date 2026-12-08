@@ -93,10 +93,13 @@ message PollCommandsResponse {
 message AckCommandRequest {
   string machine_id = 1;
   CommandResult result = 2;
+  int64 lease_epoch = 3;
 }
 
 message AckCommandResponse {
   bool accepted = 1;
+  bool fenced = 2;
+  bool duplicate = 3;
 }
 
 message CompleteRunRequest {

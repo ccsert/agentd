@@ -58,6 +58,8 @@ func (s *agentBrokerSession) MCPServer() *agentdv1.McpServerSpec {
 	}
 }
 
+func (s *agentBrokerSession) Revoke() { s.broker.cancel() }
+
 func (s *agentBrokerSession) Close(ctx context.Context) error {
 	s.once.Do(func() {
 		s.closeErr = s.broker.Close(ctx)
@@ -110,7 +112,7 @@ func registerAgentTools(server *mcp.Server, runID string, visibility agentdv1.Ag
 			}
 			records, err := api.ReadSiblingTail(ctx, runID, in.TargetRunID, in.Limit)
 			if err != nil {
-				return nil, nil, err
+				return nil, nil, errors.New("agent context request failed")
 			}
 			items := make([]json.RawMessage, 0, len(records))
 			for _, record := range records {
@@ -142,7 +144,7 @@ func registerAgentTools(server *mcp.Server, runID string, visibility agentdv1.Ag
 
 func protoResult(message proto.Message, err error) (*mcp.CallToolResult, any, error) {
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, errors.New("agent context request failed")
 	}
 	return jsonResult(protojson.Marshal(message))
 }

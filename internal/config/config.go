@@ -91,6 +91,7 @@ func DefaultConfig(profile string) (Config, error) {
 		Profile:           profile,
 		DataDir:           profileDir,
 		ListenAddr:        "127.0.0.1:17420",
+		LocalAuth:         true,
 		TrustTier:         "personal",
 		MaxConcurrentRuns: 4,
 		Labels:            map[string]string{},

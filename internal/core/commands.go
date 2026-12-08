@@ -3,12 +3,13 @@ package core
 import (
 	"context"
 	"errors"
-	"fmt"
+
 	"hash/maphash"
 	"time"
 
 	"agentd.dev/agentd/internal/spi"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -79,7 +80,7 @@ func (k *Kernel) AnswerInteraction(ctx context.Context, runID, commandID string,
 
 func answerInteraction(commandID string, sender *agentdv1.ActorRef, answer *agentdv1.AnswerInteractionCommand) runCommand {
 	return sessionCommand(func(ctx context.Context, ar *activeRun) error {
-		pending := ar.inputs.expect(interactionResolutionRecord(commandID, sender, answer), false)
+		pending := ar.inputs.expect(interactionResolutionRecord(commandID, sender, answer), sender.GetKind() == "hook")
 		err := ar.session.AnswerInteraction(ctx, answer)
 		ar.inputs.resolve(pending, err == nil)
 		return err
@@ -138,6 +139,11 @@ func sessionCommand(invoke func(context.Context, *activeRun) error) runCommand {
 }
 
 func (k *Kernel) execute(ctx context.Context, runID, commandID string, remote bool, invoke runCommand) (*agentdv1.CommandResult, error) {
+	ar := k.activeRun(runID)
+	r := k.workspaceRedactor(runID)
+	if ar != nil {
+		r = ar.redactor
+	}
 	if commandID != "" {
 		lock := &k.cmdLocks[maphash.String(k.lockSeed, commandID)%uint64(len(k.cmdLocks))]
 		lock.Lock()
@@ -148,13 +154,12 @@ func (k *Kernel) execute(ctx context.Context, runID, commandID string, remote bo
 		}
 		if found {
 			if prev.GetRunId() != runID {
-				return nil, fmt.Errorf("command_id %q belongs to a different run", commandID)
+				return nil, errors.New("command_id belongs to a different run")
 			}
 			return prev, nil
 		}
 	}
 
-	ar := k.activeRun(runID)
 	var res *agentdv1.CommandResult
 	if remote {
 		blocked, err := k.remoteCollaborationBlocked(ctx, runID)
@@ -183,10 +188,12 @@ func (k *Kernel) execute(ctx context.Context, runID, commandID string, remote bo
 		var err error
 		res, err = invokeActive(ctx, ar, invoke)
 		if err != nil {
-			return nil, err
+			return nil, scrubAgentOpenError(r, err)
 		}
 	}
+	res = proto.CloneOf(res)
 	res.CommandId, res.RunId = commandID, runID
+	scrubHookMessage(r, res.ProtoReflect())
 	if res.GetProcessedAt() == nil {
 		res.ProcessedAt = timestamppb.Now()
 	}
@@ -195,7 +202,7 @@ func (k *Kernel) execute(ctx context.Context, runID, commandID string, remote bo
 		// Preserve a receipt even when the caller disconnects after the driver acted.
 		persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
-		if err := k.store.SaveCommandResult(persistCtx, res); err != nil {
+		if err := k.store.SaveCommandResult(persistCtx, res, commandID); err != nil {
 			return nil, err
 		}
 	}
@@ -222,7 +229,6 @@ func invokeActive(ctx context.Context, ar *activeRun, invoke runCommand) (*agent
 			if res == nil {
 				return nil, errors.New("runtime did not return a command receipt")
 			}
-			ar.redactor.scrubFailure(res.GetFailure())
 			return res, nil
 		}
 	}

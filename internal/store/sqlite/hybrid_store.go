@@ -23,6 +23,10 @@ const (
 )
 
 func (s *Store) UpsertRunHybridMeta(ctx context.Context, meta spi.RunHybridMeta) error {
+	return upsertRunHybridMeta(ctx, s.queries, meta)
+}
+
+func upsertRunHybridMeta(ctx context.Context, q *sqlcgen.Queries, meta spi.RunHybridMeta) error {
 	if meta.Origin == agentdv1.RunOrigin_RUN_ORIGIN_UNSPECIFIED {
 		meta.Origin = agentdv1.RunOrigin_RUN_ORIGIN_LOCAL
 	}
@@ -59,7 +63,7 @@ func (s *Store) UpsertRunHybridMeta(ctx context.Context, meta spi.RunHybridMeta)
 			return fmt.Errorf("marshal workspace summary: %w", err)
 		}
 	}
-	return s.queries.UpsertRunHybridMeta(ctx, sqlcgen.UpsertRunHybridMetaParams{
+	return q.UpsertRunHybridMeta(ctx, sqlcgen.UpsertRunHybridMetaParams{
 		RunID: meta.RunID, WorkspaceGroup: meta.WorkspaceGroup, AgentVisibility: visibilityValue,
 		Origin:                origin,
 		CollaborationMode:     collaboration,
@@ -74,7 +78,11 @@ func (s *Store) UpsertRunHybridMeta(ctx context.Context, meta spi.RunHybridMeta)
 }
 
 func (s *Store) GetRunHybridMeta(ctx context.Context, runID string) (spi.RunHybridMeta, bool, error) {
-	row, err := s.queries.GetRunHybridMeta(ctx, runID)
+	return getRunHybridMeta(ctx, s.queries, runID)
+}
+
+func getRunHybridMeta(ctx context.Context, q *sqlcgen.Queries, runID string) (spi.RunHybridMeta, bool, error) {
+	row, err := q.GetRunHybridMeta(ctx, runID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return spi.RunHybridMeta{}, false, nil
 	}
@@ -271,12 +279,16 @@ func marshalRunLabels(labels map[string]string) string {
 	return string(raw)
 }
 
-func (s *Store) ListRunsByWorkspaceGroup(ctx context.Context, group, excludeRunID string, limit int64) ([]*agentdv1.SiblingRunInfo, error) {
+func (s *Store) ListRunsByWorkspaceGroup(ctx context.Context, group, excludeRunID string, limit int64, cursor ...string) ([]*agentdv1.SiblingRunInfo, error) {
 	if limit <= 0 {
 		limit = 50
 	}
+	var after string
+	if len(cursor) > 0 {
+		after = cursor[0]
+	}
 	rows, err := s.queries.ListRunsByWorkspaceGroup(ctx, sqlcgen.ListRunsByWorkspaceGroupParams{
-		WorkspaceGroup: group, ExcludedRunID: excludeRunID, RowLimit: min(limit, 256),
+		WorkspaceGroup: group, ExcludedRunID: excludeRunID, RowLimit: min(limit, 257), AfterRunID: after,
 	})
 	if err != nil {
 		return nil, err

@@ -140,14 +140,19 @@ SELECT r.run_id, r.session_id, r.runtime_id, r.stream_id, r.lease_epoch, r.state
 FROM run_hybrid_meta h JOIN runs r ON r.run_id = h.run_id
 WHERE h.workspace_group != '' AND h.workspace_group = ?1
   AND h.run_id != ?2
+AND (?3 = '' OR (h.updated_at, h.run_id) < (
+      SELECT c.updated_at, c.run_id FROM run_hybrid_meta c
+      WHERE c.workspace_group = h.workspace_group AND c.run_id = ?3
+  ))
 ORDER BY h.updated_at DESC, h.run_id DESC
-LIMIT ?3
+LIMIT ?4
 `
 
 type ListRunsByWorkspaceGroupParams struct {
-	WorkspaceGroup string `json:"workspace_group"`
-	ExcludedRunID  string `json:"excluded_run_id"`
-	RowLimit       int64  `json:"row_limit"`
+	WorkspaceGroup string      `json:"workspace_group"`
+	ExcludedRunID  string      `json:"excluded_run_id"`
+	AfterRunID     interface{} `json:"after_run_id"`
+	RowLimit       int64       `json:"row_limit"`
 }
 
 type ListRunsByWorkspaceGroupRow struct {
@@ -156,7 +161,12 @@ type ListRunsByWorkspaceGroupRow struct {
 }
 
 func (q *Queries) ListRunsByWorkspaceGroup(ctx context.Context, arg ListRunsByWorkspaceGroupParams) ([]ListRunsByWorkspaceGroupRow, error) {
-	rows, err := q.db.QueryContext(ctx, listRunsByWorkspaceGroup, arg.WorkspaceGroup, arg.ExcludedRunID, arg.RowLimit)
+	rows, err := q.db.QueryContext(ctx, listRunsByWorkspaceGroup,
+		arg.WorkspaceGroup,
+		arg.ExcludedRunID,
+		arg.AfterRunID,
+		arg.RowLimit,
+	)
 	if err != nil {
 		return nil, err
 	}

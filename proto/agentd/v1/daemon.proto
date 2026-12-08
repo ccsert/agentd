@@ -32,6 +32,7 @@ message ProbeRuntimesResponse {
 
 message StartRunRequest {
   RunSpec spec = 1;
+  string idempotency_key = 2;
 }
 
 message StartRunResponse {
@@ -164,9 +165,13 @@ message DaemonEvent {
   RunSummary run = 3;
   string capability_bundle_version = 4;
   bool connected_to_control_plane = 5;
+  uint64 seq = 6;
+  bool resync_required = 7;
 }
 
-message WatchDaemonEventsRequest {}
+message WatchDaemonEventsRequest {
+  uint64 after_seq = 1;
+}
 
 message WatchDaemonEventsResponse {
   DaemonEvent event = 1;
@@ -197,6 +202,7 @@ message ListRuntimeSessionsResponse {
 message ForkRunRequest {
   string source_run_id = 1;
   RunSpec override_spec = 2;
+  string idempotency_key = 3;
 }
 
 message ForkRunResponse {
@@ -277,14 +283,49 @@ message ListSiblingRunsRequest {
   string run_id = 1;
   string workspace_group = 2;
   int32 limit = 3;
+  string cursor = 4;
 }
 
 message ListSiblingRunsResponse {
   string workspace_group = 1;
   repeated SiblingRunInfo siblings = 2;
+  string next_cursor = 3;
+  bool truncated = 4;
+}
+
+message ApplyWorkspaceMergeRequest {
+  repeated string run_ids = 1;
+  string expected_merged_tree_sha = 2;
+  string target_base_ref = 3;
+  string idempotency_key = 4;
+}
+
+message ApplyWorkspaceMergeResponse {
+  bool applied = 1;
+  string merged_tree_sha = 2;
+  repeated string changed_files = 3;
+  repeated string conflict_files = 4;
+  repeated MergeConflictDetail conflicts = 5;
+  string message = 6;
+}
+
+message RunGCRequest {
+  int64 older_than_seconds = 1;
+  bool dry_run = 2;
+  bool prune_worktrees = 3;
+}
+
+message RunGCResponse {
+  int64 deleted_runs = 1;
+  int64 deleted_records = 2;
+  int64 pruned_worktrees = 3;
+  int64 freed_bytes = 4;
+  repeated string warnings = 5;
 }
 
 service DaemonService {
+  rpc ApplyWorkspaceMerge(ApplyWorkspaceMergeRequest) returns (ApplyWorkspaceMergeResponse);
+  rpc RunGC(RunGCRequest) returns (RunGCResponse);
   rpc GetStatus(GetStatusRequest) returns (GetStatusResponse);
   rpc ProbeRuntimes(ProbeRuntimesRequest) returns (ProbeRuntimesResponse);
   rpc StartRun(StartRunRequest) returns (StartRunResponse);

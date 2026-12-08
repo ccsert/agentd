@@ -55,7 +55,7 @@ func (k *Kernel) ListRuntimeSessions(ctx context.Context, req *agentdv1.ListRunt
 	return page, nil
 }
 
-func (k *Kernel) ForkRun(ctx context.Context, sourceRunID string, overrideSpec *agentdv1.RunSpec) (*agentdv1.ForkRunResponse, error) {
+func (k *Kernel) ForkRun(ctx context.Context, sourceRunID string, overrideSpec *agentdv1.RunSpec, idempotencyKey ...string) (*agentdv1.ForkRunResponse, error) {
 	if strings.TrimSpace(sourceRunID) == "" {
 		return nil, fmt.Errorf("%w: source_run_id is required", ErrInvalidSessionRequest)
 	}
@@ -112,7 +112,7 @@ func (k *Kernel) ForkRun(ctx context.Context, sourceRunID string, overrideSpec *
 	}
 	spec.Metadata = metadata
 
-	started, err := k.StartRun(ctx, spec, 0)
+	started, err := k.startRun(ctx, spec, 0, "fork:"+sourceRunID, idempotencyKey...)
 	if err != nil {
 		return nil, err
 	}

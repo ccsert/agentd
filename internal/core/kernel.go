@@ -19,29 +19,35 @@ import (
 // Kernel is the plugin-agnostic, storage-agnostic, transport-agnostic execution
 // micro-kernel. Every runtime, workspace, hook, and subscriber enters through spi.
 type Kernel struct {
-	agentBroker    spi.AgentBrokerFactory
-	localEndpoint  string
-	scopedTokens   map[string]scopedRunToken
-	runtimes       *spi.RuntimeRegistry
-	workspaces     *spi.WorkspaceRegistry
-	store          spi.Store
-	bus            spi.EventBus
-	hooks          []spi.RecordHook
-	lifecycleHooks []spi.LifecycleHook
+	agentBroker      spi.AgentBrokerFactory
+	localEndpoint    string
+	localAuthEnabled bool
+	scopedTokens     map[string]scopedRunToken
+	runtimes         *spi.RuntimeRegistry
+	workspaces       *spi.WorkspaceRegistry
+	store            spi.Store
+	bus              spi.EventBus
+	hooks            []spi.RecordHook
+	lifecycleHooks   []spi.LifecycleHook
 
 	mu          sync.RWMutex
 	activeRuns  map[string]*activeRun
 	openingRuns map[string]agentdv1.RunOrigin
 	pumps       map[*activeRun]struct{}
-	subscribers map[string]map[chan *agentdv1.RecordEnvelope]struct{}
+	subscribers map[string]map[chan struct{}]struct{}
 
-	admission sync.RWMutex
-	stopping  bool
-	wg        sync.WaitGroup
-	lockSeed  maphash.Seed
-	runLocks  [64]sync.Mutex
-	cmdLocks  [64]sync.Mutex
-	hybrid    hybridConfiguration
+	admission    sync.Mutex
+	startups     map[*context.CancelFunc]struct{}
+	shutdownDone chan struct{}
+	shutdownErr  error
+	pruning      bool
+	stopping     bool
+	wg           sync.WaitGroup
+	lockSeed     maphash.Seed
+	runLocks     [64]sync.Mutex
+	cmdLocks     [64]sync.Mutex
+	hybrid       hybridConfiguration
+	mergeMu      sync.Mutex
 }
 
 type sessionHost struct {
@@ -83,7 +89,7 @@ func NewKernel(
 		activeRuns:  make(map[string]*activeRun),
 		openingRuns: make(map[string]agentdv1.RunOrigin),
 		pumps:       make(map[*activeRun]struct{}),
-		subscribers: make(map[string]map[chan *agentdv1.RecordEnvelope]struct{}),
+		subscribers: make(map[string]map[chan struct{}]struct{}),
 	}
 }
 
@@ -107,14 +113,26 @@ func (k *Kernel) HeldRunIDs(ctx context.Context) ([]string, error) {
 
 // StartRun dispatches workspace preparation and session startup purely via spi
 // registries and tracks the background record pump in Kernel's WaitGroup.
-func (k *Kernel) StartRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch int64) (*agentdv1.StartRunResponse, error) {
+func (k *Kernel) StartRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch int64, idempotencyKey ...string) (*agentdv1.StartRunResponse, error) {
+	return k.startRun(ctx, spec, leaseEpoch, "start", idempotencyKey...)
+}
+
+func (k *Kernel) startRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch int64, operation string, idempotencyKey ...string) (*agentdv1.StartRunResponse, error) {
 	if spec == nil {
-		return nil, errors.New("run spec is required")
+		return nil, fmt.Errorf("%w: run spec is required", ErrInvalidSessionRequest)
 	}
 	if leaseEpoch < 0 {
-		return nil, errors.New("lease epoch must be non-negative")
+		return nil, fmt.Errorf("%w: lease epoch must be non-negative", ErrInvalidSessionRequest)
 	}
 	spec = proto.CloneOf(spec)
+	var key, fingerprint string
+	if len(idempotencyKey) > 0 && idempotencyKey[0] != "" {
+		key = keyedRunID(operation, idempotencyKey[0])
+		fingerprint = fmt.Sprintf("%x", requestFingerprint(spec))
+		if spec.GetRunId() == "" {
+			spec.RunId = key
+		}
+	}
 	if spec.GetRunId() == "" {
 		spec.RunId = mustUUIDv7()
 	}
@@ -122,11 +140,11 @@ func (k *Kernel) StartRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoc
 		spec.SessionId = mustUUIDv7()
 	}
 
-	k.admission.RLock()
-	defer k.admission.RUnlock()
-	if k.stopping {
-		return nil, errors.New("kernel is shutting down")
+	ctx, end, err := k.beginStartup(ctx)
+	if err != nil {
+		return nil, err
 	}
+	defer end()
 	origin := originForEpoch(leaseEpoch)
 	prepareWorkspace := spec.GetWorkspace() != nil
 
@@ -139,7 +157,10 @@ func (k *Kernel) StartRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoc
 			return err
 		}
 		redactor = newRunRedactor(spec)
-		return k.beforeStartRun(ctx, spec, origin, policy, bundle, redactor)
+		if err := k.beforeStartRun(ctx, spec, origin, policy, bundle, redactor); err != nil {
+			return err
+		}
+		return k.checkLocalScopeAuth(spec)
 	}
 	lock := k.runLock(spec.GetRunId())
 	for {
@@ -165,6 +186,18 @@ func (k *Kernel) StartRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoc
 		}
 	}
 	defer lock.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if key != "" {
+		matches, err := k.store.ReserveRunCreation(ctx, key, fingerprint, spec.GetRunId())
+		if err != nil {
+			return nil, err
+		}
+		if !matches {
+			return nil, ErrIdempotencyConflict
+		}
+	}
 
 	previous, err := k.store.GetRun(ctx, spec.GetRunId())
 	if err != nil && !errors.Is(err, spi.ErrRunNotFound) {
@@ -172,7 +205,7 @@ func (k *Kernel) StartRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoc
 	}
 	// A local fork must create a new run, even if a supplied ID collides
 	// with an existing local run eligible for the usual StartRun replay.
-	if err == nil && leaseEpoch == 0 && spec.GetForkSession() {
+	if err == nil && leaseEpoch == 0 && spec.GetForkSession() && key == "" {
 		return nil, ErrForkRunIDInUse
 	}
 	if err == nil && previous.LeaseEpoch >= leaseEpoch {
@@ -223,7 +256,7 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 		var err error
 		provider, err = k.workspaces.Resolve(spec.GetWorkspace())
 		if err != nil {
-			return nil, fmt.Errorf("resolve workspace provider: %w", err)
+			return nil, fmt.Errorf("%w: resolve workspace provider: %w", ErrWorkspacePrecondition, scrubAgentOpenError(redactor, err))
 		}
 		spec.Workspace.Mode = provider.Mode()
 		if err := checkWorkspacePolicy(spec.GetWorkspace(), originForEpoch(leaseEpoch), policy, guard); err != nil {
@@ -231,7 +264,7 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 		}
 		prepared, err = provider.Prepare(ctx, spec.GetSessionId(), spec.GetWorkspace())
 		if err != nil {
-			return nil, fmt.Errorf("prepare workspace via %s: %w", provider.Name(), err)
+			return nil, fmt.Errorf("%w: prepare workspace via %s: %w", ErrWorkspacePrecondition, provider.Name(), scrubAgentOpenError(redactor, err))
 		}
 		if prepared.Driver == "" {
 			prepared.Driver = spec.GetWorkspace().GetPluginDriver()
@@ -331,11 +364,16 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 		ar.inputs.expect(input, spec.GetPrompt() == "").accepted = true
 	}
 
+	k.admission.Lock()
+	if k.stopping {
+		ar.requestStop(runStop{abort: true, cancelled: true, reason: "daemon shutting down"})
+	}
 	k.mu.Lock()
 	delete(k.openingRuns, spec.GetRunId())
 	k.activeRuns[spec.GetRunId()] = ar
 	k.pumps[ar] = struct{}{}
 	k.mu.Unlock()
+	k.admission.Unlock()
 
 	if k.bus != nil {
 		k.bus.Publish(ctx, spi.Event{
@@ -358,33 +396,6 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 		StreamId:  streamID,
 		State:     agentdv1.RunState_RUN_STATE_RUNNING,
 	}, nil
-}
-
-// Shutdown drains all tracked active runs cleanly before persistence closes.
-func (k *Kernel) Shutdown(ctx context.Context) error {
-	k.admission.Lock()
-	k.stopping = true
-	k.admission.Unlock()
-	k.mu.RLock()
-	runs := make([]*activeRun, 0, len(k.pumps))
-	for ar := range k.pumps {
-		runs = append(runs, ar)
-	}
-	k.mu.RUnlock()
-
-	for _, ar := range runs {
-		ar.requestStop(runStop{abort: true, cancelled: true, reason: "daemon shutting down"})
-	}
-
-	var err error
-	for _, ar := range runs {
-		err = errors.Join(err, waitForRun(ctx, ar))
-		if ctx.Err() != nil {
-			return err
-		}
-	}
-	k.wg.Wait()
-	return err
 }
 
 func mustUUIDv7() string {

@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"fmt"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -188,29 +187,9 @@ func (k *Kernel) persistTerminal(ctx context.Context, rec spi.RunRecord, report 
 	if rec.LeaseEpoch <= 0 || fenced {
 		report = nil
 	}
-	if err := k.store.FinishRun(ctx, rec, terminal, report, fenced); err != nil {
+	metadata := spi.TerminalRunMetadata{FinalSummary: summary, WorkspaceSummary: workspace}
+	if err := k.store.FinishRun(ctx, rec, terminal, report, fenced, metadata); err != nil {
 		return nil, err
 	}
-	// Bump the sync revision after the terminal state and resume handle are
-	// durable. An ACK for the previous snapshot cannot consume this update.
-	meta, found, err := k.store.GetRunHybridMeta(ctx, rec.RunID)
-	if err == nil && found {
-		meta.FinalSummary = summary
-		if workspace != nil {
-			if meta.WorkspaceSummary == nil {
-				meta.WorkspaceSummary = workspace
-			} else {
-				meta.WorkspaceSummary.CheckoutBranch = workspace.GetCheckoutBranch()
-				meta.WorkspaceSummary.HeadSha = workspace.GetHeadSha()
-				if workspace.GetWorkspaceRef() != "" {
-					meta.WorkspaceSummary.WorkspaceRef = workspace.GetWorkspaceRef()
-				}
-			}
-		}
-		err = k.store.UpsertRunHybridMeta(ctx, meta)
-	}
-	if err != nil {
-		err = fmt.Errorf("update terminal run hybrid metadata: %w", err)
-	}
-	return terminal, err
+	return terminal, nil
 }

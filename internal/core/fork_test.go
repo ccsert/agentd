@@ -331,3 +331,27 @@ func requireUnsupportedSessionOption(t *testing.T, err error) {
 		t.Fatalf("expected unsupported option, got %v", err)
 	}
 }
+
+func TestForkRunIdempotencyReplaysOriginalRun(t *testing.T) {
+	ctx := t.Context()
+	driver := &forkTestDriver{supportsFork: true}
+	store := openRecoveryStore(t, filepath.Join(t.TempDir(), "fork-retry.db"))
+	kernel := newHybridKernel(t, store, nil, driver)
+	source, err := kernel.StartRun(ctx, &pb.RunSpec{RuntimeId: driver.ID()}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	override := &pb.RunSpec{RunId: "forked", Prompt: "fork prompt"}
+	fork, err := kernel.ForkRun(ctx, source.GetRunId(), override, "fork-key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	replay, err := kernel.ForkRun(ctx, source.GetRunId(), override, "fork-key")
+	if err != nil || !proto.Equal(fork, replay) {
+		t.Fatalf("fork replay: %v / %v", replay, err)
+	}
+	override.Prompt = "different"
+	if _, err := kernel.ForkRun(ctx, source.GetRunId(), override, "fork-key"); !errors.Is(err, core.ErrIdempotencyConflict) {
+		t.Fatalf("fork key conflict: %v", err)
+	}
+}

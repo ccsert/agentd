@@ -127,7 +127,7 @@ func TestLifecycleHooksEndToEnd(t *testing.T) {
 			if strings.Contains(r.String(), preparedSecret) {
 				t.Error("interaction prompt leaked env")
 			}
-			return &pb.EvaluateInteractionResponse{Action: pb.InteractionHookAction_INTERACTION_HOOK_ACTION_AUTO_ANSWER, Answer: &pb.AnswerInteractionCommand{Approved: true, AnswerText: "auto"}}, nil
+			return &pb.EvaluateInteractionResponse{Action: pb.InteractionHookAction_INTERACTION_HOOK_ACTION_AUTO_ANSWER, Answer: &pb.AnswerInteractionCommand{RequestId: "redirect", Approved: true, AnswerText: "auto"}, Responder: &pb.ActorRef{ActorId: "forged"}}, nil
 		},
 		complete: func(r *pb.AfterRunCompletedRequest) *pb.AfterRunCompletedResponse {
 			if r.GetSummary().GetCompletedAt() == nil || r.GetPreparedWorkspace().GetDriver() != "cleaning-workspace" {
@@ -151,9 +151,27 @@ func TestLifecycleHooksEndToEnd(t *testing.T) {
 		t.Fatalf("delivery: %v %v", res, err)
 	}
 	s.events <- hookInteractionRecord(preparedSecret)
+	s.events <- hookInteractionRecord(preparedSecret)
 	awaitHookCondition(t, func() bool { return s.answerCalls.Load() == 1 })
 	if err := k.Shutdown(ctx); err != nil || !cleaned.Load() {
 		t.Fatalf("shutdown: %v, cleanup %v", err, cleaned.Load())
+	}
+	records, err := st.ListRecordsAfter(ctx, run.GetStreamId(), 0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var answered int
+	for _, record := range records {
+		event := record.GetControlEvent()
+		if event.GetSender().GetKind() == "hook" {
+			answered++
+			if event.GetSender().GetActorId() != "hook:zeta" || event.GetInteraction().GetRequestId() != "question" {
+				t.Fatalf("forged interaction response: %v", event)
+			}
+		}
+	}
+	if answered != 1 || s.answerCalls.Load() != 1 {
+		t.Fatalf("duplicate or missing interaction answer: WAL=%d runtime=%d", answered, s.answerCalls.Load())
 	}
 	summary, err := k.GetRunSummary(ctx, run.GetRunId())
 	if err != nil || summary.GetWorkspaceSummary().GetDriver() != "cleaning-workspace" {

@@ -240,3 +240,15 @@ func TestDaemonServerWithdrawAndAnswerRoundTrip(t *testing.T) {
 		t.Fatal("duplicate RPC dispatched to the session")
 	}
 }
+
+func TestNonLoopbackDaemonHandlerFailsClosedWithoutToken(t *testing.T) {
+	_, kernel, _, _ := tunnelFixture(t, "")
+	daemon := transport.NewDaemonServer(config.Config{ListenAddr: "0.0.0.0:17420"}, "machine", kernel)
+	server := httptest.NewServer(daemon.Handler())
+	defer server.Close()
+	client := agentdv1connect.NewDaemonServiceClient(server.Client(), server.URL)
+	_, err := client.GetStatus(t.Context(), connect.NewRequest(&agentdv1.GetStatusRequest{}))
+	if connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Fatalf("public unauthenticated handler: %v", err)
+	}
+}

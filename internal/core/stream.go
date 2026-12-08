@@ -50,15 +50,15 @@ func (k *Kernel) subscribe(ctx context.Context, streamID string, afterSeq uint64
 		}
 	}
 
-	var liveCh chan *agentdv1.RecordEnvelope
+	var liveCh chan struct{}
 	streamActive := false
 	if follow {
-		liveCh = make(chan *agentdv1.RecordEnvelope, 128)
+		liveCh = make(chan struct{}, 1)
 		k.mu.Lock()
 		streamActive = k.streamActiveLocked(streamID)
 		if streamActive {
 			if k.subscribers[streamID] == nil {
-				k.subscribers[streamID] = make(map[chan *agentdv1.RecordEnvelope]struct{})
+				k.subscribers[streamID] = make(map[chan struct{}]struct{})
 			}
 			k.subscribers[streamID][liveCh] = struct{}{}
 		}
@@ -106,17 +106,13 @@ func (k *Kernel) subscribe(ctx context.Context, streamID string, afterSeq uint64
 			return ctx.Err()
 		case <-revoked:
 			return policyRejected("run token has expired")
-		case rec, ok := <-liveCh:
-			if !ok {
-				return replay()
-			}
-			if rec.GetSeq() <= lastSent {
-				continue
-			}
-			if err := send(rec); err != nil {
+		case _, ok := <-liveCh:
+			if err := replay(); err != nil {
 				return err
 			}
-			lastSent = rec.GetSeq()
+			if !ok {
+				return nil
+			}
 		}
 	}
 }
@@ -251,6 +247,10 @@ drain:
 	lock.Lock()
 	defer lock.Unlock()
 	defer cleanupWorkspace(bg, ar.workspace, ar.sessionID, ar.prepared)
+	k.revokeAgentScope(ar.scopeToken)
+	if broker, ok := ar.broker.(spi.AgentBrokerRevoker); ok {
+		broker.Revoke()
+	}
 	report := outcome.report(ar)
 	terminal, err := k.persistTerminal(bg, ar.record, report, seq, ar.stopReason().fenced, ar)
 	ar.finishErr = err
@@ -282,7 +282,7 @@ func (k *Kernel) redactRecord(ctx context.Context, redactor *Redactor, rec *agen
 }
 
 func (k *Kernel) publishRecord(ctx context.Context, ar *activeRun, rec *agentdv1.RecordEnvelope) {
-	k.broadcast(ar.streamID, rec)
+	k.broadcast(ar.streamID)
 	if k.bus != nil {
 		k.bus.Publish(ctx, spi.Event{
 			Kind: spi.EventRecordAppended, RunID: ar.runID, SessionID: ar.sessionID,
@@ -291,14 +291,14 @@ func (k *Kernel) publishRecord(ctx context.Context, ar *activeRun, rec *agentdv1
 	}
 }
 
-func (k *Kernel) broadcast(streamID string, rec *agentdv1.RecordEnvelope) {
+func (k *Kernel) broadcast(streamID string) {
 	k.mu.RLock()
 	subs := k.subscribers[streamID]
 	for ch := range subs {
 		select {
-		case ch <- rec:
+		case ch <- struct{}{}:
 		default:
-			// Slow subscribers recover from durable WAL cursor on reconnect.
+			// The pending notification replays every record persisted so far.
 		}
 	}
 	k.mu.RUnlock()

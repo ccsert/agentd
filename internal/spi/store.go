@@ -98,7 +98,17 @@ type LocalUnackedStream struct {
 
 // Store is the single persistence contract consumed by the micro-kernel so
 // internal/core stays 100% free of SQLite or database/sql imports.
+type TerminalRunMetadata struct {
+	FinalSummary     string
+	WorkspaceSummary *agentdv1.WorkspaceSummary
+}
+
 type Store interface {
+	ReserveRunCreation(ctx context.Context, key, fingerprint, runID string) (bool, error)
+	GetWorkspaceMergeReceipt(ctx context.Context, key string) (string, *agentdv1.ApplyWorkspaceMergeResponse, error)
+	SaveWorkspaceMergeReceipt(ctx context.Context, key, fingerprint string, response *agentdv1.ApplyWorkspaceMergeResponse) error
+	PruneExpiredTerminalRuns(ctx context.Context, cutoff time.Time, dryRun bool, limit int64) (deletedRuns int64, deletedRecords int64, err error)
+	ListActiveWorkdirs(ctx context.Context, limit int64) ([]string, error)
 	UpsertMachineState(ctx context.Context, profile, machineID, endpoint string) error
 	GetMachineID(ctx context.Context, profile string) (string, bool, error)
 
@@ -110,7 +120,7 @@ type Store interface {
 	// ListInterruptedRunsAfter continues the scan using the last row from the previous page.
 	ListInterruptedRunsAfter(ctx context.Context, after RunRecord, limit int64) ([]RunRecord, error)
 	RenewRunLease(ctx context.Context, runID string, previous, current int64) error
-	FinishRun(ctx context.Context, rec RunRecord, terminal *agentdv1.RecordEnvelope, report *agentdv1.CompleteRunRequest, fenced bool) error
+	FinishRun(ctx context.Context, rec RunRecord, terminal *agentdv1.RecordEnvelope, report *agentdv1.CompleteRunRequest, fenced bool, metadata ...TerminalRunMetadata) error
 
 	UpsertRunHybridMeta(ctx context.Context, meta RunHybridMeta) error
 	GetRunHybridMeta(ctx context.Context, runID string) (RunHybridMeta, bool, error)
@@ -121,7 +131,7 @@ type Store interface {
 	ListUnackedLocalEventStreams(ctx context.Context, limit int64) ([]LocalUnackedStream, error)
 	// ListRuns returns the newest page strictly after filter.After, when present.
 	ListRuns(ctx context.Context, filter RunListFilter) ([]*agentdv1.RunSummary, error)
-	ListRunsByWorkspaceGroup(ctx context.Context, group, excludeRunID string, limit int64) ([]*agentdv1.SiblingRunInfo, error)
+	ListRunsByWorkspaceGroup(ctx context.Context, group, excludeRunID string, limit int64, cursor ...string) ([]*agentdv1.SiblingRunInfo, error)
 
 	UpsertCapabilityBundle(ctx context.Context, profile string, bundle *agentdv1.CapabilityBundle) error
 	GetCapabilityBundle(ctx context.Context, profile string) (*agentdv1.CapabilityBundle, bool, error)
@@ -141,7 +151,7 @@ type Store interface {
 	RecordTerminalFailure(ctx context.Context, runID, errMsg string, quarantine bool, retryAfter time.Duration) error
 
 	GetCommandResult(ctx context.Context, commandID string) (*agentdv1.CommandResult, bool, error)
-	SaveCommandResult(ctx context.Context, res *agentdv1.CommandResult) error
+	SaveCommandResult(ctx context.Context, res *agentdv1.CommandResult, key ...string) error
 
 	Close() error
 }

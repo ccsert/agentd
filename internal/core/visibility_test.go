@@ -47,8 +47,12 @@ func (w visibilityWorkspace) Prepare(context.Context, string, *pb.WorkspaceSpec)
 func (visibilityWorkspace) Inspect(context.Context, string) (*pb.WorkspaceSummary, error) {
 	return &pb.WorkspaceSummary{HeadSha: "final-head"}, nil
 }
-func (w visibilityWorkspace) Diff(context.Context, string, bool, int) (*pb.GetRunDiffResponse, error) {
-	return &pb.GetRunDiffResponse{Patch: w.patch, Files: []*pb.ChangedFile{{Path: w.patch}}}, nil
+func (w visibilityWorkspace) Diff(_ context.Context, _ string, include bool, limit int) (*pb.GetRunDiffResponse, error) {
+	result := &pb.GetRunDiffResponse{Files: []*pb.ChangedFile{{Path: w.patch}}}
+	if include {
+		result.Patch, result.PatchTruncated = w.patch[:min(len(w.patch), limit)], len(w.patch) > limit
+	}
+	return result, nil
 }
 func (visibilityWorkspace) CheckMerge(_ context.Context, paths []string, ref string, apply bool) (*pb.CheckMergeWorkspacesResponse, error) {
 	return &pb.CheckMergeWorkspacesResponse{Clean: len(paths) == 2, MergedTreeSha: ref, Applied: apply}, nil
@@ -69,7 +73,7 @@ func TestRunVisibilityScopeLifecycleAndRedaction(t *testing.T) {
 	}}
 	k, _ := hybridFixture(t, driver, nil)
 	broker := &brokerFixture{closed: make(chan struct{})}
-	k.WithAgentBroker(broker).WithLocalEndpoint("unix:///daemon")
+	k.WithAgentBroker(broker).WithLocalEndpoint("unix:///daemon").WithLocalAuthEnabled(true)
 	started, err := k.StartRun(ctx, &pb.RunSpec{RunId: "caller", RuntimeId: driver.ID(), WorkspaceGroup: "group", AgentVisibility: siblingRead}, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -164,9 +168,9 @@ func TestSiblingOperationsAndPolicy(t *testing.T) {
 	if err != nil || len(siblings.GetSiblings()) != 1 || siblings.GetSiblings()[0].GetRunId() != "peer" {
 		t.Fatalf("siblings: %v / %v", siblings, err)
 	}
-	diff, err := k.SiblingDiff(ctx, "caller", "peer", true, 6)
+	diff, err := k.SiblingDiff(ctx, "caller", "peer", true, 12)
 	if err != nil || !diff.GetShadowGit() || diff.GetBaseSha() != "base" || !diff.GetPatchTruncated() ||
-		strings.Contains(diff.String(), "secret-fixture") {
+		strings.Contains(diff.String(), "secret") {
 		t.Fatalf("diff: %v / %v", diff, err)
 	}
 	merge, err := k.CheckMergeWorkspaces(ctx, &pb.CheckMergeWorkspacesRequest{RunIds: []string{"caller", "peer"}, TargetBaseRef: "base", ApplyToLocalPath: true})
@@ -176,6 +180,14 @@ func TestSiblingOperationsAndPolicy(t *testing.T) {
 	_, err = k.CheckMergeWorkspaces(ctx, &pb.CheckMergeWorkspacesRequest{RunIds: []string{"caller", "caller"}})
 	if !errors.Is(err, core.ErrInvalidSessionRequest) {
 		t.Fatalf("duplicate IDs: %v", err)
+	}
+	if _, err := k.CancelRun(ctx, "peer", "finish-peer", "done", true); err != nil {
+		t.Fatal(err)
+	}
+	_, err = k.SiblingDiff(ctx, "caller", "peer", true, 64)
+	requirePolicyRejected(t, err)
+	if diff, err := k.SiblingDiff(ctx, "caller", "peer", false, 0); err != nil || diff.GetPatch() != "" {
+		t.Fatalf("historical stat-only diff: %v / %v", diff, err)
 	}
 	_, err = k.StartRun(ctx, &pb.RunSpec{RuntimeId: driver.ID(), AgentVisibility: siblingRead}, 0)
 	requirePolicyRejected(t, err)

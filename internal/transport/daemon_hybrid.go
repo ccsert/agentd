@@ -85,7 +85,7 @@ func (s *DaemonServer) ListRuntimeSessions(ctx context.Context, req *connect.Req
 }
 
 func (s *DaemonServer) ForkRun(ctx context.Context, req *connect.Request[agentdv1.ForkRunRequest]) (*connect.Response[agentdv1.ForkRunResponse], error) {
-	fork, err := s.kernel.ForkRun(ctx, req.Msg.GetSourceRunId(), req.Msg.GetOverrideSpec())
+	fork, err := s.kernel.ForkRun(ctx, req.Msg.GetSourceRunId(), req.Msg.GetOverrideSpec(), req.Msg.GetIdempotencyKey())
 	if err != nil {
 		var policy *core.PolicyError
 		switch {
@@ -93,7 +93,7 @@ func (s *DaemonServer) ForkRun(ctx context.Context, req *connect.Request[agentdv
 			return nil, connect.NewError(connect.CodeInvalidArgument, err)
 		case errors.Is(err, spi.ErrRunNotFound):
 			return nil, connect.NewError(connect.CodeNotFound, err)
-		case errors.Is(err, core.ErrForkRunIDInUse):
+		case errors.Is(err, core.ErrForkRunIDInUse), errors.Is(err, core.ErrIdempotencyConflict):
 			return nil, connect.NewError(connect.CodeAlreadyExists, err)
 		case errors.Is(err, core.ErrRuntimeNotRegistered):
 			return nil, connect.NewError(connect.CodeFailedPrecondition, err)
@@ -115,7 +115,10 @@ type daemonEvents struct {
 	connected atomic.Bool
 
 	mu       sync.Mutex
-	watchers map[chan spi.Event]struct{}
+	seq      uint64
+	history  [daemonEventHistory]spi.Event
+	watchers int
+	changed  chan struct{}
 }
 
 // WithEventBus wires a single lifetime subscription before serving the daemon.
@@ -145,48 +148,59 @@ func (e *daemonEvents) publish(_ context.Context, event spi.Event) {
 	if event.Kind == spi.EventControlPlaneStateChanged {
 		e.connected.Store(event.ConnectedToControlPlane)
 	}
-	for ch := range e.watchers {
-		select {
-		case ch <- event:
-		default:
-			// End a slow watch rather than blocking the kernel or hiding a gap.
-			delete(e.watchers, ch)
-			close(ch)
-		}
+	e.seq++
+	e.history[(e.seq-1)%daemonEventHistory] = event
+	if e.changed != nil {
+		close(e.changed)
 	}
+	e.changed = make(chan struct{})
 }
 
-func (s *DaemonServer) WatchDaemonEvents(ctx context.Context, _ *connect.Request[agentdv1.WatchDaemonEventsRequest], stream *connect.ServerStream[agentdv1.WatchDaemonEventsResponse]) error {
+const daemonEventHistory = 512
+
+func (s *DaemonServer) WatchDaemonEvents(ctx context.Context, req *connect.Request[agentdv1.WatchDaemonEventsRequest], stream *connect.ServerStream[agentdv1.WatchDaemonEventsResponse]) error {
 	if !s.events.wired.Load() {
 		return connect.NewError(connect.CodeFailedPrecondition, errors.New("daemon event bus is unavailable"))
 	}
-	ch := make(chan spi.Event, 32)
-	s.events.mu.Lock()
-	if s.events.watchers == nil {
-		s.events.watchers = make(map[chan spi.Event]struct{})
+	e := &s.events
+	cursor := req.Msg.GetAfterSeq()
+	e.mu.Lock()
+	e.watchers++
+	if cursor == 0 {
+		cursor = e.seq
 	}
-	s.events.watchers[ch] = struct{}{}
-	s.events.mu.Unlock()
-	defer func() {
-		s.events.mu.Lock()
-		delete(s.events.watchers, ch)
-		s.events.mu.Unlock()
-	}()
-	// Flush headers once registered so clients can open a watch on an idle daemon.
+	e.mu.Unlock()
+	defer func() { e.mu.Lock(); e.watchers--; e.mu.Unlock() }()
 	if err := stream.Send(nil); err != nil {
 		return err
 	}
 	for {
+		e.mu.Lock()
+		latest := e.seq
+		if cursor > latest || latest-cursor > daemonEventHistory {
+			e.mu.Unlock()
+			return stream.Send(&agentdv1.WatchDaemonEventsResponse{Event: &agentdv1.DaemonEvent{Seq: latest, ResyncRequired: true}})
+		}
+		if cursor < latest {
+			event := e.history[cursor%daemonEventHistory]
+			cursor++
+			e.mu.Unlock()
+			msg := s.daemonEvent(ctx, event)
+			msg.Seq = cursor
+			if err := stream.Send(&agentdv1.WatchDaemonEventsResponse{Event: msg}); err != nil {
+				return err
+			}
+			continue
+		}
+		if e.changed == nil {
+			e.changed = make(chan struct{})
+		}
+		changed := e.changed
+		e.mu.Unlock()
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case event, ok := <-ch:
-			if !ok {
-				return connect.NewError(connect.CodeResourceExhausted, errors.New("daemon event watch fell behind"))
-			}
-			if err := stream.Send(&agentdv1.WatchDaemonEventsResponse{Event: s.daemonEvent(ctx, event)}); err != nil {
-				return err
-			}
+		case <-changed:
 		}
 	}
 }

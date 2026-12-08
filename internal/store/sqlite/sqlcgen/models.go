@@ -66,6 +66,12 @@ type Run struct {
 	CompletedAt         sql.NullString `json:"completed_at"`
 }
 
+type RunCreationKey struct {
+	RequestKey         string `json:"request_key"`
+	RequestFingerprint string `json:"request_fingerprint"`
+	RunID              string `json:"run_id"`
+}
+
 type RunHybridMetum struct {
 	RunID                 string `json:"run_id"`
 	Origin                string `json:"origin"`
@@ -93,4 +99,10 @@ type TerminalOutbox struct {
 	NextAttemptAt string `json:"next_attempt_at"`
 	CreatedAt     string `json:"created_at"`
 	UpdatedAt     string `json:"updated_at"`
+}
+
+type WorkspaceMergeReceipt struct {
+	RequestKey         string `json:"request_key"`
+	RequestFingerprint string `json:"request_fingerprint"`
+	ResponseProto      []byte `json:"response_proto"`
 }

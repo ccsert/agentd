@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"errors"
+	"math"
 	"net/http"
 	"os"
 	"runtime"
@@ -45,6 +46,7 @@ func NewDaemonServer(cfg config.Config, machineID string, kernel *core.Kernel) *
 // WithLocalAuthToken configures optional bearer authentication before serving.
 func (s *DaemonServer) WithLocalAuthToken(token string) *DaemonServer {
 	s.localAuthToken = token
+	s.kernel.WithLocalAuthEnabled(token != "")
 	return s
 }
 
@@ -62,7 +64,21 @@ func (s *DaemonServer) Handler() http.Handler {
 
 func (s *DaemonServer) requireLocalBearer(next http.Handler) http.Handler {
 	writer := connect.NewErrorWriter()
+	actual := s.cfg
+	actual.LocalAuth = s.localAuthToken != ""
+	listenErr := actual.ValidateListen()
+	if s.cfg.LocalAuth && !actual.LocalAuth {
+		listenErr = errors.New("configured local authentication has no bearer token")
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if listenErr != nil {
+			if writer.IsSupported(r) {
+				_ = writer.Write(w, r, connect.NewError(connect.CodeFailedPrecondition, listenErr))
+			} else {
+				http.Error(w, "daemon listener authentication is unavailable", http.StatusForbidden)
+			}
+			return
+		}
 		auth := r.Header.Values("Authorization")
 		if len(auth) == 0 && s.localAuthToken == "" {
 			next.ServeHTTP(w, r)
@@ -81,7 +97,13 @@ func (s *DaemonServer) requireLocalBearer(next http.Handler) http.Handler {
 						agentdv1connect.DaemonServiceGetRunDiffProcedure,
 						agentdv1connect.DaemonServiceSubscribeEventsProcedure,
 						agentdv1connect.DaemonServiceDeliverInputProcedure:
-						ctx := context.WithValue(r.Context(), scopedPrincipalKey{}, scopedAuth{principal: principal, token: token})
+						ctx, cancel, ok := s.kernel.ScopedRequestContext(r.Context(), token)
+						if !ok {
+							_ = writer.Write(w, r, connect.NewError(connect.CodePermissionDenied, errors.New("run token has expired")))
+							return
+						}
+						defer cancel()
+						ctx = context.WithValue(ctx, scopedPrincipalKey{}, scopedAuth{principal: principal, token: token})
 						next.ServeHTTP(w, r.WithContext(ctx))
 					default:
 						_ = writer.Write(w, r, connect.NewError(connect.CodePermissionDenied, errors.New("RPC is outside the run token scope")))
@@ -140,16 +162,26 @@ func (s *DaemonServer) ProbeRuntimes(ctx context.Context, req *connect.Request[a
 }
 
 func (s *DaemonServer) StartRun(ctx context.Context, req *connect.Request[agentdv1.StartRunRequest]) (*connect.Response[agentdv1.StartRunResponse], error) {
-	resp, err := s.kernel.StartRun(ctx, req.Msg.GetSpec(), 0)
+	resp, err := s.kernel.StartRun(ctx, req.Msg.GetSpec(), 0, req.Msg.GetIdempotencyKey())
 	if err != nil {
 		var policy *core.PolicyError
-		if errors.As(err, &policy) {
-			if policy.Code == agentdv1.FailureCode_FAILURE_CODE_HOOK_REJECTED {
-				return nil, connect.NewError(connect.CodePermissionDenied, policy)
+		switch {
+		case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+			return nil, err
+		case errors.Is(err, core.ErrInvalidSessionRequest):
+			return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		case errors.Is(err, core.ErrForkRunIDInUse), errors.Is(err, core.ErrIdempotencyConflict):
+			return nil, connect.NewError(connect.CodeAlreadyExists, err)
+		case errors.Is(err, core.ErrKernelStopping), errors.Is(err, core.ErrWorkspaceMaintenance), errors.Is(err, core.ErrRuntimeNotRegistered), errors.Is(err, core.ErrWorkspacePrecondition):
+			return nil, connect.NewError(connect.CodeFailedPrecondition, err)
+		case errors.As(err, &policy):
+			if policy.Code == agentdv1.FailureCode_FAILURE_CODE_HOOK_REJECTED || policy.Code == agentdv1.FailureCode_FAILURE_CODE_POLICY_REJECTED {
+				return nil, connect.NewError(connect.CodePermissionDenied, err)
 			}
-			return nil, connect.NewError(connect.CodeFailedPrecondition, policy)
+			return nil, connect.NewError(connect.CodeFailedPrecondition, err)
+		default:
+			return nil, connect.NewError(connect.CodeInternal, err)
 		}
-		return nil, connect.NewError(connect.CodeFailedPrecondition, err)
 	}
 	return connect.NewResponse(resp), nil
 }
@@ -202,6 +234,9 @@ func (s *DaemonServer) GetRun(ctx context.Context, req *connect.Request[agentdv1
 }
 
 func (s *DaemonServer) SubscribeEvents(ctx context.Context, req *connect.Request[agentdv1.SubscribeEventsRequest], stream *connect.ServerStream[agentdv1.SubscribeEventsResponse]) error {
+	if req.Msg.GetAfterSeq() > math.MaxInt64 {
+		return connect.NewError(connect.CodeInvalidArgument, errors.New("record cursor exceeds SQLite integer range"))
+	}
 	emit := func(rec *agentdv1.RecordEnvelope) error {
 		return stream.Send(&agentdv1.SubscribeEventsResponse{Record: rec})
 	}

@@ -97,6 +97,9 @@ func Listen(addr string) (net.Listener, Endpoint, error) {
 	if err != nil {
 		return nil, Endpoint{}, err
 	}
+	if ep.Scheme == "https" {
+		return nil, Endpoint{}, errors.New("daemon listener does not support HTTPS")
+	}
 	var ln net.Listener
 	switch ep.Network {
 	case "unix":

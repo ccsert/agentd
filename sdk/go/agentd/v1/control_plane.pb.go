@@ -814,6 +814,7 @@ type AckCommandRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	MachineId     string                 `protobuf:"bytes,1,opt,name=machine_id,json=machineId,proto3" json:"machine_id,omitempty"`
 	Result        *CommandResult         `protobuf:"bytes,2,opt,name=result,proto3" json:"result,omitempty"`
+	LeaseEpoch    int64                  `protobuf:"varint,3,opt,name=lease_epoch,json=leaseEpoch,proto3" json:"lease_epoch,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -862,9 +863,18 @@ func (x *AckCommandRequest) GetResult() *CommandResult {
 	return nil
 }
 
+func (x *AckCommandRequest) GetLeaseEpoch() int64 {
+	if x != nil {
+		return x.LeaseEpoch
+	}
+	return 0
+}
+
 type AckCommandResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Accepted      bool                   `protobuf:"varint,1,opt,name=accepted,proto3" json:"accepted,omitempty"`
+	Fenced        bool                   `protobuf:"varint,2,opt,name=fenced,proto3" json:"fenced,omitempty"`
+	Duplicate     bool                   `protobuf:"varint,3,opt,name=duplicate,proto3" json:"duplicate,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -902,6 +912,20 @@ func (*AckCommandResponse) Descriptor() ([]byte, []int) {
 func (x *AckCommandResponse) GetAccepted() bool {
 	if x != nil {
 		return x.Accepted
+	}
+	return false
+}
+
+func (x *AckCommandResponse) GetFenced() bool {
+	if x != nil {
+		return x.Fenced
+	}
+	return false
+}
+
+func (x *AckCommandResponse) GetDuplicate() bool {
+	if x != nil {
+		return x.Duplicate
 	}
 	return false
 }
@@ -1743,13 +1767,17 @@ const file_agentd_v1_control_plane_proto_rawDesc = "" +
 	"\x0eactive_run_ids\x18\x02 \x03(\tR\factiveRunIds\x12!\n" +
 	"\fwait_seconds\x18\x03 \x01(\x05R\vwaitSeconds\"N\n" +
 	"\x14PollCommandsResponse\x126\n" +
-	"\bcommands\x18\x01 \x03(\v2\x1a.agentd.v1.CommandEnvelopeR\bcommands\"d\n" +
+	"\bcommands\x18\x01 \x03(\v2\x1a.agentd.v1.CommandEnvelopeR\bcommands\"\x85\x01\n" +
 	"\x11AckCommandRequest\x12\x1d\n" +
 	"\n" +
 	"machine_id\x18\x01 \x01(\tR\tmachineId\x120\n" +
-	"\x06result\x18\x02 \x01(\v2\x18.agentd.v1.CommandResultR\x06result\"0\n" +
+	"\x06result\x18\x02 \x01(\v2\x18.agentd.v1.CommandResultR\x06result\x12\x1f\n" +
+	"\vlease_epoch\x18\x03 \x01(\x03R\n" +
+	"leaseEpoch\"f\n" +
 	"\x12AckCommandResponse\x12\x1a\n" +
-	"\baccepted\x18\x01 \x01(\bR\baccepted\"\xb9\x04\n" +
+	"\baccepted\x18\x01 \x01(\bR\baccepted\x12\x16\n" +
+	"\x06fenced\x18\x02 \x01(\bR\x06fenced\x12\x1c\n" +
+	"\tduplicate\x18\x03 \x01(\bR\tduplicate\"\xb9\x04\n" +
 	"\x12CompleteRunRequest\x12\x1d\n" +
 	"\n" +
 	"machine_id\x18\x01 \x01(\tR\tmachineId\x12\x15\n" +

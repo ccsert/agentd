@@ -162,9 +162,9 @@ RecordEnvelope {
   - `remote_dispatch_mode` 空值统一收敛至 `isolated_only`；
   - Run 进入终态前立即吊销 Scoped Run Token 并终止关联订阅，且在目标锁内复验令牌有效性。
 - **合并写盘分离与幂等重放契约**：
-  - `DaemonService` 新增独立 `ApplyWorkspaceMerge(ApplyWorkspaceMergeRequest) returns (ApplyWorkspaceMergeResponse)`，要求显式携带 `expected_merged_tree_sha` 与 `idempotency_key`（将只读预检 `CheckMergeWorkspaces` 与写盘应用彻底分离）；
+  - `DaemonService` 新增独立 `ApplyWorkspaceMerge(ApplyWorkspaceMergeRequest) returns (ApplyWorkspaceMergeResponse)`，要求显式携带 `expected_merged_tree_sha`，可选携带 `idempotency_key`（将只读预检 `CheckMergeWorkspaces` 与写盘应用彻底分离）；
   - `StartRunRequest` 与 `ForkRunRequest` 追加可选 `idempotency_key`，统一创建重试语义；
-  - `WatchDaemonEventsRequest` 追加 `after_seq = 1`，`DaemonEvent` 追加单调 `seq = 6` 与 `resync_required = 7`；
+  - `WatchDaemonEventsRequest` 追加 `after_seq = 1`，`DaemonEvent` 追加单调 `seq = 6` 与 `resync_required = 7`。从零开始时仅订阅后续事件，有效的非零游标会补发缓冲区内的事件。游标不在当前守护进程保留范围时，发送重新同步标记并结束订阅；
   - `ListSiblingRunsRequest` 追加 `cursor = 4`，`ListSiblingRunsResponse` 追加 `next_cursor = 3` 与 `truncated = 4`；
   - `AckCommandRequest` 追加 `lease_epoch = 3`，`AckCommandResponse` 追加 `fenced = 2` 与 `duplicate = 3`；
   - `DaemonService` 新增 `RunGC(RunGCRequest) returns (RunGCResponse)` 用于受控清理过期终态记录与孤儿受管工作树。
