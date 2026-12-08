@@ -240,16 +240,20 @@ func TestChaos9ShadowApplyRollsBackWhenGitIsKilled(t *testing.T) {
 		t.Fatalf("preview: %v, %v", preview, err)
 	}
 
-	// Kill the Git child just before it advances the shadow base. The marker
-	// authenticates the fault point by capturing the already-installed content.
-	marker := filepath.Join(dir, "before-ref-update")
+	// Kill the Git child during post-install verification (while journal state is
+	// still "applying"). The marker authenticates the fault point by capturing the
+	// already-installed content before rollback restores the original file.
+	marker := filepath.Join(dir, "before-commit")
 	wrapper := `#!/bin/sh
-if [ -n "$AGENTD_CHAOS9_MARKER" ] &&
-   [ "$1" = update-ref ] && [ "$2" = refs/heads/agentd-base ] &&
-   [ "$(cat "$AGENTD_CHAOS9_SOURCE")" = edited ]; then
-    cat "$AGENTD_CHAOS9_SOURCE" > "$AGENTD_CHAOS9_MARKER"
-    kill -KILL "$$"
-fi
+case " $* " in
+  *" write-tree "*)
+    if [ -n "$AGENTD_CHAOS9_MARKER" ] &&
+       [ "$(cat "$AGENTD_CHAOS9_SOURCE")" = edited ]; then
+        cat "$AGENTD_CHAOS9_SOURCE" > "$AGENTD_CHAOS9_MARKER"
+        kill -KILL "$$"
+    fi
+    ;;
+esac
 exec "$AGENTD_CHAOS9_GIT" "$@"
 `
 	write(filepath.Join(dir, "git"), wrapper, 0700)
