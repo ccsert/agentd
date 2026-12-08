@@ -40,7 +40,7 @@ func (c Config) Validate() error {
 	if c.MaxRemoteConcurrentRuns < 0 {
 		return fmt.Errorf("max_remote_concurrent_runs must be non-negative, got %d", c.MaxRemoteConcurrentRuns)
 	}
-	return nil
+	return validateRepoCABundle(c.RepoCABundlePath)
 }
 
 // ValidateListen checks the listener after configuration and flag overrides.

@@ -17,6 +17,8 @@ func (t *TunnelClient) serveAttach(ctx context.Context, reg *registration) (bool
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	group, streamCtx := errgroup.WithContext(ctx)
+	reg.claims = t.startClaimPool(streamCtx, reg)
+	defer reg.claims.wg.Wait()
 	stream := t.attach.Attach(streamCtx)
 	if t.token != "" {
 		stream.RequestHeader().Set("Authorization", "Bearer "+t.token)
@@ -30,6 +32,42 @@ func (t *TunnelClient) serveAttach(ctx context.Context, reg *registration) (bool
 	var attached atomic.Bool
 	ready := make(chan struct{})
 	results := make(chan *agentdv1.CommandResult, 32)
+	type pendingCommand struct {
+		cmd  *agentdv1.CommandEnvelope
+		done <-chan struct{}
+	}
+	commands := make(chan pendingCommand, 32)
+	sendResult := func(result *agentdv1.CommandResult) error {
+		select {
+		case results <- result:
+			return nil
+		case <-streamCtx.Done():
+			return streamCtx.Err()
+		}
+	}
+	group.Go(func() error {
+		for {
+			select {
+			case <-streamCtx.Done():
+				return streamCtx.Err()
+			case command := <-commands:
+				if command.done != nil {
+					select {
+					case <-command.done:
+					case <-streamCtx.Done():
+						return streamCtx.Err()
+					}
+				}
+				result, err := t.executeCommand(streamCtx, command.cmd)
+				if err != nil {
+					return err
+				}
+				if err := sendResult(result); err != nil {
+					return err
+				}
+			}
+		}
+	})
 	group.Go(func() error { return t.sendAttach(streamCtx, reg, stream, results) })
 	group.Go(func() error {
 		defer func() { _ = stream.CloseResponse() }()
@@ -45,18 +83,21 @@ func (t *TunnelClient) serveAttach(ctx context.Context, reg *registration) (bool
 			}
 			switch msg := resp.GetMessage().(type) {
 			case *agentdv1.AttachResponse_AssignRun:
-				if !reg.draining.Load() {
-					t.startClaim(streamCtx, reg, msg.AssignRun)
-				}
-			case *agentdv1.AttachResponse_Command:
-				result, err := t.executeCommand(streamCtx, msg.Command)
-				if err != nil {
+				if err := t.enqueueClaim(streamCtx, reg, reg.claims, msg.AssignRun); err != nil {
 					return err
 				}
+			case *agentdv1.AttachResponse_Command:
+				result, done := reg.claims.pendingCommand(msg.Command)
+				if result != nil {
+					if err := sendResult(result); err != nil {
+						return err
+					}
+					continue
+				}
 				select {
-				case results <- result:
-				case <-streamCtx.Done():
-					return streamCtx.Err()
+				case commands <- pendingCommand{cmd: msg.Command, done: done}:
+				default:
+					return errors.New("Attach command queue is full")
 				}
 			case *agentdv1.AttachResponse_Heartbeat:
 				if err := t.applyHeartbeat(reg, msg.Heartbeat); err != nil {

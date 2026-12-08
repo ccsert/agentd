@@ -56,6 +56,7 @@ type registration struct {
 	pollOnly   bool
 	draining   atomic.Bool
 	capRefresh chan struct{}
+	claims     *claimPool
 }
 
 func NewTunnelClient(cfg config.Config, machineID, token string, kernel *core.Kernel, store spi.Store, logger *slog.Logger, custom ...*http.Client) *TunnelClient {
@@ -208,13 +209,13 @@ func (t *TunnelClient) register(ctx context.Context) (*registration, error) {
 }
 
 func (t *TunnelClient) heartbeat(ctx context.Context, reg *registration) (*agentdv1.HeartbeatRequest, error) {
-	ids, err := t.kernel.HeldRunIDs(ctx)
+	ids, active, _, err := t.runOccupancy(ctx, reg.claims, 0)
 	if err != nil {
 		return nil, err
 	}
 	return &agentdv1.HeartbeatRequest{
 		MachineId: reg.machineID, HeldRunIds: ids, Labels: t.cfg.Labels,
-		ActiveRunCount: int32(t.kernel.ActiveRunCount()), CapabilityBundleVersion: t.kernel.CapabilityBundleVersion(),
+		ActiveRunCount: int32(active), CapabilityBundleVersion: t.kernel.CapabilityBundleVersion(),
 	}, nil
 }
 

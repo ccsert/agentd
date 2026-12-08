@@ -15,6 +15,8 @@ import (
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 )
 
+var _ spi.WorkspaceWriteKeyer = (*Provider)(nil)
+
 // Provider is the default WorkspaceProvider for managed/shared runs: it caches
 // bare Git repositories per profile and creates short-hashed linked worktrees
 // per logical session so concurrent sessions never collide.
@@ -24,14 +26,16 @@ type Provider struct {
 	allowedRoots []string
 	scratchDir   string
 	repoMu       sync.Mutex
-	repoLocks    map[string]*sync.Mutex
+	repoLocks    map[string]repoLock
+	credResolver spi.RepoCredentialResolver
+	caBundlePath string
 }
 
 func New(repoCacheDir, worktreesDir string) *Provider {
 	return &Provider{
 		repoCacheDir: repoCacheDir,
 		worktreesDir: worktreesDir,
-		repoLocks:    make(map[string]*sync.Mutex),
+		repoLocks:    make(map[string]repoLock),
 	}
 }
 
@@ -66,6 +70,28 @@ func (p *Provider) stagingDir() (string, error) {
 	return dir, nil
 }
 
+func (p *Provider) WriteConflictKey(_ context.Context, spec *agentdv1.WorkspaceSpec) (string, error) {
+	path := spec.GetWorktreePath()
+	resolve := canonicalDestination
+	if spec.GetReuseExistingWorktree() {
+		if path == "" {
+			path = spec.GetLocalPath()
+		}
+		if path == "" {
+			return "", errors.New("reuse_existing_worktree requires an existing local worktree_path or local_path")
+		}
+		resolve = canonicalDir
+	}
+	if path == "" {
+		return "", nil
+	}
+	dir, err := resolve(path)
+	if err != nil {
+		return "", err
+	}
+	return "dir:" + dir, nil
+}
+
 func (p *Provider) Prepare(ctx context.Context, sessionID string, spec *agentdv1.WorkspaceSpec) (spi.PreparedWorkspace, error) {
 	var source, requestedDir string
 	var err error
@@ -87,6 +113,17 @@ func (p *Provider) Prepare(ctx context.Context, sessionID string, spec *agentdv1
 			return spi.PreparedWorkspace{}, err
 		}
 	}
+	remote := spec.GetRepoUrl()
+	if remote != "" {
+		if path, err := canonicalDir(remote); err == nil {
+			remote = path
+		}
+	}
+	auth, cleanup, err := p.prepareRepoAuth(ctx, spec.GetRepoCredentialsRef(), remote)
+	if err != nil {
+		return spi.PreparedWorkspace{}, err
+	}
+	defer cleanup()
 	if spec.GetReuseExistingWorktree() {
 		if requestedDir == "" {
 			requestedDir = source
@@ -120,21 +157,23 @@ func (p *Provider) Prepare(ctx context.Context, sessionID string, spec *agentdv1
 		return spi.PreparedWorkspace{}, err
 	}
 
-	remote := spec.GetRepoUrl()
-	if remote != "" {
-		if path, err := canonicalDir(remote); err == nil {
-			remote = path
-		}
-	}
 	repoKey := shortHash(spec.GetRepoUrl())
 	bareDir := filepath.Join(cache, repoKey+".git")
 	wtKey := shortHash(sessionID)
 	wtDir := requestedDir
 	if wtDir == "" {
-		wtDir = filepath.Join(worktrees, "wt-"+wtKey)
+		wtDir, err = canonicalDestination(filepath.Join(worktrees, "wt-"+wtKey))
+		if err != nil {
+			return spi.PreparedWorkspace{}, err
+		}
+		if !inside(worktrees, wtDir) {
+			return spi.PreparedWorkspace{}, errors.New("managed worktree path escapes the worktree root")
+		}
 	}
 	dirLock := p.lockForRepo("worktree:" + wtDir)
-	dirLock.Lock()
+	if err := dirLock.lockContext(ctx); err != nil {
+		return spi.PreparedWorkspace{}, err
+	}
 	defer dirLock.Unlock()
 	meta := worktreeMeta{
 		ManagedWT: true, SessionID: sessionID, DetachedHead: spec.GetDetachHead(),
@@ -155,7 +194,9 @@ func (p *Provider) Prepare(ctx context.Context, sessionID string, spec *agentdv1
 		common, err := commonDir(ctx, source)
 		if err == nil {
 			lock := p.lockForRepo(common)
-			lock.Lock()
+			if err := lock.lockContext(ctx); err != nil {
+				return spi.PreparedWorkspace{}, err
+			}
 			defer lock.Unlock()
 			return p.addWorktree(ctx, source, wtDir, baseRef, meta, spec.GetDeleteBranchOnCleanup())
 		}
@@ -173,10 +214,14 @@ func (p *Provider) Prepare(ctx context.Context, sessionID string, spec *agentdv1
 			return spi.PreparedWorkspace{}, errors.New("shadow worktree must be outside local_path")
 		}
 		lock := p.lockForRepo(bareDir)
-		lock.Lock()
+		if err := lock.lockContext(ctx); err != nil {
+			return spi.PreparedWorkspace{}, err
+		}
 		defer lock.Unlock()
 		sourceLock := p.lockForRepo("source:" + source)
-		sourceLock.Lock()
+		if err := sourceLock.lockContext(ctx); err != nil {
+			return spi.PreparedWorkspace{}, err
+		}
 		defer sourceLock.Unlock()
 		snapshot, err := p.prepareShadow(ctx, bareDir, source, spec.GetShadowBaseId())
 		if err != nil {
@@ -186,7 +231,9 @@ func (p *Provider) Prepare(ctx context.Context, sessionID string, spec *agentdv1
 		return p.addWorktree(ctx, bareDir, wtDir, snapshot.BaseSHA, meta, spec.GetDeleteBranchOnCleanup())
 	}
 	lock := p.lockForRepo(bareDir)
-	lock.Lock()
+	if err := lock.lockContext(ctx); err != nil {
+		return spi.PreparedWorkspace{}, err
+	}
 	defer lock.Unlock()
 
 	if _, err := os.Stat(bareDir); errors.Is(err, os.ErrNotExist) {
@@ -195,7 +242,7 @@ func (p *Provider) Prepare(ctx context.Context, sessionID string, spec *agentdv1
 			return spi.PreparedWorkspace{}, err
 		}
 		defer os.RemoveAll(staging)
-		if err := runGit(ctx, staging, "clone", "--bare", "--no-local", "--", remote, staging); err != nil {
+		if err := auth.run(ctx, staging, nil, "clone", "--bare", "--no-local", "--", remote, staging); err != nil {
 			return spi.PreparedWorkspace{}, fmt.Errorf("clone bare repo: %w", err)
 		}
 		if err := os.Rename(staging, bareDir); err != nil {
@@ -204,15 +251,15 @@ func (p *Provider) Prepare(ctx context.Context, sessionID string, spec *agentdv1
 	} else if err != nil {
 		return spi.PreparedWorkspace{}, err
 	}
-	if err := runGit(ctx, bareDir, "fetch", "--prune", "--", remote, "+refs/heads/*:refs/remotes/origin/*"); err != nil {
+	if err := auth.run(ctx, bareDir, nil, "fetch", "--prune", "--", remote, "+refs/heads/*:refs/remotes/origin/*"); err != nil {
 		return spi.PreparedWorkspace{}, fmt.Errorf("fetch bare repo: %w", err)
 	}
 	if baseRef == "HEAD" {
-		out, err := gitText(ctx, bareDir, "ls-remote", "--symref", "--", remote, "HEAD")
-		if err != nil {
+		var out strings.Builder
+		if err := auth.run(ctx, bareDir, &out, "ls-remote", "--symref", "--", remote, "HEAD"); err != nil {
 			return spi.PreparedWorkspace{}, err
 		}
-		target, _, _ := strings.Cut(out, "\t")
+		target, _, _ := strings.Cut(out.String(), "\t")
 		if branch, ok := strings.CutPrefix(target, "ref: refs/heads/"); ok {
 			baseRef = "refs/remotes/origin/" + branch
 		} else {
@@ -232,13 +279,27 @@ func (p *Provider) Prepare(ctx context.Context, sessionID string, spec *agentdv1
 	return p.addWorktree(ctx, bareDir, wtDir, baseRef, meta, spec.GetDeleteBranchOnCleanup())
 }
 
-func (p *Provider) lockForRepo(key string) *sync.Mutex {
+type repoLock chan struct{}
+
+func (mu repoLock) Lock()   { mu <- struct{}{} }
+func (mu repoLock) Unlock() { <-mu }
+
+func (mu repoLock) lockContext(ctx context.Context) error {
+	select {
+	case mu <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (p *Provider) lockForRepo(key string) repoLock {
 	p.repoMu.Lock()
 	defer p.repoMu.Unlock()
 	if mu, ok := p.repoLocks[key]; ok {
 		return mu
 	}
-	mu := &sync.Mutex{}
+	mu := make(repoLock, 1)
 	p.repoLocks[key] = mu
 	return mu
 }

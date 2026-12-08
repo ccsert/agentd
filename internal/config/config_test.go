@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -323,5 +324,27 @@ func TestWorkspaceModeAndSkillsConfig(t *testing.T) {
 	cfg, err = config.Load("work", path)
 	if err != nil || cfg.EffectiveDefaultWorkspaceMode() != "local_dir" || cfg.SkillsDir != "custom-skills" {
 		t.Fatalf("Load = mode %q, skills_dir %q, err %v", cfg.EffectiveDefaultWorkspaceMode(), cfg.SkillsDir, err)
+	}
+}
+
+func TestRepoCABundleConfig(t *testing.T) {
+	root := t.TempDir()
+	bundle := filepath.Join(root, "ca.pem")
+	if err := os.WriteFile(bundle, []byte("CA fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	configFile := filepath.Join(root, "config.yaml")
+	if err := os.WriteFile(configFile, []byte("repo_ca_bundle_path: "+strconv.Quote(bundle)+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load("ca-test", configFile)
+	if err != nil || cfg.RepoCABundlePath != bundle {
+		t.Fatalf("CA bundle path = %q, %v", cfg.RepoCABundlePath, err)
+	}
+	for _, invalid := range []string{root, filepath.Join(root, "missing"), bundle + "\x00"} {
+		cfg.RepoCABundlePath = invalid
+		if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "repo_ca_bundle_path") {
+			t.Fatalf("invalid CA bundle path accepted: %q, %v", invalid, err)
+		}
 	}
 }

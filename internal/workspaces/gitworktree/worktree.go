@@ -63,6 +63,10 @@ func (p *Provider) reuseWorktree(ctx context.Context, path string) (spi.Prepared
 	if path == "" {
 		return spi.PreparedWorkspace{}, errors.New("reuse_existing_worktree requires an existing local worktree_path or local_path")
 	}
+	path, err := canonicalDir(path)
+	if err != nil {
+		return spi.PreparedWorkspace{}, err
+	}
 	inside, err := revParse(ctx, path, "--is-inside-work-tree")
 	if err != nil || inside != "true" {
 		return spi.PreparedWorkspace{}, fmt.Errorf("reuse workspace %q is not a Git working tree", path)
@@ -75,7 +79,7 @@ func (p *Provider) reuseWorktree(ctx context.Context, path string) (spi.Prepared
 		return spi.PreparedWorkspace{}, err
 	}
 	return spi.PreparedWorkspace{Driver: p.Name(), Path: path, Branch: branch, HeadSHA: sha,
-		BaseSHA: sha, CleanupPolicy: pb.WorktreeCleanupPolicy_WORKTREE_CLEANUP_POLICY_KEEP}, nil
+		BaseSHA: sha, WriteConflictKey: "dir:" + path, CleanupPolicy: pb.WorktreeCleanupPolicy_WORKTREE_CLEANUP_POLICY_KEEP}, nil
 }
 
 func (p *Provider) addWorktree(ctx context.Context, repo, dir, ref string, want worktreeMeta, deleteBranch bool) (spi.PreparedWorkspace, error) {
@@ -84,6 +88,10 @@ func (p *Provider) addWorktree(ctx context.Context, repo, dir, ref string, want 
 			return spi.PreparedWorkspace{}, err
 		}
 	} else if err != nil {
+		return spi.PreparedWorkspace{}, err
+	}
+	dir, err := canonicalDir(dir)
+	if err != nil {
 		return spi.PreparedWorkspace{}, err
 	}
 	expected, err := commonDir(ctx, repo)
@@ -117,7 +125,7 @@ func (p *Provider) addWorktree(ctx context.Context, repo, dir, ref string, want 
 		}
 	}
 	return spi.PreparedWorkspace{Driver: p.Name(), Path: dir, Branch: branch, HeadSHA: sha, BaseSHA: meta.BaseSHA,
-		ShadowGit: meta.ShadowGit, ManagedWT: true, CleanupPolicy: want.CleanupPolicy, DeleteBranch: deleteBranch}, nil
+		ShadowGit: meta.ShadowGit, ManagedWT: true, WriteConflictKey: "dir:" + dir, CleanupPolicy: want.CleanupPolicy, DeleteBranch: deleteBranch}, nil
 }
 
 func createWorktree(ctx context.Context, repo, dir, ref string, meta worktreeMeta) error {

@@ -117,7 +117,9 @@ func BuildWorkspaces(cfg config.Config) *spi.WorkspaceRegistry {
 	}
 	gitProvider := gitworktree.New(cfg.RepoCacheDir(), cfg.WorktreesDir()).
 		WithAllowedRoots(gitRoots).
-		WithScratchDir(cfg.EffectiveScratchDir())
+		WithScratchDir(cfg.EffectiveScratchDir()).
+		WithRepoCredentialResolver(storeRepoCredentialResolver{store: credentials.NewStore(cfg.Profile, cfg.DataDir)}).
+		WithCABundlePath(cfg.RepoCABundlePath)
 	reg.MustRegister(gitProvider)
 	reg.MustRegister(docker.New(cfg.WorktreesDir(), cfg.AllowedWorkspaceRoot))
 	return reg

@@ -11,7 +11,6 @@ import (
 	"connectrpc.com/connect"
 	"github.com/google/uuid"
 	"golang.org/x/sync/errgroup"
-	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 func (t *TunnelClient) servePolling(ctx context.Context, reg *registration, until time.Time) error {
@@ -22,6 +21,8 @@ func (t *TunnelClient) servePolling(ctx context.Context, reg *registration, unti
 		defer cancel()
 	}
 	group, pollCtx := errgroup.WithContext(ctx)
+	reg.claims = t.startClaimPool(pollCtx, reg)
+	defer reg.claims.wg.Wait()
 	t.startSyncWorkers(group, pollCtx, reg, nil)
 	group.Go(func() error {
 		return runPeriodic(pollCtx, reg.heartbeat, func(ctx context.Context) error {
@@ -59,23 +60,14 @@ func (t *TunnelClient) claimRuns(ctx context.Context, reg *registration) error {
 	if reg.draining.Load() {
 		return nil
 	}
-	held, err := t.kernel.HeldRunIDs(ctx)
+	remoteLimit := t.cfg.EffectiveMaxRemoteConcurrentRuns()
+	held, active, remote, err := t.runOccupancy(ctx, reg.claims, remoteLimit)
 	if err != nil {
 		return err
 	}
 	available := 0
 	if t.cfg.EffectiveRemoteDispatchMode() != config.RemoteDispatchModeDisabled {
-		remoteLimit := t.cfg.EffectiveMaxRemoteConcurrentRuns()
-		activeRemote := len(held)
-		if activeRemote == 256 && remoteLimit > activeRemote {
-			// The heartbeat lease list is bounded independently of admission.
-			leased, err := t.store.ListLeasedRuns(ctx, int64(remoteLimit))
-			if err != nil {
-				return err
-			}
-			activeRemote = len(leased)
-		}
-		available = max(0, min(t.cfg.MaxConcurrentRuns-t.kernel.ActiveRunCount(), remoteLimit-activeRemote))
+		available = max(0, min(t.cfg.MaxConcurrentRuns-active, remoteLimit-remote))
 	}
 	req := &agentdv1.ClaimRunsRequest{
 		MachineId: reg.machineID, ClaimRequestId: uuid.NewString(), MaxClaims: int32(available), HeldRunIds: held,
@@ -90,6 +82,9 @@ func (t *TunnelClient) claimRuns(ctx context.Context, reg *registration) error {
 		return err
 	}
 	for _, runID := range resp.Msg.GetReleaseRunIds() {
+		reg.claims.release(runID)
+	}
+	for _, runID := range resp.Msg.GetReleaseRunIds() {
 		lock := t.runLock(runID)
 		lock.Lock()
 		err := t.fenceRun(ctx, runID)
@@ -100,44 +95,11 @@ func (t *TunnelClient) claimRuns(ctx context.Context, reg *registration) error {
 	}
 	runs := resp.Msg.GetRuns()
 	for _, claimed := range runs[:min(available, len(runs))] {
-		if !reg.draining.Load() {
-			t.startClaim(ctx, reg, claimed)
+		if err := t.enqueueClaim(ctx, reg, reg.claims, claimed); err != nil {
+			return err
 		}
 	}
 	return nil
-}
-
-func (t *TunnelClient) startClaim(ctx context.Context, reg *registration, claimed *agentdv1.ClaimedRun) {
-	if t.cfg.EffectiveRemoteDispatchMode() == config.RemoteDispatchModeDisabled {
-		return
-	}
-	spec, lease := claimed.GetSpec(), claimed.GetLease()
-	runID := spec.GetRunId()
-	if runID == "" || lease.GetLeaseEpoch() <= 0 || (lease.GetRunId() != "" && lease.GetRunId() != runID) {
-		t.logger.Warn("control plane returned an invalid assignment", "run_id", runID)
-		return
-	}
-	lock := t.runLock(runID)
-	lock.Lock()
-	defer lock.Unlock()
-	expires := time.Now().Add(reg.leaseTTL)
-	if lease.GetExpiresAt() != nil {
-		expires = lease.GetExpiresAt().AsTime()
-	}
-	if !expires.After(time.Now()) {
-		t.logger.Warn("control plane assigned an expired lease", "run_id", runID, "epoch", lease.GetLeaseEpoch())
-		return
-	}
-	startCtx, cancel := context.WithDeadline(ctx, expires)
-	defer cancel()
-	started, err := t.kernel.StartRun(startCtx, spec, lease.GetLeaseEpoch())
-	if err != nil {
-		t.logger.Warn("could not start assigned run", "run_id", runID, "epoch", lease.GetLeaseEpoch())
-		return
-	}
-	if started.GetState() == agentdv1.RunState_RUN_STATE_RUNNING {
-		t.rememberLease(runID, lease.GetLeaseEpoch(), timestamppb.New(expires), reg.leaseTTL)
-	}
 }
 
 func (t *TunnelClient) executeCommand(ctx context.Context, cmd *agentdv1.CommandEnvelope) (*agentdv1.CommandResult, error) {
@@ -147,7 +109,7 @@ func (t *TunnelClient) executeCommand(ctx context.Context, cmd *agentdv1.Command
 }
 
 func (t *TunnelClient) pollCommands(ctx context.Context, reg *registration) error {
-	ids, err := t.commandRunIDs(ctx)
+	ids, err := t.commandRunIDs(ctx, reg.claims)
 	if err != nil || len(ids) == 0 {
 		return err
 	}
@@ -159,10 +121,27 @@ func (t *TunnelClient) pollCommands(ctx context.Context, reg *registration) erro
 	if err != nil {
 		return err
 	}
-	for _, cmd := range resp.Msg.GetCommands() {
-		result, err := t.executeCommand(ctx, cmd)
-		if err != nil {
-			return err
+	commands := resp.Msg.GetCommands()
+	type pendingCommand struct {
+		result   *agentdv1.CommandResult
+		starting bool
+	}
+	pending := make([]pendingCommand, len(commands))
+	for i, cmd := range commands {
+		result, wait := reg.claims.pendingCommand(cmd)
+		pending[i] = pendingCommand{result: result, starting: wait != nil}
+	}
+	for i, cmd := range commands {
+		result := pending[i].result
+		if pending[i].starting {
+			// Unacknowledged commands can be delivered on the next poll.
+			continue
+		}
+		if result == nil {
+			result, err = t.executeCommand(ctx, cmd)
+			if err != nil {
+				return err
+			}
 		}
 		rpcCtx, cancel := context.WithTimeout(ctx, rpcTimeout)
 		_, err = reg.client.AckCommand(rpcCtx, connect.NewRequest(&agentdv1.AckCommandRequest{

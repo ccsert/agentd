@@ -27,6 +27,7 @@ type Config struct {
 	TrustTier            string            `koanf:"trust_tier"` // "personal" or "shared_isolated"
 	MaxConcurrentRuns    int               `koanf:"max_concurrent_runs"`
 	Labels               map[string]string `koanf:"labels"`
+	RepoCABundlePath     string            `koanf:"repo_ca_bundle_path" yaml:"repo_ca_bundle_path"`
 	DefaultWorkspaceMode string            `koanf:"default_workspace_mode"`
 	ScratchDir           string            `koanf:"scratch_dir" yaml:"scratch_dir"`
 	ArtifactsDir         string            `koanf:"artifacts_dir" yaml:"artifacts_dir"`
@@ -271,6 +272,35 @@ func validateManifest(m RuntimeManifest) error {
 	}
 	if m.Spec.ProtocolFamily == "" {
 		return errors.New("spec.protocolFamily is required")
+	}
+	return nil
+}
+
+func validateRepoCABundle(path string) error {
+	if path == "" {
+		return nil
+	}
+	if strings.ContainsRune(path, 0) {
+		return errors.New("repo_ca_bundle_path contains a null byte")
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return fmt.Errorf("repo_ca_bundle_path: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return errors.New("repo_ca_bundle_path must be a readable regular file")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return fmt.Errorf("repo_ca_bundle_path: %w", err)
+	}
+	defer f.Close()
+	info, err = f.Stat()
+	if err != nil {
+		return fmt.Errorf("repo_ca_bundle_path: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return errors.New("repo_ca_bundle_path must be a readable regular file")
 	}
 	return nil
 }

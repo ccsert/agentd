@@ -174,6 +174,8 @@ func (s *DaemonServer) StartRun(ctx context.Context, req *connect.Request[agentd
 			return nil, connect.NewError(connect.CodeInvalidArgument, err)
 		case errors.Is(err, core.ErrForkRunIDInUse), errors.Is(err, core.ErrIdempotencyConflict):
 			return nil, connect.NewError(connect.CodeAlreadyExists, err)
+		case errors.Is(err, spi.ErrWorkspaceBusy), errors.As(err, &policy) && policy.Code == agentdv1.FailureCode_FAILURE_CODE_WORKSPACE_BUSY:
+			return nil, connect.NewError(connect.CodeResourceExhausted, err)
 		case errors.Is(err, core.ErrKernelStopping), errors.Is(err, core.ErrWorkspaceMaintenance), errors.Is(err, core.ErrRuntimeNotRegistered), errors.Is(err, core.ErrWorkspacePrecondition):
 			return nil, connect.NewError(connect.CodeFailedPrecondition, err)
 		case errors.As(err, &policy):

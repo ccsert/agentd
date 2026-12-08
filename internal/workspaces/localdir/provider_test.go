@@ -71,3 +71,26 @@ func TestPrepare(t *testing.T) {
 		})
 	}
 }
+
+func TestCanonicalWriteConflictKey(t *testing.T) {
+	dir := t.TempDir()
+	link := filepath.Join(t.TempDir(), "alias")
+	if err := os.Symlink(dir, link); err != nil {
+		t.Skip(err)
+	}
+	p := New(nil)
+	spec := &agentdv1.WorkspaceSpec{LocalPath: link}
+	prepared, err := p.Prepare(t.Context(), "session", spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := p.WriteConflictKey(t.Context(), spec)
+	if err != nil || key != "dir:"+prepared.Path || prepared.WriteConflictKey != key {
+		t.Fatalf("alias conflict key = %q, prepared key = %q, %v", key, prepared.WriteConflictKey, err)
+	}
+	missing := filepath.Join(dir, "missing")
+	key, err = p.WriteConflictKey(t.Context(), &agentdv1.WorkspaceSpec{LocalPath: missing})
+	if err != nil || key != "dir:"+missing {
+		t.Fatalf("unresolved conflict key = %q, %v", key, err)
+	}
+}

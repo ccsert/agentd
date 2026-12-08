@@ -137,8 +137,8 @@ func hybridRPCFailure(err error) error {
 	return errors.New(rpcFailure(err, 0))
 }
 
-func (t *TunnelClient) commandRunIDs(ctx context.Context) ([]string, error) {
-	ids, err := t.kernel.HeldRunIDs(ctx)
+func (t *TunnelClient) commandRunIDs(ctx context.Context, claims *claimPool) ([]string, error) {
+	ids, _, _, err := t.runOccupancy(ctx, claims, 0)
 	if err != nil {
 		return nil, err
 	}

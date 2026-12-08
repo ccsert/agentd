@@ -205,7 +205,7 @@ func servePlane(t *testing.T, plane *testPlane, h2 bool, wrap func(http.Handler)
 	return server
 }
 
-func tunnelFixture(t *testing.T, endpoint string) (*transport.TunnelClient, *core.Kernel, *sqlite.Store, *tunnelDriver) {
+func tunnelFixture(t *testing.T, endpoint string, providers ...spi.WorkspaceProvider) (*transport.TunnelClient, *core.Kernel, *sqlite.Store, *tunnelDriver) {
 	t.Helper()
 	store, err := sqlite.Open(t.Context(), filepath.Join(t.TempDir(), "state.db"))
 	if err != nil {
@@ -215,7 +215,11 @@ func tunnelFixture(t *testing.T, endpoint string) (*transport.TunnelClient, *cor
 	driver := &tunnelDriver{sessions: make(chan *tunnelSession, 8)}
 	runtimes := spi.NewRuntimeRegistry()
 	runtimes.MustRegister(driver)
-	kernel := core.NewKernel(runtimes, nil, store, nil)
+	workspaces := spi.NewWorkspaceRegistry(agentdv1.WorkspaceMode_WORKSPACE_MODE_LOCAL_DIR)
+	for _, provider := range providers {
+		workspaces.MustRegister(provider)
+	}
+	kernel := core.NewKernel(runtimes, workspaces, store, nil)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
@@ -419,7 +423,7 @@ func TestTunnelPollingFallbackAndRelease(t *testing.T) {
 	for _, h2 := range []bool{false, true} {
 		t.Run(fmt.Sprintf("server_http2_%v", h2), func(t *testing.T) {
 			var claims, attachCalls atomic.Int32
-			var released atomic.Bool
+			var released, releaseReady atomic.Bool
 			acknowledged := make(chan *agentdv1.CommandResult, 8)
 			completed := make(chan *agentdv1.CompleteRunRequest, 1)
 			plane := &testPlane{attach: func(context.Context, *connect.BidiStream[agentdv1.AttachRequest, agentdv1.AttachResponse]) error {
@@ -430,7 +434,7 @@ func TestTunnelPollingFallbackAndRelease(t *testing.T) {
 				if claims.Add(1) == 1 {
 					return &agentdv1.ClaimRunsResponse{Runs: []*agentdv1.ClaimedRun{claimedRun("polled"), claimedRun("released")}}, nil
 				}
-				if slices.Contains(req.GetHeldRunIds(), "released") && released.CompareAndSwap(false, true) {
+				if releaseReady.Load() && slices.Contains(req.GetHeldRunIds(), "released") && released.CompareAndSwap(false, true) {
 					return &agentdv1.ClaimRunsResponse{ReleaseRunIds: []string{"released"}}, nil
 				}
 				return &agentdv1.ClaimRunsResponse{}, nil
@@ -456,9 +460,13 @@ func TestTunnelPollingFallbackAndRelease(t *testing.T) {
 			tunnel, kernel, store, driver := tunnelFixture(t, server.URL)
 			runTunnel(t, tunnel)
 			polled, fenced := receive(t, driver.sessions), receive(t, driver.sessions)
+			if polled.runID == "released" {
+				polled, fenced = fenced, polled
+			}
 			if polled.runID != "polled" || fenced.runID != "released" {
 				t.Fatal("unexpected assignments")
 			}
+			releaseReady.Store(true)
 			polled.emitText("over polling")
 			for range 2 {
 				result := receive(t, acknowledged)
