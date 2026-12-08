@@ -434,7 +434,7 @@ const fixtures = {
       const { patch } = response;
       assert.deepEqual(patch.extraEnv, { GITHUB_TOKEN: vaultValue });
       assert.equal(patch.appendSystemInstructions, "Read the token from the runtime environment.");
-      assert.deepEqual(patch.extraMetadata, { secret_vault_injected: "github_token" });
+      assert.deepEqual(patch.extraMetadata, { vault_injected: "github_token" });
       assert.equal(patch.promptOverride, `Use $GITHUB_TOKEN (${vaultPlaceholder}) to inspect PRs.`);
       assert.deepEqual(patch.namedRedactions, { [vaultPlaceholder]: vaultValue });
     },

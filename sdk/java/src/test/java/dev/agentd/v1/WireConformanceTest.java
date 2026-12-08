@@ -71,7 +71,7 @@ class WireConformanceTest {
         RunSpecPatch patch = response.getPatch();
         assertEquals(Map.of("GITHUB_TOKEN", VAULT_VALUE), patch.getExtraEnvMap());
         assertEquals("Read the token from the runtime environment.", patch.getAppendSystemInstructions());
-        assertEquals(Map.of("secret_vault_injected", "github_token"), patch.getExtraMetadataMap());
+        assertEquals(Map.of("vault_injected", "github_token"), patch.getExtraMetadataMap());
         assertEquals("Use $GITHUB_TOKEN (" + VAULT_PLACEHOLDER + ") to inspect PRs.", patch.getPromptOverride());
         assertEquals(Map.of(VAULT_PLACEHOLDER, VAULT_VALUE), patch.getNamedRedactionsMap());
     }

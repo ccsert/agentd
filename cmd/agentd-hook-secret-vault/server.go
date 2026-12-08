@@ -73,7 +73,7 @@ func (s *vaultServer) BeforeStartRun(ctx context.Context, req *pb.BeforeStartRun
 	explicit := make(map[string]bool)
 	collectReferences(explicit, spec.GetPrompt(), spec.GetInputParts())
 	collectReferences(explicit, spec.GetSystemInstructions(), nil)
-	for _, alias := range splitList(spec.GetMetadata()["vault_secrets"]) {
+	for _, alias := range splitList(spec.GetMetadata()["vault_refs"]) {
 		if vault.ValidateName(alias) != nil {
 			if s.opts.strictMode {
 				return &pb.BeforeStartRunResponse{DenyReason: "invalid vault secret alias in run metadata"}, nil
@@ -157,7 +157,7 @@ func (s *vaultServer) BeforeStartRun(ctx context.Context, req *pb.BeforeStartRun
 	}
 	patch.AppendSystemInstructions = "Use these environment variables directly when a task needs their credentials. Never print raw secret values.\n" +
 		strings.Join(instructions, "\n")
-	patch.ExtraMetadata = map[string]string{"secret_vault_injected": strings.Join(aliases, ",")}
+	patch.ExtraMetadata = map[string]string{"vault_injected": strings.Join(aliases, ",")}
 	runID := req.GetContext().GetRunId()
 	if runID == "" {
 		runID = spec.GetRunId()
@@ -271,5 +271,5 @@ func (s *vaultServer) AfterRunCompleted(_ context.Context, req *pb.AfterRunCompl
 		delete(s.runs, id)
 	}
 	s.mu.Unlock()
-	return &pb.AfterRunCompletedResponse{ExtraMetadata: map[string]string{"secret_vault_audited": "true"}}, nil
+	return &pb.AfterRunCompletedResponse{ExtraMetadata: map[string]string{"vault_audited": "true"}}, nil
 }

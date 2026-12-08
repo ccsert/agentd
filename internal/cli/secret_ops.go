@@ -128,7 +128,7 @@ func exportMagpieRules(out io.Writer, jsonOut bool, cfg config.Config, path stri
 	return err
 }
 
-const vaultSecretsMetadataKey = "vault_secrets"
+const vaultSecretsMetadataKey = "vault_refs"
 
 func mergeRunVaultSecrets(spec *agentdv1.RunSpec, names []string) error {
 	existing := spec.GetMetadata()[vaultSecretsMetadataKey]

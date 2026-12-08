@@ -548,7 +548,7 @@ func wireFixtures() []wireFixture {
 			Patch: &pb.RunSpecPatch{
 				ExtraEnv:                 map[string]string{"GITHUB_TOKEN": vaultValue},
 				AppendSystemInstructions: "Read the token from the runtime environment.",
-				ExtraMetadata:            map[string]string{"secret_vault_injected": "github_token"},
+				ExtraMetadata:            map[string]string{"vault_injected": "github_token"},
 				PromptOverride:           "Use $GITHUB_TOKEN (" + vaultPlaceholder + ") to inspect PRs.",
 				NamedRedactions:          map[string]string{vaultPlaceholder: vaultValue},
 			},

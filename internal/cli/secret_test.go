@@ -269,7 +269,7 @@ func TestRunVaultSecretsRPC(t *testing.T) {
 
 	run("--secret", "github_token", "--secret", "github_token", "use "+githubPlaceholder)
 	explicit := <-specs
-	if explicit.GetMetadata()["vault_secrets"] != "github_token" || explicit.GetPrompt() != "use "+githubPlaceholder {
+	if explicit.GetMetadata()["vault_refs"] != "github_token" || explicit.GetPrompt() != "use "+githubPlaceholder {
 		t.Fatal("run did not send the deduplicated explicit alias")
 	}
 
@@ -281,7 +281,7 @@ func TestRunVaultSecretsRPC(t *testing.T) {
 	refs := vault.ExtractReferences(auto.GetPrompt())
 	if len(refs) != 2 || !strings.HasPrefix(refs[0], "auto_") || refs[1] != "github_token" ||
 		auto.GetPrompt() != "use "+githubPlaceholder+" and "+vault.FormatPlaceholder(refs[0]) ||
-		auto.GetMetadata()["vault_secrets"] != strings.Join(refs, ",") {
+		auto.GetMetadata()["vault_refs"] != strings.Join(refs, ",") {
 		t.Fatal("run did not send the tokenized prompt and sorted alias union")
 	}
 	if parts := auto.GetInputParts(); len(parts) != 1 || parts[0].GetKind() != "file_ref" || parts[0].GetPath() != attachment {

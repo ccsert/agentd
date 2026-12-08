@@ -101,7 +101,7 @@ func TestChaos11SecretVaultRoundTrip(t *testing.T) {
 		return &pb.RunSpec{
 			RunId: id, RuntimeId: runtimeID, Prompt: "Use " + chaosVaultMarker,
 			Workspace: &pb.WorkspaceSpec{Mode: pb.WorkspaceMode_WORKSPACE_MODE_LOCAL_DIR, LocalPath: root},
-			Metadata:  map[string]string{"unauthorized_open_marker": denialMarker},
+			Metadata:  map[string]string{"unauthorized_open_marker": denialMarker, "vault_refs": chaosVaultAlias},
 		}
 	}
 
@@ -168,6 +168,10 @@ func TestChaos11SecretVaultRoundTrip(t *testing.T) {
 			t.Fatal(err)
 		}
 		checkVaultChaosRecords(t, "SQLite WAL", persisted, vaultCfg, expected)
+		if meta, found, err := application.Store.GetRunHybridMeta(ctx, id); err != nil || !found ||
+			meta.Metadata["vault_injected"] != chaosVaultAlias || meta.Metadata["vault_audited"] != "true" {
+			t.Fatalf("vault audit metadata lost or redacted: found=%v meta=%v err=%v", found, meta.Metadata, err)
+		}
 	}
 
 	exerciseRun("initial", chaosVaultInitial, true)

@@ -147,7 +147,7 @@ func TestBeforeStartRunInjectsEachReferenceSource(t *testing.T) {
 	spec := &pb.RunSpec{RunId: "run", RuntimeId: "allowed", Prompt: "Use " + marker + " twice " + marker + " with " + token,
 		SystemInstructions: vault.FormatPlaceholder("instructions"),
 		InputParts:         []*pb.InputPart{nil, {Text: vault.FormatPlaceholder("part")}},
-		Metadata:           map[string]string{"vault_secrets": " external, github_token, external "},
+		Metadata:           map[string]string{"vault_refs": " external, github_token, external "},
 	}
 	for _, alias := range []string{"github_token", "instructions", "part", "external"} {
 		setSecret(t, opts, vault.SetRequest{Name: alias, Value: token + "-" + alias, AllowedRuntimes: []string{"allowed"}})
@@ -162,7 +162,7 @@ func TestBeforeStartRunInjectsEachReferenceSource(t *testing.T) {
 	if got, want := patch.GetPromptOverride(), "Use "+annotated+" twice "+annotated+" with "+marker; got != want {
 		t.Fatal("prompt was not annotated and scrubbed")
 	}
-	if patch.GetExtraMetadata()["secret_vault_injected"] != "external,github_token,instructions,part" ||
+	if patch.GetExtraMetadata()["vault_injected"] != "external,github_token,instructions,part" ||
 		len(patch.GetExtraEnv()) != 4 || len(patch.GetExtraRunCredentials()) != 4 || len(patch.GetNamedRedactions()) != 4 {
 		t.Fatal("expected four unique injected aliases in sorted order")
 	}
@@ -205,7 +205,7 @@ func TestBeforeStartRunPolicy(t *testing.T) {
 			settings.strictMode, settings.rewritePromptMode = !tc.lenient, tc.mode
 			server := newVaultServer(settings)
 			res, err := server.BeforeStartRun(t.Context(), &pb.BeforeStartRunRequest{Spec: &pb.RunSpec{
-				RunId: "run", RuntimeId: tc.runtimeID, Prompt: tc.prompt, Metadata: map[string]string{"vault_secrets": tc.metadata},
+				RunId: "run", RuntimeId: tc.runtimeID, Prompt: tc.prompt, Metadata: map[string]string{"vault_refs": tc.metadata},
 			}})
 			if err != nil {
 				t.Fatal(err)
@@ -229,7 +229,7 @@ func TestTaggedInjectionAndMagpieExport(t *testing.T) {
 	server := newVaultServer(opts)
 	spec := &pb.RunSpec{RunId: "run", RuntimeId: "allowed"}
 	res, err := server.BeforeStartRun(t.Context(), &pb.BeforeStartRunRequest{Spec: spec})
-	if err != nil || !res.GetAllow() || res.GetPatch().GetExtraMetadata()["secret_vault_injected"] != "github_token" {
+	if err != nil || !res.GetAllow() || res.GetPatch().GetExtraMetadata()["vault_injected"] != "github_token" {
 		t.Fatal("tag injection omitted an allowed secret or included an unexpected one")
 	}
 	checkPublicFields(t, res, token, rotated)
@@ -301,7 +301,7 @@ func TestBeforeDeliverInputAndCompletion(t *testing.T) {
 				t.Fatal("steer with no references did not pass through")
 			}
 			audit, err := server.AfterRunCompleted(t.Context(), &pb.AfterRunCompletedRequest{Context: run})
-			if err != nil || !reflect.DeepEqual(audit.GetExtraMetadata(), map[string]string{"secret_vault_audited": "true"}) ||
+			if err != nil || !reflect.DeepEqual(audit.GetExtraMetadata(), map[string]string{"vault_audited": "true"}) ||
 				server.injected(run.GetRunId()) != nil || steer(input).GetAllow() {
 				t.Fatal("completion did not audit and clear injection state")
 			}
