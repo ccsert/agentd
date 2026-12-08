@@ -300,5 +300,8 @@ func (s *session) supervise(cmd *exec.Cmd, stdin, stdout *os.File, exited, readD
 	}
 	timer.Stop()
 	s.workers.Wait()
+	if s.cleanup != pb.CleanupState_CLEANUP_STATE_CONFIRMED {
+		s.cleanup = procgroup.Terminate(cmd, 0)
+	}
 	s.finish()
 }
