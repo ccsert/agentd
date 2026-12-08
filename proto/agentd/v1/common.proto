@@ -101,6 +101,8 @@ enum FailureCode {
   FAILURE_CODE_COLLABORATION_DISABLED = 14;
   FAILURE_CODE_POLICY_REJECTED = 15;
   FAILURE_CODE_HOOK_REJECTED = 16;
+  FAILURE_CODE_BUDGET_EXCEEDED = 17;
+  FAILURE_CODE_WORKSPACE_BUSY = 18;
 }
 
 enum TrustTier {
@@ -115,6 +117,10 @@ message FailureDetail {
   bool retryable = 3;
   string evidence = 4;
   map<string, string> details = 5;
+  int32 http_status = 6;
+  int32 retry_after_seconds = 7;
+  string upstream_request_id = 8;
+  string error_type = 9;
 }
 
 // Opaque actor attribution passed through without control-plane coupling.
@@ -220,6 +226,7 @@ message WorkspaceSpec {
   string restore_snapshot_id = 21;
   ArtifactTransferTarget restore_transfer = 22;
   string storage_driver = 23;
+  int32 write_lock_wait_seconds = 24;
 }
 
 message McpServerSpec {
@@ -320,6 +327,7 @@ message ModelProviderConfig {
   map<string, string> headers = 6;
   bool locked = 7;
   repeated string target_runtimes = 8;
+  bool allow_ephemeral_api_key = 9;
 }
 
 message SkillSpec {
@@ -416,6 +424,18 @@ message CommandResult {
   google.protobuf.Timestamp processed_at = 6;
 }
 
+enum UsageSource {
+  USAGE_SOURCE_UNSPECIFIED = 0;
+  USAGE_SOURCE_RUNTIME_REPORTED = 1;
+  USAGE_SOURCE_GATEWAY_AUTHORITATIVE = 2;
+}
+
+enum UsageScope {
+  USAGE_SCOPE_UNSPECIFIED = 0;
+  USAGE_SCOPE_CUMULATIVE = 1;
+  USAGE_SCOPE_DELTA = 2;
+}
+
 message UsageMetrics {
   int64 input_tokens = 1;
   int64 output_tokens = 2;
@@ -423,6 +443,14 @@ message UsageMetrics {
   int64 cache_write_tokens = 4;
   double estimated_cost_usd = 5;
   bool includes_children = 6;
+  UsageSource source = 7;
+  UsageScope scope = 8;
+  bool complete = 9;
+  string model_id = 10;
+  string provider_id = 11;
+  int64 reasoning_tokens = 12;
+  int64 context_window_tokens = 13;
+  int64 context_used_tokens = 14;
 }
 
 enum RunOrigin {

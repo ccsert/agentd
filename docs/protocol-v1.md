@@ -217,6 +217,24 @@ RecordEnvelope {
 
 ---
 
+## 2.13 通用网关薄接入、工作区写租约与诚实用量语义（`v0.17.0` 增量契约）
+
+继续严格向后兼容 `agentd.v1`（仅追加字段与枚举值，保持 100% 网关无关、VCS 无关与运行时无关）：
+
+- **锁定供应商下的每 Run 短期凭据注入（`ModelProviderConfig`）**：
+  - 追加 `bool allow_ephemeral_api_key = 9`：当平台 `CapabilityBundle` 将 `ModelProviderConfig` 设为 `locked = true` 且 `allow_ephemeral_api_key = true` 时，允许受信任的 `RunSpec` 覆盖仅注入每 Run 短期 `api_key`，同时严格锁死 `provider_id`、`wire_api`、`base_url`、`default_model` 与 `headers`。
+  - 所有未解析的 `{{agentd:secret:...}}` 占位符或锁定占位符解析后为空值时，微内核在启动驱动前强制 fail-closed 拒绝。
+- **通用上游 HTTP / 网关错误分类（`FailureCode` + `FailureDetail`）**：
+  - `FailureCode` 追加 `FAILURE_CODE_BUDGET_EXCEEDED = 17`（上游/网关预算或配额耗尽，如 HTTP `402`）与 `FAILURE_CODE_WORKSPACE_BUSY = 18`（目标工作区写租约被其他活跃 Run 占用，可重试）。
+  - `FailureDetail` 追加 `http_status = 6`、`retry_after_seconds = 7`、`upstream_request_id = 8` 与 `error_type = 9`，供编排层按结构化原因决定退避、重新认证或中止，无需解析 stderr 文本。
+- **通用工作区写互斥租约（`WorkspaceSpec` + `spi.WorkspaceWriteKeyer`）**：
+  - `WorkspaceSpec` 追加 `int32 write_lock_wait_seconds = 24`（默认 `0` 遇写冲突立即返回 `FAILURE_CODE_WORKSPACE_BUSY`；`> 0` 时在不占用执行并发槽位的前提下可取消地等待最多指定秒数）。
+- **诚实用量溯源与口径（`UsageSource` + `UsageScope` + `UsageMetrics`）**：
+  - 新增 `UsageSource`（`RUNTIME_REPORTED` / `GATEWAY_AUTHORITATIVE`）与 `UsageScope`（`CUMULATIVE` / `DELTA`）。
+  - `UsageMetrics` 追加 `source = 7`、`scope = 8`、`complete = 9`、`model_id = 10`、`provider_id = 11`、`reasoning_tokens = 12`、`context_window_tokens = 13` 与 `context_used_tokens = 14`，区分“未上报”与 `0`、避免 CLI 估算与外部网关账本重复相加，并支持精准差分 OTel 计量。
+
+---
+
 ## 3. 诚实能力声明与 `Deliver` 投递原语
 
 ### 3.1 分层探测（`ProbeLevel`）
@@ -242,7 +260,8 @@ RecordEnvelope {
 所有 Run 失败与控制拒绝必须附带结构化 `FailureDetail`，使控制面无需用正则匹配 stderr 即可决定是否自动重试或提示人工介入：
 
 - `FAILURE_CODE_RUNTIME_NOT_INSTALLED` / `FAILURE_CODE_UNSUPPORTED_OPTION`（永久配置错误，不重试）
-- `FAILURE_CODE_AUTH_EXPIRED` / `FAILURE_CODE_RATE_LIMITED`（凭据或配额问题，支持退避或提示刷新）
+- `FAILURE_CODE_AUTH_EXPIRED` / `FAILURE_CODE_RATE_LIMITED` / `FAILURE_CODE_BUDGET_EXCEEDED`（凭据失效、瞬时限流或预算/配额耗尽，附带 `http_status` / `retry_after_seconds` / `upstream_request_id` / `error_type`，仅瞬时限流标记 `retryable=true`）
+- `FAILURE_CODE_WORKSPACE_BUSY`（目标工作区规范写锁被另一活跃 Run 持有，`retryable=true`）
 - `FAILURE_CODE_RESUME_REJECTED`（底层给出明确正向拒绝证据，会话句柄失效，控制面可提示保留工作区新建会话）
 - `FAILURE_CODE_RESUME_UNSAFE`（原进程在中途异常损坏，禁止盲目自动续接）
 - `FAILURE_CODE_LEASE_EXPIRED` / `FAILURE_CODE_FENCING_REJECTED`（租约失效，立即停写并进入对账）

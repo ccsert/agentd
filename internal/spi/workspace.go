@@ -2,6 +2,7 @@ package spi
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -11,6 +12,10 @@ import (
 
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 )
+
+// ErrWorkspaceBusy indicates another active run holds the exclusive write lease
+// for the target workspace's canonical conflict key.
+var ErrWorkspaceBusy = errors.New("workspace write lease held by another active run")
 
 // PreparedWorkspace holds the resolved execution directory and optional Git or
 // container sandbox metadata.
@@ -26,6 +31,14 @@ type PreparedWorkspace struct {
 	DeleteBranch     bool
 	ContainerID      string
 	ContainerWorkdir string
+	WriteConflictKey string
+}
+
+// WorkspaceWriteKeyer is optionally implemented by WorkspaceProviders that can
+// derive a canonical mutual-exclusion key before Prepare so conflicting runs
+// serialize or fail fast without consuming execution concurrency slots.
+type WorkspaceWriteKeyer interface {
+	WriteConflictKey(ctx context.Context, spec *agentdv1.WorkspaceSpec) (string, error)
 }
 
 // WorkspaceProvider is the pluggable workspace/sandbox SPI (local_dir, git_worktree,
