@@ -2,17 +2,23 @@ package plugin
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
+	"time"
 
 	"agentd.dev/agentd/internal/procgroup"
 	"agentd.dev/agentd/internal/spi"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
+	"github.com/hashicorp/go-hclog"
 	goplugin "github.com/hashicorp/go-plugin"
+	"github.com/hashicorp/go-plugin/runner"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -45,6 +51,8 @@ func (p *GRPCPlugin) GRPCClient(_ context.Context, _ *goplugin.GRPCBroker, c *gr
 
 // LoadedPlugin holds a running out-of-process gRPC plugin client and its providers.
 type LoadedPlugin struct {
+	SHA256    string
+	Manifest  *agentdv1.GetWorkspacePluginManifestResponse
 	Path      string
 	Client    *goplugin.Client
 	RPC       agentdv1.WorkspacePluginServiceClient
@@ -58,26 +66,75 @@ func (l *LoadedPlugin) Close() {
 }
 
 func LoadFromBinary(ctx context.Context, binPath, expectedSHA256 string) (*LoadedPlugin, error) {
+	return LoadFromBinaryWithEnv(ctx, binPath, expectedSHA256, nil)
+}
+
+// LoadFromBinaryWithEnv sets options on the child process only. A non-nil
+// environment slice opts into isolation from inherited plugin options.
+func LoadFromBinaryWithEnv(ctx context.Context, binPath, expectedSHA256 string, extraEnv []string) (*LoadedPlugin, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	cmd := exec.Command(binPath)
 	if cmd.Err != nil {
 		return nil, cmd.Err
 	}
-	if expectedSHA256 != "" {
-		actual, err := fileSHA256(cmd.Path)
-		if err != nil {
-			return nil, fmt.Errorf("hash plugin %s: %w", binPath, err)
-		}
-		if !strings.EqualFold(actual, expectedSHA256) {
-			return nil, fmt.Errorf("plugin %s sha256 mismatch: got %s want %s", binPath, actual, expectedSHA256)
-		}
+	actual, err := fileSHA256(cmd.Path)
+	if err != nil {
+		return nil, fmt.Errorf("hash plugin %s: %w", binPath, err)
+	}
+	if expectedSHA256 != "" && !strings.EqualFold(actual, expectedSHA256) {
+		return nil, fmt.Errorf("plugin %s sha256 mismatch: got %s want %s", binPath, actual, expectedSHA256)
+	}
+	cmd.Env = os.Environ()
+	if extraEnv != nil {
+		cmd.Env = slices.DeleteFunc(cmd.Env, func(entry string) bool {
+			return strings.HasPrefix(strings.ToUpper(entry), "AGENTD_PLUGIN_OPT_")
+		})
+		cmd.Env = append(cmd.Env, extraEnv...)
 	}
 
-	client := goplugin.NewClient(&goplugin.ClientConfig{
+	startupTimeout := time.Minute
+	if deadline, ok := ctx.Deadline(); ok {
+		startupTimeout = min(startupTimeout, time.Until(deadline))
+		if startupTimeout <= 0 {
+			return nil, context.DeadlineExceeded
+		}
+	}
+	var stopStartup func() bool
+	defer func() {
+		if stopStartup != nil {
+			stopStartup()
+		}
+	}()
+	clientConfig := &goplugin.ClientConfig{
 		HandshakeConfig:  HandshakeConfig,
 		Plugins:          map[string]goplugin.Plugin{PluginKey: &GRPCPlugin{}},
-		Cmd:              cmd,
 		AllowedProtocols: []goplugin.Protocol{goplugin.ProtocolGRPC},
-	})
+		SkipHostEnv:      true,
+		StartTimeout:     startupTimeout,
+		Logger:           hclog.NewNullLogger(),
+		// Bound graceful shutdown so a hung peer cannot block Kill.
+		GRPCDialOptions: []grpc.DialOption{grpc.WithDefaultServiceConfig(`{"methodConfig":[{"name":[{"service":"plugin.GRPCController","method":"Shutdown"}],"timeout":"1s"}]}`)},
+	}
+	if extraEnv == nil {
+		// Keep the legacy client's process and reattach information available.
+		checksum, err := hex.DecodeString(actual)
+		if err != nil {
+			return nil, fmt.Errorf("decode plugin sha256: %w", err)
+		}
+		clientConfig.Cmd = cmd
+		clientConfig.SecureConfig = &goplugin.SecureConfig{Checksum: checksum, Hash: sha256.New()}
+	} else {
+		clientConfig.RunnerFunc = func(_ hclog.Logger, protocol *exec.Cmd, socketDir string) (runner.Runner, error) {
+			cmd.Env = append(cmd.Env, protocol.Env...)
+			cmd.Stdin = protocol.Stdin
+			proc := &pluginProcess{cmd: cmd, socketDir: socketDir, digest: actual}
+			stopStartup = context.AfterFunc(ctx, func() { _ = proc.Kill(ctx) })
+			return proc, nil
+		}
+	}
+	client := goplugin.NewClient(clientConfig)
 
 	rpcClient, err := client.Client()
 	if err != nil {
@@ -105,7 +162,7 @@ func LoadFromBinary(ctx context.Context, binPath, expectedSHA256 string) (*Loade
 		return nil, fmt.Errorf("plugin %s api_version mismatch: got %q, want %q", binPath, version, "1")
 	}
 
-	loaded := &LoadedPlugin{Path: binPath, Client: client, RPC: svc}
+	loaded := &LoadedPlugin{Path: binPath, SHA256: actual, Manifest: manifest, Client: client, RPC: svc}
 	names := manifest.GetDriverNames()
 	if len(names) == 0 {
 		loaded.Close()

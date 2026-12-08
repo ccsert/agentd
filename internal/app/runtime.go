@@ -51,6 +51,7 @@ type Application struct {
 	Kernel           *core.Kernel
 	Plugins          []*plugin.LoadedPlugin
 	Logger           *slog.Logger
+	PluginSupervisor *PluginSupervisor
 	WorkspacePlugins []*wsplugin.LoadedPlugin
 	HookPlugins      []*hooks.LoadedPlugin
 	Hooks            []spi.LifecycleHook
@@ -59,27 +60,14 @@ type Application struct {
 // BuildRuntimes composes the runtime registry (built-in protocol families +
 // zero-code YAML ACP manifests + verified hashicorp/go-plugin external drivers).
 func BuildRuntimes(ctx context.Context, cfg config.Config) (*spi.RuntimeRegistry, []*plugin.LoadedPlugin, error) {
-	reg := spi.NewRuntimeRegistry()
-
-	// Built-in protocol families (1 line each; zero kernel changes needed to extend).
-	reg.MustRegister(codex.New("codex"))
-	reg.MustRegister(claude.New("claude"))
-	reg.MustRegister(pi.New("pi"))
-	reg.MustRegister(cursor.New("cursor"))
-	for _, preset := range acp.BuiltinPresets() {
-		reg.MustRegister(acp.New(preset))
-	}
-
-	// Zero-code declarative ACP runtimes from ~/.agentd/runtimes.d/*.yaml.
-	manifests, err := config.LoadRuntimeManifests(cfg.RuntimesDir)
+	reg := buildBuiltinRuntimes()
+	drivers, err := declarativeDrivers(cfg)
 	if err != nil {
 		return nil, nil, err
 	}
-	for _, m := range manifests {
-		if m.Spec.ProtocolFamily == "acp" {
-			if err := reg.Register(acp.New(acp.SpecFromManifest(m))); err != nil {
-				return nil, nil, err
-			}
+	for _, driver := range drivers {
+		if err := reg.Register(driver); err != nil {
+			return nil, nil, err
 		}
 	}
 
@@ -97,6 +85,21 @@ func BuildRuntimes(ctx context.Context, cfg config.Config) (*spi.RuntimeRegistry
 		}
 	}
 	return reg, plugins, nil
+}
+
+func buildBuiltinRuntimes() *spi.RuntimeRegistry {
+	reg := spi.NewRuntimeRegistry()
+
+	// Built-in protocol families (1 line each; zero kernel changes needed to extend).
+	reg.MustRegister(codex.New("codex"))
+	reg.MustRegister(claude.New("claude"))
+	reg.MustRegister(pi.New("pi"))
+	reg.MustRegister(cursor.New("cursor"))
+	for _, preset := range acp.BuiltinPresets() {
+		reg.MustRegister(acp.New(preset))
+	}
+
+	return reg
 }
 
 // BuildWorkspaces composes the workspace/sandbox provider registry.
@@ -141,18 +144,8 @@ func Compose(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Appl
 		}
 	}
 	application.MachineID = machineID
-	application.Runtimes, application.Plugins, err = BuildRuntimes(ctx, cfg)
-	if err != nil {
-		return nil, err
-	}
-	application.Workspace, application.WorkspacePlugins, err = BuildWorkspacePlugins(ctx, cfg)
-	if err != nil {
-		return nil, err
-	}
-	application.Hooks, application.HookPlugins, err = BuildLifecycleHooks(ctx, cfg)
-	if err != nil {
-		return nil, err
-	}
+	application.Runtimes = buildBuiltinRuntimes()
+	application.Workspace = BuildWorkspaces(cfg)
 	bus := events.NewBus()
 	tel, err := telemetry.Setup(ctx, cfg.Telemetry, cfg.Profile, machineID, version.Version)
 	if err != nil {
@@ -162,8 +155,24 @@ func Compose(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Appl
 
 	tel.Attach(bus)
 	kernel := core.NewKernel(application.Runtimes, application.Workspace, st, bus, tel.RecordHook()).
-		WithLifecycleHooks(application.Hooks...).
 		WithAgentBroker(mcpbroker.NewAgentBrokerFactory())
+	application.Kernel = kernel
+	supervisor := newPluginSupervisor(application)
+	application.PluginSupervisor = supervisor
+	if _, err := supervisor.reload(ctx, nil, true); err != nil {
+		return nil, supervisor.sanitizedError(err)
+	}
+	for _, generation := range supervisor.live {
+		switch client := generation.client.(type) {
+		case *plugin.LoadedPlugin:
+			application.Plugins = append(application.Plugins, client)
+		case *wsplugin.LoadedPlugin:
+			application.WorkspacePlugins = append(application.WorkspacePlugins, client)
+		case *hooks.LoadedPlugin:
+			application.HookPlugins = append(application.HookPlugins, client)
+		}
+	}
+	application.Hooks = kernel.LifecycleHooks()
 	kernel.SetHybridPolicy(core.HybridPolicy{
 		Profile: cfg.Profile, LocalSyncMode: localSyncMode(cfg),
 		RemoteDispatchMode: cfg.EffectiveRemoteDispatchMode(), MaxConcurrentRuns: cfg.MaxConcurrentRuns,
@@ -183,7 +192,6 @@ func Compose(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Appl
 		)
 	}
 
-	application.Kernel = kernel
 	ready = true
 	return application, nil
 }
@@ -210,7 +218,9 @@ func (a *Application) Run(ctx context.Context, localOnly bool) (runErr error) {
 		if err := a.Kernel.Shutdown(drainCtx); err != nil {
 			runErr = errors.Join(runErr, fmt.Errorf("drain kernel: %w", err))
 		}
-		a.closeResources(drainCtx)
+		resourceCtx, stop := context.WithTimeout(context.Background(), 10*time.Second)
+		defer stop()
+		a.closeResources(resourceCtx)
 	}()
 
 	addr := a.Config.ListenAddr
@@ -225,6 +235,9 @@ func (a *Application) Run(ctx context.Context, localOnly bool) (runErr error) {
 	a.configureLocalEndpoint(addr, endpoint, ln.Addr())
 
 	daemonSrv := transport.NewDaemonServer(a.Config, a.MachineID, a.Kernel).WithEventBus(a.Bus)
+	if a.PluginSupervisor != nil {
+		daemonSrv.WithPluginManager(a.PluginSupervisor)
+	}
 	if a.Config.LocalAuth {
 		token, err := localnet.EnsureLocalToken(a.Config.LocalTokenPath())
 		if err != nil {
@@ -245,8 +258,9 @@ func (a *Application) Run(ctx context.Context, localOnly bool) (runErr error) {
 		BaseContext:       func(net.Listener) context.Context { return gctx },
 	}
 
-	hookNames := make([]string, 0, len(a.Hooks))
-	for _, hook := range a.Hooks {
+	hooks := a.Kernel.LifecycleHooks()
+	hookNames := make([]string, 0, len(hooks))
+	for _, hook := range hooks {
 		hookNames = append(hookNames, hook.Name())
 	}
 	g.Go(func() error {
@@ -324,9 +338,15 @@ func (a *Application) closeResources(ctx context.Context) {
 	if a.Telemetry != nil {
 		_ = a.Telemetry.Shutdown(ctx)
 	}
-	closePlugins(a.Plugins)
-	closePlugins(a.WorkspacePlugins)
-	closePlugins(a.HookPlugins)
+	if a.PluginSupervisor != nil {
+		if err := a.PluginSupervisor.Close(ctx); err != nil && a.Logger != nil {
+			a.Logger.Warn("plugin shutdown deadline reached", "error", err)
+		}
+	} else {
+		closePlugins(a.Plugins)
+		closePlugins(a.WorkspacePlugins)
+		closePlugins(a.HookPlugins)
+	}
 	if a.Store != nil {
 		_ = a.Store.Close()
 	}
