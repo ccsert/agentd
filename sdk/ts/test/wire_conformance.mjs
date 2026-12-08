@@ -26,6 +26,7 @@ import {
   DaemonEventSchema,
   ForkRunRequestSchema,
   GetRunDiffResponseSchema,
+  ApplyWorkspaceMergeRequestSchema,
   ListRuntimeSessionsResponseSchema,
   ProbeRuntimesResponseSchema,
 } from "../dist/gen/agentd/v1/daemon_pb.js";
@@ -347,6 +348,15 @@ const fixtures = {
       assert.deepEqual(merge.conflicts.map(({ path, reason }) => ({ path, reason })), [
         { path: "docs/plan.md", reason: "content conflict" },
       ]);
+    },
+  },
+  apply_workspace_merge_request: {
+    schema: ApplyWorkspaceMergeRequestSchema,
+    check(apply) {
+      assert.deepEqual(apply.runIds, ["run-docs-42", "run-notes-43"]);
+      assert.equal(apply.expectedMergedTreeSha, "0123456789abcdef0123456789abcdef01234567");
+      assert.equal(apply.targetBaseRef, "refs/heads/main");
+      assert.equal(apply.idempotencyKey, "apply-docs-42-notes-43");
     },
   },
 };

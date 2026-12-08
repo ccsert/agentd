@@ -106,5 +106,11 @@
     "message": "agentd.v1.CheckMergeWorkspacesResponse",
     "binary": "check_merge_workspaces_response.binpb",
     "json": "check_merge_workspaces_response.json"
+  },
+  {
+    "name": "apply_workspace_merge_request",
+    "message": "agentd.v1.ApplyWorkspaceMergeRequest",
+    "binary": "apply_workspace_merge_request.binpb",
+    "json": "apply_workspace_merge_request.json"
   }
 ]

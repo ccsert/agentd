@@ -185,6 +185,8 @@ func TestGoCodeDiscipline(t *testing.T) {
 					modulePrefix + "internal/runtimes/",
 					modulePrefix + "internal/workspaces/",
 					modulePrefix + "internal/store/",
+					modulePrefix + "internal/hooks",
+					modulePrefix + "internal/mcpbroker",
 					"database/sql",
 					"modernc.org/sqlite",
 				} {
@@ -215,8 +217,8 @@ func TestGoCodeDiscipline(t *testing.T) {
 			return true
 		})
 
-		// Ban shell-string execution (`sh -c`, `bash -c`, `cmd /c`) inside runtimes/workspaces.
-		if strings.HasPrefix(pkgRel, "internal/runtimes/") || strings.HasPrefix(pkgRel, "internal/workspaces/") {
+		// Ban shell-string execution (`sh -c`, `bash -c`, `cmd /c`) inside runtime, workspace, and hook plugins.
+		if strings.HasPrefix(pkgRel, "internal/runtimes/") || strings.HasPrefix(pkgRel, "internal/workspaces/") || pkgRel == "internal/hooks" || strings.HasPrefix(pkgRel, "internal/hooks/") {
 			ast.Inspect(file, func(n ast.Node) bool {
 				call, ok := n.(*ast.CallExpr)
 				if !ok || len(call.Args) < 2 {

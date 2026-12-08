@@ -47,7 +47,16 @@ class WireConformanceTest {
             Map.entry("get_run_diff_response",
                     new Fixture<>(GetRunDiffResponse.parser(), WireConformanceTest::assertRunDiff)),
             Map.entry("check_merge_workspaces_response",
-                    new Fixture<>(CheckMergeWorkspacesResponse.parser(), WireConformanceTest::assertMergeCheck)));
+                    new Fixture<>(CheckMergeWorkspacesResponse.parser(), WireConformanceTest::assertMergeCheck)),
+            Map.entry("apply_workspace_merge_request",
+                    new Fixture<>(ApplyWorkspaceMergeRequest.parser(), WireConformanceTest::assertMergeApply)));
+
+    private static void assertMergeApply(ApplyWorkspaceMergeRequest request) {
+        assertEquals(List.of("run-docs-42", "run-notes-43"), request.getRunIdsList());
+        assertEquals("0123456789abcdef0123456789abcdef01234567", request.getExpectedMergedTreeSha());
+        assertEquals("refs/heads/main", request.getTargetBaseRef());
+        assertEquals("apply-docs-42-notes-43", request.getIdempotencyKey());
+    }
 
     @TestFactory
     List<DynamicTest> wireFixtures() throws IOException {

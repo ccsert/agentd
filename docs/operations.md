@@ -166,3 +166,53 @@ Docker 工作区通过 `StartRun.spec.workspace` 选择 `mode: WORKSPACE_MODE_DO
    jq -e '(.spdxVersion | startswith("SPDX-")) and (.packages | type == "array")' \
      "$archive.sbom.json"
    ```
+
+## 6. 安装和维护系统服务
+
+将发布二进制放到服务账户可执行的固定绝对路径。先将监听、认证、工作区白名单和数据目录写入服务账户的 `~/.agentd/profiles/personal/config.yaml`。使用同一 Profile 安装和卸载。
+
+```sh
+agentd --profile personal daemon install
+agentd --profile personal status
+# 卸载前先通过系统服务管理器停止服务并等待 Run 排空
+agentd --profile personal daemon uninstall
+```
+
+| 平台 | 服务管理与日志 |
+| --- | --- |
+| macOS | 以目标用户安装 LaunchAgent。用 `launchctl print gui/$(id -u)/agentd-personal` 查看状态，并检查 plist 的标准输出和错误输出路径。 |
+| Linux | 安装用户级 systemd 单元。用 `systemctl --user start agentd-personal.service` 启动，用 `journalctl --user -u agentd-personal.service` 查看日志。需要退出登录后继续运行时，由管理员为目标账户配置 lingering。 |
+| Windows | 在有服务注册权限的 PowerShell 中安装。用 `Get-Service agentd-personal` 核对状态，用 `Start-Service agentd-personal` 启动。在服务属性中确认登录账户，并检查事件查看器与已配置的日志输出。 |
+
+服务定义至少保存 Profile 名称。把需要持续生效的配置写入 Profile 默认配置文件，避免依赖安装终端的环境变量或命令行覆盖。Windows 服务账户的用户目录可能与安装者不同，按实际登录账户配置数据目录、凭据与文件权限。升级或调整服务配置后，用同一账户和 Profile 读回 `status`。将 systemd 日志纳入 journald 保留配额。对输出到文件的服务，为日志设置容量上限、归档与保留期，并在轮转后确认服务已重新打开日志文件。卸载后按保留策略单独处理配置、数据库和凭据。
+
+## 7. 磁盘回收与 SQLite 备份
+
+以下命令需要包含 v0.11.0 运维 CLI 的构建。先预演，保存输出并核对待删除的终态 Run、记录、孤立 Worktree 计数和警告。应用相同的保留条件前，检查是否还有待同步或审计需要保留的记录，并完成备份。
+
+```sh
+agentd --profile personal gc --dry-run --older-than 720h --prune-worktrees
+agentd --profile personal gc --older-than 720h --prune-worktrees
+```
+
+1. 通过服务管理器停止对应 Profile，等待排空。确认其数据目录没有其他写入进程。
+2. 在受限权限的备份目录中，用 SQLite 的备份命令生成一致副本。将 `data_dir` 替换为该 Profile 的实际数据目录。
+   ```sh
+   sqlite3 "$data_dir/state.db" ".backup 'state-backup.db'"
+   sqlite3 state-backup.db 'PRAGMA integrity_check;'
+   ```
+3. 确认完整性检查返回 `ok`，随副本保存版本和配置。恢复时，在服务停止状态下将备份放入空的目标数据目录并命名为 `state.db`。先在隔离 Profile 验证可读取运行记录，再恢复生产。
+4. 监控 `state.db` 和 `state.db-wal` 的大小。GC 释放的数据库页可供后续写入复用。WAL 持续增长时，先排查长事务和长时间打开的读连接。禁止手工删除正在使用的 WAL 或 SHM 文件。
+
+## 8. 插件核验与安全合并
+
+使用包含 v0.11.0 运维 CLI 的构建。在部署插件前，用目标 Profile 执行 `agentd --profile personal plugin list` 检查候选项，用 `agentd --profile personal plugin verify --help` 确认当前构建接受的插件参数，再对目标插件执行 `plugin verify`。使用静态清单和允许列表核对路径、类型及 SHA-256，避免为核验而启动插件或触发生命周期 Hook。把核验结果同预期发布物的校验和比对后，再将候选项纳入生产配置。
+
+先以固定顺序和目标基线预演，审查冲突与文件清单。仅在预演干净时，使用同一组 Run、同一基线及返回的合并树 SHA 回写。将示例中的 Run ID、基线和树 SHA 替换为实际值。
+
+```sh
+agentd --profile personal merge-check run-one run-two --base "$base_ref"
+agentd --profile personal merge-apply run-one run-two --base "$base_ref" --expected-tree "$merged_tree_sha"
+```
+
+目标目录有外部修改或合并树发生变化时，重新预演并审核差异。回写后检查返回的结果和目标目录内容。

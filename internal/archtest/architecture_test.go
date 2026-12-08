@@ -32,7 +32,7 @@ func TestMicrokernelBoundaries(t *testing.T) {
 	workspaceNames := discoverSubdirs(t, filepath.Join(internalDir, "workspaces"))
 	forbiddenPluginLiterals := buildForbiddenLiteralSet(runtimeNames, workspaceNames)
 
-	domainLeakRe := regexp.MustCompile(`(?i)\b(devforge|workitem|work_item|release_channel|aerok)\b`)
+	domainLeakRe := regexp.MustCompile(`(?i)\b(devforge|workitem|work_item|release_channel|sprint|squad|aerok)\b`)
 
 	err = filepath.WalkDir(internalDir, func(p string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
@@ -96,6 +96,9 @@ func TestMicrokernelBoundaries(t *testing.T) {
 					modulePrefix + "internal/transport",
 					modulePrefix + "internal/store/",
 					modulePrefix + "internal/app",
+					modulePrefix + "internal/hooks",
+					modulePrefix + "internal/mcpbroker",
+					modulePrefix + "internal/telemetry",
 					"database/sql",
 					"modernc.org/sqlite",
 					"connectrpc.com/connect",
@@ -114,6 +117,9 @@ func TestMicrokernelBoundaries(t *testing.T) {
 					modulePrefix + "internal/transport",
 					modulePrefix + "internal/store/",
 					modulePrefix + "internal/app",
+					modulePrefix + "internal/hooks",
+					modulePrefix + "internal/mcpbroker",
+					modulePrefix + "internal/telemetry",
 					"database/sql",
 					"modernc.org/sqlite",
 					"connectrpc.com/connect",
@@ -275,6 +281,8 @@ func discoverSubdirs(t *testing.T, dir string) []string {
 
 func buildForbiddenLiteralSet(runtimeDirs, workspaceDirs []string) map[string]struct{} {
 	set := map[string]struct{}{
+		"gemini":       {},
+		"qwen":         {},
 		"opencode":     {},
 		"antigravity":  {},
 		"kimi":         {},

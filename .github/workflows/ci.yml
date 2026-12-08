@@ -74,3 +74,30 @@ jobs:
         run: |
           make cross-build
           make build
+
+  native-os-test:
+    name: Native tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Test platform-sensitive packages
+        run: go test -v ./internal/procgroup ./internal/localnet ./internal/config ./internal/hooks ./internal/core ./internal/cli ./internal/archtest
+      - name: Build static binary
+        env:
+          CGO_ENABLED: "0"
+        run: go build ./cmd/agentd
+      - name: Smoke-test macOS binary
+        if: runner.os == 'macOS'
+        run: ./agentd version
+      - name: Smoke-test Windows binary
+        if: runner.os == 'Windows'
+        run: .\agentd.exe version

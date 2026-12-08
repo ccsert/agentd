@@ -485,5 +485,11 @@ func wireFixtures() []wireFixture {
 				{Path: "docs/plan.md", Reason: "content conflict"},
 			},
 		}},
+		{"apply_workspace_merge_request", &pb.ApplyWorkspaceMergeRequest{
+			RunIds:                []string{"run-docs-42", "run-notes-43"},
+			ExpectedMergedTreeSha: "0123456789abcdef0123456789abcdef01234567",
+			TargetBaseRef:         "refs/heads/main",
+			IdempotencyKey:        "apply-docs-42-notes-43",
+		}},
 	}
 }
