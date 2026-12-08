@@ -55,10 +55,20 @@ func (s *session) project(event frame, raw string) {
 	switch event.Type {
 	case "agent_start":
 		s.setBusy(true)
+		s.inAgentCycle = true
 		s.outcome, s.failure = pb.RunState_RUN_STATE_UNSPECIFIED, nil
+		if s.turnID == "" {
+			s.turnID = uuid.NewString()
+		}
+		s.emitControl(&pb.ControlEvent{Kind: pb.ControlEventKind_CONTROL_EVENT_KIND_TURN_STARTED, RunState: pb.RunState_RUN_STATE_RUNNING})
 	case "turn_start":
 		s.setBusy(true)
-		s.emitControl(&pb.ControlEvent{Kind: pb.ControlEventKind_CONTROL_EVENT_KIND_TURN_STARTED, RunState: pb.RunState_RUN_STATE_RUNNING})
+		if !s.inAgentCycle {
+			if s.turnID == "" {
+				s.turnID = uuid.NewString()
+			}
+			s.emitControl(&pb.ControlEvent{Kind: pb.ControlEventKind_CONTROL_EVENT_KIND_TURN_STARTED, RunState: pb.RunState_RUN_STATE_RUNNING})
+		}
 	case "message_update":
 		s.messageDelta(raw)
 	case "message_end", "turn_end":
@@ -133,10 +143,12 @@ func (s *session) messageOutcome(kind, raw string) {
 	if msg.Role == "assistant" {
 		s.setOutcome(msg)
 	}
-	s.emitControl(&pb.ControlEvent{
-		Kind: pb.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED, RunState: s.outcome, Failure: proto.CloneOf(s.failure),
-	})
-	s.turnID = ""
+	if !s.inAgentCycle {
+		s.emitControl(&pb.ControlEvent{
+			Kind: pb.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED, RunState: s.outcome, Failure: proto.CloneOf(s.failure),
+		})
+		s.turnID = ""
+	}
 }
 
 func (s *session) recordUsage(tokens *usage) {
@@ -168,10 +180,21 @@ func (s *session) setOutcome(msg assistantMessage) {
 }
 
 func (s *session) settle(aborted bool) {
-	s.setBusy(false)
 	if aborted {
 		s.setOutcome(assistantMessage{StopReason: "aborted"})
 	}
+	if s.inAgentCycle {
+		outcome := s.outcome
+		if outcome == pb.RunState_RUN_STATE_UNSPECIFIED {
+			outcome = pb.RunState_RUN_STATE_SUCCEEDED
+		}
+		s.emitControl(&pb.ControlEvent{
+			Kind: pb.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED, RunState: outcome, Failure: proto.CloneOf(s.failure),
+		})
+		s.inAgentCycle = false
+		s.turnID = ""
+	}
+	s.setBusy(false)
 	s.settled = true
 	s.stopIfSettled()
 }
@@ -198,7 +221,7 @@ func (s *session) emit(rec *pb.RecordEnvelope) {
 }
 
 func (s *session) native(kind, raw string) {
-	if kind == "turn_start" {
+	if kind == "agent_start" || (kind == "turn_start" && s.turnID == "") {
 		s.turnID = uuid.NewString()
 	}
 	rec := s.envelope()

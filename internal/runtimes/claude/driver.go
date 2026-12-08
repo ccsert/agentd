@@ -111,8 +111,15 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	}
 	cmd := d.newCommand(context.WithoutCancel(ctx), d.executable, args...)
 	cmd.Dir = req.ResolvedWorkdir
-	if env := spi.ScopedRunEnvironment(req.Spec); len(env) != 0 {
-		cmd.Env = append(cmd.Environ(), env...)
+	env, err := spi.MergeRunEnvironment(cmd.Environ(), req.Spec)
+	if err != nil {
+		if config != "" {
+			_ = os.Remove(config)
+		}
+		return nil, err
+	}
+	if len(env) != 0 {
+		cmd.Env = env
 	}
 	s, err := startSession(ctx, cmd, spec, config)
 	if err != nil && config != "" {

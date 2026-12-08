@@ -175,8 +175,12 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	hostQuestions := req.Spec.GetUserQuestionsMode() == "host"
 	cmd := exec.CommandContext(context.WithoutCancel(ctx), binPath, d.spec.Args...)
 	cmd.Dir = cwd
-	if env := spi.ScopedRunEnvironment(req.Spec); len(env) != 0 {
-		cmd.Env = append(cmd.Environ(), env...)
+	env, err := spi.MergeRunEnvironment(cmd.Environ(), req.Spec)
+	if err != nil {
+		return nil, err
+	}
+	if len(env) != 0 {
+		cmd.Env = env
 	}
 	nativeID := handle
 	if fork {

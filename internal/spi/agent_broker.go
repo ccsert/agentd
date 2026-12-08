@@ -2,6 +2,10 @@ package spi
 
 import (
 	"context"
+	"errors"
+	"maps"
+	"slices"
+	"strings"
 
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 )
@@ -49,4 +53,40 @@ func ScopedRunEnvironment(spec *agentdv1.RunSpec) []string {
 		}
 	}
 	return env
+}
+
+// MergeRunEnvironment merges validated WorkspaceSpec.EnvVars and scoped sibling
+// environment entries onto base without leaking unrelated run credentials.
+func MergeRunEnvironment(base []string, spec *agentdv1.RunSpec) ([]string, error) {
+	overrides := make(map[string]string)
+	for _, key := range slices.Sorted(maps.Keys(spec.GetWorkspace().GetEnvVars())) {
+		value := spec.GetWorkspace().GetEnvVars()[key]
+		if key == "" || strings.ContainsAny(key, "=\x00") || strings.ContainsRune(value, 0) {
+			return nil, errors.New("invalid run environment entry")
+		}
+		overrides[key] = value
+	}
+	for _, entry := range ScopedRunEnvironment(spec) {
+		key, value, ok := strings.Cut(entry, "=")
+		if ok && key != "" {
+			overrides[key] = value
+		}
+	}
+	if len(overrides) == 0 {
+		return nil, nil
+	}
+	out := make([]string, 0, len(base)+len(overrides))
+	for _, entry := range base {
+		key, _, ok := strings.Cut(entry, "=")
+		if ok {
+			if _, replaced := overrides[key]; replaced {
+				continue
+			}
+		}
+		out = append(out, entry)
+	}
+	for _, key := range slices.Sorted(maps.Keys(overrides)) {
+		out = append(out, key+"="+overrides[key])
+	}
+	return out, nil
 }

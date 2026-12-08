@@ -386,6 +386,20 @@ func TestPiHelperProcess(t *testing.T) {
 			switch scenario {
 			case "lifecycle", "legacy":
 				fakeLifecycle(scenario)
+			case "multi_subturn":
+				for _, raw := range []string{
+					`{"type":"agent_start"}`,
+					`{"type":"turn_start"}`,
+					`{"type":"tool_execution_start","toolCallId":"t1","toolName":"bash","args":{"cmd":"cat notes.txt"}}`,
+					`{"type":"tool_execution_end","toolCallId":"t1","toolName":"bash","result":{"ok":true},"isError":false}`,
+					`{"type":"turn_end","message":{"role":"assistant","stopReason":"toolUse"}}`,
+					`{"type":"turn_start"}`,
+					`{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"DONE"}}`,
+					`{"type":"turn_end","message":{"role":"assistant","stopReason":"stop"}}`,
+					`{"type":"agent_end"}`,
+				} {
+					fmt.Println(raw)
+				}
 			case "extension":
 				fmt.Println(`{"type":"extension_ui_request","id":"dialog","method":"confirm"}`)
 			case "crash":
@@ -457,5 +471,26 @@ func fakeLifecycle(scenario string) {
 		fmt.Println(`{"type":"agent_end","willRetry":false}`)
 		fmt.Println(`{"type":"auto_compaction_end"}`)
 		fmt.Println(`{"type":"agent_settled","aborted":false}`)
+	}
+}
+
+func TestMultiSubturnToolLoopEndsOnlyAtAgentSettled(t *testing.T) {
+	s := openFake(t, "multi_subturn", &pb.RunSpec{Prompt: "edit file"})
+	var turnEnded int
+	var textAfterEnd bool
+	var sawText bool
+	for rec := range drain(t, s.Events()) {
+		if rec.GetSemanticEvent().GetKind() == pb.SemanticEventKind_SEMANTIC_EVENT_KIND_ASSISTANT_TEXT_DELTA {
+			sawText = true
+			if turnEnded > 0 {
+				textAfterEnd = true
+			}
+		}
+		if rec.GetControlEvent().GetKind() == pb.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED {
+			turnEnded++
+		}
+	}
+	if !sawText || textAfterEnd || turnEnded != 1 {
+		t.Fatalf("sawText=%v textAfterEnd=%v turnEnded=%d, want 1 turn end after DONE text", sawText, textAfterEnd, turnEnded)
 	}
 }

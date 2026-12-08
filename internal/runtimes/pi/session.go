@@ -41,6 +41,7 @@ type session struct {
 	handle, nativeID, turnID string
 	seq                      uint64
 	busy, inCommand, settled bool
+	inAgentCycle             bool
 	idle                     chan struct{}
 	outcome                  pb.RunState
 	failure, processFailure  *pb.FailureDetail
