@@ -99,6 +99,23 @@ RecordEnvelope {
   - 追加 `bool optional = 10` 与 `repeated string target_runtimes = 11`：当 `target_runtimes` 非空时仅匹配指定 Runtime；当 `optional = true` 且目标 Runtime 不支持对应 MCP 传输时跳过注入而非阻断运行，避免默认能力包误杀轻量插件。
 - **Git 工作区终态元数据采集**：通过可选 `spi.WorkspaceInspector` 在 Run 终态自动填充 `WorkspaceSummary.checkout_branch` / `head_sha` 与 `CompleteRunRequest.workspace_branch` / `workspace_head_sha`。
 
+---
+
+## 2.7 会话分叉、底层会话发现、多模态全驱动覆盖与 Cursor 协议族（`v0.8.0` 增量契约）
+
+继续严格向后兼容 `agentd.v1`（仅追加字段、枚举值与新 RPC）：
+
+- **新增协议族与能力声明**：
+  - `ProtocolFamily` 追加 `PROTOCOL_FAMILY_CURSOR = 6`（Clean-Room 原生 `cursor-agent -p --output-format stream-json` 协议族），内置 ACP 预设追加 `qwen`（`qwen --acp`）；
+  - `RuntimeCapabilities` 追加 `supports_fork = 11`、`supports_session_list = 12`、`supports_image_input = 13`。
+- **会话分叉（`ForkRun` / `RunSpec.fork_session`）**：
+  - `RunSpec` 追加 `bool fork_session = 22`（当与 `native_session_handle` 同时提供时，从源会话分叉出独立新会话而非覆写源会话；不支持分叉的 Runtime 启动前诚实返回 `FAILURE_CODE_UNSUPPORTED_OPTION`）；
+  - `DaemonService` 追加 `ForkRun(ForkRunRequest) returns (ForkRunResponse)`，基于已有 `source_run_id` 自动继承源运行时/模型/工作区锚点与 `native_session_handle`，派生独立 `session_id` 与 `run_id`。
+- **底层历史会话发现（`ListRuntimeSessions`）**：
+  - `DaemonService` 追加 `ListRuntimeSessions(ListRuntimeSessionsRequest) returns (ListRuntimeSessionsResponse)`（强制分页 `limit` + `cursor`），返回结构化 `RuntimeSessionInfo`；
+  - 驱动通过可选扩展接口 `spi.SessionLister` 实现（如 Codex `thread/list`、ACP `session/list`）。
+- **全协议族多模态输入落地**：`acp`、`claude`、`codex`、`pi` 均支持结构化 `InputPart`（`text` / `image` / `file_ref`），对不支持图片输入的 Runtime 诚实降级或拒绝。
+
 `ListRuns` 按 `started_at`、`run_id` 降序排列，游标记录上一页最后一条 Run 的两个排序字段。同一请求中的多个 `states` 取并集。旧数据按租约判断来源（有租约为平台派发），默认协同模式为 `LOCAL_ONLY`，同步模式为 `OFF`。
 
 ---

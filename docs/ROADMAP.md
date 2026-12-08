@@ -27,6 +27,7 @@
 | **`v0.5.0`** | **Local-First Hybrid Sync, Capability Injection & Collaborative Primitives** | **已完成** | 落地 `RunOrigin` / `CollaborationMode` / `LocalSyncMode`（`off` / `metadata_usage` / `full_redacted`）契约与 SQLite `0002` 迁移；补齐本地 Run 异步 WAL 上报通道（`SyncLocalRun` / `PushLocalEvents`，无 Lease Fencing 干扰且内核保证 `USER_INPUT` / `INTERACTION_RESOLVED` 去重落流）与续接锚点同步；落地平台 `CapabilityBundle` / `PolicyGuardrails` 下发、离线缓存与四层确定性合并；补齐 `DaemonService` 的 `ListRuns` / `WatchDaemonEvents` / `SetRunCollaboration` / `GetEffectiveCapabilities`、薄 CLI 命令与远端接单隔离配额护栏；扩展 `minimal-control-plane` 验证 HTTP/2 & HTTP/1.1 全链路闭环 |
 | **`v0.6.0`** | **Cross-Language Wire Conformance, Hybrid Chaos Gate & Release Automation** | **已完成** | Go / Java / TypeScript 三语言 7 组共享黄金 Wire Fixtures 自动化互操作门禁；启用 `buf breaking` 兼容门禁；GoReleaser v2 五平台 `CGO_ENABLED=0` 静态发版 + SPDX SBOM + Homebrew / Scoop 清单与 Pre-1.0 发布锁（`v0.*.*`）；新增 Chaos Gate 8（断网零干扰续传、`SIGKILL` 本地崩溃同步、完全离线缓存策略护栏）；更新 TS / Java 直连示例与 `docs/operations.md` 运维手册 |
 | **`v0.7.0`** | **Runtime Matrix Expansion, OAR Primitives & Doctor Ergonomics** | **已完成** | 新增内置 `gemini`（ACP）与 Clean-Room `pi`（`--mode rpc`）原生协议族；补齐 `claude` 与 `acp` 的 `ACCOUNT` / `MODELS` 真实探测与 `examples/runtimes.d` 官方模板集；落地 `Compact` 会话压缩原语、多模态 `InputPart`、`CapabilityBundle` 条件化 MCP 注入与 `gitworktree` 终态 `branch`/`head_sha` 自动采集；新增 `agentd doctor` / `agentd compact`、`agentd run` Docker/Worktree 标志位与 TS/Java 示例 Bearer 鉴权 |
+| **`v0.8.0`** | **Session Fork & Discovery, Multimodal Drivers & Cursor Native Family** | **开发中** | 增量扩展 `PROTOCOL_FAMILY_CURSOR`、`ForkRun` / `RunSpec.fork_session` 与 `ListRuntimeSessions`；在 `acp`、`claude`、`codex` 全面落地结构化多模态 `InputPart`（`text`/`image`/`file_ref`）消费；落地 `codex`（`thread/fork`+`thread/list`）、`claude`（`--fork-session`）、`acp`（`session/fork`+`session/list`+内置 `qwen` 预设）；新增 Clean-Room `internal/runtimes/cursor` 协议族；补齐 `agentd fork` / `agentd sessions`、TS/Java 示例与 `v0.7`/`v0.8` 跨语言黄金 Wire 夹具 |
 | **`v1.0.0`** | **GA 协议稳定版** | **锁定待确认** | `agentd.v1` 协议长期向后兼容承诺与生产级长期回归矩阵（**在人工明确确认前，版本号永久锁定在 Pre-1.0 `0.x.y`**） |
 
 ---
@@ -91,3 +92,13 @@
 - [x] **Runtime 矩阵扩张与真实探测 (`internal/runtimes/{acp,claude,pi}` + `examples/runtimes.d`)**：内置 `gemini`（`gemini --acp`）预设；落地 Clean-Room `internal/runtimes/pi`（`pi --mode rpc` 含 `steer`/`follow_up`/`abort`/`compact`）并接入组合根；补齐 `claude` 与 `acp` 的 `PROBE_LEVEL_ACCOUNT` / `PROBE_LEVEL_MODELS` 真实探测与 `examples/runtimes.d/*.yaml` 清单模板（`qwen`/`cursor`/`copilot`/`kiro`/`hermes`）。
 - [x] **压缩指令端到端接线 (`internal/transport` + `examples/minimal-control-plane` + `internal/runtimes/{codex,claude}`)**：实现 `DaemonServer.CompactRun`、参考控制面 `/admin/runs/{id}/compact`，并在 `codex` / `claude` / `pi` 接入 `spi.CompactingSession`。
 - [x] **自检工具与多语言客户端增强 (`internal/cli` + `examples/{ts,java}-direct-client`)**：新增 `agentd doctor` 一键环境自检、`agentd compact <run_id>`、`agentd run` 的 `--docker-image` / `--docker-network` / `--repo-url` / `--base-ref` / `--attach` 标志位；TS 与 Java 直连示例补齐 `AGENTD_LOCAL_TOKEN` Bearer 鉴权与 `compact` 调用。
+
+---
+
+## 九、`v0.8.0` 交付清单（开发中）
+
+- [ ] **会话分叉与发现契约、内核及传输 (`proto/agentd/v1` + `internal/spi` + `internal/core` + `internal/transport`)**：向后兼容新增 `PROTOCOL_FAMILY_CURSOR`、`RuntimeCapabilities.{supports_fork,supports_session_list,supports_image_input}`、`RunSpec.fork_session`、`RuntimeSessionInfo`、`DaemonService.{ForkRun,ListRuntimeSessions}` 与 `spi.SessionLister`，打通 `Kernel` 与 `DaemonServer`。
+- [ ] **全驱动多模态 `InputPart` 消费 (`internal/runtimes/{acp,claude,codex}`)**：将结构化 `text` / `image` / `file_ref` 映射为 ACP `ContentBlock`、Claude `stream-json` 内容块与 Codex `turn/start` / `turn/steer` 输入项，并覆盖假进程单测。
+- [ ] **原生 Fork / Session 列表与 `qwen` 内置预设 (`internal/runtimes/{codex,claude,acp}`)**：`codex` 实现 `thread/fork` 与 `thread/list`、`claude` 实现 `--fork-session`、`acp` 实现 `session/fork`、`session/list` 并内置 `qwen`（`qwen --acp`）预设。
+- [ ] **Clean-Room Cursor 协议族 (`internal/runtimes/cursor` + `internal/app`)**：新增 `cursor-agent -p --output-format stream-json --stream-partial-output` Clean-Room 驱动（含 `--resume`、无损 `NativeFrame` 与 `procgroup` 回收）并注册进组合根。
+- [ ] **CLI / 多语言示例与三语言黄金 Wire 夹具扩展 (`internal/cli` + `examples/{ts,java}-direct-client` + `testdata/wire`)**：新增 `agentd fork`、`agentd sessions`、TS/Java 示例同步扩展，并扩充 Go/TS/Java 共享黄金夹具覆盖 `v0.7`/`v0.8` 增量契约。

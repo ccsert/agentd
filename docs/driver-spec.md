@@ -18,14 +18,15 @@
 
 ---
 
-## 2. 内置 4 大纯 Go 协议族（Clean-Room 独立实现）
+## 2. 内置 5 大纯 Go 协议族（Clean-Room 独立实现）
 
 | 协议族 ID | 协议方式 | 底层成熟库 | 覆盖 Runtime | 能力特征 |
 |---|---|---|---|---|
-| **`acp`** | Agent Client Protocol (JSON-RPC 2.0 over stdio) | **`acp-go-sdk`**（Apache-2.0） | **OpenCode (v1/v2)、Antigravity、Gemini CLI、Kimi、Grok、Devin、CodeBuddy** + 任意第三方 ACP CLI | 统一握手与会话流；支持 `PROBE_LEVEL_ACCOUNT`/`MODELS` 真实握手探测、厂商扩展元字段保留在 `native_frame`；OpenCode v2 支持子会话归因与原生 steer 探测 |
-| **`codex`** | Codex `app-server` JSON-RPC v2 over stdio | 标准 JSON-RPC 2.0 封装（Clean-Room） | **Codex CLI** | `thread/start`、`thread/resume`、`turn/start`、`turn/steer`（带 `expectedTurnId` 防跨 Turn）、`thread/compact/start`、原生子线程 `nested` 归因、账号/模型目录探测与结构化 token 用量 |
-| **`claude`** | Claude Code `--output-format stream-json --input-format stream-json` | NDJSON 双向控制流（Clean-Room） | **Claude Code**（及同类 `stream-json` CLI） | `--resume` 会话续接、`control_request: initialize` 账号/模型/effort 目录探测、`parent_tool_use_id` 子代理 `attributed` 归因、stdin 控制帧 `steer`/取消/压缩、权限提示回调控制 |
-| **`pi`** | Pi Coding Agent `--mode rpc` JSON-RPC over stdio | 标准 JSON-RPC 封装（Clean-Room） | **Pi CLI** | `get_state` / `get_available_models` 探测、`prompt` / `steer` / `follow_up` / `abort` / `compact` 完整投递与压缩原语、无损 `NativeFrame` 保留 |
+| **`acp`** | Agent Client Protocol (JSON-RPC 2.0 over stdio) | **`acp-go-sdk`**（Apache-2.0） | **OpenCode (v1/v2)、Antigravity、Gemini CLI、Qwen Code、Kimi、Grok、Devin、CodeBuddy** + 任意第三方 ACP CLI | 统一握手与会话流；支持 `ACCOUNT`/`MODELS` 探测、`session/fork`、`session/list`、多模态 `ContentBlock` 与厂商扩展元字段保留 |
+| **`codex`** | Codex `app-server` JSON-RPC v2 over stdio | 标准 JSON-RPC 2.0 封装（Clean-Room） | **Codex CLI** | `thread/start`、`thread/resume`、`thread/fork`、`thread/list`、`turn/start`（多模态）、`turn/steer`、`thread/compact/start`、`nested` 归因与账号/模型探测 |
+| **`claude`** | Claude Code `--output-format stream-json --input-format stream-json` | NDJSON 双向控制流（Clean-Room） | **Claude Code** | `--resume` / `--fork-session`、多模态内容块、`control_request: initialize` 账号/模型/effort 探测、`attributed` 归因、`steer`/取消/压缩、权限回调 |
+| **`pi`** | Pi Coding Agent `--mode rpc` JSON-RPC over stdio | 标准 JSON-RPC 封装（Clean-Room） | **Pi CLI** | `get_state` / `get_available_models` 探测、`prompt`（多模态）/ `steer` / `follow_up` / `abort` / `compact`、无损 `NativeFrame` 保留 |
+| **`cursor`** | Cursor Agent CLI `-p --output-format stream-json --stream-partial-output` | NDJSON 流式封装（Clean-Room） | **Cursor Agent CLI**（`cursor-agent`） | `--resume` 会话续接、`--model`、流式增量文本与工具调用投影、无损 `NativeFrame` 保留与 `procgroup` 进程树回收 |
 
 ### 进程复用红线（Security-First）
 - **首版强制一 Session 一独立子进程**（绝不盲目开启 ACP shared process），直至某 Runtime 被实测证明不存在进程级 `HOME` / `cwd` / MCP 交叉污染。
