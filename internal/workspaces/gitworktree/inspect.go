@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -27,15 +29,33 @@ func (p *Provider) Inspect(ctx context.Context, path string) (*agentdv1.Workspac
 	if err != nil {
 		return nil, fmt.Errorf("inspect workspace HEAD: %w", err)
 	}
+	admin, err := gitDir(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	meta := worktreeMeta{BaseSHA: sha}
+	err = readJSON(filepath.Join(admin, "agentd-meta.json"), &meta)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
 	return &agentdv1.WorkspaceSummary{
-		Mode: p.Mode(), CheckoutBranch: branch, HeadSha: sha, WorkspaceRef: filepath.Base(path),
+		Mode: p.Mode(), Driver: p.Name(), CheckoutBranch: branch, HeadSha: sha,
+		BaseSha: meta.BaseSHA, ShadowGit: meta.ShadowGit, WorkspaceRef: filepath.Base(path),
 	}, nil
 }
 
 func revParse(ctx context.Context, path string, args ...string) (string, error) {
-	var stdout strings.Builder
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", path, "rev-parse"}, args...)...)
-	cmd.Stdout = &stdout
+	return gitText(ctx, path, append([]string{"rev-parse"}, args...)...)
+}
+
+func executeGit(ctx context.Context, path string, env []string, stdin io.Reader, stdout io.Writer, args ...string) error {
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir = path
+	cmd.Env = gitEnv(env)
+	cmd.Stdin = stdin
+	cmd.Stdout = stdout
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
 	procgroup.Configure(cmd)
 	cmd.WaitDelay = time.Second
 
@@ -49,7 +69,7 @@ func revParse(ctx context.Context, path string, args ...string) (string, error) 
 		return nil
 	}
 	if err := cmd.Start(); err != nil {
-		return "", err
+		return err
 	}
 	assignErr := procgroup.Assign(cmd)
 	close(assigned)
@@ -59,13 +79,13 @@ func revParse(ctx context.Context, path string, args ...string) (string, error) 
 	err := errors.Join(assignErr, cmd.Wait())
 	terminate()
 	if ctx.Err() != nil {
-		return "", ctx.Err()
+		return ctx.Err()
 	}
 	if cleanupState != agentdv1.CleanupState_CLEANUP_STATE_CONFIRMED {
 		err = errors.Join(err, fmt.Errorf("git process cleanup state: %s", cleanupState))
 	}
 	if err != nil {
-		return "", err
+		return fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
 	}
-	return strings.TrimSpace(stdout.String()), nil
+	return nil
 }
