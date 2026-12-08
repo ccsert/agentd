@@ -34,7 +34,8 @@ func TestMicrokernelBoundaries(t *testing.T) {
 
 	runtimeNames := discoverSubdirs(t, filepath.Join(internalDir, "runtimes"))
 	workspaceNames := discoverSubdirs(t, filepath.Join(internalDir, "workspaces"))
-	forbiddenPluginLiterals := buildForbiddenLiteralSet(runtimeNames, workspaceNames)
+	storageNames := discoverSubdirs(t, filepath.Join(internalDir, "storage"))
+	forbiddenPluginLiterals := buildForbiddenLiteralSet(runtimeNames, workspaceNames, storageNames)
 
 	domainLeakRe := regexp.MustCompile(`(?i)\b(devforge|workitem|work_item|release_channel|sprint|squad|aerok)\b`)
 
@@ -63,6 +64,7 @@ func TestMicrokernelBoundaries(t *testing.T) {
 		pkgRel := filepath.ToSlash(filepath.Dir(rel))
 		isPluginManager := packageWithin(pkgRel, "internal/pluginmgr")
 		isVault := packageWithin(pkgRel, "internal/vault")
+		isStorage := packageWithin(pkgRel, "internal/storage")
 
 		// Rule 8: File size ceiling preventing god-files.
 		lines := countLines(t, p)
@@ -105,11 +107,12 @@ func TestMicrokernelBoundaries(t *testing.T) {
 			}
 
 			// Rule 1: internal/spi MUST stay a pure contract & registry layer.
-			if pkgRel == "internal/spi" {
+			if packageWithin(pkgRel, "internal/spi") {
 				for _, forbidden := range []string{
 					modulePrefix + "internal/core",
 					modulePrefix + "internal/runtimes/",
 					modulePrefix + "internal/workspaces/",
+					modulePrefix + "internal/storage",
 					modulePrefix + "internal/transport",
 					modulePrefix + "internal/store/",
 					modulePrefix + "internal/app",
@@ -127,11 +130,12 @@ func TestMicrokernelBoundaries(t *testing.T) {
 				}
 			}
 
-			// Rule 2: internal/core MUST remain 100% runtime-, workspace-, transport-, and SQL-agnostic.
-			if pkgRel == "internal/core" {
+			// Rule 2: internal/core MUST remain agnostic to plugins, transport, and SQL.
+			if packageWithin(pkgRel, "internal/core") {
 				for _, forbidden := range []string{
 					modulePrefix + "internal/runtimes/",
 					modulePrefix + "internal/workspaces/",
+					modulePrefix + "internal/storage",
 					modulePrefix + "internal/transport",
 					modulePrefix + "internal/store/",
 					modulePrefix + "internal/app",
@@ -186,12 +190,34 @@ func TestMicrokernelBoundaries(t *testing.T) {
 				}
 			}
 
+			if isStorage {
+				if plugin, _, _ := strings.Cut(strings.TrimPrefix(pkgRel, "internal/storage/"), "/"); pkgRel != "internal/storage" &&
+					packageWithin(target, modulePrefix+"internal/storage") &&
+					!packageWithin(target, modulePrefix+"internal/storage/"+plugin) {
+					t.Errorf("ARCH VIOLATION in %s: cross-storage plugin import %s", relSlash, target)
+				}
+				for _, forbidden := range []string{
+					modulePrefix + "internal/core",
+					modulePrefix + "internal/transport",
+					modulePrefix + "internal/store",
+					modulePrefix + "internal/runtimes",
+					modulePrefix + "internal/workspaces",
+					"database/sql",
+					"modernc.org/sqlite",
+				} {
+					if packageWithin(target, forbidden) {
+						t.Errorf("ARCH VIOLATION in %s: storage plugin must not import %s", relSlash, target)
+					}
+				}
+			}
+
 			// Rule 5: Transport layer MUST NOT import concrete plugins or SQLite store directly.
-			if pkgRel == "internal/transport" {
+			if packageWithin(pkgRel, "internal/transport") {
 				for _, forbidden := range []string{
 					modulePrefix + "internal/pluginmgr",
 					modulePrefix + "internal/runtimes/",
 					modulePrefix + "internal/workspaces/",
+					modulePrefix + "internal/storage",
 					modulePrefix + "internal/store/",
 					"database/sql",
 					"modernc.org/sqlite",
@@ -227,8 +253,8 @@ func TestMicrokernelBoundaries(t *testing.T) {
 			}
 		}
 
-		// Rule 6: Zero untyped map[string]any in spi, core, transport, pluginmgr, or vault.
-		if pkgRel == "internal/spi" || pkgRel == "internal/core" || pkgRel == "internal/transport" || isPluginManager || isVault {
+		// Rule 6: Zero untyped map[string]any across the guarded packages.
+		if pkgRel == "internal/spi" || pkgRel == "internal/core" || pkgRel == "internal/transport" || isPluginManager || isVault || isStorage {
 			ast.Inspect(file, func(n ast.Node) bool {
 				mt, ok := n.(*ast.MapType)
 				if !ok {
@@ -246,8 +272,8 @@ func TestMicrokernelBoundaries(t *testing.T) {
 			})
 		}
 
-		// Rule 7: Zero hardcoded runtime/workspace branching in agnostic layers.
-		if pkgRel == "internal/core" || pkgRel == "internal/transport" || pkgRel == "internal/store/sqlite" {
+		// Rule 7: Zero hardcoded plugin branching in agnostic layers.
+		if packageWithin(pkgRel, "internal/core") || packageWithin(pkgRel, "internal/transport") || packageWithin(pkgRel, "internal/store/sqlite") {
 			checkHardcodedPluginBranches(t, fset, file, relSlash, forbiddenPluginLiterals)
 		}
 
@@ -325,7 +351,7 @@ func discoverSubdirs(t *testing.T, dir string) []string {
 	return names
 }
 
-func buildForbiddenLiteralSet(runtimeDirs, workspaceDirs []string) map[string]struct{} {
+func buildForbiddenLiteralSet(pluginDirs ...[]string) map[string]struct{} {
 	set := map[string]struct{}{
 		"gemini":       {},
 		"qwen":         {},
@@ -338,11 +364,10 @@ func buildForbiddenLiteralSet(runtimeDirs, workspaceDirs []string) map[string]st
 		"local_dir":    {},
 		"git_worktree": {},
 	}
-	for _, n := range runtimeDirs {
-		set[n] = struct{}{}
-	}
-	for _, n := range workspaceDirs {
-		set[n] = struct{}{}
+	for _, names := range pluginDirs {
+		for _, name := range names {
+			set[name] = struct{}{}
+		}
 	}
 	return set
 }

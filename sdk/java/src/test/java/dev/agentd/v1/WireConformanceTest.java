@@ -67,7 +67,44 @@ class WireConformanceTest {
             Map.entry("run_spec_orchestrator_v14",
                     new Fixture<>(RunSpec.parser(), WireConformanceTest::assertOrchestratorRun, true)),
             Map.entry("cleanup_run_workspace_response",
-                    new Fixture<>(CleanupRunWorkspaceResponse.parser(), WireConformanceTest::assertWorkspaceCleanup, true)));
+                    new Fixture<>(CleanupRunWorkspaceResponse.parser(), WireConformanceTest::assertWorkspaceCleanup, true)),
+            Map.entry("list_managed_artifacts_response",
+                    new Fixture<>(ListManagedArtifactsResponse.parser(), WireConformanceTest::assertManagedArtifacts, true)),
+            Map.entry("restore_workspace_snapshot_request",
+                    new Fixture<>(RestoreWorkspaceSnapshotRequest.parser(), WireConformanceTest::assertRestoreSnapshot, true)));
+
+    private static void assertManagedArtifacts(ListManagedArtifactsResponse response) {
+        var artifacts = response.getArtifactsList();
+        assertEquals(List.of("worktree-27", "snapshot-27", "staging-orphan-27"),
+                artifacts.stream().map(ManagedArtifact::getArtifactId).toList());
+        assertEquals(List.of(ManagedArtifactKind.MANAGED_ARTIFACT_KIND_WORKTREE,
+                ManagedArtifactKind.MANAGED_ARTIFACT_KIND_SNAPSHOT, ManagedArtifactKind.MANAGED_ARTIFACT_KIND_STAGING),
+                artifacts.stream().map(ManagedArtifact::getKind).toList());
+        assertEquals(List.of(ManagedArtifactStatus.MANAGED_ARTIFACT_STATUS_ACTIVE,
+                ManagedArtifactStatus.MANAGED_ARTIFACT_STATUS_ARCHIVED, ManagedArtifactStatus.MANAGED_ARTIFACT_STATUS_ORPHAN),
+                artifacts.stream().map(ManagedArtifact::getStatus).toList());
+        assertEquals(List.of(4096L, 9007199254740993L, 128L), artifacts.stream().map(ManagedArtifact::getSizeBytes).toList());
+        assertEquals("run-27", artifacts.get(0).getRunId());
+        assertEquals("/agentd/artifacts/snapshot-27.tar.gz", artifacts.get(1).getPath());
+        assertTrue(artifacts.get(2).getExistsOnDisk());
+        assertEquals(9007199254745217L, response.getTotalSizeBytes());
+        assertEquals("/agentd/tmp", response.getScratchDir());
+        assertEquals("/agentd/artifacts", response.getArtifactsDir());
+        assertEquals(List.of("orphan staging directory found"), response.getWarningsList());
+    }
+
+    private static void assertRestoreSnapshot(RestoreWorkspaceSnapshotRequest request) {
+        var transfer = request.getTransfer();
+        assertEquals("snapshot-28", request.getSnapshotId());
+        assertEquals("https://objects.example.test/snapshots/28.tar.gz?signature=fixture", transfer.getDownloadUrl());
+        assertEquals(Map.of("X-Transfer-Id", "transfer-28"), transfer.getHeadersMap());
+        assertEquals("0123456789abcdef".repeat(4), transfer.getExpectedSha256());
+        assertEquals("s3://fixtures/snapshots/28.tar.gz", transfer.getLogicalUri());
+        assertEquals(9007199254740993L, transfer.getMaxBytes());
+        assertEquals("/agentd/restored/run-28", request.getDestinationPath());
+        assertEquals("restore/fixture-28", request.getBranch());
+        assertTrue(request.getDetachHead());
+    }
 
     private static void assertOrchestratorRun(RunSpec run) {
         var workspace = run.getWorkspace();

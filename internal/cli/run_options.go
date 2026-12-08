@@ -25,9 +25,23 @@ type runExtensionOptions struct {
 	worktreePath, worktreeCleanup                string
 	reuseWorktree, detachHead, deleteBranch      bool
 	closeAfterTurn                               bool
+	snapshotBeforeCleanup                        bool
+	restoreSnapshot, storageDriver               string
 	providerID, providerBaseURL, providerWireAPI string
 	providerKeyEnv, providerKeySecret            string
 	providerHeaders, skills, mcp                 []string
+}
+
+func (opts runExtensionOptions) applySnapshotOptions(spec *agentdv1.RunSpec) {
+	if !opts.snapshotBeforeCleanup && opts.restoreSnapshot == "" && opts.storageDriver == "" {
+		return
+	}
+	if spec.Workspace == nil {
+		spec.Workspace = &agentdv1.WorkspaceSpec{}
+	}
+	spec.Workspace.SnapshotBeforeCleanup = opts.snapshotBeforeCleanup
+	spec.Workspace.RestoreSnapshotId = opts.restoreSnapshot
+	spec.Workspace.StorageDriver = opts.storageDriver
 }
 
 func (opts runOptions) applyWorktreeOptions(spec *agentdv1.RunSpec) error {

@@ -154,5 +154,17 @@
     "message": "agentd.v1.CleanupRunWorkspaceResponse",
     "binary": "cleanup_run_workspace_response.binpb",
     "json": "cleanup_run_workspace_response.json"
+  },
+  {
+    "name": "list_managed_artifacts_response",
+    "message": "agentd.v1.ListManagedArtifactsResponse",
+    "binary": "list_managed_artifacts_response.binpb",
+    "json": "list_managed_artifacts_response.json"
+  },
+  {
+    "name": "restore_workspace_snapshot_request",
+    "message": "agentd.v1.RestoreWorkspaceSnapshotRequest",
+    "binary": "restore_workspace_snapshot_request.binpb",
+    "json": "restore_workspace_snapshot_request.json"
   }
 ]

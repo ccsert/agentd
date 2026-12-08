@@ -1,0 +1,38 @@
+{
+  "artifacts": [
+    {
+      "artifactId": "worktree-27",
+      "kind": "MANAGED_ARTIFACT_KIND_WORKTREE",
+      "status": "MANAGED_ARTIFACT_STATUS_ACTIVE",
+      "runId": "run-27",
+      "path": "/agentd/worktrees/run-27",
+      "managed": true,
+      "sizeBytes": "4096",
+      "existsOnDisk": true
+    },
+    {
+      "artifactId": "snapshot-27",
+      "kind": "MANAGED_ARTIFACT_KIND_SNAPSHOT",
+      "status": "MANAGED_ARTIFACT_STATUS_ARCHIVED",
+      "runId": "run-27",
+      "path": "/agentd/artifacts/snapshot-27.tar.gz",
+      "managed": true,
+      "sizeBytes": "9007199254740993",
+      "existsOnDisk": true
+    },
+    {
+      "artifactId": "staging-orphan-27",
+      "kind": "MANAGED_ARTIFACT_KIND_STAGING",
+      "status": "MANAGED_ARTIFACT_STATUS_ORPHAN",
+      "path": "/agentd/tmp/staging/orphan-27",
+      "sizeBytes": "128",
+      "existsOnDisk": true
+    }
+  ],
+  "totalSizeBytes": "9007199254745217",
+  "scratchDir": "/agentd/tmp",
+  "artifactsDir": "/agentd/artifacts",
+  "warnings": [
+    "orphan staging directory found"
+  ]
+}

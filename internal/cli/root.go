@@ -57,6 +57,8 @@ func NewRootCmd() *cobra.Command {
 		newRunsCmd(flags),
 		newDiffCmd(flags),
 		newWorkspaceCleanupCmd(flags),
+		newWorkspaceRestoreCmd(flags),
+		newStorageCmd(flags),
 		newMergeCheckCmd(flags),
 		newSiblingsCmd(flags),
 		newForkCmd(flags),

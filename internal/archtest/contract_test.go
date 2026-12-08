@@ -220,7 +220,7 @@ func TestGoCodeDiscipline(t *testing.T) {
 		// Ban shell-string execution inside plugins, the offline plugin manager, and the vault.
 		if strings.HasPrefix(pkgRel, "internal/runtimes/") || strings.HasPrefix(pkgRel, "internal/workspaces/") ||
 			pkgRel == "internal/hooks" || strings.HasPrefix(pkgRel, "internal/hooks/") ||
-			packageWithin(pkgRel, "internal/pluginmgr") || packageWithin(pkgRel, "internal/vault") {
+			packageWithin(pkgRel, "internal/pluginmgr") || packageWithin(pkgRel, "internal/vault") || packageWithin(pkgRel, "internal/storage") {
 			ast.Inspect(file, func(n ast.Node) bool {
 				call, ok := n.(*ast.CallExpr)
 				if !ok || len(call.Args) < 2 {

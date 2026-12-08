@@ -1,0 +1,15 @@
+{
+  "snapshotId": "snapshot-28",
+  "transfer": {
+    "downloadUrl": "https://objects.example.test/snapshots/28.tar.gz?signature=fixture",
+    "headers": {
+      "X-Transfer-Id": "transfer-28"
+    },
+    "expectedSha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "logicalUri": "s3://fixtures/snapshots/28.tar.gz",
+    "maxBytes": "9007199254740993"
+  },
+  "destinationPath": "/agentd/restored/run-28",
+  "branch": "restore/fixture-28",
+  "detachHead": true
+}

@@ -441,3 +441,61 @@ agentd --profile personal run --runtime codex --workdir "$repo_dir" \
 stdio 的命令使用 `name=stdio:command,arg1,arg2` 形式，例如 `--mcp 'formatter=stdio:local-mcp,--format,json'`。URL 形式用 `http://` 或 `https://` 指定服务端点。含逗号的参数可通过 `--mcp @servers.json` 传递。文件支持单条 ProtoJSON `McpServerSpec`、数组或具名配置，例如 `{"mcpServers":{"catalog":{"url":"https://mcp.example.test/catalog"},"formatter":{"command":"local-mcp","args":["--format","json"]}}}`。
 
 `--skill` 接受含 `SKILL.md` 的目录、`SKILL.md` 文件、普通 Markdown 文件或 `skills_dir` 下的包名。裸包名在 `skills_dir` 中查找，引用当前目录下的包可写 `--skill ./review`。目录包可在 YAML frontmatter 中声明 `name` 和 `description`，普通 Markdown 以内联内容提交。启用工作区目录白名单时，目录包须位于 `skills_dir` 或获准的工作区根目录内。守护进程把 Skill 投影到工作区之外的临时目录，结束会话后清理。支持原生 Skill 的驱动接收路径，其余驱动通过系统指令获得索引。
+
+## 12. 托管目录与工作区快照（v0.15.0）
+
+在启动 daemon 前，将目录与传输限制写入对应 Profile 的 `config.yaml`。以下示例将快照存到已挂载的 NFS 或 K8s PVC。确保挂载在 daemon 进程内可见，且运行账号拥有写权限。每个 Profile 使用各自的目录。
+
+```yaml
+scratch_dir: /var/lib/agentd/personal/tmp
+artifacts_dir: /mnt/agentd-backup/personal
+allowed_artifact_hosts:
+  - snapshots.example.com
+max_snapshot_bytes: 268435456
+```
+
+`scratch_dir` 存放临时运行配置、Skill 投影和暂存文件，默认是 `<data_dir>/tmp`。`artifacts_dir` 是本地存储驱动的快照根，默认是 `<data_dir>/artifacts`。`max_snapshot_bytes` 按字节限制快照大小，默认 128 MiB。仅使用本地存储时，可将 `allowed_artifact_hosts` 留空。启用预签名传输时，填写允许的对象存储主机名。
+
+### 12.1 盘点和清理
+
+```sh
+agentd --profile personal storage list --limit 50
+agentd --profile personal storage list --status orphan --json
+agentd --profile personal gc --older-than 168h --dry-run
+agentd --profile personal gc --older-than 168h
+agentd --profile personal storage list --include-cleaned
+```
+
+查看 `Disk`、汇总体积和警告，先以 `--dry-run` 核对待清理范围，再执行 GC。用 `storage snapshots --run "$run_id"` 查询快照 ID、分支、未提交改动标记和制品 URI。存储命令使用 Profile 的本机主令牌。
+
+### 12.2 清理前存档与回退
+
+```sh
+agentd --profile personal workspace-cleanup "$run_id" --snapshot --json
+agentd --profile personal workspace-restore "$snapshot_id" --to /srv/workspaces/recovered
+agentd --profile personal run --runtime codex --restore-snapshot "$snapshot_id" \
+  --snapshot-before-cleanup --worktree-cleanup on_success '从快照继续运行。'
+```
+
+对已终止的托管工作区，`workspace-cleanup --snapshot` 先存档再清理。记录返回的 `snapshotId`、`artifactUri` 和完整 `sha256`。还原路径由 daemon 使用，须属于获准的工作区根目录。在远程调用时，传入 daemon 主机上的绝对路径。对新 Run，`--restore-snapshot` 从已有快照启动，`--snapshot-before-cleanup` 在清理策略触发时保存新的快照。
+
+### 12.3 对象存储和隔离环境转移
+
+平台或编排层可生成短时有效的 S3、OSS 或兼容对象存储上传与下载 URL。主机名必须在 Profile 的白名单中，下载必须提供上传结果中的完整 SHA-256。若签名绑定了 HTTP 请求头，用可重复的 `--header 'Key=Value'` 传入对应的值。避免将签名 URL 或认证头写进工单和日志。
+
+```sh
+agentd --profile personal storage snapshot "$run_id" \
+  --upload-url "$presigned_put" --logical-uri "$artifact_uri" --json
+agentd --profile personal workspace-restore --to /srv/workspaces/recovered \
+  --download-url "$presigned_get" --sha256 "$snapshot_sha256"
+```
+
+隔离环境可经批准的介质转移 `.tar.gz`。导出完成并通过 SHA-256 校验后，CLI 才发布目标文件。导入按顺序分块发送，默认每块 256 KiB，最终块由 daemon 验证归档摘要。
+
+```sh
+agentd --profile personal storage snapshot "$run_id" --out ./workspace.tar.gz
+# 已有快照也可按 ID 导出
+agentd --profile personal storage export "$snapshot_id" --out ./workspace.tar.gz
+agentd --profile recovery storage import ./workspace.tar.gz --json
+agentd --profile recovery workspace-restore "$imported_snapshot_id" --to /srv/workspaces/recovered
+```

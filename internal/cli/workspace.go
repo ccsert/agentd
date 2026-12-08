@@ -14,15 +14,22 @@ import (
 
 func newWorkspaceCleanupCmd(flags *globalFlags) *cobra.Command {
 	var deleteBranch, force bool
+	var snapshotBeforeCleanup bool
+	var upload snapshotUploadOptions
 	cmd := &cobra.Command{
 		Use: "workspace-cleanup <run_id>", Short: "Clean up a terminal run's managed worktree", Args: cobra.ExactArgs(1), SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			transfer, err := upload.transfer()
+			if err != nil {
+				return err
+			}
 			client, err := flags.daemonClient()
 			if err != nil {
 				return err
 			}
 			resp, err := client.CleanupRunWorkspace(cmd.Context(), connect.NewRequest(&agentdv1.CleanupRunWorkspaceRequest{
 				RunId: args[0], DeleteBranch: deleteBranch, Force: force,
+				SnapshotBeforeCleanup: snapshotBeforeCleanup, SnapshotTransfer: transfer, StorageDriver: upload.driver,
 			}))
 			if err != nil {
 				return fmt.Errorf("clean up run workspace: %w", err)
@@ -34,11 +41,16 @@ func newWorkspaceCleanupCmd(flags *globalFlags) *cobra.Command {
 			w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
 			fmt.Fprintf(w, "Cleaned\t%t\nBranch deleted\t%t\nMessage\t%s\n",
 				resp.Msg.GetCleaned(), resp.Msg.GetBranchDeleted(), resp.Msg.GetMessage())
+			if snapshot := resp.Msg.GetSnapshot(); snapshot != nil {
+				writeSnapshotFields(w, snapshot)
+			}
 			return w.Flush()
 		},
 	}
 	cmd.Flags().BoolVar(&deleteBranch, "delete-branch", false, "also delete the managed branch")
 	cmd.Flags().BoolVar(&force, "force", false, "allow removal of a dirty managed worktree")
+	cmd.Flags().BoolVar(&snapshotBeforeCleanup, "snapshot", false, "snapshot the workspace before cleanup")
+	upload.bind(cmd)
 	return cmd
 }
 

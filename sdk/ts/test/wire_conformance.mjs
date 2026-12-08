@@ -11,6 +11,8 @@ import {
   DeliveryMode,
   FailureCode,
   LocalSyncMode,
+  ManagedArtifactKind,
+  ManagedArtifactStatus,
   ModelWireAPI,
   PluginKind,
   PluginLifecycleState,
@@ -33,11 +35,13 @@ import {
   ForkRunRequestSchema,
   GetRunDiffResponseSchema,
   ApplyWorkspaceMergeRequestSchema,
+  ListManagedArtifactsResponseSchema,
   ListPluginsResponseSchema,
   ListRuntimeSessionsResponseSchema,
   ProbeRuntimesResponseSchema,
   ReloadPluginsRequestSchema,
   ReloadPluginsResponseSchema,
+  RestoreWorkspaceSnapshotRequestSchema,
 } from "../dist/gen/agentd/v1/daemon_pb.js";
 import {
   ControlEventKind,
@@ -488,6 +492,39 @@ const fixtures = {
       assert.equal(cleaned, true);
       assert.equal(branchDeleted, true);
       assert.equal(message, "removed managed worktree and branch agentd/wt1");
+    },
+  },
+  list_managed_artifacts_response: {
+    schema: ListManagedArtifactsResponseSchema,
+    checkGoldenEncoding: true,
+    check({ artifacts, totalSizeBytes, scratchDir, artifactsDir, warnings }) {
+      assert.deepEqual(artifacts.map(({ artifactId, kind, status, sizeBytes }) => [artifactId, kind, status, sizeBytes]), [
+        ["worktree-27", ManagedArtifactKind.WORKTREE, ManagedArtifactStatus.ACTIVE, 4096n],
+        ["snapshot-27", ManagedArtifactKind.SNAPSHOT, ManagedArtifactStatus.ARCHIVED, 9007199254740993n],
+        ["staging-orphan-27", ManagedArtifactKind.STAGING, ManagedArtifactStatus.ORPHAN, 128n],
+      ]);
+      assert.equal(artifacts[0].runId, "run-27");
+      assert.equal(artifacts[1].path, "/agentd/artifacts/snapshot-27.tar.gz");
+      assert.equal(artifacts[2].existsOnDisk, true);
+      assert.equal(totalSizeBytes, 9007199254745217n);
+      assert.equal(scratchDir, "/agentd/tmp");
+      assert.equal(artifactsDir, "/agentd/artifacts");
+      assert.deepEqual(warnings, ["orphan staging directory found"]);
+    },
+  },
+  restore_workspace_snapshot_request: {
+    schema: RestoreWorkspaceSnapshotRequestSchema,
+    checkGoldenEncoding: true,
+    check({ snapshotId, transfer, destinationPath, branch, detachHead }) {
+      assert.equal(snapshotId, "snapshot-28");
+      assert.equal(transfer.downloadUrl, "https://objects.example.test/snapshots/28.tar.gz?signature=fixture");
+      assert.deepEqual(transfer.headers, { "X-Transfer-Id": "transfer-28" });
+      assert.equal(transfer.expectedSha256, "0123456789abcdef".repeat(4));
+      assert.equal(transfer.logicalUri, "s3://fixtures/snapshots/28.tar.gz");
+      assert.equal(transfer.maxBytes, 9007199254740993n);
+      assert.equal(destinationPath, "/agentd/restored/run-28");
+      assert.equal(branch, "restore/fixture-28");
+      assert.equal(detachHead, true);
     },
   },
 };

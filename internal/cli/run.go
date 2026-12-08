@@ -85,6 +85,7 @@ func (opts runOptions) spec() (*agentdv1.RunSpec, error) {
 	if err := opts.applyWorktreeOptions(spec); err != nil {
 		return nil, err
 	}
+	opts.applySnapshotOptions(spec)
 	return spec, nil
 }
 
@@ -278,6 +279,9 @@ func (opts *runOptions) bindRunExtensions(cmd *cobra.Command) {
 	f.BoolVar(&opts.detachHead, "detach-head", false, "create a Git worktree with detached HEAD")
 	f.StringVar(&opts.worktreeCleanup, "worktree-cleanup", "", "worktree cleanup policy: keep (default) | on_success | always")
 	f.BoolVar(&opts.deleteBranch, "delete-branch-on-cleanup", false, "remove the managed branch when cleaning up the worktree")
+	f.BoolVar(&opts.snapshotBeforeCleanup, "snapshot-before-cleanup", false, "snapshot the workspace before cleanup")
+	f.StringVar(&opts.restoreSnapshot, "restore-snapshot", "", "restore this workspace snapshot before starting")
+	f.StringVar(&opts.storageDriver, "storage-driver", "", "workspace snapshot storage driver")
 	f.BoolVar(&opts.closeAfterTurn, "close-after-turn", false, "gracefully close the run when the initial watched turn finishes")
 	f.StringVar(&opts.providerID, "provider-id", "", "model provider ID (defaults to custom with --provider-base-url)")
 	f.StringVar(&opts.providerBaseURL, "provider-base-url", "", "model provider base URL")

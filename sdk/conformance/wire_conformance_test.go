@@ -596,5 +596,37 @@ func wireFixtures() []wireFixture {
 		{"cleanup_run_workspace_response", &pb.CleanupRunWorkspaceResponse{
 			Cleaned: true, BranchDeleted: true, Message: "removed managed worktree and branch agentd/wt1",
 		}},
+		{"list_managed_artifacts_response", &pb.ListManagedArtifactsResponse{
+			Artifacts: []*pb.ManagedArtifact{
+				{
+					ArtifactId: "worktree-27", Kind: pb.ManagedArtifactKind_MANAGED_ARTIFACT_KIND_WORKTREE,
+					Status: pb.ManagedArtifactStatus_MANAGED_ARTIFACT_STATUS_ACTIVE,
+					RunId:  "run-27", Path: "/agentd/worktrees/run-27", Managed: true, SizeBytes: 4096, ExistsOnDisk: true,
+				},
+				{
+					ArtifactId: "snapshot-27", Kind: pb.ManagedArtifactKind_MANAGED_ARTIFACT_KIND_SNAPSHOT,
+					Status: pb.ManagedArtifactStatus_MANAGED_ARTIFACT_STATUS_ARCHIVED,
+					RunId:  "run-27", Path: "/agentd/artifacts/snapshot-27.tar.gz", Managed: true, SizeBytes: 9007199254740993, ExistsOnDisk: true,
+				},
+				{
+					ArtifactId: "staging-orphan-27", Kind: pb.ManagedArtifactKind_MANAGED_ARTIFACT_KIND_STAGING,
+					Status: pb.ManagedArtifactStatus_MANAGED_ARTIFACT_STATUS_ORPHAN,
+					Path:   "/agentd/tmp/staging/orphan-27", SizeBytes: 128, ExistsOnDisk: true,
+				},
+			},
+			TotalSizeBytes: 9007199254745217, ScratchDir: "/agentd/tmp", ArtifactsDir: "/agentd/artifacts",
+			Warnings: []string{"orphan staging directory found"},
+		}},
+		{"restore_workspace_snapshot_request", &pb.RestoreWorkspaceSnapshotRequest{
+			SnapshotId: "snapshot-28",
+			Transfer: &pb.ArtifactTransferTarget{
+				DownloadUrl:    "https://objects.example.test/snapshots/28.tar.gz?signature=fixture",
+				Headers:        map[string]string{"X-Transfer-Id": "transfer-28"},
+				ExpectedSha256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+				LogicalUri:     "s3://fixtures/snapshots/28.tar.gz",
+				MaxBytes:       9007199254740993,
+			},
+			DestinationPath: "/agentd/restored/run-28", Branch: "restore/fixture-28", DetachHead: true,
+		}},
 	}
 }
