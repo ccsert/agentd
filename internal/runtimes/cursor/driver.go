@@ -52,7 +52,6 @@ func capabilities() *pb.RuntimeCapabilities {
 			"user_configuration_exclude": "Cursor print mode cannot exclude all user configuration",
 			"fork_session":               "Cursor print mode cannot fork sessions",
 			"image_input":                "Cursor print mode cannot attach image input",
-			"system_instructions":        "Cursor print mode has no system instructions option",
 			"reasoning_effort":           "Cursor print mode has no reasoning effort option",
 		},
 	}
@@ -131,9 +130,21 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	if err != nil {
 		return nil, err
 	}
+	providerEnv, err := providerEnvironment(req)
+	if err != nil {
+		return nil, err
+	}
+	instructions := spec.GetSystemInstructions()
+	if skills := req.Skills.PromptSection(); skills != "" {
+		if instructions != "" {
+			instructions += "\n\n"
+		}
+		instructions += skills
+	}
 	s := &session{
-		driver: d, path: path, workdir: req.ResolvedWorkdir, model: spec.GetModel(), env: env,
-		streamID: uuid.NewString(), sessionID: spec.GetSessionId(), runID: spec.GetRunId(),
+		driver: d, path: path, workdir: req.ResolvedWorkdir, model: spec.GetModel(), env: append(env, providerEnv...),
+		instructions: instructions,
+		streamID:     uuid.NewString(), sessionID: spec.GetSessionId(), runID: spec.GetRunId(),
 		handle: spec.GetNativeSessionHandle(), events: make(chan *pb.RecordEnvelope, 256),
 		stopping: make(chan struct{}), done: make(chan struct{}),
 		cleanup: pb.CleanupState_CLEANUP_STATE_CONFIRMED, outcome: pb.RunState_RUN_STATE_SUCCEEDED,
@@ -159,8 +170,6 @@ func validateSpec(spec *pb.RunSpec) error {
 		return unsupported("Cursor does not support user_questions_mode=" + spec.GetUserQuestionsMode())
 	case spec.GetUserConfigurationMode() != "" && spec.GetUserConfigurationMode() != "include":
 		return unsupported("Cursor does not support user_configuration_mode=" + spec.GetUserConfigurationMode())
-	case spec.GetSystemInstructions() != "":
-		return unsupported("Cursor does not support system_instructions")
 	case spec.GetReasoningEffort() != "":
 		return unsupported("Cursor does not support reasoning_effort")
 	}

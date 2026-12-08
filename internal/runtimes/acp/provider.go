@@ -1,0 +1,126 @@
+package acp
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"agentd.dev/agentd/internal/spi"
+	pb "agentd.dev/agentd/sdk/go/agentd/v1"
+)
+
+type openCodeModel struct {
+	Name string `json:"name"`
+}
+
+type openCodeOptions struct {
+	BaseURL string            `json:"baseURL"`
+	APIKey  string            `json:"apiKey"`
+	Headers map[string]string `json:"headers,omitempty"`
+}
+
+type openCodeProvider struct {
+	NPM     string                   `json:"npm"`
+	Name    string                   `json:"name"`
+	Options openCodeOptions          `json:"options"`
+	Models  map[string]openCodeModel `json:"models"`
+}
+
+type providerConfig struct {
+	dir, model string
+	env        []string
+}
+
+func (d *Driver) configureProvider(req spi.OpenRequest) (providerConfig, error) {
+	mp := req.Spec.GetModelProvider()
+	baseURL := strings.TrimSpace(mp.GetBaseUrl())
+	if baseURL == "" {
+		return providerConfig{}, nil
+	}
+	key := mp.GetApiKey()
+	if req.Host != nil {
+		if key != "" {
+			req.Host.RegisterSecret(key)
+		}
+		for _, value := range mp.GetHeaders() {
+			if value != "" {
+				req.Host.RegisterSecret(value)
+			}
+		}
+	}
+	var env []string
+	var npm string
+	switch mp.GetWireApi() {
+	case pb.ModelWireAPI_MODEL_WIRE_API_ANTHROPIC_MESSAGES:
+		url := strings.TrimSuffix(strings.TrimRight(baseURL, "/"), "/v1")
+		env = []string{"ANTHROPIC_BASE_URL=" + url, "ANTHROPIC_API_KEY=" + key, "ANTHROPIC_AUTH_TOKEN=" + key}
+		npm = "@ai-sdk/anthropic"
+	case pb.ModelWireAPI_MODEL_WIRE_API_UNSPECIFIED, pb.ModelWireAPI_MODEL_WIRE_API_OPENAI_CHAT, pb.ModelWireAPI_MODEL_WIRE_API_OPENAI_RESPONSES:
+		env = []string{"OPENAI_BASE_URL=" + baseURL, "OPENAI_API_KEY=" + key}
+		npm = "@ai-sdk/openai-compatible"
+	default:
+		return providerConfig{}, fmt.Errorf("%s: ACP does not support model wire API %s", pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, mp.GetWireApi())
+	}
+	if d.spec.ID != "opencode" {
+		return providerConfig{env: env}, nil
+	}
+
+	id := mp.GetProviderId()
+	if id == "" {
+		id = "agentd_provider"
+	}
+	if strings.Contains(id, "/") {
+		return providerConfig{}, fmt.Errorf("%s: invalid OpenCode model provider ID", pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION)
+	}
+	model := strings.TrimPrefix(req.Spec.GetModel(), id+"/")
+	if model == "" {
+		model = "default"
+	}
+	// Set the default for OpenCode versions without session/set_config_option.
+	qualifiedModel := id + "/" + model
+	config, err := json.Marshal(struct {
+		Schema   string                      `json:"$schema"`
+		Provider map[string]openCodeProvider `json:"provider"`
+		Model    string                      `json:"model"`
+	}{
+		Schema: "https://opencode.ai/config.json",
+		Provider: map[string]openCodeProvider{id: {
+			NPM: npm, Name: id,
+			Options: openCodeOptions{BaseURL: baseURL, APIKey: key, Headers: mp.GetHeaders()},
+			Models:  map[string]openCodeModel{model: {Name: model}},
+		}},
+		Model: qualifiedModel,
+	})
+	if err != nil {
+		return providerConfig{}, fmt.Errorf("encode OpenCode provider config: %w", err)
+	}
+	// OpenCode expands these expressions before parsing its config.
+	if bytes.Contains(config, []byte("{env:")) || bytes.Contains(config, []byte("{file:")) {
+		return providerConfig{}, fmt.Errorf("%s: OpenCode provider values must be literal", pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION)
+	}
+	dir, err := os.MkdirTemp("", "agentd-acp-cfg-*")
+	if err != nil {
+		return providerConfig{}, fmt.Errorf("create OpenCode provider directory: %w", err)
+	}
+	if err := writeOpenCodeConfig(dir, config); err != nil {
+		_ = os.RemoveAll(dir)
+		return providerConfig{}, fmt.Errorf("write OpenCode provider config: %w", err)
+	}
+	// Inline overrides have precedence over a workspace's local provider
+	// config. Keep explicit config path and directory overrides private.
+	return providerConfig{dir: dir, model: qualifiedModel, env: append(env, "XDG_CONFIG_HOME="+dir,
+		"OPENCODE_CONFIG="+filepath.Join(dir, "opencode", "opencode.json"),
+		"OPENCODE_CONFIG_DIR="+filepath.Join(dir, "opencode"),
+		"OPENCODE_CONFIG_CONTENT="+string(config))}, nil
+}
+
+func writeOpenCodeConfig(dir string, config []byte) error {
+	subdir := filepath.Join(dir, "opencode")
+	if err := os.Mkdir(subdir, 0700); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(subdir, "opencode.json"), config, 0600)
+}

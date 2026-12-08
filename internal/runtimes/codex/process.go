@@ -19,7 +19,7 @@ type stopReason struct {
 	force   bool
 }
 
-func (d *Driver) spawn(ctx context.Context, path string, req spi.OpenRequest, env []string) (*session, error) {
+func (d *Driver) spawn(ctx context.Context, path string, req spi.OpenRequest, env []string, configDir string) (*session, error) {
 	cmd := exec.CommandContext(ctx, path, d.args("app-server", "--listen", "stdio://")...)
 	// The supervisor owns process-group termination after an RPC times out.
 	cmd.Cancel = nil
@@ -65,7 +65,7 @@ func (d *Driver) spawn(ctx context.Context, path string, req spi.OpenRequest, en
 	s.workers.Go(func() { s.writeLoop(stdin) })
 	s.workers.Go(func() { s.readLoop(stdout) })
 	s.workers.Go(s.dispatchQueue)
-	s.lifecycle.Go(func() { s.supervise(cmd, stdin, stdout) })
+	s.lifecycle.Go(func() { s.supervise(cmd, stdin, stdout, configDir) })
 	return s, nil
 }
 
@@ -82,7 +82,7 @@ func (s *session) processFailure(message string) {
 	}})
 }
 
-func (s *session) supervise(cmd *exec.Cmd, stdin, stdout *os.File) {
+func (s *session) supervise(cmd *exec.Cmd, stdin, stdout *os.File, configDir string) {
 	defer close(s.finished)
 	select {
 	case <-s.stop:
@@ -124,6 +124,9 @@ func (s *session) supervise(cmd *exec.Cmd, stdin, stdout *os.File) {
 	timer.Stop()
 	stdout.Close()
 	s.workers.Wait()
+	if err := os.RemoveAll(configDir); err != nil && s.cleanup == agentdv1.CleanupState_CLEANUP_STATE_CONFIRMED {
+		s.cleanup = agentdv1.CleanupState_CLEANUP_STATE_UNKNOWN
+	}
 
 	if s.reason.failure != nil && s.waitErr != nil {
 		s.reason.failure.Evidence = s.waitErr.Error()

@@ -21,7 +21,7 @@ func (d *Driver) ListSessions(ctx context.Context, workdir string, limit int, cu
 	if err != nil {
 		return nil, "", fmt.Errorf("find codex executable: %w", err)
 	}
-	s, err := d.spawn(ctx, path, spi.OpenRequest{}, nil)
+	s, err := d.spawn(ctx, path, spi.OpenRequest{}, nil, "")
 	if err != nil {
 		return nil, "", err
 	}

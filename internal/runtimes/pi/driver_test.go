@@ -349,6 +349,9 @@ func TestPiHelperProcess(t *testing.T) {
 			os.Exit(11)
 		}
 	}
+	if strings.HasPrefix(scenario, "provider") {
+		checkPiProvider(t, args)
+	}
 	scanner := bufio.NewScanner(os.Stdin)
 	active := false
 	for scanner.Scan() {
@@ -361,6 +364,8 @@ func TestPiHelperProcess(t *testing.T) {
 			switch scenario {
 			case "probe-timeout":
 				time.Sleep(20 * time.Second)
+			case "provider-rejected":
+				fakeReply(req, "", "fixture open rejected")
 			case "probe-error":
 				fakeReply(req, "", "probe unavailable")
 			case "unauthenticated":

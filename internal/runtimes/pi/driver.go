@@ -74,7 +74,7 @@ func (d *Driver) Probe(ctx context.Context, level pb.ProbeLevel) (*pb.RuntimeDes
 
 	ctx, cancel := context.WithTimeout(ctx, rpcTimeout)
 	defer cancel()
-	s, err := d.spawn(ctx, path, spi.OpenRequest{}, nil, false, "--mode", "rpc", "--no-session")
+	s, err := d.spawn(ctx, path, spi.OpenRequest{}, nil, "", false, "--mode", "rpc", "--no-session")
 	if err != nil {
 		return desc, nil
 	}
@@ -156,9 +156,22 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	if err != nil {
 		return nil, err
 	}
+	configDir, providerID, model, err := configureProvider(req)
+	if err != nil {
+		return nil, err
+	}
 	args := []string{"--mode", "rpc"}
+	if configDir != "" {
+		env = append(env, "PI_CODING_AGENT_DIR="+configDir)
+		args = append(args, "--provider", providerID)
+	}
+	if req.Skills != nil {
+		for _, skill := range req.Skills.Skills {
+			args = append(args, "--skill", skill.Dir)
+		}
+	}
 	for _, option := range []struct{ flag, value string }{
-		{"--model", spec.GetModel()}, {"--append-system-prompt", spec.GetSystemInstructions()},
+		{"--model", model}, {"--append-system-prompt", spec.GetSystemInstructions()},
 		{"--session", spec.GetNativeSessionHandle()}, {"--thinking", spec.GetReasoningEffort()},
 	} {
 		if option.value != "" {
@@ -168,8 +181,9 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 
 	ctx, cancel := context.WithTimeout(ctx, rpcTimeout)
 	defer cancel()
-	s, err := d.spawn(ctx, d.executable, req, env, true, args...)
+	s, err := d.spawn(ctx, d.executable, req, env, configDir, true, args...)
 	if err != nil {
+		_ = os.RemoveAll(configDir)
 		return nil, err
 	}
 	if err := s.open(ctx, input); err != nil {
@@ -207,7 +221,7 @@ func runEnvironment(req spi.OpenRequest) ([]string, error) {
 	return env, nil
 }
 
-func (d *Driver) spawn(ctx context.Context, path string, req spi.OpenRequest, env []string, recording bool, args ...string) (*session, error) {
+func (d *Driver) spawn(ctx context.Context, path string, req spi.OpenRequest, env []string, configDir string, recording bool, args ...string) (*session, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -264,12 +278,12 @@ func (d *Driver) spawn(ctx context.Context, path string, req spi.OpenRequest, en
 	s.workers.Go(func() { s.writeLoop(stdin) })
 	s.lifecycle.Go(func() {
 		defer cancelProcess()
-		s.supervise(cmd, stdin, stdout, exited, readDone)
+		s.supervise(cmd, stdin, stdout, exited, readDone, configDir)
 	})
 	return s, nil
 }
 
-func (s *session) supervise(cmd *exec.Cmd, stdin, stdout *os.File, exited, readDone <-chan struct{}) {
+func (s *session) supervise(cmd *exec.Cmd, stdin, stdout *os.File, exited, readDone <-chan struct{}, configDir string) {
 	defer close(s.done)
 	select {
 	case <-s.stop:
@@ -302,6 +316,9 @@ func (s *session) supervise(cmd *exec.Cmd, stdin, stdout *os.File, exited, readD
 	s.workers.Wait()
 	if s.cleanup != pb.CleanupState_CLEANUP_STATE_CONFIRMED {
 		s.cleanup = procgroup.Terminate(cmd, 0)
+	}
+	if err := os.RemoveAll(configDir); err != nil && s.cleanup == pb.CleanupState_CLEANUP_STATE_CONFIRMED {
+		s.cleanup = pb.CleanupState_CLEANUP_STATE_UNKNOWN
 	}
 	s.finish()
 }

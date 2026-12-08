@@ -162,6 +162,13 @@ func (s *fakeServer) open(msg rpcMessage) {
 	if err := json.Unmarshal(msg.Params, &p); err != nil {
 		s.t.Fatal(err)
 	}
+	if strings.HasPrefix(s.scenario, "provider") {
+		checkCodexProvider(s.t, p)
+		if s.scenario == "provider-rejected" {
+			s.send(rpcMessage{ID: msg.ID, Error: &rpcError{Code: -32600, Message: "fixture open rejected"}})
+			return
+		}
+	}
 	if s.scenario == "resume" || s.scenario == "resume-rejected" {
 		if msg.Method != "thread/resume" || p.ThreadID != "previous" || !p.ExcludeTurns {
 			s.t.Fatalf("bad resume request: %s", msg.Params)

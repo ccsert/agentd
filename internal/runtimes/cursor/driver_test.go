@@ -366,6 +366,14 @@ func TestCursorHelperProcess(t *testing.T) {
 		os.Exit(90)
 	}
 	prompt := args[separator+1]
+	if wire := os.Getenv("AGENTD_TEST_CURSOR_PROVIDER"); wire != "" {
+		if !checkCursorProvider(wire, prompt, args) {
+			os.Exit(94)
+		}
+		if prompt == os.Getenv("AGENTD_TEST_CURSOR_PROMPT") {
+			prompt = "first"
+		}
+	}
 	expected := []string{"-p", "--output-format", "stream-json", "--stream-partial-output", "--force"}
 	switch prompt {
 	case "-leading-option\nDetails\nFile: source main.go:2-4":

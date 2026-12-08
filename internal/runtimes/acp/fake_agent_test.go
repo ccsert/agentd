@@ -60,6 +60,11 @@ func (a *fakeAgent) NewSession(_ context.Context, params acpsdk.NewSessionReques
 	if !filepath.IsAbs(params.Cwd) {
 		return acpsdk.NewSessionResponse{}, fmt.Errorf("cwd is not absolute: %q", params.Cwd)
 	}
+	if strings.HasPrefix(a.scenario, "provider") {
+		if err := checkOpenCodeProvider(params.Cwd); err != nil {
+			return acpsdk.NewSessionResponse{}, acpsdk.NewInvalidParams(err.Error())
+		}
+	}
 	if err := a.checkMCP(params.McpServers); err != nil {
 		return acpsdk.NewSessionResponse{}, err
 	}
@@ -125,6 +130,14 @@ func (a *fakeAgent) update(ctx context.Context, id acpsdk.SessionId, update acps
 }
 
 func (a *fakeAgent) Prompt(ctx context.Context, params acpsdk.PromptRequest) (acpsdk.PromptResponse, error) {
+	if strings.HasPrefix(a.scenario, "provider") {
+		if len(params.Prompt) != 2 || params.Prompt[0].Text == nil ||
+			params.Prompt[0].Text.Text != os.Getenv("AGENTD_TEST_ACP_INSTRUCTIONS") ||
+			params.Prompt[1].Text == nil || params.Prompt[1].Text.Text != "first" {
+			return acpsdk.PromptResponse{}, acpsdk.NewInvalidParams("incorrect opening instructions or prompt")
+		}
+		return acpsdk.PromptResponse{StopReason: acpsdk.StopReasonEndTurn}, nil
+	}
 	if a.scenario == "multimodal" {
 		raw, err := json.Marshal(params.Prompt)
 		if err != nil {

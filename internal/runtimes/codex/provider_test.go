@@ -1,0 +1,133 @@
+package codex
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+
+	"agentd.dev/agentd/internal/spi"
+	pb "agentd.dev/agentd/sdk/go/agentd/v1"
+	"google.golang.org/protobuf/proto"
+)
+
+func TestCodexProviderAndSkills(t *testing.T) {
+	for _, scenario := range []string{"provider", "provider-rejected"} {
+		t.Run(scenario, func(t *testing.T) {
+			d := fakeDriver(t, scenario)
+			home, workdir := t.TempDir(), t.TempDir()
+			hostConfig := filepath.Join(home, "config.toml")
+			if err := os.WriteFile(hostConfig, []byte("host config"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("CODEX_HOME", home)
+			t.Setenv("AGENTD_MODEL_API_KEY", "ambient")
+			skills, err := spi.MaterializeSkills([]*pb.SkillSpec{{Name: "review", Description: "Check changes", Content: "# Review"}}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = skills.Cleanup() })
+			t.Setenv("AGENTD_TEST_CODEX_SKILL", skills.PromptSection())
+			spec := &pb.RunSpec{Model: "zcode/GLM-5.3-Flash", SystemInstructions: "base", ModelProvider: &pb.ModelProviderConfig{
+				ProviderId: "fixture", BaseUrl: " http://localhost:3425/v1 ", ApiKey: "provider-secret",
+				Headers: map[string]string{"X-Key": "quote\"\\\nsecret", "A-Header": "other-secret"},
+			}}
+			original := proto.CloneOf(spec)
+			host := &testHost{}
+			s, err := d.OpenSession(t.Context(), spi.OpenRequest{Spec: spec, ResolvedWorkdir: workdir, Host: host, Skills: skills})
+			if scenario == "provider" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { s.Close(context.Background(), true) })
+			} else if err == nil || s != nil || !strings.Contains(err.Error(), "fixture open rejected") {
+				t.Fatalf("session = %v, error = %v", s, err)
+			}
+			data, err := os.ReadFile(filepath.Join(workdir, "provider-dir"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			dir := string(data)
+			if dir == home || !strings.HasPrefix(filepath.Base(dir), "agentd-codex-cfg-") {
+				t.Fatalf("unexpected provider directory %q", dir)
+			}
+			if s != nil {
+				s.Close(t.Context(), true)
+			}
+			if _, err := os.Stat(dir); !os.IsNotExist(err) {
+				t.Fatalf("provider directory survived shutdown: %v", err)
+			}
+			if data, err := os.ReadFile(hostConfig); err != nil || string(data) != "host config" {
+				t.Fatalf("host config was changed: %v", err)
+			}
+			if _, err := os.Stat(skills.Skills[0].SkillFile); err != nil {
+				t.Fatal(err)
+			}
+			if !proto.Equal(spec, original) || !host.registered("provider-secret") || !host.registered("quote\"\\\nsecret") || !host.registered("other-secret") {
+				t.Fatal("run spec changed or provider secrets were not registered")
+			}
+		})
+	}
+}
+
+func checkCodexProvider(t *testing.T, p threadParams) {
+	t.Helper()
+	dir := os.Getenv("CODEX_HOME")
+	config := filepath.Join(dir, "config.toml")
+	data, err := os.ReadFile(config)
+	want := `model_provider = "fixture"
+
+[model_providers.fixture]
+name = "fixture"
+base_url = "http://localhost:3425/v1"
+env_key = "AGENTD_MODEL_API_KEY"
+wire_api = "responses"
+requires_openai_auth = false
+
+[model_providers.fixture.http_headers]
+"A-Header" = "other-secret"
+"X-Key" = "quote\"\\\nsecret"
+`
+	if err != nil || string(data) != want || os.Getenv("AGENTD_MODEL_API_KEY") != "provider-secret" {
+		t.Fatalf("unexpected Codex config: %q, %v", data, err)
+	}
+	for path, mode := range map[string]os.FileMode{dir: 0700, config: 0600} {
+		info, err := os.Stat(path)
+		if err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != mode {
+			t.Fatalf("%s permissions: %v, %v", path, info, err)
+		}
+	}
+	if p.Model != "zcode/GLM-5.3-Flash" || p.BaseInstructions != "base\n\n"+os.Getenv("AGENTD_TEST_CODEX_SKILL") {
+		t.Fatalf("unexpected Codex model or instructions: %+v", p)
+	}
+	if err := os.WriteFile("provider-dir", []byte(dir), 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCodexProviderValidation(t *testing.T) {
+	for _, mp := range []*pb.ModelProviderConfig{
+		{ProviderId: "invalid.id", BaseUrl: "http://localhost"},
+		{BaseUrl: "http://localhost", WireApi: pb.ModelWireAPI_MODEL_WIRE_API_ANTHROPIC_MESSAGES},
+	} {
+		s, err := fakeDriver(t, "provider").OpenSession(t.Context(), spi.OpenRequest{Spec: &pb.RunSpec{ModelProvider: mp}})
+		if s != nil || err == nil || !strings.Contains(err.Error(), "UNSUPPORTED_OPTION") {
+			t.Fatalf("session = %v, error = %v", s, err)
+		}
+	}
+	params := threadParams{Model: "agentd_provider/zcode/GLM-5.3-Flash"}
+	req := spi.OpenRequest{Spec: &pb.RunSpec{ModelProvider: &pb.ModelProviderConfig{
+		BaseUrl: "http://localhost", WireApi: pb.ModelWireAPI_MODEL_WIRE_API_OPENAI_CHAT,
+	}}}
+	dir, _, err := configureProvider(req, &params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	data, err := os.ReadFile(filepath.Join(dir, "config.toml"))
+	if err != nil || !strings.Contains(string(data), "wire_api = \"chat\"") || params.Model != "zcode/GLM-5.3-Flash" {
+		t.Fatalf("Chat config or model mismatch: %q %q %v", data, params.Model, err)
+	}
+}

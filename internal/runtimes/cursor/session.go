@@ -34,16 +34,17 @@ type session struct {
 	workers                    sync.WaitGroup
 	seq                        uint64 // Written by one turn at a time, then by the session finalizer.
 
-	mu      sync.Mutex
-	handle  string
-	opened  bool
-	closed  bool
-	started bool
-	active  *turn
-	cleanup pb.CleanupState
-	outcome pb.RunState
-	failure *pb.FailureDetail
-	usage   *pb.UsageMetrics
+	mu           sync.Mutex
+	handle       string
+	opened       bool
+	closed       bool
+	started      bool
+	active       *turn
+	instructions string
+	cleanup      pb.CleanupState
+	outcome      pb.RunState
+	failure      *pb.FailureDetail
+	usage        *pb.UsageMetrics
 }
 
 type input struct {
@@ -276,7 +277,14 @@ func (s *session) startTurn(ctx context.Context, next input) error {
 			args = append(args, option.flag, option.value)
 		}
 	}
-	args = append(args, "--", next.text)
+	prompt := next.text
+	if s.instructions != "" {
+		if strings.ContainsRune(s.instructions, 0) {
+			return unsupported("Cursor instructions contain a NUL byte")
+		}
+		prompt = s.instructions + "\n\n" + prompt
+	}
+	args = append(args, "--", prompt)
 
 	processCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	cmd := s.driver.command(processCtx, s.path, args...)
@@ -297,6 +305,7 @@ func (s *session) startTurn(ctx context.Context, next input) error {
 	}
 	active := &turn{id: uuid.NewString(), input: next, stop: make(chan struct{}), done: make(chan struct{}), cancel: cancel}
 	s.active, s.started = active, true
+	s.instructions = ""
 	s.workers.Go(func() { s.runTurn(active, cmd, stdout) })
 	return nil
 }

@@ -446,6 +446,9 @@ func (c fakeCLI) run(scenario string) error {
 			return fmt.Errorf("no %q flag", expected)
 		}
 	}
+	if scenario == "provider" && !checkClaudeProvider(flags) {
+		return errors.New("incorrect provider environment or instructions")
+	}
 	init, err := c.request("initialize")
 	if err != nil {
 		return err
@@ -469,7 +472,7 @@ func (c fakeCLI) run(scenario string) error {
 	}
 	c.emit(initFrame)
 	switch scenario {
-	case "fork":
+	case "fork", "provider":
 		c.emit(resultFrame)
 	case "stream":
 		c.stream()

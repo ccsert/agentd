@@ -85,10 +85,21 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	default:
 		return nil, fmt.Errorf("unsupported Claude user configuration mode %q", spec.GetUserConfigurationMode())
 	}
+	providerEnv, err := providerEnvironment(req)
+	if err != nil {
+		return nil, err
+	}
+	instructions := spec.GetSystemInstructions()
+	if skills := req.Skills.PromptSection(); skills != "" {
+		if instructions != "" {
+			instructions += "\n\n"
+		}
+		instructions += skills
+	}
 	for _, option := range []struct{ flag, value string }{
 		{"--resume", spec.GetNativeSessionHandle()},
 		{"--model", spec.GetModel()},
-		{"--append-system-prompt", spec.GetSystemInstructions()},
+		{"--append-system-prompt", instructions},
 		{"--effort", spec.GetReasoningEffort()},
 	} {
 		if option.value != "" {
@@ -118,8 +129,11 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 		}
 		return nil, err
 	}
-	if len(env) != 0 {
+	if env != nil {
 		cmd.Env = env
+	}
+	if len(providerEnv) != 0 {
+		cmd.Env = append(cmd.Environ(), providerEnv...)
 	}
 	s, err := startSession(ctx, cmd, spec, config)
 	if err != nil && config != "" {

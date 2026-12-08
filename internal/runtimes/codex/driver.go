@@ -70,7 +70,7 @@ func (d *Driver) Probe(ctx context.Context, level agentdv1.ProbeLevel) (*agentdv
 
 	probeCtx, cancelProbe := context.WithTimeout(ctx, 5*time.Second)
 	defer cancelProbe()
-	s, err := d.spawn(probeCtx, path, spi.OpenRequest{}, nil)
+	s, err := d.spawn(probeCtx, path, spi.OpenRequest{}, nil, "")
 	if err != nil {
 		return desc, nil
 	}
@@ -164,8 +164,13 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	if err != nil {
 		return nil, fmt.Errorf("find codex executable: %w", err)
 	}
-	s, err := d.spawn(context.WithoutCancel(ctx), path, req, env)
+	configDir, providerEnv, err := configureProvider(req, &params)
 	if err != nil {
+		return nil, err
+	}
+	s, err := d.spawn(context.WithoutCancel(ctx), path, req, append(env, providerEnv...), configDir)
+	if err != nil {
+		_ = os.RemoveAll(configDir)
 		return nil, err
 	}
 	openCtx, cancel := context.WithTimeout(ctx, rpcTimeout)
@@ -281,6 +286,12 @@ func sessionConfig(req spi.OpenRequest) ([]string, threadParams, error) {
 	params := threadParams{
 		ThreadID: spec.GetNativeSessionHandle(), Model: spec.GetModel(), Cwd: req.ResolvedWorkdir,
 		BaseInstructions: spec.GetSystemInstructions(), ExcludeTurns: spec.GetNativeSessionHandle() != "",
+	}
+	if skills := req.Skills.PromptSection(); skills != "" {
+		if params.BaseInstructions != "" {
+			params.BaseInstructions += "\n\n"
+		}
+		params.BaseInstructions += skills
 	}
 	switch spec.GetUserQuestionsMode() {
 	case "", "unattended":

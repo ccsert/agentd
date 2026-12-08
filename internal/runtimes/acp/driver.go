@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -179,15 +180,23 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	if err != nil {
 		return nil, err
 	}
-	if len(env) != 0 {
+	provider, err := d.configureProvider(req)
+	if err != nil {
+		return nil, err
+	}
+	if env != nil {
 		cmd.Env = env
+	}
+	if len(provider.env) != 0 {
+		cmd.Env = append(cmd.Environ(), provider.env...)
 	}
 	nativeID := handle
 	if fork {
 		nativeID = ""
 	}
-	sess, runCtx, err := startSession(cmd, nativeID, hostQuestions)
+	sess, runCtx, err := startSession(cmd, nativeID, hostQuestions, provider.dir)
 	if err != nil {
+		_ = os.RemoveAll(provider.dir)
 		return nil, err
 	}
 	opened := false
@@ -256,10 +265,28 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 		return nil, errors.New("ACP agent returned an empty session ID")
 	}
 
+	if provider.model != "" {
+		_, err := sess.conn.SetSessionConfigOption(ctx, acpsdk.SetSessionConfigOptionRequest{
+			ValueId: &acpsdk.SetSessionConfigOptionValueId{
+				ConfigId: "model", SessionId: nativeID, Value: acpsdk.SessionConfigValueId(provider.model),
+			},
+		})
+		if err != nil && !rpcErrorCode(err, -32601) {
+			return nil, fmt.Errorf("select OpenCode provider model: %w", safeRPCError(err))
+		}
+	}
+
 	sess.mu.Lock()
 	defer sess.mu.Unlock()
 	if sess.closing || disconnected(sess.conn.Done()) {
 		return nil, errors.New("ACP process exited during session initialization")
+	}
+	sess.instructions = req.Spec.GetSystemInstructions()
+	if skills := req.Skills.PromptSection(); skills != "" {
+		if sess.instructions != "" {
+			sess.instructions += "\n\n"
+		}
+		sess.instructions += skills
 	}
 	sess.nativeID = nativeID
 	sess.caps = caps

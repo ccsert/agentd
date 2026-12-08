@@ -31,6 +31,7 @@ type acpSession struct {
 	wake           chan struct{}
 
 	mu              sync.Mutex
+	instructions    string
 	nativeID        acpsdk.SessionId
 	caps            *agentdv1.RuntimeCapabilities
 	closing         bool
@@ -121,6 +122,10 @@ func (s *acpSession) runPrompts(ctx context.Context) {
 			}
 			turn, nativeID := s.active, s.nativeID
 			s.userInputLocked(turn.promptInput)
+			if s.instructions != "" {
+				turn.blocks = append([]acpsdk.ContentBlock{acpsdk.TextBlock(s.instructions)}, turn.blocks...)
+				s.instructions = ""
+			}
 			s.controlLocked(&agentdv1.ControlEvent{
 				Kind:    agentdv1.ControlEventKind_CONTROL_EVENT_KIND_TURN_STARTED,
 				InputId: turn.id,

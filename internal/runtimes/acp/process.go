@@ -16,7 +16,7 @@ import (
 	"github.com/google/uuid"
 )
 
-func startSession(cmd *exec.Cmd, nativeID acpsdk.SessionId, hostQuestions bool) (*acpSession, context.Context, error) {
+func startSession(cmd *exec.Cmd, nativeID acpsdk.SessionId, hostQuestions bool, configDir string) (*acpSession, context.Context, error) {
 	// Own both parent pipe handles so cmd.Wait can reap the process without
 	// closing stdout before the SDK reads the last bytes.
 	childInput, input, err := os.Pipe()
@@ -80,7 +80,7 @@ func startSession(cmd *exec.Cmd, nativeID acpsdk.SessionId, hostQuestions bool) 
 		observeErr = procgroup.ObserveExit(cmd)
 		close(exited)
 	}()
-	go s.watchProcess(cmd, input, output, exited, &observeErr, diagnostics)
+	go s.watchProcess(cmd, input, output, exited, &observeErr, diagnostics, configDir)
 	return s, ctx, nil
 }
 
@@ -113,7 +113,7 @@ func (w promptWriter) Write(p []byte) (int, error) {
 	return n, nil
 }
 
-func (s *acpSession) watchProcess(cmd *exec.Cmd, input, output *os.File, exited <-chan struct{}, observeErr *error, diagnostics *streamDiagnostics) {
+func (s *acpSession) watchProcess(cmd *exec.Cmd, input, output *os.File, exited <-chan struct{}, observeErr *error, diagnostics *streamDiagnostics, configDir string) {
 	defer s.process.Done()
 	defer close(s.finished)
 
@@ -165,6 +165,9 @@ func (s *acpSession) watchProcess(cmd *exec.Cmd, input, output *os.File, exited 
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := os.RemoveAll(configDir); err != nil && cleanup == agentdv1.CleanupState_CLEANUP_STATE_CONFIRMED {
+		cleanup = agentdv1.CleanupState_CLEANUP_STATE_UNKNOWN
+	}
 	s.cleanup = cleanup
 	if failed {
 		s.runState = agentdv1.RunState_RUN_STATE_FAILED
