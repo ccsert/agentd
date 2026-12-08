@@ -175,6 +175,16 @@ RecordEnvelope {
   - 影子工作区回写落地持久化恢复日志、保留原文件权限位（绝不放宽 `0600`）并在移动备份后二次校验基线；本地 Git worktree 改用 `-b` 安全建分支并屏蔽不可信仓库 hooks/filters；
   - 三类 `go-plugin` 加载器统一校验 `api_version = "1"`，对已声明能力返回 `UNIMPLEMENTED` 显式报错。
 
+### 2.9 `v0.12.0` 插件全生命周期运维、选项模式与安全排空重载增量扩展
+- **插件元数据与类型化选项模式（`common.proto` + 三类 `*_plugin.proto`）**：
+  - 新增 `PluginKind`、`PluginOptionType`（`STRING` / `BOOL` / `INT` / `ENUM`）、`PluginLifecycleState`（`LOADED` / `DRAINING` / `DISABLED` / `UNLISTED` / `FAILED`）、`PluginOptionSchema`、`PluginOptionState` 与 `PluginRuntimeStatus`。
+  - `GetPluginManifestResponse`（field `7`）、`GetWorkspacePluginManifestResponse`（field `7`）与 `GetHookPluginManifestResponse`（field `8`）向后兼容追加 `repeated PluginOptionSchema option_schemas`。旧插件未声明该字段时自动视为空列表。
+  - 当 `PluginOptionState.secret == true` 时，`value` 字段**必须始终为空字符串**，仅通过 `is_set` 与 `source`（如 `"secret-store"`）报告配置状态，严禁经 RPC、CLI 或磁盘 JSON 回显明文敏感值。
+- **插件状态查询与按插件排空热切换（`daemon.proto`）**：
+  - `DaemonService` 新增 `ListPlugins(ListPluginsRequest) returns (ListPluginsResponse)` 与 `ReloadPlugins(ReloadPluginsRequest) returns (ReloadPluginsResponse)`，`DaemonEventKind` 追加 `DAEMON_EVENT_KIND_PLUGIN_RELOADED = 7`。
+  - 安全边界：`ListPlugins` 与 `ReloadPlugins` 仅接受完整的本机主 Bearer Token（`daemon.token`），**严禁**加入 Scoped Run Token 放行列表。
+  - 排空语义：`ReloadPlugins` 采用 Stage-then-Swap：先校验 SHA-256 白名单并启动/握手新代际实例；新实例失败时保留旧代际继续服务；切换成功后新 Run 立即路由至新代际，旧代际进入 `DRAINING` 并在活跃会话/工作区/钩子调用归零（或达到 `drain_timeout_seconds`）后再关闭，绝不自动重放已有会话。
+
 ---
 
 ## 3. 诚实能力声明与 `Deliver` 投递原语

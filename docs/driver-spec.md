@@ -108,3 +108,15 @@ spec:
 2. **宿主 MCP Broker 与 Scoped Run Token 双通道（`internal/mcpbroker`）**：
    - 仅在 Run 显式开启 `agent_visibility` 且通过 `PolicyGuardrails.max_agent_visibility` 审批后激活；
    - 对支持 HTTP MCP 的 Runtime 以 `optional = true` 注入 per-run loopback MCP Broker，对非 MCP Runtime 注入同组最小权限短期 `AGENTD_RUN_TOKEN`，所有跨 Run 返回内容强制经 `Redactor` 脱敏。
+
+### 6. `v0.12.0` 外置插件安装、选项隔离与按插件排空规范
+1. **离线包安装与版本回滚（`plugins/registry.json` + `plugins/.store/`）**：
+   - `agentd plugin install` 仅支持显式本地二进制或离线 `.tar.gz`/`.zip` 包（解压强制校验防 ZipSlip、拒绝符号链接与路径穿越），按版本归档至 `<plugins_dir>/.store/<name>/<version>-<shortsha>/` 后原子替换激活二进制，并保留上一版本指针供 `agentd plugin rollback` 复核 SHA-256 后原子回滚。
+   - **安装与启用/白名单严格分离**：安装或升级操作绝不自动改写 `config.yaml` 中的 `plugin_sha256_allowlist`；未指定 `--enable` 时，新安装插件在当前 Profile 中默认标记为 `disabled`，需管理员核对摘要并显式启用。
+2. **Profile 级状态缓存与类型化选项隔离（`profiles/<profile>/plugins-state.json` + `credentials.Store`）**：
+   - 非敏感选项经 `PluginOptionSchema` 校验后写入 Profile 隔离的 `plugins-state.json`；敏感选项（`secret: true`）独占写入 `credentials.Store`（键名 `plugin:<name>:<key>`），永不落明文 JSON 或日志。
+   - 启动或重载外置插件时，宿主仅向对应子进程注入经过键名白名单校验的 `AGENTD_PLUGIN_OPT_<UPPER_KEY>` 环境变量，并将敏感选项值注册进内核 `Redactor` 以防止日志与事件流意外回显。
+   - 组合根每次成功加载或重载后，将插件版本、能力列表、选项模式与最近错误写入 `plugins-state.json` 缓存，保证离线 `agentd plugin list/inspect` 全程零子进程副作用即可展示完整状态。
+3. **按插件引用计数排空与安全热切换（Stage-then-Swap）**：
+   - 组合根（`internal/app`）为每个外置插件代际维护活跃引用计数（驱动活跃会话、工作区活跃准备/清理、钩子在途调用），严禁在 `internal/core` 中引入插件实现耦合。
+   - 触发 `ReloadPlugins` 时先独立拉起并校验新代际；新代际校验通过后原子替换注册表入口，旧代际进入 `DRAINING` 状态直至活跃计数归零或排空超时后受控回收；守护进程关闭时所有排空协程由 `sync.WaitGroup` 与取消上下文统一收尾。
