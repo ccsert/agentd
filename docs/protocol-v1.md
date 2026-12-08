@@ -120,6 +120,23 @@ RecordEnvelope {
 
 ---
 
+## 2.8 生命周期扩展钩子、外置工作区插件与驱动插件能力齐平（`v0.9.0` 增量契约）
+
+继续严格向后兼容 `agentd.v1`（仅追加枚举值、字段与新插件服务文件）：
+
+- **外置生命周期钩子 SPI（[`proto/agentd/v1/hook_plugin.proto`](../proto/agentd/v1/hook_plugin.proto)）**：
+  - 新增 `HookPluginService`（基于 `hashicorp/go-plugin` gRPC，`~/.agentd/plugins/agentd-hook-*`）与轻量声明式 ProtoJSON stdio 钩子（`~/.agentd/hooks.d/*.yaml`，零 `sh -c` 拼接），均统一映射至内核 `spi.LifecycleHook`；
+  - 覆盖 5 个粗粒度切点：`BeforeStartRun`（准入与受控 `RunSpecPatch`）、`AfterWorkspacePrepare`（工作区预热与动态环境注入）、`BeforeDeliverInput`（投递前审核/改写）、`EvaluateInteraction`（自动审批或透传人工/控制面）、`AfterRunCompleted`（工作区清理前终态归档与元数据补全）；
+  - 安全底线：`Redactor` 脱敏永远先于外置钩子执行，钩子改写后的 `RunSpec` 必须重新经过 `PolicyGuardrails` 复验且新增凭据自动注册进 `Redactor`，绝不挂在逐帧 `RecordEnvelope` 热路径上；新增 `FAILURE_CODE_HOOK_REJECTED = 16`。
+- **外置工作区 / 沙箱插件 SPI（[`proto/agentd/v1/workspace_plugin.proto`](../proto/agentd/v1/workspace_plugin.proto)）**：
+  - `WorkspaceMode` 追加 `WORKSPACE_MODE_PLUGIN = 4`，`WorkspaceSpec` 追加 `string plugin_driver = 11` 与 `map<string, string> plugin_options = 12`，`WorkspaceSummary` 追加 `string driver = 7`；
+  - 新增 `WorkspacePluginService`（`~/.agentd/plugins/agentd-workspace-*`），支持 `PreparePluginWorkspace`、`InspectPluginWorkspace`、`CleanupPluginWorkspace`，并通过可选 `spi.WorkspaceCleaner` 在 `AfterRunCompleted` 钩子完成后执行资源回收。
+- **外置驱动插件能力齐平（[`proto/agentd/v1/driver_plugin.proto`](../proto/agentd/v1/driver_plugin.proto)）**：
+  - `GetPluginManifestResponse` 追加 `bool supports_compact = 5` 与 `bool supports_session_list = 6`；
+  - `DriverPluginService` 追加可选 RPC `CompactPluginSession` 与 `ListPluginSessions`，对未实现该 RPC 的存量插件优雅返回 `DELIVERY_STATUS_REJECTED_UNSUPPORTED` / `FAILURE_CODE_UNSUPPORTED_OPTION`。
+
+---
+
 ## 3. 诚实能力声明与 `Deliver` 投递原语
 
 ### 3.1 分层探测（`ProbeLevel`）
@@ -152,6 +169,7 @@ RecordEnvelope {
 - `FAILURE_CODE_WORKSPACE_ERROR`（Git 克隆/Worktree 冲突/路径越界）
 - `FAILURE_CODE_COLLABORATION_DISABLED`（目标本地 Run 处于 `COLLABORATION_MODE_LOCAL_ONLY`，拒绝远端控制指令）
 - `FAILURE_CODE_POLICY_REJECTED`（违反平台硬安全护栏、锁定能力条目或本机远端接单隔离策略）
+- `FAILURE_CODE_HOOK_REJECTED`（被注册的 `LifecycleHook` 显式拒绝或在 `FAIL_CLOSED` 策略下超时/失败）
 - `FAILURE_CODE_CANCELLED` / `FAILURE_CODE_TIMEOUT` / `FAILURE_CODE_PROCESS_CRASHED`
 
 ---

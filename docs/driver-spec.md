@@ -66,6 +66,31 @@ spec:
 当需要接入**不提供 stdio CLI、仅提供 Node/Python/专有 SDK** 的运行时（例如 Cursor `@cursor/sdk`、社区 OAR Bridge `agentd-driver-oar` 或企业内部自研 Agent 引擎）时，`agentd` 通过成熟的 **`hashicorp/go-plugin`（gRPC 模式）** 动态加载外置插件：
 
 1. **插件发现**：扫描 `~/.agentd/plugins/agentd-driver-*`（或配置显式声明的路径 + SHA-256 校验白名单，防止误执行未授权二进制）。
-2. **协议契约**：插件只需实现 [`proto/agentd/v1/driver_plugin.proto`](../proto/agentd/v1/driver_plugin.proto) 中的 `DriverPluginService`（以及标准 `grpc.health.v1.Health`），并输出 `go-plugin` 握手行。
+2. **协议契约**：插件只需实现 [`proto/agentd/v1/driver_plugin.proto`](../proto/agentd/v1/driver_plugin.proto) 中的 `DriverPluginService`（以及标准 `grpc.health.v1.Health`），并输出 `go-plugin` 握手行（`AGENTD_DRIVER_PLUGIN=agentd-v1-driver-spi`）。自 `v0.9.0` 起支持可选 `CompactPluginSession` 与 `ListPluginSessions`，未实现该 RPC 的旧插件自动优雅降级。
 3. **任意语言编写**：Go、TypeScript/Node（`@grpc/grpc-js`）、Python（`grpcio`）、Rust（`tonic`）均可直接编写插件，完全不需要污染 `agentd` 纯 Go 单二进制核心。
 4. **故障隔离**：插件崩溃仅影响该插件托管的会话，`agentd` 主进程通过健康检查感知崩溃、触发受控终态落盘与对账，绝不拖垮整个守护进程。
+
+---
+
+## 5. 外置工作区 / 沙箱插件 SPI（`WorkspacePluginService`）
+
+上层系统如需接入自定义执行沙箱（例如 K8s Pod、DevContainer、Firecracker MicroVM 或远程构建机），无需修改 `agentd` 内核，只需提供符合 [`proto/agentd/v1/workspace_plugin.proto`](../proto/agentd/v1/workspace_plugin.proto) 的外置插件：
+
+1. **发现与安全校验**：扫描 `~/.agentd/plugins/agentd-workspace-*`，复用 `plugin_sha256_allowlist` 强校验与 `hashicorp/go-plugin` gRPC 握手（`AGENTD_WORKSPACE_PLUGIN=agentd-v1-workspace-spi`）。
+2. **多驱动动态路由**：外置工作区统一使用 `WORKSPACE_MODE_PLUGIN`，通过 `WorkspaceSpec.plugin_driver` 精准路由至注册驱动名，并经 `WorkspaceSpec.plugin_options` 透传键值对选项。
+3. **完整生命周期**：支持 `PreparePluginWorkspace`（必选）、`InspectPluginWorkspace`（可选，终态回填分支/提交摘要）与 `CleanupPluginWorkspace`（可选，在 `AfterRunCompleted` 钩子执行完毕后自动回收资源）。
+
+---
+
+## 6. 生命周期扩展钩子（`HookPluginService` 与声明式 ProtoJSON Hook）
+
+为方便上层系统在不 fork `agentd` 的前提下做准入控制、动态注入、自动审批与终态归档，`agentd` 提供两类等价映射到 `spi.LifecycleHook` 的粗粒度扩展方式：
+
+1. **常驻多语言 gRPC 钩子插件**：扫描 `~/.agentd/plugins/agentd-hook-*`（握手 `AGENTD_HOOK_PLUGIN=agentd-v1-hook-spi`，复用 `plugin_sha256_allowlist`），实现 [`proto/agentd/v1/hook_plugin.proto`](../proto/agentd/v1/hook_plugin.proto) 的 `HookPluginService`。
+2. **轻量声明式 ProtoJSON stdio 钩子**：在 `~/.agentd/hooks.d/*.yaml` 声明可执行文件路径、参数数组（严禁经 `sh -c` 拼接）、触发切点、超时与失败策略；内核通过 `exec.CommandContext` + `internal/procgroup` 启动子进程，向 `stdin` 写入 ProtoJSON 请求并从 `stdout` 读取有界 ProtoJSON 响应。
+3. **5 大切点与护栏**：
+   - `BeforeStartRun`（默认 `FAIL_CLOSED`）：准入校验与受控 `RunSpecPatch`，改写结果强制复验 `PolicyGuardrails`，新增凭据自动注册进 `Redactor`。
+   - `AfterWorkspacePrepare`（默认 `FAIL_CLOSED`）：工作区就绪后预热与动态环境注入；若拒绝且工作区实现 `WorkspaceCleaner`，自动回滚清理。
+   - `BeforeDeliverInput`（默认 `FAIL_CLOSED`）：后续投递前审核或改写。
+   - `EvaluateInteraction`（默认 `FAIL_OPEN`）：在受控后台协程中评估 `InteractionRequest`，支持返回 `AUTO_ANSWER` 自动审批或 `PASS_THROUGH` 交给人/控制面，绝不阻塞主记录流。
+   - `AfterRunCompleted`（默认 `FAIL_OPEN`）：终态落盘后、工作区清理前执行归档与元数据补全。
