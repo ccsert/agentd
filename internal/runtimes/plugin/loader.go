@@ -103,7 +103,12 @@ func LoadFromBinary(ctx context.Context, binPath, expectedSHA256 string) (*Loade
 
 	loaded := &LoadedPlugin{Path: binPath, Client: client, RPC: svc}
 	for _, rid := range manifest.GetRuntimeIds() {
-		loaded.Drivers = append(loaded.Drivers, &remoteDriver{runtimeID: rid, rpc: svc})
+		driver := &remoteDriver{runtimeID: rid, rpc: svc, supportsCompact: manifest.GetSupportsCompact()}
+		if manifest.GetSupportsSessionList() {
+			loaded.Drivers = append(loaded.Drivers, &listingDriver{driver})
+		} else {
+			loaded.Drivers = append(loaded.Drivers, driver)
+		}
 	}
 	return loaded, nil
 }
@@ -149,8 +154,9 @@ func DiscoverAndLoad(ctx context.Context, pluginsDir string, allowlist map[strin
 }
 
 type remoteDriver struct {
-	runtimeID string
-	rpc       agentdv1.DriverPluginServiceClient
+	runtimeID       string
+	supportsCompact bool
+	rpc             agentdv1.DriverPluginServiceClient
 }
 
 func (r *remoteDriver) ID() string { return r.runtimeID }
@@ -192,6 +198,9 @@ func (r *remoteDriver) OpenSession(ctx context.Context, req spi.OpenRequest) (sp
 	}
 	sess.wg.Add(1)
 	go sess.pump(sctx)
+	if r.supportsCompact {
+		return &compactingSession{sess}, nil
+	}
 	return sess, nil
 }
 
@@ -353,4 +362,37 @@ func fileSHA256(path string) (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+type listingDriver struct{ *remoteDriver }
+
+func (r *listingDriver) ListSessions(ctx context.Context, workdir string, limit int, cursor string) ([]*agentdv1.RuntimeSessionInfo, string, error) {
+	resp, err := r.rpc.ListPluginSessions(ctx, &agentdv1.ListPluginSessionsRequest{
+		RuntimeId: r.runtimeID, Workdir: workdir, Limit: int32(limit), Cursor: cursor,
+	})
+	if err != nil {
+		return nil, "", err
+	}
+	return resp.GetSessions(), resp.GetNextCursor(), nil
+}
+
+type compactingSession struct{ *remoteSession }
+
+func (s *compactingSession) Compact(ctx context.Context, commandID, instructions string) (*agentdv1.CommandResult, error) {
+	resp, err := s.rpc.CompactPluginSession(ctx, &agentdv1.CompactPluginSessionRequest{
+		PluginSessionId: s.id, CommandId: commandID, Instructions: instructions,
+	})
+	if status.Code(err) == codes.Unimplemented {
+		return &agentdv1.CommandResult{
+			DeliveryStatus: agentdv1.DeliveryStatus_DELIVERY_STATUS_REJECTED_UNSUPPORTED,
+			Failure: &agentdv1.FailureDetail{
+				Code:    agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION,
+				Message: "plugin runtime does not support native compaction",
+			},
+		}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return resp.GetResult(), nil
 }

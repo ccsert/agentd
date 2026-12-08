@@ -17,6 +17,7 @@ import (
 	"agentd.dev/agentd/internal/runtimes/plugin"
 	"agentd.dev/agentd/internal/spi"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
+	goplugin "github.com/hashicorp/go-plugin"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
@@ -401,5 +402,131 @@ func assertText(t *testing.T, rec *agentdv1.RecordEnvelope, text, actor string) 
 	if event.GetKind() != agentdv1.SemanticEventKind_SEMANTIC_EVENT_KIND_ASSISTANT_TEXT_DELTA ||
 		event.GetText() != text || event.GetSender().GetActorId() != actor || rec.GetTurnId() == "" {
 		t.Fatalf("expected text %q from actor %q in a turn, got %v", text, actor, rec)
+	}
+}
+
+type parityFixture struct {
+	agentdv1.UnimplementedDriverPluginServiceServer
+	scenario string
+}
+
+func TestMain(m *testing.M) {
+	if os.Getenv(plugin.HandshakeConfig.MagicCookieKey) == plugin.HandshakeConfig.MagicCookieValue {
+		goplugin.Serve(&goplugin.ServeConfig{
+			HandshakeConfig: plugin.HandshakeConfig, GRPCServer: goplugin.DefaultGRPCServer,
+			Plugins: map[string]goplugin.Plugin{
+				plugin.PluginKey: &plugin.GRPCPlugin{Impl: parityFixture{scenario: os.Getenv("AGENTD_RUNTIME_TEST_SCENARIO")}},
+			},
+		})
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
+
+func (f parityFixture) GetPluginManifest(context.Context, *agentdv1.GetPluginManifestRequest) (*agentdv1.GetPluginManifestResponse, error) {
+	return &agentdv1.GetPluginManifestResponse{
+		RuntimeIds: []string{"fixture"}, SupportsCompact: f.scenario != "legacy", SupportsSessionList: f.scenario == "full",
+	}, nil
+}
+
+func (f parityFixture) OpenPluginSession(_ context.Context, req *agentdv1.OpenPluginSessionRequest) (*agentdv1.OpenPluginSessionResponse, error) {
+	handle := "original"
+	if req.GetSpec().GetForkSession() {
+		handle = "forked"
+	}
+	return &agentdv1.OpenPluginSessionResponse{PluginSessionId: "plugin-session", NativeSessionHandle: handle}, nil
+}
+
+func (f parityFixture) ClosePluginSession(_ context.Context, req *agentdv1.ClosePluginSessionRequest) (*agentdv1.ClosePluginSessionResponse, error) {
+	if req.GetPluginSessionId() != "plugin-session" || !req.GetForce() {
+		return nil, status.Error(codes.InvalidArgument, "unexpected close request")
+	}
+	return &agentdv1.ClosePluginSessionResponse{CleanupState: agentdv1.CleanupState_CLEANUP_STATE_CONFIRMED}, nil
+}
+
+func (f parityFixture) ListPluginSessions(_ context.Context, req *agentdv1.ListPluginSessionsRequest) (*agentdv1.ListPluginSessionsResponse, error) {
+	if req.GetRuntimeId() != "fixture" || req.GetWorkdir() != "/repo" || req.GetLimit() != 1 {
+		return nil, status.Error(codes.InvalidArgument, "unexpected list request")
+	}
+	switch req.GetCursor() {
+	case "":
+		return &agentdv1.ListPluginSessionsResponse{
+			Sessions: []*agentdv1.RuntimeSessionInfo{{RuntimeId: "fixture", NativeSessionHandle: "a"}}, NextCursor: "page2",
+		}, nil
+	case "page2":
+		return &agentdv1.ListPluginSessionsResponse{
+			Sessions: []*agentdv1.RuntimeSessionInfo{{RuntimeId: "fixture", NativeSessionHandle: "b"}},
+		}, nil
+	default:
+		return nil, status.Error(codes.InvalidArgument, "unexpected cursor")
+	}
+}
+
+func (f parityFixture) CompactPluginSession(_ context.Context, req *agentdv1.CompactPluginSessionRequest) (*agentdv1.CompactPluginSessionResponse, error) {
+	if f.scenario == "unimplemented" {
+		return nil, status.Error(codes.Unimplemented, "compact")
+	}
+	if req.GetPluginSessionId() != "plugin-session" || req.GetCommandId() != "compact-id" || req.GetInstructions() != "summarize" {
+		return nil, status.Error(codes.InvalidArgument, "unexpected compact request")
+	}
+	return &agentdv1.CompactPluginSessionResponse{Result: &agentdv1.CommandResult{Accepted: true, CommandId: req.GetCommandId()}}, nil
+}
+
+func TestRuntimePluginParity(t *testing.T) {
+	bin, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, scenario := range []string{"full", "legacy", "unimplemented"} {
+		t.Run(scenario, func(t *testing.T) {
+			t.Setenv("AGENTD_RUNTIME_TEST_SCENARIO", scenario)
+			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+			defer cancel()
+			loaded, err := plugin.LoadFromBinary(ctx, bin, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(loaded.Close)
+			driver := loaded.Drivers[0]
+			lister, canList := driver.(spi.SessionLister)
+			if canList != (scenario == "full") {
+				t.Fatalf("list capability = %v", canList)
+			}
+			if canList {
+				items, next, err := lister.ListSessions(ctx, "/repo", 1, "")
+				if err != nil || len(items) != 1 || items[0].GetNativeSessionHandle() != "a" || next != "page2" {
+					t.Fatalf("first page = %v, %q, %v", items, next, err)
+				}
+				items, next, err = lister.ListSessions(ctx, "/repo", 1, next)
+				if err != nil || len(items) != 1 || items[0].GetNativeSessionHandle() != "b" || next != "" {
+					t.Fatalf("second page = %v, %q, %v", items, next, err)
+				}
+			}
+			session := openEcho(t, ctx, driver, &agentdv1.RunSpec{RuntimeId: driver.ID(), ForkSession: true}, "/repo")
+			if session.NativeSessionHandle() != "forked" {
+				t.Fatalf("native session handle = %q", session.NativeSessionHandle())
+			}
+			compactor, canCompact := session.(spi.CompactingSession)
+			if canCompact != (scenario != "legacy") {
+				t.Fatalf("compact capability = %v", canCompact)
+			}
+			if canCompact {
+				result, err := compactor.Compact(ctx, "compact-id", "summarize")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if scenario == "full" && (!result.GetAccepted() || result.GetCommandId() != "compact-id") {
+					t.Fatalf("compact result = %v", result)
+				}
+				if scenario == "unimplemented" && (result.GetDeliveryStatus() != agentdv1.DeliveryStatus_DELIVERY_STATUS_REJECTED_UNSUPPORTED ||
+					result.GetFailure().GetCode() != agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION ||
+					result.GetFailure().GetMessage() != "plugin runtime does not support native compaction") {
+					t.Fatalf("compact rejection = %v", result)
+				}
+			}
+			if got := session.Close(ctx, true); got != agentdv1.CleanupState_CLEANUP_STATE_CONFIRMED {
+				t.Fatalf("close = %v", got)
+			}
+		})
 	}
 }
