@@ -1,0 +1,121 @@
+package spi
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+
+	pb "agentd.dev/agentd/sdk/go/agentd/v1"
+)
+
+func writeSkillTestFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMaterializeSkills(t *testing.T) {
+	got, err := MaterializeSkills(nil, nil)
+	if err != nil || got != nil {
+		t.Fatalf("empty skills = %v, %v", got, err)
+	}
+	allowed := t.TempDir()
+	source := filepath.Join(allowed, "source")
+	if err := os.MkdirAll(filepath.Join(source, "references"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeSkillTestFile(t, filepath.Join(source, "references", "guide.md"), "guide")
+	writeSkillTestFile(t, filepath.Join(source, "SKILL.md"), "source instructions")
+	got, err = MaterializeSkills([]*pb.SkillSpec{
+		{Name: "copied", Description: "Source\ninstructions", SourceDir: source},
+		{Name: "overridden", SourceDir: source, Content: "updated instructions"},
+		{Name: "inline_1", Content: "inline instructions"},
+	}, []string{allowed})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = got.Cleanup() })
+	check := func(path, want string, mode os.FileMode) {
+		t.Helper()
+		if _, within := pathWithin(source, path); within {
+			t.Fatalf("projected file is under the source: %q", path)
+		}
+		if want != "" {
+			content, err := os.ReadFile(path)
+			if err != nil || string(content) != want {
+				t.Fatalf("read %q = %q, %v", path, content, err)
+			}
+		}
+		if info, err := os.Stat(path); err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != mode) {
+			t.Fatalf("stat %q = %v, %v", path, info, err)
+		}
+	}
+	check(got.RootDir, "", 0o700)
+	check(got.Skills[0].SkillFile, "source instructions", 0o600)
+	check(filepath.Join(got.Skills[0].Dir, "references", "guide.md"), "guide", 0o600)
+	check(got.Skills[1].SkillFile, "updated instructions", 0o600)
+	check(got.Skills[2].SkillFile, "inline instructions", 0o600)
+	if prompt := got.PromptSection(); !strings.HasPrefix(prompt, "## Loaded Skills\n\n- **copied** — Source instructions") ||
+		!strings.Contains(prompt, got.Skills[2].SkillFile) || prompt != got.PromptSection() {
+		t.Fatalf("unexpected prompt %q", prompt)
+	}
+	if err := got.Cleanup(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(got.RootDir); !os.IsNotExist(err) {
+		t.Fatalf("projection still exists: %v", err)
+	}
+}
+
+func TestMaterializeSkillsRejectsUnsafeOrIncompletePackages(t *testing.T) {
+	temp := t.TempDir()
+	t.Setenv("TMPDIR", temp)
+	t.Setenv("TMP", temp)
+	source := t.TempDir()
+	allowed := t.TempDir()
+	reject := func(skill *pb.SkillSpec, roots []string) {
+		t.Helper()
+		got, err := MaterializeSkills([]*pb.SkillSpec{{Name: "first", Content: "first"}, skill}, roots)
+		if err == nil || got != nil {
+			t.Fatalf("invalid projection accepted: %v, %v", got, err)
+		}
+		entries, err := os.ReadDir(temp)
+		if err != nil || len(entries) != 0 {
+			t.Fatalf("incomplete projection remains: %v, %v", entries, err)
+		}
+	}
+	for _, name := range []string{"", "../escape", "a/b", "Upper", strings.Repeat("a", 65)} {
+		reject(&pb.SkillSpec{Name: name, Content: "invalid"}, nil)
+	}
+	reject(&pb.SkillSpec{Name: "first", Content: "duplicate"}, nil)
+	reject(&pb.SkillSpec{Name: "missing"}, nil)
+	reject(&pb.SkillSpec{Name: "missing_file", SourceDir: source}, nil)
+	reject(&pb.SkillSpec{Name: "outside", SourceDir: source, Content: "content"}, []string{allowed})
+	if link := filepath.Join(allowed, "linked-source"); os.Symlink(source, link) == nil {
+		reject(&pb.SkillSpec{Name: "outside", SourceDir: link, Content: "content"}, []string{allowed})
+	}
+	entry := filepath.Join(source, "linked-file")
+	if os.Symlink(filepath.Join(source, "missing"), entry) == nil {
+		reject(&pb.SkillSpec{Name: "symlink", SourceDir: source, Content: "content"}, nil)
+		if err := os.Remove(entry); err != nil {
+			t.Fatal(err)
+		}
+	}
+	large := filepath.Join(source, "large")
+	writeSkillTestFile(t, large, "")
+	if err := os.Truncate(large, maxSkillBytes); err != nil {
+		t.Fatal(err)
+	}
+	reject(&pb.SkillSpec{Name: "size", SourceDir: source, Content: "content"}, nil)
+	if err := os.Remove(large); err != nil {
+		t.Fatal(err)
+	}
+	for i := range maxSkillEntries + 1 {
+		writeSkillTestFile(t, filepath.Join(source, fmt.Sprint(i)), "")
+	}
+	reject(&pb.SkillSpec{Name: "count", SourceDir: source, Content: "content"}, nil)
+}

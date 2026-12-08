@@ -246,12 +246,12 @@ drain:
 	lock := k.runLock(ar.runID)
 	lock.Lock()
 	defer lock.Unlock()
-	defer cleanupWorkspace(bg, ar.workspace, ar.sessionID, ar.prepared)
 	k.revokeAgentScope(ar.scopeToken)
 	if broker, ok := ar.broker.(spi.AgentBrokerRevoker); ok {
 		broker.Revoke()
 	}
 	report := outcome.report(ar)
+	defer cleanupWorkspace(bg, ar.workspace, ar.sessionID, ar.prepared, report.GetTerminalState())
 	terminal, err := k.persistTerminal(bg, ar.record, report, seq, ar.stopReason().fenced, ar)
 	ar.finishErr = err
 	k.mu.Lock()

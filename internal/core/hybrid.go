@@ -69,8 +69,9 @@ func (k *Kernel) ApplyCapabilityBundle(ctx context.Context, bundle *agentdv1.Cap
 		return errors.New("capability bundle is required")
 	}
 	bundle = proto.CloneOf(bundle)
+	cached := capabilityBundleForCache(bundle)
 	k.hybrid.mu.Lock()
-	err := k.store.UpsertCapabilityBundle(ctx, k.hybrid.policy.Profile, bundle)
+	err := k.store.UpsertCapabilityBundle(ctx, k.hybrid.policy.Profile, cached)
 	if err == nil {
 		k.hybrid.bundle = bundle
 	}

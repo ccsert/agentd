@@ -25,7 +25,7 @@ func requestScope(ctx context.Context) (scopedAuth, bool) {
 func workspaceRPCError(err error) error {
 	var policy *core.PolicyError
 	switch {
-	case errors.Is(err, core.ErrWorkspaceMaintenance):
+	case errors.Is(err, core.ErrWorkspaceMaintenance), errors.Is(err, core.ErrWorkspacePrecondition):
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errors.Is(err, core.ErrIdempotencyConflict):
 		return connect.NewError(connect.CodeAlreadyExists, err)
@@ -87,6 +87,17 @@ func (s *DaemonServer) ApplyWorkspaceMerge(ctx context.Context, req *connect.Req
 		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("RPC is outside the run token scope"))
 	}
 	result, err := s.kernel.ApplyWorkspaceMerge(ctx, req.Msg)
+	if err != nil {
+		return nil, workspaceRPCError(err)
+	}
+	return connect.NewResponse(result), nil
+}
+
+func (s *DaemonServer) CleanupRunWorkspace(ctx context.Context, req *connect.Request[pb.CleanupRunWorkspaceRequest]) (*connect.Response[pb.CleanupRunWorkspaceResponse], error) {
+	if _, ok := requestScope(ctx); ok {
+		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("RPC is outside the run token scope"))
+	}
+	result, err := s.kernel.CleanupRunWorkspace(ctx, req.Msg)
 	if err != nil {
 		return nil, workspaceRPCError(err)
 	}

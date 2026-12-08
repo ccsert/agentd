@@ -56,6 +56,8 @@ message RunSpecPatch {
   string prompt_override = 10;
   // Maps a safe placeholder to the exact secret value to redact.
   map<string, string> named_redactions = 11;
+  ModelProviderConfig model_provider_override = 12;
+  repeated SkillSpec extra_skills = 13;
 }
 
 message PreparedWorkspaceInfo {

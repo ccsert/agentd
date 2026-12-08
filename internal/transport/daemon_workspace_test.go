@@ -69,6 +69,11 @@ func TestScopedRunBearerAuthorization(t *testing.T) {
 		t.Fatalf("scoped GC: %v", err)
 	}
 
+	for _, token := range []string{readToken, writeToken} {
+		_, err := client.CleanupRunWorkspace(ctx, bearerRequest(&pb.CleanupRunWorkspaceRequest{RunId: "peer", Force: true}, token))
+		requireCode(err, connect.CodePermissionDenied)
+	}
+
 	listed, err := client.ListSiblingRuns(ctx, bearerRequest(&pb.ListSiblingRunsRequest{}, readToken))
 	if err != nil || len(listed.Msg.GetSiblings()) != 2 {
 		t.Fatalf("siblings: %v / %v", listed, err)
@@ -161,4 +166,38 @@ func TestScopedRunBearerAuthorization(t *testing.T) {
 	}
 	_, err = client.ListSiblingRuns(ctx, bearerRequest(&pb.ListSiblingRunsRequest{}, readToken))
 	requireCode(err, connect.CodeUnauthenticated)
+}
+
+func TestWorkspaceCleanupRPCAndResolvedWorkdir(t *testing.T) {
+	_, k, st, _ := tunnelFixture(t, "")
+	ctx := t.Context()
+	path := t.TempDir()
+	if err := st.CreateEventStream(ctx, "stream", "", "stored", "session"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpsertRun(ctx, spi.RunRecord{RunID: "stored", SessionID: "session", StreamID: "stream", Workdir: path, State: pb.RunState_RUN_STATE_RUNNING}); err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(transport.NewDaemonServer(config.Config{}, "machine", k).WithLocalAuthToken("operator").Handler())
+	t.Cleanup(ts.Close)
+	client := agentdv1connect.NewDaemonServiceClient(ts.Client(), ts.URL)
+	run, err := client.GetRun(ctx, bearerRequest(&pb.GetRunRequest{RunId: "stored"}, "operator"))
+	if err != nil || run.Msg.GetResolvedWorkdir() != path {
+		t.Fatalf("GetRun = %v, %v", run, err)
+	}
+	for runID, want := range map[string]connect.Code{
+		"": connect.CodeInvalidArgument, "missing": connect.CodeNotFound, "stored": connect.CodeFailedPrecondition,
+	} {
+		_, err := client.CleanupRunWorkspace(ctx, bearerRequest(&pb.CleanupRunWorkspaceRequest{RunId: runID}, "operator"))
+		if connect.CodeOf(err) != want {
+			t.Errorf("CleanupRunWorkspace(%q) = %v, want %v", runID, err, want)
+		}
+	}
+	noAuth := httptest.NewServer(transport.NewDaemonServer(config.Config{}, "machine", k).Handler())
+	t.Cleanup(noAuth.Close)
+	local := agentdv1connect.NewDaemonServiceClient(noAuth.Client(), noAuth.URL)
+	run, err = local.GetRun(ctx, connect.NewRequest(&pb.GetRunRequest{RunId: "stored"}))
+	if err != nil || run.Msg.GetResolvedWorkdir() != "" {
+		t.Fatalf("unauthenticated GetRun = %v, %v", run, err)
+	}
 }

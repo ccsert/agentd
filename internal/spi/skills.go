@@ -1,0 +1,235 @@
+package spi
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+
+	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
+)
+
+const (
+	maxSkillBytes   = 16 << 20
+	maxSkillEntries = 256
+	skillFilename   = "SKILL.md"
+)
+
+var skillName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
+
+func ValidateSkillName(name string) error {
+	if !skillName.MatchString(name) {
+		return fmt.Errorf("invalid skill name %q: expected 1–64 lowercase letters, digits, underscores or hyphens, starting with a letter or digit", name)
+	}
+	return nil
+}
+
+type MaterializedSkill struct {
+	Name        string
+	Description string
+	Dir         string
+	SkillFile   string
+}
+
+type MaterializedSkills struct {
+	RootDir string
+	Skills  []MaterializedSkill
+}
+
+func (m *MaterializedSkills) Cleanup() error {
+	if m == nil {
+		return nil
+	}
+	return os.RemoveAll(m.RootDir)
+}
+
+func (m *MaterializedSkills) PromptSection() string {
+	if m == nil || len(m.Skills) == 0 {
+		return ""
+	}
+	var out strings.Builder
+	out.WriteString("## Loaded Skills\n\n")
+	for _, skill := range m.Skills {
+		fmt.Fprintf(&out, "- **%s**", skill.Name)
+		if description := strings.Join(strings.Fields(skill.Description), " "); description != "" {
+			fmt.Fprintf(&out, " — %s", description)
+		}
+		fmt.Fprintf(&out, "\n  SKILL.md: %s\n", skill.SkillFile)
+	}
+	return out.String()
+}
+
+// MaterializeSkills copies standard skill packages into a private directory
+// outside the worktree. The caller cleans up the directory after the session.
+func MaterializeSkills(skills []*agentdv1.SkillSpec, allowedRoots []string) (_ *MaterializedSkills, err error) {
+	if len(skills) == 0 {
+		return nil, nil
+	}
+	root, err := os.MkdirTemp("", "agentd-skills-*")
+	if err != nil {
+		return nil, fmt.Errorf("create skills directory: %w", err)
+	}
+	result := &MaterializedSkills{RootDir: root, Skills: make([]MaterializedSkill, 0, len(skills))}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, result.Cleanup())
+		}
+	}()
+	canonicalRoot, err := canonicalSkillPath(root)
+	if err != nil {
+		return nil, err
+	}
+	for _, spec := range skills {
+		name := spec.GetName()
+		if err := ValidateSkillName(name); err != nil {
+			return nil, err
+		}
+		dir := filepath.Join(canonicalRoot, name)
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			return nil, fmt.Errorf("create directory for skill %q: %w", name, err)
+		}
+		skill := MaterializedSkill{Name: name, Description: spec.GetDescription(), Dir: dir, SkillFile: filepath.Join(dir, skillFilename)}
+		if err := materializeSkill(spec, skill, canonicalRoot, allowedRoots); err != nil {
+			return nil, fmt.Errorf("materialize skill %q: %w", name, err)
+		}
+		result.Skills = append(result.Skills, skill)
+	}
+	return result, nil
+}
+
+func materializeSkill(spec *agentdv1.SkillSpec, skill MaterializedSkill, projectionRoot string, allowedRoots []string) error {
+	content := spec.GetContent()
+	remaining := int64(maxSkillBytes - len(content))
+	if remaining < 0 {
+		return errors.New("skill exceeds size limit")
+	}
+	if spec.GetSourceDir() != "" {
+		src, err := canonicalSkillPath(spec.GetSourceDir())
+		if err != nil {
+			return fmt.Errorf("resolve source directory: %w", err)
+		}
+		if _, containsProjection := pathWithin(src, projectionRoot); containsProjection {
+			return errors.New("skill source contains the temporary projection directory")
+		}
+		source, err := openSkillSource(src, allowedRoots)
+		if err != nil {
+			return err
+		}
+		defer source.Close()
+		if err := copySkillTree(source, skill.Dir, remaining); err != nil {
+			return err
+		}
+	}
+	if content != "" {
+		return os.WriteFile(skill.SkillFile, []byte(content), 0o600)
+	}
+	info, err := os.Stat(skill.SkillFile)
+	if err != nil || !info.Mode().IsRegular() {
+		return errors.New("skill requires a regular SKILL.md file or inline content")
+	}
+	return nil
+}
+
+func canonicalSkillPath(path string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	return filepath.EvalSymlinks(abs)
+}
+
+func pathWithin(root, path string) (string, bool) {
+	rel, err := filepath.Rel(root, path)
+	return rel, err == nil && filepath.IsLocal(rel)
+}
+
+func openSkillSource(path string, allowedRoots []string) (*os.Root, error) {
+	if len(allowedRoots) == 0 {
+		return os.OpenRoot(path)
+	}
+	for _, allowed := range allowedRoots {
+		if allowed == "" {
+			continue
+		}
+		resolved, err := canonicalSkillPath(allowed)
+		if err != nil {
+			continue
+		}
+		rel, within := pathWithin(resolved, path)
+		if !within {
+			continue
+		}
+		root, err := os.OpenRoot(resolved)
+		if err != nil {
+			return nil, err
+		}
+		source, err := root.OpenRoot(rel)
+		root.Close()
+		return source, err
+	}
+	return nil, errors.New("skill source is outside the allowed roots")
+}
+
+func copySkillTree(source *os.Root, dst string, remaining int64) error {
+	entries := 0
+	return fs.WalkDir(source.FS(), ".", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil || name == "." {
+			return err
+		}
+		entries++
+		if entries > maxSkillEntries {
+			return errors.New("skill exceeds file and directory limit")
+		}
+		rel, err := filepath.Localize(name)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(dst, rel)
+		if entry.IsDir() {
+			return os.Mkdir(target, 0o700)
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("skill entry %q is not a regular file", name)
+		}
+		return copySkillFile(source, rel, target, info, &remaining)
+	})
+}
+
+func copySkillFile(source *os.Root, rel, target string, expected fs.FileInfo, remaining *int64) error {
+	if expected.Size() > *remaining {
+		return errors.New("skill exceeds size limit")
+	}
+	input, err := source.Open(rel)
+	if err != nil {
+		return err
+	}
+	defer input.Close()
+	info, err := input.Stat()
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() || !os.SameFile(info, expected) {
+		return fmt.Errorf("skill entry %q changed during projection", rel)
+	}
+	output, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	n, copyErr := io.Copy(output, io.LimitReader(input, *remaining+1))
+	if err := errors.Join(copyErr, output.Close()); err != nil {
+		return err
+	}
+	*remaining -= n
+	if *remaining < 0 {
+		return errors.New("skill exceeds size limit")
+	}
+	return nil
+}

@@ -377,3 +377,16 @@ func TestConfigureLocalEndpointPropagatesAuth(t *testing.T) {
 		})
 	}
 }
+
+func TestBuildWorkspacesDefaultMode(t *testing.T) {
+	for setting, want := range map[string]agentdv1.WorkspaceMode{
+		"":          agentdv1.WorkspaceMode_WORKSPACE_MODE_GIT_WORKTREE,
+		"local_dir": agentdv1.WorkspaceMode_WORKSPACE_MODE_LOCAL_DIR,
+	} {
+		reg := BuildWorkspaces(config.Config{DataDir: t.TempDir(), DefaultWorkspaceMode: setting})
+		provider, err := reg.Resolve(&agentdv1.WorkspaceSpec{})
+		if err != nil || provider.Mode() != want {
+			t.Errorf("resolve mode %q = %v, %v", setting, provider, err)
+		}
+	}
+}

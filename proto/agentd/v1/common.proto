@@ -125,6 +125,13 @@ message ActorRef {
   map<string, string> metadata = 4;
 }
 
+enum WorktreeCleanupPolicy {
+  WORKTREE_CLEANUP_POLICY_UNSPECIFIED = 0;
+  WORKTREE_CLEANUP_POLICY_KEEP = 1;
+  WORKTREE_CLEANUP_POLICY_ON_SUCCESS = 2;
+  WORKTREE_CLEANUP_POLICY_ALWAYS = 3;
+}
+
 message WorkspaceSpec {
   WorkspaceMode mode = 1;
   string repo_url = 2;
@@ -140,6 +147,11 @@ message WorkspaceSpec {
   map<string, string> plugin_options = 12;
   bool allow_shadow_git = 13;
   string shadow_base_id = 14;
+  string worktree_path = 15;
+  bool reuse_existing_worktree = 16;
+  bool detach_head = 17;
+  WorktreeCleanupPolicy cleanup_policy = 18;
+  bool delete_branch_on_cleanup = 19;
 }
 
 message McpServerSpec {
@@ -224,6 +236,33 @@ message InputPart {
   string label = 9;
 }
 
+enum ModelWireAPI {
+  MODEL_WIRE_API_UNSPECIFIED = 0;
+  MODEL_WIRE_API_OPENAI_CHAT = 1;
+  MODEL_WIRE_API_OPENAI_RESPONSES = 2;
+  MODEL_WIRE_API_ANTHROPIC_MESSAGES = 3;
+}
+
+message ModelProviderConfig {
+  string provider_id = 1;
+  ModelWireAPI wire_api = 2;
+  string base_url = 3;
+  string api_key = 4;
+  string default_model = 5;
+  map<string, string> headers = 6;
+  bool locked = 7;
+  repeated string target_runtimes = 8;
+}
+
+message SkillSpec {
+  string name = 1;
+  string description = 2;
+  string source_dir = 3;
+  string content = 4;
+  bool locked = 5;
+  repeated string target_runtimes = 6;
+}
+
 message RunSpec {
   string run_id = 1;
   string session_id = 2;
@@ -249,6 +288,8 @@ message RunSpec {
   bool fork_session = 22;
   string workspace_group = 23;
   AgentVisibility agent_visibility = 24;
+  ModelProviderConfig model_provider = 25;
+  repeated SkillSpec skills = 26;
 }
 
 message DeliverInputCommand {
@@ -345,6 +386,8 @@ message WorkspaceSummary {
   string driver = 7;
   bool shadow_git = 8;
   string base_sha = 9;
+  bool managed_worktree = 10;
+  WorktreeCleanupPolicy cleanup_policy = 11;
 }
 
 message InstructionLayer {
@@ -376,6 +419,8 @@ message CapabilityBundle {
   PolicyGuardrails policy = 5;
   map<string, string> env_defaults = 6;
   map<string, string> metadata = 7;
+  repeated ModelProviderConfig model_providers = 8;
+  repeated SkillSpec skills = 9;
 }
 
 message RunSummary {

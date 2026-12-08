@@ -31,6 +31,7 @@ const (
 	DaemonService_WithdrawInput_FullMethodName            = "/agentd.v1.DaemonService/WithdrawInput"
 	DaemonService_AnswerInteraction_FullMethodName        = "/agentd.v1.DaemonService/AnswerInteraction"
 	DaemonService_GetRun_FullMethodName                   = "/agentd.v1.DaemonService/GetRun"
+	DaemonService_CleanupRunWorkspace_FullMethodName      = "/agentd.v1.DaemonService/CleanupRunWorkspace"
 	DaemonService_SubscribeEvents_FullMethodName          = "/agentd.v1.DaemonService/SubscribeEvents"
 	DaemonService_ListRuns_FullMethodName                 = "/agentd.v1.DaemonService/ListRuns"
 	DaemonService_WatchDaemonEvents_FullMethodName        = "/agentd.v1.DaemonService/WatchDaemonEvents"
@@ -60,6 +61,7 @@ type DaemonServiceClient interface {
 	WithdrawInput(ctx context.Context, in *WithdrawInputRequest, opts ...grpc.CallOption) (*WithdrawInputResponse, error)
 	AnswerInteraction(ctx context.Context, in *AnswerInteractionRequest, opts ...grpc.CallOption) (*AnswerInteractionResponse, error)
 	GetRun(ctx context.Context, in *GetRunRequest, opts ...grpc.CallOption) (*GetRunResponse, error)
+	CleanupRunWorkspace(ctx context.Context, in *CleanupRunWorkspaceRequest, opts ...grpc.CallOption) (*CleanupRunWorkspaceResponse, error)
 	SubscribeEvents(ctx context.Context, in *SubscribeEventsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[SubscribeEventsResponse], error)
 	ListRuns(ctx context.Context, in *ListRunsRequest, opts ...grpc.CallOption) (*ListRunsResponse, error)
 	WatchDaemonEvents(ctx context.Context, in *WatchDaemonEventsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[WatchDaemonEventsResponse], error)
@@ -195,6 +197,16 @@ func (c *daemonServiceClient) GetRun(ctx context.Context, in *GetRunRequest, opt
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(GetRunResponse)
 	err := c.cc.Invoke(ctx, DaemonService_GetRun_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *daemonServiceClient) CleanupRunWorkspace(ctx context.Context, in *CleanupRunWorkspaceRequest, opts ...grpc.CallOption) (*CleanupRunWorkspaceResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CleanupRunWorkspaceResponse)
+	err := c.cc.Invoke(ctx, DaemonService_CleanupRunWorkspace_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -345,6 +357,7 @@ type DaemonServiceServer interface {
 	WithdrawInput(context.Context, *WithdrawInputRequest) (*WithdrawInputResponse, error)
 	AnswerInteraction(context.Context, *AnswerInteractionRequest) (*AnswerInteractionResponse, error)
 	GetRun(context.Context, *GetRunRequest) (*GetRunResponse, error)
+	CleanupRunWorkspace(context.Context, *CleanupRunWorkspaceRequest) (*CleanupRunWorkspaceResponse, error)
 	SubscribeEvents(*SubscribeEventsRequest, grpc.ServerStreamingServer[SubscribeEventsResponse]) error
 	ListRuns(context.Context, *ListRunsRequest) (*ListRunsResponse, error)
 	WatchDaemonEvents(*WatchDaemonEventsRequest, grpc.ServerStreamingServer[WatchDaemonEventsResponse]) error
@@ -401,6 +414,9 @@ func (UnimplementedDaemonServiceServer) AnswerInteraction(context.Context, *Answ
 }
 func (UnimplementedDaemonServiceServer) GetRun(context.Context, *GetRunRequest) (*GetRunResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetRun not implemented")
+}
+func (UnimplementedDaemonServiceServer) CleanupRunWorkspace(context.Context, *CleanupRunWorkspaceRequest) (*CleanupRunWorkspaceResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CleanupRunWorkspace not implemented")
 }
 func (UnimplementedDaemonServiceServer) SubscribeEvents(*SubscribeEventsRequest, grpc.ServerStreamingServer[SubscribeEventsResponse]) error {
 	return status.Error(codes.Unimplemented, "method SubscribeEvents not implemented")
@@ -672,6 +688,24 @@ func _DaemonService_GetRun_Handler(srv interface{}, ctx context.Context, dec fun
 	return interceptor(ctx, in, info, handler)
 }
 
+func _DaemonService_CleanupRunWorkspace_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CleanupRunWorkspaceRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DaemonServiceServer).CleanupRunWorkspace(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DaemonService_CleanupRunWorkspace_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DaemonServiceServer).CleanupRunWorkspace(ctx, req.(*CleanupRunWorkspaceRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _DaemonService_SubscribeEvents_Handler(srv interface{}, stream grpc.ServerStream) error {
 	m := new(SubscribeEventsRequest)
 	if err := stream.RecvMsg(m); err != nil {
@@ -910,6 +944,10 @@ var DaemonService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetRun",
 			Handler:    _DaemonService_GetRun_Handler,
+		},
+		{
+			MethodName: "CleanupRunWorkspace",
+			Handler:    _DaemonService_CleanupRunWorkspace_Handler,
 		},
 		{
 			MethodName: "ListRuns",

@@ -104,6 +104,19 @@ message GetRunResponse {
   LocalSyncMode local_sync_mode = 13;
   string model = 14;
   WorkspaceSummary workspace_summary = 15;
+  string resolved_workdir = 16;
+}
+
+message CleanupRunWorkspaceRequest {
+  string run_id = 1;
+  bool delete_branch = 2;
+  bool force = 3;
+}
+
+message CleanupRunWorkspaceResponse {
+  bool cleaned = 1;
+  bool branch_deleted = 2;
+  string message = 3;
 }
 
 message SubscribeEventsRequest {
@@ -355,6 +368,7 @@ service DaemonService {
   rpc WithdrawInput(WithdrawInputRequest) returns (WithdrawInputResponse);
   rpc AnswerInteraction(AnswerInteractionRequest) returns (AnswerInteractionResponse);
   rpc GetRun(GetRunRequest) returns (GetRunResponse);
+  rpc CleanupRunWorkspace(CleanupRunWorkspaceRequest) returns (CleanupRunWorkspaceResponse);
   rpc SubscribeEvents(SubscribeEventsRequest) returns (stream SubscribeEventsResponse);
   rpc ListRuns(ListRunsRequest) returns (ListRunsResponse);
   rpc WatchDaemonEvents(WatchDaemonEventsRequest) returns (stream WatchDaemonEventsResponse);

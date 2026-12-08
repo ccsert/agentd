@@ -27,6 +27,8 @@ type Config struct {
 	TrustTier            string            `koanf:"trust_tier"` // "personal" or "shared_isolated"
 	MaxConcurrentRuns    int               `koanf:"max_concurrent_runs"`
 	Labels               map[string]string `koanf:"labels"`
+	DefaultWorkspaceMode string            `koanf:"default_workspace_mode"`
+	SkillsDir            string            `koanf:"skills_dir"`
 	AllowedWorkspaceRoot []string          `koanf:"allowed_workspace_roots"`
 	RuntimesDir          string            `koanf:"runtimes_dir"`
 	PluginsDir           string            `koanf:"plugins_dir"`
@@ -98,6 +100,7 @@ func DefaultConfig(profile string) (Config, error) {
 		RuntimesDir:       filepath.Join(root, "runtimes.d"),
 		PluginsDir:        filepath.Join(root, "plugins"),
 		HooksDir:          filepath.Join(root, "hooks.d"),
+		SkillsDir:         filepath.Join(root, "skills"),
 		PluginAllowlist:   map[string]string{},
 		LogLevel:          "info",
 		Telemetry: TelemetryConfig{
@@ -149,6 +152,18 @@ func Load(profile, configPath string) (Config, error) {
 		return Config{}, fmt.Errorf("invalid config: %w", err)
 	}
 	return cfg, nil
+}
+
+const (
+	DefaultWorkspaceGitWorktree = "git_worktree"
+	DefaultWorkspaceLocalDir    = "local_dir"
+)
+
+func (c Config) EffectiveDefaultWorkspaceMode() string {
+	if c.DefaultWorkspaceMode == "" {
+		return DefaultWorkspaceGitWorktree
+	}
+	return c.DefaultWorkspaceMode
 }
 
 // StateDBPath returns the isolated SQLite WAL database path for this profile.

@@ -295,3 +295,33 @@ func TestUnauthenticatedListenAddressMustBeLocal(t *testing.T) {
 		}
 	}
 }
+
+func TestWorkspaceModeAndSkillsConfig(t *testing.T) {
+	cfg, err := config.DefaultConfig("work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.EffectiveDefaultWorkspaceMode() != "git_worktree" || cfg.SkillsDir != filepath.Join(home, ".agentd", "skills") {
+		t.Fatalf("unexpected defaults: mode %q, skills_dir %q", cfg.EffectiveDefaultWorkspaceMode(), cfg.SkillsDir)
+	}
+	for _, mode := range []string{"", "git_worktree", "local_dir", "docker", " "} {
+		cfg.DefaultWorkspaceMode = mode
+		valid := mode == "" || mode == "git_worktree" || mode == "local_dir"
+		if err := cfg.Validate(); (err == nil) != valid {
+			t.Errorf("Validate mode %q = %v, want valid %t", mode, err, valid)
+		}
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	if err := os.WriteFile(path, []byte("default_workspace_mode: local_dir\nskills_dir: custom-skills\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = config.Load("work", path)
+	if err != nil || cfg.EffectiveDefaultWorkspaceMode() != "local_dir" || cfg.SkillsDir != "custom-skills" {
+		t.Fatalf("Load = mode %q, skills_dir %q, err %v", cfg.EffectiveDefaultWorkspaceMode(), cfg.SkillsDir, err)
+	}
+}

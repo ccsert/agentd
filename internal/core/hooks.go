@@ -103,7 +103,7 @@ func runHookContext(spec *pb.RunSpec, origin pb.RunOrigin) *pb.HookRunContext {
 		CorrelationRef: maps.Clone(spec.GetCorrelationRef()), Metadata: maps.Clone(spec.GetMetadata())}
 }
 
-func (k *Kernel) beforeStartRun(ctx context.Context, spec *pb.RunSpec, origin pb.RunOrigin, policy HybridPolicy, bundle *pb.CapabilityBundle, r *Redactor) error {
+func (k *Kernel) beforeStartRun(ctx context.Context, spec *pb.RunSpec, origin pb.RunOrigin, policy HybridPolicy, bundle *pb.CapabilityBundle, r *Redactor, modelFromProvider bool) error {
 	for _, h := range k.hooksAt(pb.HookPoint_HOOK_POINT_BEFORE_START_RUN) {
 		clean := proto.CloneOf(spec)
 		clean.RunCredentials = nil
@@ -116,6 +116,9 @@ func (k *Kernel) beforeStartRun(ctx context.Context, spec *pb.RunSpec, origin pb
 		}
 		req := &pb.BeforeStartRunRequest{Context: runHookContext(spec, origin), Spec: clean}
 		scrubHookMessage(r, req.ProtoReflect())
+		if key := spec.GetModelProvider().GetApiKey(); providerKeyReference.MatchString(key) {
+			clean.ModelProvider.ApiKey = key
+		}
 		res, err := callHook(k, ctx, h, h.BeforeStartRun, req)
 		if err == nil && !res.GetAllow() {
 			registerNamedRedactions(r, res.GetPatch().GetNamedRedactions())
@@ -126,6 +129,11 @@ func (k *Kernel) beforeStartRun(ctx context.Context, spec *pb.RunSpec, origin pb
 		if err == nil && res.GetPatch() != nil {
 			if err := applyHookPatch(spec, bundle, res.GetPatch(), r); err != nil {
 				return hookFailure(r, h, err.Error())
+			}
+			patch := res.GetPatch()
+			modelFromProvider = modelFromProvider && patch.GetModelOverride() == ""
+			if modelFromProvider && patch.GetModelProviderOverride() != nil {
+				spec.Model = spec.GetModelProvider().GetDefaultModel()
 			}
 			if err := applyRunPolicy(spec, origin, policy, bundle.GetPolicy()); err != nil {
 				return err
@@ -266,17 +274,5 @@ func (k *Kernel) afterRunCompleted(ctx context.Context, ar *activeRun) {
 	}
 	if err != nil {
 		slog.Warn("persist completion hook metadata", "run_id", ar.runID)
-	}
-}
-
-func cleanupWorkspace(ctx context.Context, provider spi.WorkspaceProvider, sessionID string, p spi.PreparedWorkspace) {
-	cleaner, ok := provider.(spi.WorkspaceCleaner)
-	if !ok {
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-	defer cancel()
-	if err := cleaner.Cleanup(ctx, sessionID, p); err != nil {
-		slog.Warn("workspace cleanup failed")
 	}
 }

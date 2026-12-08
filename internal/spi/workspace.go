@@ -21,6 +21,8 @@ type PreparedWorkspace struct {
 	Branch           string
 	HeadSHA          string
 	ManagedWT        bool
+	CleanupPolicy    agentdv1.WorktreeCleanupPolicy
+	DeleteBranch     bool
 	ContainerID      string
 	ContainerWorkdir string
 }
@@ -44,6 +46,22 @@ type WorkspaceMerger interface {
 // WorkspaceCleaner optionally releases resources allocated during Prepare.
 type WorkspaceCleaner interface {
 	Cleanup(ctx context.Context, sessionID string, prepared PreparedWorkspace) error
+}
+
+type WorkspaceCleanupOptions struct {
+	DeleteBranch bool
+	Force        bool
+}
+
+type WorkspaceCleanupResult struct {
+	Cleaned       bool
+	BranchDeleted bool
+	Message       string
+}
+
+// WorkspaceRunCleaner controls cleanup of a managed worktree after a run.
+type WorkspaceRunCleaner interface {
+	CleanupRunWorkspace(ctx context.Context, sessionID string, prepared PreparedWorkspace, opts WorkspaceCleanupOptions) (WorkspaceCleanupResult, error)
 }
 
 // WorkspaceInspector is optionally implemented by WorkspaceProviders that can

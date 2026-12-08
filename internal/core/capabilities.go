@@ -163,8 +163,7 @@ func (k *Kernel) mergeRunCapabilities(ctx context.Context, spec *agentdv1.RunSpe
 }
 
 func targetsRuntime(server *agentdv1.McpServerSpec, runtimeID string) bool {
-	targets := server.GetTargetRuntimes()
-	return len(targets) == 0 || slices.Contains(targets, runtimeID)
+	return matchesRuntime(server.GetTargetRuntimes(), runtimeID)
 }
 
 func (k *Kernel) probeOptionalMCP(ctx context.Context, runtimeID string, defaults []*agentdv1.McpServerSpec) *agentdv1.RuntimeCapabilities {
@@ -226,8 +225,7 @@ func (k *Kernel) newRunRedactor(spec *agentdv1.RunSpec) *Redactor {
 	for _, value := range spec.GetRunCredentials() {
 		r.registerKnownSecret(value)
 	}
-	registerMCPSecrets(r, spec.GetMcpServers())
-	registerEnvSecrets(r, spec.GetWorkspace().GetEnvVars())
+	registerModelProviderSecrets(r, spec.GetModelProvider())
 	return r
 }
 
@@ -247,7 +245,7 @@ func registerEnvSecrets(r *Redactor, env map[string]string) {
 }
 
 func sensitiveEnvKey(key string) bool {
-	key = strings.ToUpper(key)
+	key = strings.ReplaceAll(strings.ToUpper(key), "-", "_")
 	for _, marker := range []string{
 		"TOKEN", "SECRET", "PASSWORD", "PASSWD", "API_KEY", "APIKEY", "PRIVATE_KEY",
 		"CREDENTIAL", "AUTH", "ACCESS_KEY", "COOKIE", "DSN", "CONNECTION_STRING",
@@ -271,6 +269,19 @@ func (k *Kernel) redactCapabilityBundle(bundle *agentdv1.CapabilityBundle) *agen
 	r := k.newRedactor()
 	registerMCPSecrets(r, bundle.GetMcpServers())
 	registerEnvSecrets(r, bundle.GetEnvDefaults())
+	for _, provider := range bundle.GetModelProviders() {
+		registerModelProviderSecrets(r, provider)
+	}
+	for _, provider := range bundle.GetModelProviders() {
+		if provider != nil {
+			redactModelProvider(r, provider)
+		}
+	}
+	for _, skill := range bundle.GetSkills() {
+		if skill != nil {
+			scrubHookMessage(r, skill.ProtoReflect())
+		}
+	}
 	bundle.BundleVersion = scrub(r, bundle.GetBundleVersion())
 	bundle.EnvDefaults = maskedEnv(r, bundle.GetEnvDefaults())
 	bundle.Metadata = scrubLabels(r, bundle.GetMetadata(), true)
@@ -362,6 +373,7 @@ func workspaceSummary(spec *agentdv1.WorkspaceSpec, prepared spi.PreparedWorkspa
 		Driver: scrub(r, prepared.Driver), Mode: spec.GetMode(), RepoUrl: scrub(r, safeRepositoryURL(spec.GetRepoUrl())),
 		BaseRef: scrub(r, spec.GetBaseRef()), CheckoutBranch: scrub(r, branch),
 		BaseSha: scrub(r, prepared.BaseSHA), ShadowGit: prepared.ShadowGit, HeadSha: scrub(r, prepared.HeadSHA), WorkspaceRef: ref,
+		ManagedWorktree: prepared.ManagedWT, CleanupPolicy: prepared.CleanupPolicy,
 	}
 }
 

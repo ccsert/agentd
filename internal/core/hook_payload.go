@@ -61,6 +61,9 @@ func applyHookExtras(spec *pb.RunSpec, env, metadata, credentials map[string]str
 
 func applyHookPatch(spec *pb.RunSpec, bundle *pb.CapabilityBundle, patch *pb.RunSpecPatch, r *Redactor) error {
 	registerNamedRedactions(r, patch.GetNamedRedactions())
+	if err := applyHookProviderAndSkills(spec, bundle, patch, r); err != nil {
+		return err
+	}
 	if prompt := patch.GetPromptOverride(); prompt != "" {
 		spec.Prompt = prompt
 	}

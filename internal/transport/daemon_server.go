@@ -232,6 +232,9 @@ func (s *DaemonServer) GetRun(ctx context.Context, req *connect.Request[agentdv1
 	if err != nil {
 		return nil, connect.NewError(connect.CodeNotFound, err)
 	}
+	if s.localAuthToken == "" {
+		resp.ResolvedWorkdir = ""
+	}
 	return connect.NewResponse(resp), nil
 }
 

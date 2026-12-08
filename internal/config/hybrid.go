@@ -17,7 +17,7 @@ const (
 	RemoteDispatchModeAllowAll     string = "allow_all"
 )
 
-// Validate checks the profile's local sync and remote dispatch settings.
+// Validate checks the profile settings.
 func (c Config) Validate() error {
 	if err := c.ValidateListen(); err != nil {
 		return err
@@ -31,6 +31,11 @@ func (c Config) Validate() error {
 	case RemoteDispatchModeDisabled, RemoteDispatchModeIsolatedOnly, RemoteDispatchModeAllowAll:
 	default:
 		return fmt.Errorf("remote_dispatch_mode %q must be disabled, isolated_only, or allow_all", mode)
+	}
+	switch mode := c.EffectiveDefaultWorkspaceMode(); mode {
+	case DefaultWorkspaceGitWorktree, DefaultWorkspaceLocalDir:
+	default:
+		return fmt.Errorf("default_workspace_mode %q must be git_worktree or local_dir", mode)
 	}
 	if c.MaxRemoteConcurrentRuns < 0 {
 		return fmt.Errorf("max_remote_concurrent_runs must be non-negative, got %d", c.MaxRemoteConcurrentRuns)

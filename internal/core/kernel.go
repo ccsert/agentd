@@ -156,11 +156,17 @@ func (k *Kernel) startRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoc
 	var bundle *agentdv1.CapabilityBundle
 	admit := func() error {
 		policy, bundle = k.hybridSnapshot()
-		if err := k.mergeRunCapabilities(ctx, spec, origin, policy, bundle); err != nil {
+		modelFromProvider := spec.GetModel() == ""
+		if err := mergeProviderAndSkills(spec, bundle); err != nil {
 			return err
 		}
 		redactor = k.newRunRedactor(spec)
-		if err := k.beforeStartRun(ctx, spec, origin, policy, bundle, redactor); err != nil {
+		if err := k.mergeRunCapabilities(ctx, spec, origin, policy, bundle); err != nil {
+			return err
+		}
+		registerMCPSecrets(redactor, spec.GetMcpServers())
+		registerEnvSecrets(redactor, spec.GetWorkspace().GetEnvVars())
+		if err := k.beforeStartRun(ctx, spec, origin, policy, bundle, redactor, modelFromProvider); err != nil {
 			return err
 		}
 		return k.checkLocalScopeAuth(spec)
@@ -275,7 +281,7 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 		ownsWorkspace = true
 		defer func() {
 			if ownsWorkspace {
-				cleanupWorkspace(ctx, provider, spec.GetSessionId(), prepared)
+				cleanupWorkspace(ctx, provider, spec.GetSessionId(), prepared, agentdv1.RunState_RUN_STATE_FAILED)
 			}
 		}()
 		if err := k.afterWorkspacePrepare(ctx, spec, prepared, originForEpoch(leaseEpoch), redactor); err != nil {

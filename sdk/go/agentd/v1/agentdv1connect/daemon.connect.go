@@ -64,6 +64,9 @@ const (
 	DaemonServiceAnswerInteractionProcedure = "/agentd.v1.DaemonService/AnswerInteraction"
 	// DaemonServiceGetRunProcedure is the fully-qualified name of the DaemonService's GetRun RPC.
 	DaemonServiceGetRunProcedure = "/agentd.v1.DaemonService/GetRun"
+	// DaemonServiceCleanupRunWorkspaceProcedure is the fully-qualified name of the DaemonService's
+	// CleanupRunWorkspace RPC.
+	DaemonServiceCleanupRunWorkspaceProcedure = "/agentd.v1.DaemonService/CleanupRunWorkspace"
 	// DaemonServiceSubscribeEventsProcedure is the fully-qualified name of the DaemonService's
 	// SubscribeEvents RPC.
 	DaemonServiceSubscribeEventsProcedure = "/agentd.v1.DaemonService/SubscribeEvents"
@@ -111,6 +114,7 @@ type DaemonServiceClient interface {
 	WithdrawInput(context.Context, *connect.Request[v1.WithdrawInputRequest]) (*connect.Response[v1.WithdrawInputResponse], error)
 	AnswerInteraction(context.Context, *connect.Request[v1.AnswerInteractionRequest]) (*connect.Response[v1.AnswerInteractionResponse], error)
 	GetRun(context.Context, *connect.Request[v1.GetRunRequest]) (*connect.Response[v1.GetRunResponse], error)
+	CleanupRunWorkspace(context.Context, *connect.Request[v1.CleanupRunWorkspaceRequest]) (*connect.Response[v1.CleanupRunWorkspaceResponse], error)
 	SubscribeEvents(context.Context, *connect.Request[v1.SubscribeEventsRequest]) (*connect.ServerStreamForClient[v1.SubscribeEventsResponse], error)
 	ListRuns(context.Context, *connect.Request[v1.ListRunsRequest]) (*connect.Response[v1.ListRunsResponse], error)
 	WatchDaemonEvents(context.Context, *connect.Request[v1.WatchDaemonEventsRequest]) (*connect.ServerStreamForClient[v1.WatchDaemonEventsResponse], error)
@@ -207,6 +211,12 @@ func NewDaemonServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			connect.WithSchema(daemonServiceMethods.ByName("GetRun")),
 			connect.WithClientOptions(opts...),
 		),
+		cleanupRunWorkspace: connect.NewClient[v1.CleanupRunWorkspaceRequest, v1.CleanupRunWorkspaceResponse](
+			httpClient,
+			baseURL+DaemonServiceCleanupRunWorkspaceProcedure,
+			connect.WithSchema(daemonServiceMethods.ByName("CleanupRunWorkspace")),
+			connect.WithClientOptions(opts...),
+		),
 		subscribeEvents: connect.NewClient[v1.SubscribeEventsRequest, v1.SubscribeEventsResponse](
 			httpClient,
 			baseURL+DaemonServiceSubscribeEventsProcedure,
@@ -290,6 +300,7 @@ type daemonServiceClient struct {
 	withdrawInput            *connect.Client[v1.WithdrawInputRequest, v1.WithdrawInputResponse]
 	answerInteraction        *connect.Client[v1.AnswerInteractionRequest, v1.AnswerInteractionResponse]
 	getRun                   *connect.Client[v1.GetRunRequest, v1.GetRunResponse]
+	cleanupRunWorkspace      *connect.Client[v1.CleanupRunWorkspaceRequest, v1.CleanupRunWorkspaceResponse]
 	subscribeEvents          *connect.Client[v1.SubscribeEventsRequest, v1.SubscribeEventsResponse]
 	listRuns                 *connect.Client[v1.ListRunsRequest, v1.ListRunsResponse]
 	watchDaemonEvents        *connect.Client[v1.WatchDaemonEventsRequest, v1.WatchDaemonEventsResponse]
@@ -363,6 +374,11 @@ func (c *daemonServiceClient) GetRun(ctx context.Context, req *connect.Request[v
 	return c.getRun.CallUnary(ctx, req)
 }
 
+// CleanupRunWorkspace calls agentd.v1.DaemonService.CleanupRunWorkspace.
+func (c *daemonServiceClient) CleanupRunWorkspace(ctx context.Context, req *connect.Request[v1.CleanupRunWorkspaceRequest]) (*connect.Response[v1.CleanupRunWorkspaceResponse], error) {
+	return c.cleanupRunWorkspace.CallUnary(ctx, req)
+}
+
 // SubscribeEvents calls agentd.v1.DaemonService.SubscribeEvents.
 func (c *daemonServiceClient) SubscribeEvents(ctx context.Context, req *connect.Request[v1.SubscribeEventsRequest]) (*connect.ServerStreamForClient[v1.SubscribeEventsResponse], error) {
 	return c.subscribeEvents.CallServerStream(ctx, req)
@@ -432,6 +448,7 @@ type DaemonServiceHandler interface {
 	WithdrawInput(context.Context, *connect.Request[v1.WithdrawInputRequest]) (*connect.Response[v1.WithdrawInputResponse], error)
 	AnswerInteraction(context.Context, *connect.Request[v1.AnswerInteractionRequest]) (*connect.Response[v1.AnswerInteractionResponse], error)
 	GetRun(context.Context, *connect.Request[v1.GetRunRequest]) (*connect.Response[v1.GetRunResponse], error)
+	CleanupRunWorkspace(context.Context, *connect.Request[v1.CleanupRunWorkspaceRequest]) (*connect.Response[v1.CleanupRunWorkspaceResponse], error)
 	SubscribeEvents(context.Context, *connect.Request[v1.SubscribeEventsRequest], *connect.ServerStream[v1.SubscribeEventsResponse]) error
 	ListRuns(context.Context, *connect.Request[v1.ListRunsRequest]) (*connect.Response[v1.ListRunsResponse], error)
 	WatchDaemonEvents(context.Context, *connect.Request[v1.WatchDaemonEventsRequest], *connect.ServerStream[v1.WatchDaemonEventsResponse]) error
@@ -522,6 +539,12 @@ func NewDaemonServiceHandler(svc DaemonServiceHandler, opts ...connect.HandlerOp
 		DaemonServiceGetRunProcedure,
 		svc.GetRun,
 		connect.WithSchema(daemonServiceMethods.ByName("GetRun")),
+		connect.WithHandlerOptions(opts...),
+	)
+	daemonServiceCleanupRunWorkspaceHandler := connect.NewUnaryHandler(
+		DaemonServiceCleanupRunWorkspaceProcedure,
+		svc.CleanupRunWorkspace,
+		connect.WithSchema(daemonServiceMethods.ByName("CleanupRunWorkspace")),
 		connect.WithHandlerOptions(opts...),
 	)
 	daemonServiceSubscribeEventsHandler := connect.NewServerStreamHandler(
@@ -616,6 +639,8 @@ func NewDaemonServiceHandler(svc DaemonServiceHandler, opts ...connect.HandlerOp
 			daemonServiceAnswerInteractionHandler.ServeHTTP(w, r)
 		case DaemonServiceGetRunProcedure:
 			daemonServiceGetRunHandler.ServeHTTP(w, r)
+		case DaemonServiceCleanupRunWorkspaceProcedure:
+			daemonServiceCleanupRunWorkspaceHandler.ServeHTTP(w, r)
 		case DaemonServiceSubscribeEventsProcedure:
 			daemonServiceSubscribeEventsHandler.ServeHTTP(w, r)
 		case DaemonServiceListRunsProcedure:
@@ -693,6 +718,10 @@ func (UnimplementedDaemonServiceHandler) AnswerInteraction(context.Context, *con
 
 func (UnimplementedDaemonServiceHandler) GetRun(context.Context, *connect.Request[v1.GetRunRequest]) (*connect.Response[v1.GetRunResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.DaemonService.GetRun is not implemented"))
+}
+
+func (UnimplementedDaemonServiceHandler) CleanupRunWorkspace(context.Context, *connect.Request[v1.CleanupRunWorkspaceRequest]) (*connect.Response[v1.CleanupRunWorkspaceResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.DaemonService.CleanupRunWorkspace is not implemented"))
 }
 
 func (UnimplementedDaemonServiceHandler) SubscribeEvents(context.Context, *connect.Request[v1.SubscribeEventsRequest], *connect.ServerStream[v1.SubscribeEventsResponse]) error {

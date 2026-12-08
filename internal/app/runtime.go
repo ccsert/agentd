@@ -104,7 +104,11 @@ func buildBuiltinRuntimes() *spi.RuntimeRegistry {
 
 // BuildWorkspaces composes the workspace/sandbox provider registry.
 func BuildWorkspaces(cfg config.Config) *spi.WorkspaceRegistry {
-	reg := spi.NewWorkspaceRegistry(agentdv1.WorkspaceMode_WORKSPACE_MODE_GIT_WORKTREE)
+	mode := agentdv1.WorkspaceMode_WORKSPACE_MODE_GIT_WORKTREE
+	if cfg.EffectiveDefaultWorkspaceMode() == config.DefaultWorkspaceLocalDir {
+		mode = agentdv1.WorkspaceMode_WORKSPACE_MODE_LOCAL_DIR
+	}
+	reg := spi.NewWorkspaceRegistry(mode)
 	reg.MustRegister(localdir.New(cfg.AllowedWorkspaceRoot))
 	reg.MustRegister(gitworktree.New(cfg.RepoCacheDir(), cfg.WorktreesDir()))
 	reg.MustRegister(docker.New(cfg.WorktreesDir(), cfg.AllowedWorkspaceRoot))
