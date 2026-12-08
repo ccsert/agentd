@@ -27,6 +27,8 @@ const (
 	DriverPluginService_WithdrawPluginInput_FullMethodName     = "/agentd.v1.DriverPluginService/WithdrawPluginInput"
 	DriverPluginService_AnswerPluginInteraction_FullMethodName = "/agentd.v1.DriverPluginService/AnswerPluginInteraction"
 	DriverPluginService_StreamPluginRecords_FullMethodName     = "/agentd.v1.DriverPluginService/StreamPluginRecords"
+	DriverPluginService_CompactPluginSession_FullMethodName    = "/agentd.v1.DriverPluginService/CompactPluginSession"
+	DriverPluginService_ListPluginSessions_FullMethodName      = "/agentd.v1.DriverPluginService/ListPluginSessions"
 	DriverPluginService_ClosePluginSession_FullMethodName      = "/agentd.v1.DriverPluginService/ClosePluginSession"
 )
 
@@ -46,6 +48,8 @@ type DriverPluginServiceClient interface {
 	WithdrawPluginInput(ctx context.Context, in *WithdrawPluginInputRequest, opts ...grpc.CallOption) (*WithdrawPluginInputResponse, error)
 	AnswerPluginInteraction(ctx context.Context, in *AnswerPluginInteractionRequest, opts ...grpc.CallOption) (*AnswerPluginInteractionResponse, error)
 	StreamPluginRecords(ctx context.Context, in *StreamPluginRecordsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[StreamPluginRecordsResponse], error)
+	CompactPluginSession(ctx context.Context, in *CompactPluginSessionRequest, opts ...grpc.CallOption) (*CompactPluginSessionResponse, error)
+	ListPluginSessions(ctx context.Context, in *ListPluginSessionsRequest, opts ...grpc.CallOption) (*ListPluginSessionsResponse, error)
 	ClosePluginSession(ctx context.Context, in *ClosePluginSessionRequest, opts ...grpc.CallOption) (*ClosePluginSessionResponse, error)
 }
 
@@ -146,6 +150,26 @@ func (c *driverPluginServiceClient) StreamPluginRecords(ctx context.Context, in 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type DriverPluginService_StreamPluginRecordsClient = grpc.ServerStreamingClient[StreamPluginRecordsResponse]
 
+func (c *driverPluginServiceClient) CompactPluginSession(ctx context.Context, in *CompactPluginSessionRequest, opts ...grpc.CallOption) (*CompactPluginSessionResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CompactPluginSessionResponse)
+	err := c.cc.Invoke(ctx, DriverPluginService_CompactPluginSession_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *driverPluginServiceClient) ListPluginSessions(ctx context.Context, in *ListPluginSessionsRequest, opts ...grpc.CallOption) (*ListPluginSessionsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListPluginSessionsResponse)
+	err := c.cc.Invoke(ctx, DriverPluginService_ListPluginSessions_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *driverPluginServiceClient) ClosePluginSession(ctx context.Context, in *ClosePluginSessionRequest, opts ...grpc.CallOption) (*ClosePluginSessionResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ClosePluginSessionResponse)
@@ -172,6 +196,8 @@ type DriverPluginServiceServer interface {
 	WithdrawPluginInput(context.Context, *WithdrawPluginInputRequest) (*WithdrawPluginInputResponse, error)
 	AnswerPluginInteraction(context.Context, *AnswerPluginInteractionRequest) (*AnswerPluginInteractionResponse, error)
 	StreamPluginRecords(*StreamPluginRecordsRequest, grpc.ServerStreamingServer[StreamPluginRecordsResponse]) error
+	CompactPluginSession(context.Context, *CompactPluginSessionRequest) (*CompactPluginSessionResponse, error)
+	ListPluginSessions(context.Context, *ListPluginSessionsRequest) (*ListPluginSessionsResponse, error)
 	ClosePluginSession(context.Context, *ClosePluginSessionRequest) (*ClosePluginSessionResponse, error)
 	mustEmbedUnimplementedDriverPluginServiceServer()
 }
@@ -206,6 +232,12 @@ func (UnimplementedDriverPluginServiceServer) AnswerPluginInteraction(context.Co
 }
 func (UnimplementedDriverPluginServiceServer) StreamPluginRecords(*StreamPluginRecordsRequest, grpc.ServerStreamingServer[StreamPluginRecordsResponse]) error {
 	return status.Error(codes.Unimplemented, "method StreamPluginRecords not implemented")
+}
+func (UnimplementedDriverPluginServiceServer) CompactPluginSession(context.Context, *CompactPluginSessionRequest) (*CompactPluginSessionResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CompactPluginSession not implemented")
+}
+func (UnimplementedDriverPluginServiceServer) ListPluginSessions(context.Context, *ListPluginSessionsRequest) (*ListPluginSessionsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListPluginSessions not implemented")
 }
 func (UnimplementedDriverPluginServiceServer) ClosePluginSession(context.Context, *ClosePluginSessionRequest) (*ClosePluginSessionResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ClosePluginSession not implemented")
@@ -368,6 +400,42 @@ func _DriverPluginService_StreamPluginRecords_Handler(srv interface{}, stream gr
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type DriverPluginService_StreamPluginRecordsServer = grpc.ServerStreamingServer[StreamPluginRecordsResponse]
 
+func _DriverPluginService_CompactPluginSession_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CompactPluginSessionRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DriverPluginServiceServer).CompactPluginSession(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DriverPluginService_CompactPluginSession_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DriverPluginServiceServer).CompactPluginSession(ctx, req.(*CompactPluginSessionRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _DriverPluginService_ListPluginSessions_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListPluginSessionsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DriverPluginServiceServer).ListPluginSessions(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DriverPluginService_ListPluginSessions_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DriverPluginServiceServer).ListPluginSessions(ctx, req.(*ListPluginSessionsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _DriverPluginService_ClosePluginSession_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ClosePluginSessionRequest)
 	if err := dec(in); err != nil {
@@ -420,6 +488,14 @@ var DriverPluginService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "AnswerPluginInteraction",
 			Handler:    _DriverPluginService_AnswerPluginInteraction_Handler,
+		},
+		{
+			MethodName: "CompactPluginSession",
+			Handler:    _DriverPluginService_CompactPluginSession_Handler,
+		},
+		{
+			MethodName: "ListPluginSessions",
+			Handler:    _DriverPluginService_ListPluginSessions_Handler,
 		},
 		{
 			MethodName: "ClosePluginSession",

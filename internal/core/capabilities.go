@@ -352,7 +352,7 @@ func workspaceSummary(spec *agentdv1.WorkspaceSpec, prepared spi.PreparedWorkspa
 		ref = hex.EncodeToString(hash[:16])
 	}
 	return &agentdv1.WorkspaceSummary{
-		Mode: spec.GetMode(), RepoUrl: scrub(r, safeRepositoryURL(spec.GetRepoUrl())),
+		Driver: scrub(r, prepared.Driver), Mode: spec.GetMode(), RepoUrl: scrub(r, safeRepositoryURL(spec.GetRepoUrl())),
 		BaseRef: scrub(r, spec.GetBaseRef()), CheckoutBranch: scrub(r, spec.GetCheckoutBranch()),
 		HeadSha: scrub(r, prepared.HeadSHA), WorkspaceRef: ref,
 	}

@@ -58,13 +58,15 @@ func (*GetPluginManifestRequest) Descriptor() ([]byte, []int) {
 }
 
 type GetPluginManifestResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	PluginName    string                 `protobuf:"bytes,1,opt,name=plugin_name,json=pluginName,proto3" json:"plugin_name,omitempty"`
-	PluginVersion string                 `protobuf:"bytes,2,opt,name=plugin_version,json=pluginVersion,proto3" json:"plugin_version,omitempty"`
-	ApiVersion    string                 `protobuf:"bytes,3,opt,name=api_version,json=apiVersion,proto3" json:"api_version,omitempty"`
-	RuntimeIds    []string               `protobuf:"bytes,4,rep,name=runtime_ids,json=runtimeIds,proto3" json:"runtime_ids,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state               protoimpl.MessageState `protogen:"open.v1"`
+	PluginName          string                 `protobuf:"bytes,1,opt,name=plugin_name,json=pluginName,proto3" json:"plugin_name,omitempty"`
+	PluginVersion       string                 `protobuf:"bytes,2,opt,name=plugin_version,json=pluginVersion,proto3" json:"plugin_version,omitempty"`
+	ApiVersion          string                 `protobuf:"bytes,3,opt,name=api_version,json=apiVersion,proto3" json:"api_version,omitempty"`
+	RuntimeIds          []string               `protobuf:"bytes,4,rep,name=runtime_ids,json=runtimeIds,proto3" json:"runtime_ids,omitempty"`
+	SupportsCompact     bool                   `protobuf:"varint,5,opt,name=supports_compact,json=supportsCompact,proto3" json:"supports_compact,omitempty"`
+	SupportsSessionList bool                   `protobuf:"varint,6,opt,name=supports_session_list,json=supportsSessionList,proto3" json:"supports_session_list,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *GetPluginManifestResponse) Reset() {
@@ -123,6 +125,20 @@ func (x *GetPluginManifestResponse) GetRuntimeIds() []string {
 		return x.RuntimeIds
 	}
 	return nil
+}
+
+func (x *GetPluginManifestResponse) GetSupportsCompact() bool {
+	if x != nil {
+		return x.SupportsCompact
+	}
+	return false
+}
+
+func (x *GetPluginManifestResponse) GetSupportsSessionList() bool {
+	if x != nil {
+		return x.SupportsSessionList
+	}
+	return false
 }
 
 type ProbePluginRuntimeRequest struct {
@@ -957,12 +973,236 @@ func (x *ClosePluginSessionResponse) GetCleanupState() CleanupState {
 	return CleanupState_CLEANUP_STATE_UNSPECIFIED
 }
 
+type CompactPluginSessionRequest struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	PluginSessionId string                 `protobuf:"bytes,1,opt,name=plugin_session_id,json=pluginSessionId,proto3" json:"plugin_session_id,omitempty"`
+	CommandId       string                 `protobuf:"bytes,2,opt,name=command_id,json=commandId,proto3" json:"command_id,omitempty"`
+	Instructions    string                 `protobuf:"bytes,3,opt,name=instructions,proto3" json:"instructions,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *CompactPluginSessionRequest) Reset() {
+	*x = CompactPluginSessionRequest{}
+	mi := &file_agentd_v1_driver_plugin_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CompactPluginSessionRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CompactPluginSessionRequest) ProtoMessage() {}
+
+func (x *CompactPluginSessionRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agentd_v1_driver_plugin_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CompactPluginSessionRequest.ProtoReflect.Descriptor instead.
+func (*CompactPluginSessionRequest) Descriptor() ([]byte, []int) {
+	return file_agentd_v1_driver_plugin_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *CompactPluginSessionRequest) GetPluginSessionId() string {
+	if x != nil {
+		return x.PluginSessionId
+	}
+	return ""
+}
+
+func (x *CompactPluginSessionRequest) GetCommandId() string {
+	if x != nil {
+		return x.CommandId
+	}
+	return ""
+}
+
+func (x *CompactPluginSessionRequest) GetInstructions() string {
+	if x != nil {
+		return x.Instructions
+	}
+	return ""
+}
+
+type CompactPluginSessionResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Result        *CommandResult         `protobuf:"bytes,1,opt,name=result,proto3" json:"result,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CompactPluginSessionResponse) Reset() {
+	*x = CompactPluginSessionResponse{}
+	mi := &file_agentd_v1_driver_plugin_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CompactPluginSessionResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CompactPluginSessionResponse) ProtoMessage() {}
+
+func (x *CompactPluginSessionResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agentd_v1_driver_plugin_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CompactPluginSessionResponse.ProtoReflect.Descriptor instead.
+func (*CompactPluginSessionResponse) Descriptor() ([]byte, []int) {
+	return file_agentd_v1_driver_plugin_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *CompactPluginSessionResponse) GetResult() *CommandResult {
+	if x != nil {
+		return x.Result
+	}
+	return nil
+}
+
+type ListPluginSessionsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RuntimeId     string                 `protobuf:"bytes,1,opt,name=runtime_id,json=runtimeId,proto3" json:"runtime_id,omitempty"`
+	Workdir       string                 `protobuf:"bytes,2,opt,name=workdir,proto3" json:"workdir,omitempty"`
+	Limit         int32                  `protobuf:"varint,3,opt,name=limit,proto3" json:"limit,omitempty"`
+	Cursor        string                 `protobuf:"bytes,4,opt,name=cursor,proto3" json:"cursor,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListPluginSessionsRequest) Reset() {
+	*x = ListPluginSessionsRequest{}
+	mi := &file_agentd_v1_driver_plugin_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListPluginSessionsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListPluginSessionsRequest) ProtoMessage() {}
+
+func (x *ListPluginSessionsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agentd_v1_driver_plugin_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListPluginSessionsRequest.ProtoReflect.Descriptor instead.
+func (*ListPluginSessionsRequest) Descriptor() ([]byte, []int) {
+	return file_agentd_v1_driver_plugin_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *ListPluginSessionsRequest) GetRuntimeId() string {
+	if x != nil {
+		return x.RuntimeId
+	}
+	return ""
+}
+
+func (x *ListPluginSessionsRequest) GetWorkdir() string {
+	if x != nil {
+		return x.Workdir
+	}
+	return ""
+}
+
+func (x *ListPluginSessionsRequest) GetLimit() int32 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+func (x *ListPluginSessionsRequest) GetCursor() string {
+	if x != nil {
+		return x.Cursor
+	}
+	return ""
+}
+
+type ListPluginSessionsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Sessions      []*RuntimeSessionInfo  `protobuf:"bytes,1,rep,name=sessions,proto3" json:"sessions,omitempty"`
+	NextCursor    string                 `protobuf:"bytes,2,opt,name=next_cursor,json=nextCursor,proto3" json:"next_cursor,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListPluginSessionsResponse) Reset() {
+	*x = ListPluginSessionsResponse{}
+	mi := &file_agentd_v1_driver_plugin_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListPluginSessionsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListPluginSessionsResponse) ProtoMessage() {}
+
+func (x *ListPluginSessionsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agentd_v1_driver_plugin_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListPluginSessionsResponse.ProtoReflect.Descriptor instead.
+func (*ListPluginSessionsResponse) Descriptor() ([]byte, []int) {
+	return file_agentd_v1_driver_plugin_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *ListPluginSessionsResponse) GetSessions() []*RuntimeSessionInfo {
+	if x != nil {
+		return x.Sessions
+	}
+	return nil
+}
+
+func (x *ListPluginSessionsResponse) GetNextCursor() string {
+	if x != nil {
+		return x.NextCursor
+	}
+	return ""
+}
+
 var File_agentd_v1_driver_plugin_proto protoreflect.FileDescriptor
 
 const file_agentd_v1_driver_plugin_proto_rawDesc = "" +
 	"\n" +
 	"\x1dagentd/v1/driver_plugin.proto\x12\tagentd.v1\x1a\x16agentd/v1/common.proto\x1a\x16agentd/v1/record.proto\"\x1a\n" +
-	"\x18GetPluginManifestRequest\"\xa5\x01\n" +
+	"\x18GetPluginManifestRequest\"\x84\x02\n" +
 	"\x19GetPluginManifestResponse\x12\x1f\n" +
 	"\vplugin_name\x18\x01 \x01(\tR\n" +
 	"pluginName\x12%\n" +
@@ -970,7 +1210,9 @@ const file_agentd_v1_driver_plugin_proto_rawDesc = "" +
 	"\vapi_version\x18\x03 \x01(\tR\n" +
 	"apiVersion\x12\x1f\n" +
 	"\vruntime_ids\x18\x04 \x03(\tR\n" +
-	"runtimeIds\"g\n" +
+	"runtimeIds\x12)\n" +
+	"\x10supports_compact\x18\x05 \x01(\bR\x0fsupportsCompact\x122\n" +
+	"\x15supports_session_list\x18\x06 \x01(\bR\x13supportsSessionList\"g\n" +
 	"\x19ProbePluginRuntimeRequest\x12+\n" +
 	"\x05level\x18\x01 \x01(\x0e2\x15.agentd.v1.ProbeLevelR\x05level\x12\x1d\n" +
 	"\n" +
@@ -1020,7 +1262,24 @@ const file_agentd_v1_driver_plugin_proto_rawDesc = "" +
 	"\x11plugin_session_id\x18\x01 \x01(\tR\x0fpluginSessionId\x12\x14\n" +
 	"\x05force\x18\x02 \x01(\bR\x05force\"Z\n" +
 	"\x1aClosePluginSessionResponse\x12<\n" +
-	"\rcleanup_state\x18\x01 \x01(\x0e2\x17.agentd.v1.CleanupStateR\fcleanupState2\xa1\a\n" +
+	"\rcleanup_state\x18\x01 \x01(\x0e2\x17.agentd.v1.CleanupStateR\fcleanupState\"\x8c\x01\n" +
+	"\x1bCompactPluginSessionRequest\x12*\n" +
+	"\x11plugin_session_id\x18\x01 \x01(\tR\x0fpluginSessionId\x12\x1d\n" +
+	"\n" +
+	"command_id\x18\x02 \x01(\tR\tcommandId\x12\"\n" +
+	"\finstructions\x18\x03 \x01(\tR\finstructions\"P\n" +
+	"\x1cCompactPluginSessionResponse\x120\n" +
+	"\x06result\x18\x01 \x01(\v2\x18.agentd.v1.CommandResultR\x06result\"\x82\x01\n" +
+	"\x19ListPluginSessionsRequest\x12\x1d\n" +
+	"\n" +
+	"runtime_id\x18\x01 \x01(\tR\truntimeId\x12\x18\n" +
+	"\aworkdir\x18\x02 \x01(\tR\aworkdir\x12\x14\n" +
+	"\x05limit\x18\x03 \x01(\x05R\x05limit\x12\x16\n" +
+	"\x06cursor\x18\x04 \x01(\tR\x06cursor\"x\n" +
+	"\x1aListPluginSessionsResponse\x129\n" +
+	"\bsessions\x18\x01 \x03(\v2\x1d.agentd.v1.RuntimeSessionInfoR\bsessions\x12\x1f\n" +
+	"\vnext_cursor\x18\x02 \x01(\tR\n" +
+	"nextCursor2\xed\b\n" +
 	"\x13DriverPluginService\x12^\n" +
 	"\x11GetPluginManifest\x12#.agentd.v1.GetPluginManifestRequest\x1a$.agentd.v1.GetPluginManifestResponse\x12a\n" +
 	"\x12ProbePluginRuntime\x12$.agentd.v1.ProbePluginRuntimeRequest\x1a%.agentd.v1.ProbePluginRuntimeResponse\x12^\n" +
@@ -1029,7 +1288,9 @@ const file_agentd_v1_driver_plugin_proto_rawDesc = "" +
 	"\x12AbortPluginSession\x12$.agentd.v1.AbortPluginSessionRequest\x1a%.agentd.v1.AbortPluginSessionResponse\x12d\n" +
 	"\x13WithdrawPluginInput\x12%.agentd.v1.WithdrawPluginInputRequest\x1a&.agentd.v1.WithdrawPluginInputResponse\x12p\n" +
 	"\x17AnswerPluginInteraction\x12).agentd.v1.AnswerPluginInteractionRequest\x1a*.agentd.v1.AnswerPluginInteractionResponse\x12f\n" +
-	"\x13StreamPluginRecords\x12%.agentd.v1.StreamPluginRecordsRequest\x1a&.agentd.v1.StreamPluginRecordsResponse0\x01\x12a\n" +
+	"\x13StreamPluginRecords\x12%.agentd.v1.StreamPluginRecordsRequest\x1a&.agentd.v1.StreamPluginRecordsResponse0\x01\x12g\n" +
+	"\x14CompactPluginSession\x12&.agentd.v1.CompactPluginSessionRequest\x1a'.agentd.v1.CompactPluginSessionResponse\x12a\n" +
+	"\x12ListPluginSessions\x12$.agentd.v1.ListPluginSessionsRequest\x1a%.agentd.v1.ListPluginSessionsResponse\x12a\n" +
 	"\x12ClosePluginSession\x12$.agentd.v1.ClosePluginSessionRequest\x1a%.agentd.v1.ClosePluginSessionResponseBQ\n" +
 	"\rdev.agentd.v1B\x11DriverPluginProtoP\x01Z+agentd.dev/agentd/sdk/go/agentd/v1;agentdv1b\x06proto3"
 
@@ -1045,7 +1306,7 @@ func file_agentd_v1_driver_plugin_proto_rawDescGZIP() []byte {
 	return file_agentd_v1_driver_plugin_proto_rawDescData
 }
 
-var file_agentd_v1_driver_plugin_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
+var file_agentd_v1_driver_plugin_proto_msgTypes = make([]protoimpl.MessageInfo, 22)
 var file_agentd_v1_driver_plugin_proto_goTypes = []any{
 	(*GetPluginManifestRequest)(nil),        // 0: agentd.v1.GetPluginManifestRequest
 	(*GetPluginManifestResponse)(nil),       // 1: agentd.v1.GetPluginManifestResponse
@@ -1065,55 +1326,66 @@ var file_agentd_v1_driver_plugin_proto_goTypes = []any{
 	(*StreamPluginRecordsResponse)(nil),     // 15: agentd.v1.StreamPluginRecordsResponse
 	(*ClosePluginSessionRequest)(nil),       // 16: agentd.v1.ClosePluginSessionRequest
 	(*ClosePluginSessionResponse)(nil),      // 17: agentd.v1.ClosePluginSessionResponse
-	(ProbeLevel)(0),                         // 18: agentd.v1.ProbeLevel
-	(*RuntimeDescriptor)(nil),               // 19: agentd.v1.RuntimeDescriptor
-	(*RunSpec)(nil),                         // 20: agentd.v1.RunSpec
-	(*RuntimeCapabilities)(nil),             // 21: agentd.v1.RuntimeCapabilities
-	(*ActorRef)(nil),                        // 22: agentd.v1.ActorRef
-	(*DeliverInputCommand)(nil),             // 23: agentd.v1.DeliverInputCommand
-	(*CommandResult)(nil),                   // 24: agentd.v1.CommandResult
-	(*FailureDetail)(nil),                   // 25: agentd.v1.FailureDetail
-	(*AnswerInteractionCommand)(nil),        // 26: agentd.v1.AnswerInteractionCommand
-	(*RecordEnvelope)(nil),                  // 27: agentd.v1.RecordEnvelope
-	(CleanupState)(0),                       // 28: agentd.v1.CleanupState
+	(*CompactPluginSessionRequest)(nil),     // 18: agentd.v1.CompactPluginSessionRequest
+	(*CompactPluginSessionResponse)(nil),    // 19: agentd.v1.CompactPluginSessionResponse
+	(*ListPluginSessionsRequest)(nil),       // 20: agentd.v1.ListPluginSessionsRequest
+	(*ListPluginSessionsResponse)(nil),      // 21: agentd.v1.ListPluginSessionsResponse
+	(ProbeLevel)(0),                         // 22: agentd.v1.ProbeLevel
+	(*RuntimeDescriptor)(nil),               // 23: agentd.v1.RuntimeDescriptor
+	(*RunSpec)(nil),                         // 24: agentd.v1.RunSpec
+	(*RuntimeCapabilities)(nil),             // 25: agentd.v1.RuntimeCapabilities
+	(*ActorRef)(nil),                        // 26: agentd.v1.ActorRef
+	(*DeliverInputCommand)(nil),             // 27: agentd.v1.DeliverInputCommand
+	(*CommandResult)(nil),                   // 28: agentd.v1.CommandResult
+	(*FailureDetail)(nil),                   // 29: agentd.v1.FailureDetail
+	(*AnswerInteractionCommand)(nil),        // 30: agentd.v1.AnswerInteractionCommand
+	(*RecordEnvelope)(nil),                  // 31: agentd.v1.RecordEnvelope
+	(CleanupState)(0),                       // 32: agentd.v1.CleanupState
+	(*RuntimeSessionInfo)(nil),              // 33: agentd.v1.RuntimeSessionInfo
 }
 var file_agentd_v1_driver_plugin_proto_depIdxs = []int32{
-	18, // 0: agentd.v1.ProbePluginRuntimeRequest.level:type_name -> agentd.v1.ProbeLevel
-	19, // 1: agentd.v1.ProbePluginRuntimeResponse.runtime:type_name -> agentd.v1.RuntimeDescriptor
-	20, // 2: agentd.v1.OpenPluginSessionRequest.spec:type_name -> agentd.v1.RunSpec
-	21, // 3: agentd.v1.OpenPluginSessionResponse.effective_capabilities:type_name -> agentd.v1.RuntimeCapabilities
-	22, // 4: agentd.v1.DeliverPluginInputRequest.sender:type_name -> agentd.v1.ActorRef
-	23, // 5: agentd.v1.DeliverPluginInputRequest.input:type_name -> agentd.v1.DeliverInputCommand
-	24, // 6: agentd.v1.DeliverPluginInputResponse.result:type_name -> agentd.v1.CommandResult
-	25, // 7: agentd.v1.AbortPluginSessionResponse.failure:type_name -> agentd.v1.FailureDetail
-	25, // 8: agentd.v1.WithdrawPluginInputResponse.failure:type_name -> agentd.v1.FailureDetail
-	26, // 9: agentd.v1.AnswerPluginInteractionRequest.answer:type_name -> agentd.v1.AnswerInteractionCommand
-	25, // 10: agentd.v1.AnswerPluginInteractionResponse.failure:type_name -> agentd.v1.FailureDetail
-	27, // 11: agentd.v1.StreamPluginRecordsResponse.record:type_name -> agentd.v1.RecordEnvelope
-	28, // 12: agentd.v1.ClosePluginSessionResponse.cleanup_state:type_name -> agentd.v1.CleanupState
-	0,  // 13: agentd.v1.DriverPluginService.GetPluginManifest:input_type -> agentd.v1.GetPluginManifestRequest
-	2,  // 14: agentd.v1.DriverPluginService.ProbePluginRuntime:input_type -> agentd.v1.ProbePluginRuntimeRequest
-	4,  // 15: agentd.v1.DriverPluginService.OpenPluginSession:input_type -> agentd.v1.OpenPluginSessionRequest
-	6,  // 16: agentd.v1.DriverPluginService.DeliverPluginInput:input_type -> agentd.v1.DeliverPluginInputRequest
-	8,  // 17: agentd.v1.DriverPluginService.AbortPluginSession:input_type -> agentd.v1.AbortPluginSessionRequest
-	10, // 18: agentd.v1.DriverPluginService.WithdrawPluginInput:input_type -> agentd.v1.WithdrawPluginInputRequest
-	12, // 19: agentd.v1.DriverPluginService.AnswerPluginInteraction:input_type -> agentd.v1.AnswerPluginInteractionRequest
-	14, // 20: agentd.v1.DriverPluginService.StreamPluginRecords:input_type -> agentd.v1.StreamPluginRecordsRequest
-	16, // 21: agentd.v1.DriverPluginService.ClosePluginSession:input_type -> agentd.v1.ClosePluginSessionRequest
-	1,  // 22: agentd.v1.DriverPluginService.GetPluginManifest:output_type -> agentd.v1.GetPluginManifestResponse
-	3,  // 23: agentd.v1.DriverPluginService.ProbePluginRuntime:output_type -> agentd.v1.ProbePluginRuntimeResponse
-	5,  // 24: agentd.v1.DriverPluginService.OpenPluginSession:output_type -> agentd.v1.OpenPluginSessionResponse
-	7,  // 25: agentd.v1.DriverPluginService.DeliverPluginInput:output_type -> agentd.v1.DeliverPluginInputResponse
-	9,  // 26: agentd.v1.DriverPluginService.AbortPluginSession:output_type -> agentd.v1.AbortPluginSessionResponse
-	11, // 27: agentd.v1.DriverPluginService.WithdrawPluginInput:output_type -> agentd.v1.WithdrawPluginInputResponse
-	13, // 28: agentd.v1.DriverPluginService.AnswerPluginInteraction:output_type -> agentd.v1.AnswerPluginInteractionResponse
-	15, // 29: agentd.v1.DriverPluginService.StreamPluginRecords:output_type -> agentd.v1.StreamPluginRecordsResponse
-	17, // 30: agentd.v1.DriverPluginService.ClosePluginSession:output_type -> agentd.v1.ClosePluginSessionResponse
-	22, // [22:31] is the sub-list for method output_type
-	13, // [13:22] is the sub-list for method input_type
-	13, // [13:13] is the sub-list for extension type_name
-	13, // [13:13] is the sub-list for extension extendee
-	0,  // [0:13] is the sub-list for field type_name
+	22, // 0: agentd.v1.ProbePluginRuntimeRequest.level:type_name -> agentd.v1.ProbeLevel
+	23, // 1: agentd.v1.ProbePluginRuntimeResponse.runtime:type_name -> agentd.v1.RuntimeDescriptor
+	24, // 2: agentd.v1.OpenPluginSessionRequest.spec:type_name -> agentd.v1.RunSpec
+	25, // 3: agentd.v1.OpenPluginSessionResponse.effective_capabilities:type_name -> agentd.v1.RuntimeCapabilities
+	26, // 4: agentd.v1.DeliverPluginInputRequest.sender:type_name -> agentd.v1.ActorRef
+	27, // 5: agentd.v1.DeliverPluginInputRequest.input:type_name -> agentd.v1.DeliverInputCommand
+	28, // 6: agentd.v1.DeliverPluginInputResponse.result:type_name -> agentd.v1.CommandResult
+	29, // 7: agentd.v1.AbortPluginSessionResponse.failure:type_name -> agentd.v1.FailureDetail
+	29, // 8: agentd.v1.WithdrawPluginInputResponse.failure:type_name -> agentd.v1.FailureDetail
+	30, // 9: agentd.v1.AnswerPluginInteractionRequest.answer:type_name -> agentd.v1.AnswerInteractionCommand
+	29, // 10: agentd.v1.AnswerPluginInteractionResponse.failure:type_name -> agentd.v1.FailureDetail
+	31, // 11: agentd.v1.StreamPluginRecordsResponse.record:type_name -> agentd.v1.RecordEnvelope
+	32, // 12: agentd.v1.ClosePluginSessionResponse.cleanup_state:type_name -> agentd.v1.CleanupState
+	28, // 13: agentd.v1.CompactPluginSessionResponse.result:type_name -> agentd.v1.CommandResult
+	33, // 14: agentd.v1.ListPluginSessionsResponse.sessions:type_name -> agentd.v1.RuntimeSessionInfo
+	0,  // 15: agentd.v1.DriverPluginService.GetPluginManifest:input_type -> agentd.v1.GetPluginManifestRequest
+	2,  // 16: agentd.v1.DriverPluginService.ProbePluginRuntime:input_type -> agentd.v1.ProbePluginRuntimeRequest
+	4,  // 17: agentd.v1.DriverPluginService.OpenPluginSession:input_type -> agentd.v1.OpenPluginSessionRequest
+	6,  // 18: agentd.v1.DriverPluginService.DeliverPluginInput:input_type -> agentd.v1.DeliverPluginInputRequest
+	8,  // 19: agentd.v1.DriverPluginService.AbortPluginSession:input_type -> agentd.v1.AbortPluginSessionRequest
+	10, // 20: agentd.v1.DriverPluginService.WithdrawPluginInput:input_type -> agentd.v1.WithdrawPluginInputRequest
+	12, // 21: agentd.v1.DriverPluginService.AnswerPluginInteraction:input_type -> agentd.v1.AnswerPluginInteractionRequest
+	14, // 22: agentd.v1.DriverPluginService.StreamPluginRecords:input_type -> agentd.v1.StreamPluginRecordsRequest
+	18, // 23: agentd.v1.DriverPluginService.CompactPluginSession:input_type -> agentd.v1.CompactPluginSessionRequest
+	20, // 24: agentd.v1.DriverPluginService.ListPluginSessions:input_type -> agentd.v1.ListPluginSessionsRequest
+	16, // 25: agentd.v1.DriverPluginService.ClosePluginSession:input_type -> agentd.v1.ClosePluginSessionRequest
+	1,  // 26: agentd.v1.DriverPluginService.GetPluginManifest:output_type -> agentd.v1.GetPluginManifestResponse
+	3,  // 27: agentd.v1.DriverPluginService.ProbePluginRuntime:output_type -> agentd.v1.ProbePluginRuntimeResponse
+	5,  // 28: agentd.v1.DriverPluginService.OpenPluginSession:output_type -> agentd.v1.OpenPluginSessionResponse
+	7,  // 29: agentd.v1.DriverPluginService.DeliverPluginInput:output_type -> agentd.v1.DeliverPluginInputResponse
+	9,  // 30: agentd.v1.DriverPluginService.AbortPluginSession:output_type -> agentd.v1.AbortPluginSessionResponse
+	11, // 31: agentd.v1.DriverPluginService.WithdrawPluginInput:output_type -> agentd.v1.WithdrawPluginInputResponse
+	13, // 32: agentd.v1.DriverPluginService.AnswerPluginInteraction:output_type -> agentd.v1.AnswerPluginInteractionResponse
+	15, // 33: agentd.v1.DriverPluginService.StreamPluginRecords:output_type -> agentd.v1.StreamPluginRecordsResponse
+	19, // 34: agentd.v1.DriverPluginService.CompactPluginSession:output_type -> agentd.v1.CompactPluginSessionResponse
+	21, // 35: agentd.v1.DriverPluginService.ListPluginSessions:output_type -> agentd.v1.ListPluginSessionsResponse
+	17, // 36: agentd.v1.DriverPluginService.ClosePluginSession:output_type -> agentd.v1.ClosePluginSessionResponse
+	26, // [26:37] is the sub-list for method output_type
+	15, // [15:26] is the sub-list for method input_type
+	15, // [15:15] is the sub-list for extension type_name
+	15, // [15:15] is the sub-list for extension extendee
+	0,  // [0:15] is the sub-list for field type_name
 }
 
 func init() { file_agentd_v1_driver_plugin_proto_init() }
@@ -1129,7 +1401,7 @@ func file_agentd_v1_driver_plugin_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_agentd_v1_driver_plugin_proto_rawDesc), len(file_agentd_v1_driver_plugin_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   18,
+			NumMessages:   22,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -17,6 +17,8 @@ message GetPluginManifestResponse {
   string plugin_version = 2;
   string api_version = 3;
   repeated string runtime_ids = 4;
+  bool supports_compact = 5;
+  bool supports_session_list = 6;
 }
 
 message ProbePluginRuntimeRequest {
@@ -99,6 +101,28 @@ message ClosePluginSessionResponse {
   CleanupState cleanup_state = 1;
 }
 
+message CompactPluginSessionRequest {
+  string plugin_session_id = 1;
+  string command_id = 2;
+  string instructions = 3;
+}
+
+message CompactPluginSessionResponse {
+  CommandResult result = 1;
+}
+
+message ListPluginSessionsRequest {
+  string runtime_id = 1;
+  string workdir = 2;
+  int32 limit = 3;
+  string cursor = 4;
+}
+
+message ListPluginSessionsResponse {
+  repeated RuntimeSessionInfo sessions = 1;
+  string next_cursor = 2;
+}
+
 // DriverPluginService is the polyglot gRPC SPI loaded by agentd via
 // hashicorp/go-plugin so external drivers can be written in Go, Node/TS,
 // Python, or Rust without coupling their runtime into agentd core.
@@ -111,5 +135,7 @@ service DriverPluginService {
   rpc WithdrawPluginInput(WithdrawPluginInputRequest) returns (WithdrawPluginInputResponse);
   rpc AnswerPluginInteraction(AnswerPluginInteractionRequest) returns (AnswerPluginInteractionResponse);
   rpc StreamPluginRecords(StreamPluginRecordsRequest) returns (stream StreamPluginRecordsResponse);
+  rpc CompactPluginSession(CompactPluginSessionRequest) returns (CompactPluginSessionResponse);
+  rpc ListPluginSessions(ListPluginSessionsRequest) returns (ListPluginSessionsResponse);
   rpc ClosePluginSession(ClosePluginSessionRequest) returns (ClosePluginSessionResponse);
 }

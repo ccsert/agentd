@@ -109,6 +109,8 @@ func (k *Kernel) consumeSession(ar *activeRun) {
 		close(ar.done)
 		k.mu.Unlock()
 	}()
+	interactionCtx, cancelInteractions := context.WithCancel(context.Background())
+	defer cancelInteractions()
 	var closer sync.WaitGroup
 	closed := make(chan struct{})
 	closer.Go(func() {
@@ -124,6 +126,7 @@ func (k *Kernel) consumeSession(ar *activeRun) {
 		case <-deadline:
 			ar.requestStop(runStop{timedOut: true, abort: true, reason: "maximum run duration exceeded"})
 		}
+		cancelInteractions()
 		ar.closeSession()
 	})
 
@@ -138,6 +141,7 @@ func (k *Kernel) consumeSession(ar *activeRun) {
 		if rec.GetObservedAt() == nil {
 			rec.ObservedAt = timestamppb.Now()
 		}
+		requestID := rec.GetControlEvent().GetInteraction().GetRequestId()
 		k.redactRecord(bg, ar.redactor, rec)
 		outcome.observe(rec)
 		if outcome.writeErr == nil {
@@ -146,6 +150,7 @@ func (k *Kernel) consumeSession(ar *activeRun) {
 				ar.requestStop(runStop{force: true})
 			} else {
 				seq = rec.GetSeq()
+				k.evaluateInteraction(interactionCtx, ar, rec.GetControlEvent(), requestID)
 				k.publishRecord(bg, ar, rec)
 			}
 		}
@@ -206,13 +211,14 @@ drain:
 
 	lock := k.runLock(ar.runID)
 	lock.Lock()
+	defer lock.Unlock()
+	defer cleanupWorkspace(bg, ar.workspace, ar.sessionID, ar.prepared)
 	report := outcome.report(ar)
 	terminal, err := k.persistTerminal(bg, ar.record, report, seq, ar.stopReason().fenced, ar)
 	ar.finishErr = err
 	k.mu.Lock()
 	delete(k.activeRuns, ar.runID)
 	k.mu.Unlock()
-	lock.Unlock()
 	if err != nil {
 		slog.Error("persist run terminal", "run_id", ar.runID, "err", err)
 	}
@@ -226,6 +232,7 @@ drain:
 			StreamID: ar.streamID, RuntimeID: ar.runtimeID, State: report.GetTerminalState(),
 		})
 	}
+	k.afterRunCompleted(bg, ar)
 }
 
 func (k *Kernel) redactRecord(ctx context.Context, redactor *Redactor, rec *agentdv1.RecordEnvelope) {

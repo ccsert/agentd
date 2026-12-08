@@ -123,6 +123,9 @@ func (s *DaemonServer) StartRun(ctx context.Context, req *connect.Request[agentd
 	if err != nil {
 		var policy *core.PolicyError
 		if errors.As(err, &policy) {
+			if policy.Code == agentdv1.FailureCode_FAILURE_CODE_HOOK_REJECTED {
+				return nil, connect.NewError(connect.CodePermissionDenied, policy)
+			}
 			return nil, connect.NewError(connect.CodeFailedPrecondition, policy)
 		}
 		return nil, connect.NewError(connect.CodeFailedPrecondition, err)

@@ -80,6 +80,7 @@ enum WorkspaceMode {
   WORKSPACE_MODE_GIT_WORKTREE = 1;
   WORKSPACE_MODE_LOCAL_DIR = 2;
   WORKSPACE_MODE_DOCKER = 3;
+  WORKSPACE_MODE_PLUGIN = 4;
 }
 
 enum FailureCode {
@@ -99,6 +100,7 @@ enum FailureCode {
   FAILURE_CODE_INTERNAL = 13;
   FAILURE_CODE_COLLABORATION_DISABLED = 14;
   FAILURE_CODE_POLICY_REJECTED = 15;
+  FAILURE_CODE_HOOK_REJECTED = 16;
 }
 
 enum TrustTier {
@@ -134,6 +136,8 @@ message WorkspaceSpec {
   string container_image = 8;
   string container_workdir = 9;
   string network_mode = 10;
+  string plugin_driver = 11;
+  map<string, string> plugin_options = 12;
 }
 
 message McpServerSpec {
@@ -334,6 +338,7 @@ message WorkspaceSummary {
   string checkout_branch = 4;
   string head_sha = 5;
   string workspace_ref = 6;
+  string driver = 7;
 }
 
 message InstructionLayer {

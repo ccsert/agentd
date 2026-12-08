@@ -98,7 +98,7 @@ func (s *DaemonServer) ForkRun(ctx context.Context, req *connect.Request[agentdv
 		case errors.Is(err, core.ErrRuntimeNotRegistered):
 			return nil, connect.NewError(connect.CodeFailedPrecondition, err)
 		case errors.As(err, &policy):
-			if policy.Code == agentdv1.FailureCode_FAILURE_CODE_POLICY_REJECTED {
+			if policy.Code == agentdv1.FailureCode_FAILURE_CODE_POLICY_REJECTED || policy.Code == agentdv1.FailureCode_FAILURE_CODE_HOOK_REJECTED {
 				return nil, connect.NewError(connect.CodePermissionDenied, policy)
 			}
 			return nil, connect.NewError(connect.CodeFailedPrecondition, policy)

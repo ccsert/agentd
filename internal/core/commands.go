@@ -15,11 +15,15 @@ import (
 type runCommand func(context.Context, *activeRun) (*agentdv1.CommandResult, error)
 
 func (k *Kernel) DeliverInput(ctx context.Context, runID, commandID string, sender *agentdv1.ActorRef, input *agentdv1.DeliverInputCommand) (*agentdv1.CommandResult, error) {
-	return k.execute(ctx, runID, commandID, false, deliverInput(commandID, sender, input))
+	return k.execute(ctx, runID, commandID, false, k.deliverInput(commandID, sender, input))
 }
 
-func deliverInput(commandID string, sender *agentdv1.ActorRef, input *agentdv1.DeliverInputCommand) runCommand {
+func (k *Kernel) deliverInput(commandID string, sender *agentdv1.ActorRef, input *agentdv1.DeliverInputCommand) runCommand {
 	return func(ctx context.Context, ar *activeRun) (*agentdv1.CommandResult, error) {
+		input, failure := k.beforeDeliverInput(ctx, ar, commandID, sender, input)
+		if failure != nil {
+			return &agentdv1.CommandResult{DeliveryStatus: agentdv1.DeliveryStatus_DELIVERY_STATUS_FAILED, Failure: failure}, nil
+		}
 		var pending *pendingInput
 		if record := inputWALRecord(input.GetInputId(), sender, input.GetContent(), input.GetParts()); record != nil {
 			pending = ar.inputs.expect(record, input.GetContent() == "")
@@ -107,7 +111,7 @@ func (k *Kernel) ExecuteCommand(ctx context.Context, cmd *agentdv1.CommandEnvelo
 	var invoke runCommand
 	switch payload := cmd.GetCommand().(type) {
 	case *agentdv1.CommandEnvelope_DeliverInput:
-		invoke = deliverInput(commandID, cmd.GetSender(), payload.DeliverInput)
+		invoke = k.deliverInput(commandID, cmd.GetSender(), payload.DeliverInput)
 	case *agentdv1.CommandEnvelope_Abort:
 		invoke = abortRun(payload.Abort.GetReason())
 	case *agentdv1.CommandEnvelope_Withdraw:

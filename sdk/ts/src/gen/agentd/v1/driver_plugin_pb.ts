@@ -4,7 +4,7 @@
 
 import type { GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import { fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
-import type { ActorRef, AnswerInteractionCommand, CleanupState, CommandResult, DeliverInputCommand, FailureDetail, ProbeLevel, RunSpec, RuntimeCapabilities, RuntimeDescriptor } from "./common_pb.js";
+import type { ActorRef, AnswerInteractionCommand, CleanupState, CommandResult, DeliverInputCommand, FailureDetail, ProbeLevel, RunSpec, RuntimeCapabilities, RuntimeDescriptor, RuntimeSessionInfo } from "./common_pb.js";
 import { file_agentd_v1_common } from "./common_pb.js";
 import type { RecordEnvelope } from "./record_pb.js";
 import { file_agentd_v1_record } from "./record_pb.js";
@@ -14,7 +14,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file agentd/v1/driver_plugin.proto.
  */
 export const file_agentd_v1_driver_plugin: GenFile = /*@__PURE__*/
-  fileDesc("Ch1hZ2VudGQvdjEvZHJpdmVyX3BsdWdpbi5wcm90bxIJYWdlbnRkLnYxIhoKGEdldFBsdWdpbk1hbmlmZXN0UmVxdWVzdCJyChlHZXRQbHVnaW5NYW5pZmVzdFJlc3BvbnNlEhMKC3BsdWdpbl9uYW1lGAEgASgJEhYKDnBsdWdpbl92ZXJzaW9uGAIgASgJEhMKC2FwaV92ZXJzaW9uGAMgASgJEhMKC3J1bnRpbWVfaWRzGAQgAygJIlUKGVByb2JlUGx1Z2luUnVudGltZVJlcXVlc3QSJAoFbGV2ZWwYASABKA4yFS5hZ2VudGQudjEuUHJvYmVMZXZlbBISCgpydW50aW1lX2lkGAIgASgJIksKGlByb2JlUGx1Z2luUnVudGltZVJlc3BvbnNlEi0KB3J1bnRpbWUYASABKAsyHC5hZ2VudGQudjEuUnVudGltZURlc2NyaXB0b3IiVgoYT3BlblBsdWdpblNlc3Npb25SZXF1ZXN0EiAKBHNwZWMYASABKAsyEi5hZ2VudGQudjEuUnVuU3BlYxIYChByZXNvbHZlZF93b3JrZGlyGAIgASgJIqgBChlPcGVuUGx1Z2luU2Vzc2lvblJlc3BvbnNlEhkKEXBsdWdpbl9zZXNzaW9uX2lkGAEgASgJEhEKCXN0cmVhbV9pZBgCIAEoCRIdChVuYXRpdmVfc2Vzc2lvbl9oYW5kbGUYAyABKAkSPgoWZWZmZWN0aXZlX2NhcGFiaWxpdGllcxgEIAEoCzIeLmFnZW50ZC52MS5SdW50aW1lQ2FwYWJpbGl0aWVzIp4BChlEZWxpdmVyUGx1Z2luSW5wdXRSZXF1ZXN0EhkKEXBsdWdpbl9zZXNzaW9uX2lkGAEgASgJEhIKCmNvbW1hbmRfaWQYAiABKAkSIwoGc2VuZGVyGAMgASgLMhMuYWdlbnRkLnYxLkFjdG9yUmVmEi0KBWlucHV0GAQgASgLMh4uYWdlbnRkLnYxLkRlbGl2ZXJJbnB1dENvbW1hbmQiRgoaRGVsaXZlclBsdWdpbklucHV0UmVzcG9uc2USKAoGcmVzdWx0GAEgASgLMhguYWdlbnRkLnYxLkNvbW1hbmRSZXN1bHQiRgoZQWJvcnRQbHVnaW5TZXNzaW9uUmVxdWVzdBIZChFwbHVnaW5fc2Vzc2lvbl9pZBgBIAEoCRIOCgZyZWFzb24YAiABKAkiWQoaQWJvcnRQbHVnaW5TZXNzaW9uUmVzcG9uc2USEAoIYWNjZXB0ZWQYASABKAgSKQoHZmFpbHVyZRgCIAEoCzIYLmFnZW50ZC52MS5GYWlsdXJlRGV0YWlsIkkKGldpdGhkcmF3UGx1Z2luSW5wdXRSZXF1ZXN0EhkKEXBsdWdpbl9zZXNzaW9uX2lkGAEgASgJEhAKCGlucHV0X2lkGAIgASgJIloKG1dpdGhkcmF3UGx1Z2luSW5wdXRSZXNwb25zZRIQCghhY2NlcHRlZBgBIAEoCBIpCgdmYWlsdXJlGAIgASgLMhguYWdlbnRkLnYxLkZhaWx1cmVEZXRhaWwicAoeQW5zd2VyUGx1Z2luSW50ZXJhY3Rpb25SZXF1ZXN0EhkKEXBsdWdpbl9zZXNzaW9uX2lkGAEgASgJEjMKBmFuc3dlchgCIAEoCzIjLmFnZW50ZC52MS5BbnN3ZXJJbnRlcmFjdGlvbkNvbW1hbmQiXgofQW5zd2VyUGx1Z2luSW50ZXJhY3Rpb25SZXNwb25zZRIQCghhY2NlcHRlZBgBIAEoCBIpCgdmYWlsdXJlGAIgASgLMhguYWdlbnRkLnYxLkZhaWx1cmVEZXRhaWwiSgoaU3RyZWFtUGx1Z2luUmVjb3Jkc1JlcXVlc3QSGQoRcGx1Z2luX3Nlc3Npb25faWQYASABKAkSEQoJYWZ0ZXJfc2VxGAIgASgEIkgKG1N0cmVhbVBsdWdpblJlY29yZHNSZXNwb25zZRIpCgZyZWNvcmQYASABKAsyGS5hZ2VudGQudjEuUmVjb3JkRW52ZWxvcGUiRQoZQ2xvc2VQbHVnaW5TZXNzaW9uUmVxdWVzdBIZChFwbHVnaW5fc2Vzc2lvbl9pZBgBIAEoCRINCgVmb3JjZRgCIAEoCCJMChpDbG9zZVBsdWdpblNlc3Npb25SZXNwb25zZRIuCg1jbGVhbnVwX3N0YXRlGAEgASgOMhcuYWdlbnRkLnYxLkNsZWFudXBTdGF0ZTKhBwoTRHJpdmVyUGx1Z2luU2VydmljZRJeChFHZXRQbHVnaW5NYW5pZmVzdBIjLmFnZW50ZC52MS5HZXRQbHVnaW5NYW5pZmVzdFJlcXVlc3QaJC5hZ2VudGQudjEuR2V0UGx1Z2luTWFuaWZlc3RSZXNwb25zZRJhChJQcm9iZVBsdWdpblJ1bnRpbWUSJC5hZ2VudGQudjEuUHJvYmVQbHVnaW5SdW50aW1lUmVxdWVzdBolLmFnZW50ZC52MS5Qcm9iZVBsdWdpblJ1bnRpbWVSZXNwb25zZRJeChFPcGVuUGx1Z2luU2Vzc2lvbhIjLmFnZW50ZC52MS5PcGVuUGx1Z2luU2Vzc2lvblJlcXVlc3QaJC5hZ2VudGQudjEuT3BlblBsdWdpblNlc3Npb25SZXNwb25zZRJhChJEZWxpdmVyUGx1Z2luSW5wdXQSJC5hZ2VudGQudjEuRGVsaXZlclBsdWdpbklucHV0UmVxdWVzdBolLmFnZW50ZC52MS5EZWxpdmVyUGx1Z2luSW5wdXRSZXNwb25zZRJhChJBYm9ydFBsdWdpblNlc3Npb24SJC5hZ2VudGQudjEuQWJvcnRQbHVnaW5TZXNzaW9uUmVxdWVzdBolLmFnZW50ZC52MS5BYm9ydFBsdWdpblNlc3Npb25SZXNwb25zZRJkChNXaXRoZHJhd1BsdWdpbklucHV0EiUuYWdlbnRkLnYxLldpdGhkcmF3UGx1Z2luSW5wdXRSZXF1ZXN0GiYuYWdlbnRkLnYxLldpdGhkcmF3UGx1Z2luSW5wdXRSZXNwb25zZRJwChdBbnN3ZXJQbHVnaW5JbnRlcmFjdGlvbhIpLmFnZW50ZC52MS5BbnN3ZXJQbHVnaW5JbnRlcmFjdGlvblJlcXVlc3QaKi5hZ2VudGQudjEuQW5zd2VyUGx1Z2luSW50ZXJhY3Rpb25SZXNwb25zZRJmChNTdHJlYW1QbHVnaW5SZWNvcmRzEiUuYWdlbnRkLnYxLlN0cmVhbVBsdWdpblJlY29yZHNSZXF1ZXN0GiYuYWdlbnRkLnYxLlN0cmVhbVBsdWdpblJlY29yZHNSZXNwb25zZTABEmEKEkNsb3NlUGx1Z2luU2Vzc2lvbhIkLmFnZW50ZC52MS5DbG9zZVBsdWdpblNlc3Npb25SZXF1ZXN0GiUuYWdlbnRkLnYxLkNsb3NlUGx1Z2luU2Vzc2lvblJlc3BvbnNlQlEKDWRldi5hZ2VudGQudjFCEURyaXZlclBsdWdpblByb3RvUAFaK2FnZW50ZC5kZXYvYWdlbnRkL3Nkay9nby9hZ2VudGQvdjE7YWdlbnRkdjFiBnByb3RvMw", [file_agentd_v1_common, file_agentd_v1_record]);
+  fileDesc("Ch1hZ2VudGQvdjEvZHJpdmVyX3BsdWdpbi5wcm90bxIJYWdlbnRkLnYxIhoKGEdldFBsdWdpbk1hbmlmZXN0UmVxdWVzdCKrAQoZR2V0UGx1Z2luTWFuaWZlc3RSZXNwb25zZRITCgtwbHVnaW5fbmFtZRgBIAEoCRIWCg5wbHVnaW5fdmVyc2lvbhgCIAEoCRITCgthcGlfdmVyc2lvbhgDIAEoCRITCgtydW50aW1lX2lkcxgEIAMoCRIYChBzdXBwb3J0c19jb21wYWN0GAUgASgIEh0KFXN1cHBvcnRzX3Nlc3Npb25fbGlzdBgGIAEoCCJVChlQcm9iZVBsdWdpblJ1bnRpbWVSZXF1ZXN0EiQKBWxldmVsGAEgASgOMhUuYWdlbnRkLnYxLlByb2JlTGV2ZWwSEgoKcnVudGltZV9pZBgCIAEoCSJLChpQcm9iZVBsdWdpblJ1bnRpbWVSZXNwb25zZRItCgdydW50aW1lGAEgASgLMhwuYWdlbnRkLnYxLlJ1bnRpbWVEZXNjcmlwdG9yIlYKGE9wZW5QbHVnaW5TZXNzaW9uUmVxdWVzdBIgCgRzcGVjGAEgASgLMhIuYWdlbnRkLnYxLlJ1blNwZWMSGAoQcmVzb2x2ZWRfd29ya2RpchgCIAEoCSKoAQoZT3BlblBsdWdpblNlc3Npb25SZXNwb25zZRIZChFwbHVnaW5fc2Vzc2lvbl9pZBgBIAEoCRIRCglzdHJlYW1faWQYAiABKAkSHQoVbmF0aXZlX3Nlc3Npb25faGFuZGxlGAMgASgJEj4KFmVmZmVjdGl2ZV9jYXBhYmlsaXRpZXMYBCABKAsyHi5hZ2VudGQudjEuUnVudGltZUNhcGFiaWxpdGllcyKeAQoZRGVsaXZlclBsdWdpbklucHV0UmVxdWVzdBIZChFwbHVnaW5fc2Vzc2lvbl9pZBgBIAEoCRISCgpjb21tYW5kX2lkGAIgASgJEiMKBnNlbmRlchgDIAEoCzITLmFnZW50ZC52MS5BY3RvclJlZhItCgVpbnB1dBgEIAEoCzIeLmFnZW50ZC52MS5EZWxpdmVySW5wdXRDb21tYW5kIkYKGkRlbGl2ZXJQbHVnaW5JbnB1dFJlc3BvbnNlEigKBnJlc3VsdBgBIAEoCzIYLmFnZW50ZC52MS5Db21tYW5kUmVzdWx0IkYKGUFib3J0UGx1Z2luU2Vzc2lvblJlcXVlc3QSGQoRcGx1Z2luX3Nlc3Npb25faWQYASABKAkSDgoGcmVhc29uGAIgASgJIlkKGkFib3J0UGx1Z2luU2Vzc2lvblJlc3BvbnNlEhAKCGFjY2VwdGVkGAEgASgIEikKB2ZhaWx1cmUYAiABKAsyGC5hZ2VudGQudjEuRmFpbHVyZURldGFpbCJJChpXaXRoZHJhd1BsdWdpbklucHV0UmVxdWVzdBIZChFwbHVnaW5fc2Vzc2lvbl9pZBgBIAEoCRIQCghpbnB1dF9pZBgCIAEoCSJaChtXaXRoZHJhd1BsdWdpbklucHV0UmVzcG9uc2USEAoIYWNjZXB0ZWQYASABKAgSKQoHZmFpbHVyZRgCIAEoCzIYLmFnZW50ZC52MS5GYWlsdXJlRGV0YWlsInAKHkFuc3dlclBsdWdpbkludGVyYWN0aW9uUmVxdWVzdBIZChFwbHVnaW5fc2Vzc2lvbl9pZBgBIAEoCRIzCgZhbnN3ZXIYAiABKAsyIy5hZ2VudGQudjEuQW5zd2VySW50ZXJhY3Rpb25Db21tYW5kIl4KH0Fuc3dlclBsdWdpbkludGVyYWN0aW9uUmVzcG9uc2USEAoIYWNjZXB0ZWQYASABKAgSKQoHZmFpbHVyZRgCIAEoCzIYLmFnZW50ZC52MS5GYWlsdXJlRGV0YWlsIkoKGlN0cmVhbVBsdWdpblJlY29yZHNSZXF1ZXN0EhkKEXBsdWdpbl9zZXNzaW9uX2lkGAEgASgJEhEKCWFmdGVyX3NlcRgCIAEoBCJIChtTdHJlYW1QbHVnaW5SZWNvcmRzUmVzcG9uc2USKQoGcmVjb3JkGAEgASgLMhkuYWdlbnRkLnYxLlJlY29yZEVudmVsb3BlIkUKGUNsb3NlUGx1Z2luU2Vzc2lvblJlcXVlc3QSGQoRcGx1Z2luX3Nlc3Npb25faWQYASABKAkSDQoFZm9yY2UYAiABKAgiTAoaQ2xvc2VQbHVnaW5TZXNzaW9uUmVzcG9uc2USLgoNY2xlYW51cF9zdGF0ZRgBIAEoDjIXLmFnZW50ZC52MS5DbGVhbnVwU3RhdGUiYgobQ29tcGFjdFBsdWdpblNlc3Npb25SZXF1ZXN0EhkKEXBsdWdpbl9zZXNzaW9uX2lkGAEgASgJEhIKCmNvbW1hbmRfaWQYAiABKAkSFAoMaW5zdHJ1Y3Rpb25zGAMgASgJIkgKHENvbXBhY3RQbHVnaW5TZXNzaW9uUmVzcG9uc2USKAoGcmVzdWx0GAEgASgLMhguYWdlbnRkLnYxLkNvbW1hbmRSZXN1bHQiXwoZTGlzdFBsdWdpblNlc3Npb25zUmVxdWVzdBISCgpydW50aW1lX2lkGAEgASgJEg8KB3dvcmtkaXIYAiABKAkSDQoFbGltaXQYAyABKAUSDgoGY3Vyc29yGAQgASgJImIKGkxpc3RQbHVnaW5TZXNzaW9uc1Jlc3BvbnNlEi8KCHNlc3Npb25zGAEgAygLMh0uYWdlbnRkLnYxLlJ1bnRpbWVTZXNzaW9uSW5mbxITCgtuZXh0X2N1cnNvchgCIAEoCTLtCAoTRHJpdmVyUGx1Z2luU2VydmljZRJeChFHZXRQbHVnaW5NYW5pZmVzdBIjLmFnZW50ZC52MS5HZXRQbHVnaW5NYW5pZmVzdFJlcXVlc3QaJC5hZ2VudGQudjEuR2V0UGx1Z2luTWFuaWZlc3RSZXNwb25zZRJhChJQcm9iZVBsdWdpblJ1bnRpbWUSJC5hZ2VudGQudjEuUHJvYmVQbHVnaW5SdW50aW1lUmVxdWVzdBolLmFnZW50ZC52MS5Qcm9iZVBsdWdpblJ1bnRpbWVSZXNwb25zZRJeChFPcGVuUGx1Z2luU2Vzc2lvbhIjLmFnZW50ZC52MS5PcGVuUGx1Z2luU2Vzc2lvblJlcXVlc3QaJC5hZ2VudGQudjEuT3BlblBsdWdpblNlc3Npb25SZXNwb25zZRJhChJEZWxpdmVyUGx1Z2luSW5wdXQSJC5hZ2VudGQudjEuRGVsaXZlclBsdWdpbklucHV0UmVxdWVzdBolLmFnZW50ZC52MS5EZWxpdmVyUGx1Z2luSW5wdXRSZXNwb25zZRJhChJBYm9ydFBsdWdpblNlc3Npb24SJC5hZ2VudGQudjEuQWJvcnRQbHVnaW5TZXNzaW9uUmVxdWVzdBolLmFnZW50ZC52MS5BYm9ydFBsdWdpblNlc3Npb25SZXNwb25zZRJkChNXaXRoZHJhd1BsdWdpbklucHV0EiUuYWdlbnRkLnYxLldpdGhkcmF3UGx1Z2luSW5wdXRSZXF1ZXN0GiYuYWdlbnRkLnYxLldpdGhkcmF3UGx1Z2luSW5wdXRSZXNwb25zZRJwChdBbnN3ZXJQbHVnaW5JbnRlcmFjdGlvbhIpLmFnZW50ZC52MS5BbnN3ZXJQbHVnaW5JbnRlcmFjdGlvblJlcXVlc3QaKi5hZ2VudGQudjEuQW5zd2VyUGx1Z2luSW50ZXJhY3Rpb25SZXNwb25zZRJmChNTdHJlYW1QbHVnaW5SZWNvcmRzEiUuYWdlbnRkLnYxLlN0cmVhbVBsdWdpblJlY29yZHNSZXF1ZXN0GiYuYWdlbnRkLnYxLlN0cmVhbVBsdWdpblJlY29yZHNSZXNwb25zZTABEmcKFENvbXBhY3RQbHVnaW5TZXNzaW9uEiYuYWdlbnRkLnYxLkNvbXBhY3RQbHVnaW5TZXNzaW9uUmVxdWVzdBonLmFnZW50ZC52MS5Db21wYWN0UGx1Z2luU2Vzc2lvblJlc3BvbnNlEmEKEkxpc3RQbHVnaW5TZXNzaW9ucxIkLmFnZW50ZC52MS5MaXN0UGx1Z2luU2Vzc2lvbnNSZXF1ZXN0GiUuYWdlbnRkLnYxLkxpc3RQbHVnaW5TZXNzaW9uc1Jlc3BvbnNlEmEKEkNsb3NlUGx1Z2luU2Vzc2lvbhIkLmFnZW50ZC52MS5DbG9zZVBsdWdpblNlc3Npb25SZXF1ZXN0GiUuYWdlbnRkLnYxLkNsb3NlUGx1Z2luU2Vzc2lvblJlc3BvbnNlQlEKDWRldi5hZ2VudGQudjFCEURyaXZlclBsdWdpblByb3RvUAFaK2FnZW50ZC5kZXYvYWdlbnRkL3Nkay9nby9hZ2VudGQvdjE7YWdlbnRkdjFiBnByb3RvMw", [file_agentd_v1_common, file_agentd_v1_record]);
 
 /**
  * @generated from message agentd.v1.GetPluginManifestRequest
@@ -52,6 +52,16 @@ export type GetPluginManifestResponse = Message<"agentd.v1.GetPluginManifestResp
    * @generated from field: repeated string runtime_ids = 4;
    */
   runtimeIds: string[];
+
+  /**
+   * @generated from field: bool supports_compact = 5;
+   */
+  supportsCompact: boolean;
+
+  /**
+   * @generated from field: bool supports_session_list = 6;
+   */
+  supportsSessionList: boolean;
 };
 
 /**
@@ -414,6 +424,104 @@ export const ClosePluginSessionResponseSchema: GenMessage<ClosePluginSessionResp
   messageDesc(file_agentd_v1_driver_plugin, 17);
 
 /**
+ * @generated from message agentd.v1.CompactPluginSessionRequest
+ */
+export type CompactPluginSessionRequest = Message<"agentd.v1.CompactPluginSessionRequest"> & {
+  /**
+   * @generated from field: string plugin_session_id = 1;
+   */
+  pluginSessionId: string;
+
+  /**
+   * @generated from field: string command_id = 2;
+   */
+  commandId: string;
+
+  /**
+   * @generated from field: string instructions = 3;
+   */
+  instructions: string;
+};
+
+/**
+ * Describes the message agentd.v1.CompactPluginSessionRequest.
+ * Use `create(CompactPluginSessionRequestSchema)` to create a new message.
+ */
+export const CompactPluginSessionRequestSchema: GenMessage<CompactPluginSessionRequest> = /*@__PURE__*/
+  messageDesc(file_agentd_v1_driver_plugin, 18);
+
+/**
+ * @generated from message agentd.v1.CompactPluginSessionResponse
+ */
+export type CompactPluginSessionResponse = Message<"agentd.v1.CompactPluginSessionResponse"> & {
+  /**
+   * @generated from field: agentd.v1.CommandResult result = 1;
+   */
+  result?: CommandResult | undefined;
+};
+
+/**
+ * Describes the message agentd.v1.CompactPluginSessionResponse.
+ * Use `create(CompactPluginSessionResponseSchema)` to create a new message.
+ */
+export const CompactPluginSessionResponseSchema: GenMessage<CompactPluginSessionResponse> = /*@__PURE__*/
+  messageDesc(file_agentd_v1_driver_plugin, 19);
+
+/**
+ * @generated from message agentd.v1.ListPluginSessionsRequest
+ */
+export type ListPluginSessionsRequest = Message<"agentd.v1.ListPluginSessionsRequest"> & {
+  /**
+   * @generated from field: string runtime_id = 1;
+   */
+  runtimeId: string;
+
+  /**
+   * @generated from field: string workdir = 2;
+   */
+  workdir: string;
+
+  /**
+   * @generated from field: int32 limit = 3;
+   */
+  limit: number;
+
+  /**
+   * @generated from field: string cursor = 4;
+   */
+  cursor: string;
+};
+
+/**
+ * Describes the message agentd.v1.ListPluginSessionsRequest.
+ * Use `create(ListPluginSessionsRequestSchema)` to create a new message.
+ */
+export const ListPluginSessionsRequestSchema: GenMessage<ListPluginSessionsRequest> = /*@__PURE__*/
+  messageDesc(file_agentd_v1_driver_plugin, 20);
+
+/**
+ * @generated from message agentd.v1.ListPluginSessionsResponse
+ */
+export type ListPluginSessionsResponse = Message<"agentd.v1.ListPluginSessionsResponse"> & {
+  /**
+   * @generated from field: repeated agentd.v1.RuntimeSessionInfo sessions = 1;
+   */
+  sessions: RuntimeSessionInfo[];
+
+  /**
+   * @generated from field: string next_cursor = 2;
+   */
+  nextCursor: string;
+};
+
+/**
+ * Describes the message agentd.v1.ListPluginSessionsResponse.
+ * Use `create(ListPluginSessionsResponseSchema)` to create a new message.
+ */
+export const ListPluginSessionsResponseSchema: GenMessage<ListPluginSessionsResponse> = /*@__PURE__*/
+  messageDesc(file_agentd_v1_driver_plugin, 21);
+
+/**
  * DriverPluginService is the polyglot gRPC SPI loaded by agentd via
  * hashicorp/go-plugin so external drivers can be written in Go, Node/TS,
  * Python, or Rust without coupling their runtime into agentd core.
@@ -484,6 +592,22 @@ export const DriverPluginService: GenService<{
     methodKind: "server_streaming";
     input: typeof StreamPluginRecordsRequestSchema;
     output: typeof StreamPluginRecordsResponseSchema;
+  },
+  /**
+   * @generated from rpc agentd.v1.DriverPluginService.CompactPluginSession
+   */
+  compactPluginSession: {
+    methodKind: "unary";
+    input: typeof CompactPluginSessionRequestSchema;
+    output: typeof CompactPluginSessionResponseSchema;
+  },
+  /**
+   * @generated from rpc agentd.v1.DriverPluginService.ListPluginSessions
+   */
+  listPluginSessions: {
+    methodKind: "unary";
+    input: typeof ListPluginSessionsRequestSchema;
+    output: typeof ListPluginSessionsResponseSchema;
   },
   /**
    * @generated from rpc agentd.v1.DriverPluginService.ClosePluginSession

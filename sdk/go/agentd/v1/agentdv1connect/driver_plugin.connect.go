@@ -57,6 +57,12 @@ const (
 	// DriverPluginServiceStreamPluginRecordsProcedure is the fully-qualified name of the
 	// DriverPluginService's StreamPluginRecords RPC.
 	DriverPluginServiceStreamPluginRecordsProcedure = "/agentd.v1.DriverPluginService/StreamPluginRecords"
+	// DriverPluginServiceCompactPluginSessionProcedure is the fully-qualified name of the
+	// DriverPluginService's CompactPluginSession RPC.
+	DriverPluginServiceCompactPluginSessionProcedure = "/agentd.v1.DriverPluginService/CompactPluginSession"
+	// DriverPluginServiceListPluginSessionsProcedure is the fully-qualified name of the
+	// DriverPluginService's ListPluginSessions RPC.
+	DriverPluginServiceListPluginSessionsProcedure = "/agentd.v1.DriverPluginService/ListPluginSessions"
 	// DriverPluginServiceClosePluginSessionProcedure is the fully-qualified name of the
 	// DriverPluginService's ClosePluginSession RPC.
 	DriverPluginServiceClosePluginSessionProcedure = "/agentd.v1.DriverPluginService/ClosePluginSession"
@@ -72,6 +78,8 @@ type DriverPluginServiceClient interface {
 	WithdrawPluginInput(context.Context, *connect.Request[v1.WithdrawPluginInputRequest]) (*connect.Response[v1.WithdrawPluginInputResponse], error)
 	AnswerPluginInteraction(context.Context, *connect.Request[v1.AnswerPluginInteractionRequest]) (*connect.Response[v1.AnswerPluginInteractionResponse], error)
 	StreamPluginRecords(context.Context, *connect.Request[v1.StreamPluginRecordsRequest]) (*connect.ServerStreamForClient[v1.StreamPluginRecordsResponse], error)
+	CompactPluginSession(context.Context, *connect.Request[v1.CompactPluginSessionRequest]) (*connect.Response[v1.CompactPluginSessionResponse], error)
+	ListPluginSessions(context.Context, *connect.Request[v1.ListPluginSessionsRequest]) (*connect.Response[v1.ListPluginSessionsResponse], error)
 	ClosePluginSession(context.Context, *connect.Request[v1.ClosePluginSessionRequest]) (*connect.Response[v1.ClosePluginSessionResponse], error)
 }
 
@@ -134,6 +142,18 @@ func NewDriverPluginServiceClient(httpClient connect.HTTPClient, baseURL string,
 			connect.WithSchema(driverPluginServiceMethods.ByName("StreamPluginRecords")),
 			connect.WithClientOptions(opts...),
 		),
+		compactPluginSession: connect.NewClient[v1.CompactPluginSessionRequest, v1.CompactPluginSessionResponse](
+			httpClient,
+			baseURL+DriverPluginServiceCompactPluginSessionProcedure,
+			connect.WithSchema(driverPluginServiceMethods.ByName("CompactPluginSession")),
+			connect.WithClientOptions(opts...),
+		),
+		listPluginSessions: connect.NewClient[v1.ListPluginSessionsRequest, v1.ListPluginSessionsResponse](
+			httpClient,
+			baseURL+DriverPluginServiceListPluginSessionsProcedure,
+			connect.WithSchema(driverPluginServiceMethods.ByName("ListPluginSessions")),
+			connect.WithClientOptions(opts...),
+		),
 		closePluginSession: connect.NewClient[v1.ClosePluginSessionRequest, v1.ClosePluginSessionResponse](
 			httpClient,
 			baseURL+DriverPluginServiceClosePluginSessionProcedure,
@@ -153,6 +173,8 @@ type driverPluginServiceClient struct {
 	withdrawPluginInput     *connect.Client[v1.WithdrawPluginInputRequest, v1.WithdrawPluginInputResponse]
 	answerPluginInteraction *connect.Client[v1.AnswerPluginInteractionRequest, v1.AnswerPluginInteractionResponse]
 	streamPluginRecords     *connect.Client[v1.StreamPluginRecordsRequest, v1.StreamPluginRecordsResponse]
+	compactPluginSession    *connect.Client[v1.CompactPluginSessionRequest, v1.CompactPluginSessionResponse]
+	listPluginSessions      *connect.Client[v1.ListPluginSessionsRequest, v1.ListPluginSessionsResponse]
 	closePluginSession      *connect.Client[v1.ClosePluginSessionRequest, v1.ClosePluginSessionResponse]
 }
 
@@ -196,6 +218,16 @@ func (c *driverPluginServiceClient) StreamPluginRecords(ctx context.Context, req
 	return c.streamPluginRecords.CallServerStream(ctx, req)
 }
 
+// CompactPluginSession calls agentd.v1.DriverPluginService.CompactPluginSession.
+func (c *driverPluginServiceClient) CompactPluginSession(ctx context.Context, req *connect.Request[v1.CompactPluginSessionRequest]) (*connect.Response[v1.CompactPluginSessionResponse], error) {
+	return c.compactPluginSession.CallUnary(ctx, req)
+}
+
+// ListPluginSessions calls agentd.v1.DriverPluginService.ListPluginSessions.
+func (c *driverPluginServiceClient) ListPluginSessions(ctx context.Context, req *connect.Request[v1.ListPluginSessionsRequest]) (*connect.Response[v1.ListPluginSessionsResponse], error) {
+	return c.listPluginSessions.CallUnary(ctx, req)
+}
+
 // ClosePluginSession calls agentd.v1.DriverPluginService.ClosePluginSession.
 func (c *driverPluginServiceClient) ClosePluginSession(ctx context.Context, req *connect.Request[v1.ClosePluginSessionRequest]) (*connect.Response[v1.ClosePluginSessionResponse], error) {
 	return c.closePluginSession.CallUnary(ctx, req)
@@ -211,6 +243,8 @@ type DriverPluginServiceHandler interface {
 	WithdrawPluginInput(context.Context, *connect.Request[v1.WithdrawPluginInputRequest]) (*connect.Response[v1.WithdrawPluginInputResponse], error)
 	AnswerPluginInteraction(context.Context, *connect.Request[v1.AnswerPluginInteractionRequest]) (*connect.Response[v1.AnswerPluginInteractionResponse], error)
 	StreamPluginRecords(context.Context, *connect.Request[v1.StreamPluginRecordsRequest], *connect.ServerStream[v1.StreamPluginRecordsResponse]) error
+	CompactPluginSession(context.Context, *connect.Request[v1.CompactPluginSessionRequest]) (*connect.Response[v1.CompactPluginSessionResponse], error)
+	ListPluginSessions(context.Context, *connect.Request[v1.ListPluginSessionsRequest]) (*connect.Response[v1.ListPluginSessionsResponse], error)
 	ClosePluginSession(context.Context, *connect.Request[v1.ClosePluginSessionRequest]) (*connect.Response[v1.ClosePluginSessionResponse], error)
 }
 
@@ -269,6 +303,18 @@ func NewDriverPluginServiceHandler(svc DriverPluginServiceHandler, opts ...conne
 		connect.WithSchema(driverPluginServiceMethods.ByName("StreamPluginRecords")),
 		connect.WithHandlerOptions(opts...),
 	)
+	driverPluginServiceCompactPluginSessionHandler := connect.NewUnaryHandler(
+		DriverPluginServiceCompactPluginSessionProcedure,
+		svc.CompactPluginSession,
+		connect.WithSchema(driverPluginServiceMethods.ByName("CompactPluginSession")),
+		connect.WithHandlerOptions(opts...),
+	)
+	driverPluginServiceListPluginSessionsHandler := connect.NewUnaryHandler(
+		DriverPluginServiceListPluginSessionsProcedure,
+		svc.ListPluginSessions,
+		connect.WithSchema(driverPluginServiceMethods.ByName("ListPluginSessions")),
+		connect.WithHandlerOptions(opts...),
+	)
 	driverPluginServiceClosePluginSessionHandler := connect.NewUnaryHandler(
 		DriverPluginServiceClosePluginSessionProcedure,
 		svc.ClosePluginSession,
@@ -293,6 +339,10 @@ func NewDriverPluginServiceHandler(svc DriverPluginServiceHandler, opts ...conne
 			driverPluginServiceAnswerPluginInteractionHandler.ServeHTTP(w, r)
 		case DriverPluginServiceStreamPluginRecordsProcedure:
 			driverPluginServiceStreamPluginRecordsHandler.ServeHTTP(w, r)
+		case DriverPluginServiceCompactPluginSessionProcedure:
+			driverPluginServiceCompactPluginSessionHandler.ServeHTTP(w, r)
+		case DriverPluginServiceListPluginSessionsProcedure:
+			driverPluginServiceListPluginSessionsHandler.ServeHTTP(w, r)
 		case DriverPluginServiceClosePluginSessionProcedure:
 			driverPluginServiceClosePluginSessionHandler.ServeHTTP(w, r)
 		default:
@@ -334,6 +384,14 @@ func (UnimplementedDriverPluginServiceHandler) AnswerPluginInteraction(context.C
 
 func (UnimplementedDriverPluginServiceHandler) StreamPluginRecords(context.Context, *connect.Request[v1.StreamPluginRecordsRequest], *connect.ServerStream[v1.StreamPluginRecordsResponse]) error {
 	return connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.DriverPluginService.StreamPluginRecords is not implemented"))
+}
+
+func (UnimplementedDriverPluginServiceHandler) CompactPluginSession(context.Context, *connect.Request[v1.CompactPluginSessionRequest]) (*connect.Response[v1.CompactPluginSessionResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.DriverPluginService.CompactPluginSession is not implemented"))
+}
+
+func (UnimplementedDriverPluginServiceHandler) ListPluginSessions(context.Context, *connect.Request[v1.ListPluginSessionsRequest]) (*connect.Response[v1.ListPluginSessionsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.DriverPluginService.ListPluginSessions is not implemented"))
 }
 
 func (UnimplementedDriverPluginServiceHandler) ClosePluginSession(context.Context, *connect.Request[v1.ClosePluginSessionRequest]) (*connect.Response[v1.ClosePluginSessionResponse], error) {

@@ -29,6 +29,11 @@ type WorkspaceProvider interface {
 	Prepare(ctx context.Context, sessionID string, spec *agentdv1.WorkspaceSpec) (PreparedWorkspace, error)
 }
 
+// WorkspaceCleaner optionally releases resources allocated during Prepare.
+type WorkspaceCleaner interface {
+	Cleanup(ctx context.Context, sessionID string, prepared PreparedWorkspace) error
+}
+
 // WorkspaceInspector is optionally implemented by WorkspaceProviders that can
 // report final VCS metadata (branch, head SHA, and safe ref) at run completion.
 type WorkspaceInspector interface {
@@ -62,7 +67,7 @@ func (r *WorkspaceRegistry) Register(p WorkspaceProvider) error {
 		return fmt.Errorf("duplicate workspace provider %q", p.Name())
 	}
 	r.byName[p.Name()] = p
-	if p.Mode() != agentdv1.WorkspaceMode_WORKSPACE_MODE_UNSPECIFIED {
+	if p.Mode() != agentdv1.WorkspaceMode_WORKSPACE_MODE_UNSPECIFIED && p.Mode() != agentdv1.WorkspaceMode_WORKSPACE_MODE_PLUGIN {
 		r.byMode[p.Mode()] = p
 	}
 	return nil
@@ -79,11 +84,24 @@ func (r *WorkspaceRegistry) Resolve(spec *agentdv1.WorkspaceSpec) (WorkspaceProv
 		return nil, fmt.Errorf("workspace spec is required")
 	}
 	mode := spec.GetMode()
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if name := spec.GetPluginDriver(); name != "" {
+		p, ok := r.byName[name]
+		if !ok {
+			return nil, fmt.Errorf("no workspace provider registered with name %q", name)
+		}
+		if mode != agentdv1.WorkspaceMode_WORKSPACE_MODE_UNSPECIFIED && p.Mode() != mode {
+			return nil, fmt.Errorf("workspace provider %q does not support mode %s", name, mode)
+		}
+		return p, nil
+	}
 	if mode == agentdv1.WorkspaceMode_WORKSPACE_MODE_UNSPECIFIED {
 		mode = r.defaultMode
 	}
-	r.mu.RLock()
-	defer r.mu.RUnlock()
+	if mode == agentdv1.WorkspaceMode_WORKSPACE_MODE_PLUGIN {
+		return nil, fmt.Errorf("plugin_driver is required for mode %s", mode)
+	}
 	p, ok := r.byMode[mode]
 	if !ok {
 		return nil, fmt.Errorf("no workspace provider registered for mode %s", mode.String())

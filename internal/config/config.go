@@ -30,6 +30,7 @@ type Config struct {
 	AllowedWorkspaceRoot []string          `koanf:"allowed_workspace_roots"`
 	RuntimesDir          string            `koanf:"runtimes_dir"`
 	PluginsDir           string            `koanf:"plugins_dir"`
+	HooksDir             string            `koanf:"hooks_dir"`
 	PluginAllowlist      map[string]string `koanf:"plugin_sha256_allowlist"`
 	LogLevel             string            `koanf:"log_level"`
 	Telemetry            TelemetryConfig   `koanf:"telemetry"`
@@ -95,6 +96,7 @@ func DefaultConfig(profile string) (Config, error) {
 		Labels:            map[string]string{},
 		RuntimesDir:       filepath.Join(root, "runtimes.d"),
 		PluginsDir:        filepath.Join(root, "plugins"),
+		HooksDir:          filepath.Join(root, "hooks.d"),
 		PluginAllowlist:   map[string]string{},
 		LogLevel:          "info",
 		Telemetry: TelemetryConfig{

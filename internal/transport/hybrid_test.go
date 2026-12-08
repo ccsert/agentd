@@ -652,3 +652,43 @@ func TestTunnelHybridLegacyAndDisabledDispatch(t *testing.T) {
 		t.Fatal("tunnel shutdown was not reflected in daemon status")
 	}
 }
+
+type denyingLifecycleHook struct{ spi.LifecycleHook }
+
+func (denyingLifecycleHook) Name() string           { return "deny" }
+func (denyingLifecycleHook) Priority() int          { return 0 }
+func (denyingLifecycleHook) Timeout() time.Duration { return time.Second }
+func (denyingLifecycleHook) FailurePolicy() pb.HookFailurePolicy {
+	return pb.HookFailurePolicy_HOOK_FAILURE_POLICY_UNSPECIFIED
+}
+func (denyingLifecycleHook) Points() []pb.HookPoint {
+	return []pb.HookPoint{pb.HookPoint_HOOK_POINT_BEFORE_START_RUN}
+}
+func (denyingLifecycleHook) BeforeStartRun(context.Context, *pb.BeforeStartRunRequest) (*pb.BeforeStartRunResponse, error) {
+	return &pb.BeforeStartRunResponse{DenyReason: "rejected by hook"}, nil
+}
+
+func TestStartRunHookDenialMapsToPermissionDenied(t *testing.T) {
+	_, k, _ := hybridFixture(t)
+	srv := NewDaemonServer(config.Config{}, "machine", k.WithLifecycleHooks(denyingLifecycleHook{}))
+	_, err := srv.StartRun(t.Context(), connect.NewRequest(&pb.StartRunRequest{Spec: &pb.RunSpec{}}))
+	if connect.CodeOf(err) != connect.CodePermissionDenied {
+		t.Fatalf("hook denial: %v", err)
+	}
+}
+
+func TestForkRunHookDenialMapsToPermissionDenied(t *testing.T) {
+	_, k, _ := hybridFixture(t)
+	driver := sessionRPCTestDriver{opened: make(chan *pb.RunSpec, 1)}
+	k.Runtimes().MustRegister(driver)
+	srv := NewDaemonServer(config.Config{}, "machine", k)
+	source, err := srv.StartRun(t.Context(), connect.NewRequest(&pb.StartRunRequest{Spec: &pb.RunSpec{RuntimeId: driver.ID()}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	k.WithLifecycleHooks(denyingLifecycleHook{})
+	_, err = srv.ForkRun(t.Context(), connect.NewRequest(&pb.ForkRunRequest{SourceRunId: source.Msg.GetRunId()}))
+	if connect.CodeOf(err) != connect.CodePermissionDenied {
+		t.Fatalf("fork hook denial: %v", err)
+	}
+}

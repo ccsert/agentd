@@ -13,18 +13,20 @@ import (
 )
 
 type activeRun struct {
-	runID      string
-	sessionID  string
-	runtimeID  string
-	streamID   string
-	leaseEpoch int64 // protected by the kernel's per-run lock
-	origin     agentdv1.RunOrigin
-	record     spi.RunRecord
-	session    spi.RuntimeSession
-	workspace  spi.WorkspaceProvider
-	redactor   *Redactor
-	deadline   time.Time
-	inputs     inputQueue
+	prepared    spi.PreparedWorkspace
+	hookContext *agentdv1.HookRunContext
+	runID       string
+	sessionID   string
+	runtimeID   string
+	streamID    string
+	leaseEpoch  int64 // protected by the kernel's per-run lock
+	origin      agentdv1.RunOrigin
+	record      spi.RunRecord
+	session     spi.RuntimeSession
+	workspace   spi.WorkspaceProvider
+	redactor    *Redactor
+	deadline    time.Time
+	inputs      inputQueue
 
 	commandMu     sync.Mutex
 	stopMu        sync.Mutex

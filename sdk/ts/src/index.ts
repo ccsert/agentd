@@ -15,3 +15,6 @@ export function createDaemonClient(transport: Transport): Client<typeof DaemonSe
 export function createControlPlaneClient(transport: Transport): Client<typeof ControlPlaneService> {
   return createClient(ControlPlaneService, transport);
 }
+
+export * from "./gen/agentd/v1/hook_plugin_pb.js";
+export * from "./gen/agentd/v1/workspace_plugin_pb.js";
