@@ -1,6 +1,6 @@
 # agentd Runtime Driver 开放扩展与协议族规范
 
-> 本文档定义 `agentd` 的三层 Runtime 接入体系：**3 大内置原生 Go 协议族** + **零代码声明式 ACP 清单** + **多语言 `hashicorp/go-plugin` 外置插件 SPI**。
+> 本文档定义 `agentd` 的三层 Runtime 接入体系：**5 大内置原生 Go 协议族（12 个内置 Runtime）** + **零代码声明式 ACP 清单** + **多语言 `hashicorp/go-plugin` 外置插件 SPI**（覆盖 Driver / Workspace / Lifecycle Hook 三类插件）。
 
 ---
 
@@ -102,9 +102,9 @@ spec:
 为支持单人多路并行与多人多 Agent 协同而不破坏宿主目录或越权泄漏：
 
 1. **本地与影子 Git Worktree（`internal/workspaces/gitworktree`）**：
-   - 本地 Git 目录直建 linked worktree，零远端克隆；
+   - 本地 Git 目录直建 linked worktree（安全 `-b` 建分支，不移动宿主已有分支），屏蔽仓库不可信 hooks/filters 并限制远端克隆协议；
    - 非 Git 目录仅在 `allow_shadow_git = true` 时于 Profile 私有目录构建影子仓库并快照基线提交，原目录永不生成 `.git`；
-   - 统一通过 `spi.WorkspaceDiffer` 与 `spi.WorkspaceMerger` 提供含未提交改动的 diff 视图与 `git merge-tree` 三方冲突检测，回写原目录前强制执行乐观锁基线一致性校验。
+   - 统一通过 `spi.WorkspaceDiffer` 与 `spi.WorkspaceMerger` 提供含未提交改动的 diff 视图与 `git merge-tree` 三方冲突检测，回写原目录前强制执行持久化恢复日志、原权限保留与乐观锁基线一致性校验；所有三类外置插件统一强校验 `api_version = "1"`。
 2. **宿主 MCP Broker 与 Scoped Run Token 双通道（`internal/mcpbroker`）**：
    - 仅在 Run 显式开启 `agent_visibility` 且通过 `PolicyGuardrails.max_agent_visibility` 审批后激活；
    - 对支持 HTTP MCP 的 Runtime 以 `optional = true` 注入 per-run loopback MCP Broker，对非 MCP Runtime 注入同组最小权限短期 `AGENTD_RUN_TOKEN`，所有跨 Run 返回内容强制经 `Redactor` 脱敏。

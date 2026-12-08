@@ -153,6 +153,30 @@ RecordEnvelope {
 
 ---
 
+## 2.10 Pre-1.0 安全加固、持久化原子性与契约收敛（`v0.11.0` 增量契约）
+
+继续严格向后兼容 `agentd.v1`，面向 `v1.0.0` GA 冻结前收口全部 P0/P1 安全、可靠性与契约缺口：
+
+- **默认安全监听与最小权限闭环**：
+  - Profile 默认启用 `local_auth = true`；无鉴权状态下严格拒绝非回环 TCP 监听，且签发 Scoped Run Token 前强制确认主鉴权已启用；
+  - `remote_dispatch_mode` 空值统一收敛至 `isolated_only`；
+  - Run 进入终态前立即吊销 Scoped Run Token 并终止关联订阅，且在目标锁内复验令牌有效性。
+- **合并写盘分离与幂等重放契约**：
+  - `DaemonService` 新增独立 `ApplyWorkspaceMerge(ApplyWorkspaceMergeRequest) returns (ApplyWorkspaceMergeResponse)`，要求显式携带 `expected_merged_tree_sha` 与 `idempotency_key`（将只读预检 `CheckMergeWorkspaces` 与写盘应用彻底分离）；
+  - `StartRunRequest` 与 `ForkRunRequest` 追加可选 `idempotency_key`，统一创建重试语义；
+  - `WatchDaemonEventsRequest` 追加 `after_seq = 1`，`DaemonEvent` 追加单调 `seq = 6` 与 `resync_required = 7`；
+  - `ListSiblingRunsRequest` 追加 `cursor = 4`，`ListSiblingRunsResponse` 追加 `next_cursor = 3` 与 `truncated = 4`；
+  - `AckCommandRequest` 追加 `lease_epoch = 3`，`AckCommandResponse` 追加 `fenced = 2` 与 `duplicate = 3`；
+  - `DaemonService` 新增 `RunGC(RunGCRequest) returns (RunGCResponse)` 用于受控清理过期终态记录与孤儿受管工作树。
+- **脱敏、排空、影子回写与插件安全加固**：
+  - 全出口统一执行 `Redactor` 脱敏（含命令错误/回执、WAL `ActorRef` 全字段与 `GetRunDiff` 先脱敏后截断，历史无动态红线表的 Run 对 Scoped 调用拒绝原样补丁）；
+  - `Kernel.Shutdown(ctx)` 解除启动期准入长锁阻塞，支持可取消排空并将超时错误上报退出码；
+  - `Subscribe` 慢消费者溢出自动触发 WAL 游标补读，杜绝永久漏帧；
+  - 影子工作区回写落地持久化恢复日志、保留原文件权限位（绝不放宽 `0600`）并在移动备份后二次校验基线；本地 Git worktree 改用 `-b` 安全建分支并屏蔽不可信仓库 hooks/filters；
+  - 三类 `go-plugin` 加载器统一校验 `api_version = "1"`，对已声明能力返回 `UNIMPLEMENTED` 显式报错。
+
+---
+
 ## 3. 诚实能力声明与 `Deliver` 投递原语
 
 ### 3.1 分层探测（`ProbeLevel`）

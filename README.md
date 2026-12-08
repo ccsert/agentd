@@ -7,10 +7,10 @@
 ## 核心特性
 
 - **纯原生 Go 单二进制（`CGO_ENABLED=0`，零 Node.js 依赖）**：跨平台一键分发（macOS / Linux / Windows），内置 `kardianos/service` 系统自启管理。
-- **3 大内置协议族 + 零代码开放扩展**：
-  - 内置 `codex`（`app-server` JSON-RPC）、`claude`（`stream-json` 双向控制流）与通用 `acp`（基于 Apache-2.0 `acp-go-sdk`，直接覆盖 OpenCode / Antigravity / Kimi / Grok / Devin / CodeBuddy 等）；
-  - 通过 `~/.agentd/runtimes.d/*.yaml` **零代码声明式挂载**任意兼容 ACP 的新 CLI；
-  - 通过 **`hashicorp/go-plugin`（gRPC）** 支持 Go / TypeScript / Python / Rust 编写进程外 Driver 插件（按需挂载非标准 SDK，如 OAR Bridge / Cursor SDK）。
+- **5 大内置协议族（12 个内置 Runtime）+ 零代码与多语言外置插件扩展**：
+  - 内置 `codex`（`app-server` JSON-RPC）、`claude`（`stream-json` 双向控制流）、`pi`（`--mode rpc`）、`cursor`（`cursor-agent stream-json`）与通用 `acp`（基于 Apache-2.0 `acp-go-sdk`，覆盖 OpenCode / Antigravity / Gemini / Qwen / Kimi / Grok / Devin / CodeBuddy）；
+  - 通过 `~/.agentd/runtimes.d/*.yaml` **零代码声明式挂载**任意兼容 ACP 的新 CLI，通过 `~/.agentd/hooks.d/*.yaml` 挂载轻量 ProtoJSON stdio 生命周期钩子；
+  - 通过 **`hashicorp/go-plugin`（gRPC）** 支持 Go / TypeScript / Python / Rust 编写三类进程外插件（`agentd-driver-*` 驱动、`agentd-workspace-*` 工作区沙箱、`agentd-hook-*` 生命周期钩子，统一 SHA-256 白名单强校验）。
 - **无损单流与严格分布式可靠性**：
   - 采纳 OAR（Apache-2.0）无损单流 `RecordEnvelope`（控制帧与原生帧共用单调 `seq`）、诚实能力声明、`agentPath` 子代理归因与 `deliver(now|after_turn|when_idle|interrupt)` 投递原语；
   - 基于纯 Go **`modernc.org/sqlite`（WAL 模式）** 实现事件持久落盘、断线游标续传、终态可靠重报队列与幂等去重；
@@ -32,7 +32,7 @@
 - [docs/CONVENTIONS.md](docs/CONVENTIONS.md)：成熟开源框架白名单、禁用依赖黑名单、Pre-1.0 版本管理与开发约定
 - [docs/architecture.md](docs/architecture.md)：微内核分层拓扑、融合直连/异步同步、能力双轨注入、SQLite WAL 状态机与安全边界
 - [docs/protocol-v1.md](docs/protocol-v1.md)：`proto/agentd/v1` 线协议规范（Machine Tunnel、Direct Client、Driver Plugin SPI、`RecordEnvelope` 与错误分类）
-- [docs/driver-spec.md](docs/driver-spec.md)：3 大内置协议族、声明式 `runtimes.d/*.yaml` 清单与 `hashicorp/go-plugin` 多语言插件开发规范
+- [docs/driver-spec.md](docs/driver-spec.md)：5 大内置协议族、声明式 `runtimes.d/*.yaml` / `hooks.d/*.yaml` 清单、三类 `hashicorp/go-plugin` 多语言插件与并发影子 Worktree / Host MCP 感知规范
 - [docs/operations.md](docs/operations.md)：Profile 部署、混合同步与协作、隔离验证和 Pre-1.0 发布运维
 
 ## 快速开发命令

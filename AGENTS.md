@@ -78,7 +78,9 @@
 - 直接在 `~/.agentd/runtimes.d/<name>.yaml` 编写 `RuntimeManifest`（`protocolFamily: acp`），无需修改一行 Go 代码。
 
 ### Playbook D：编写多语言外置插件（Go / TS-Node / Python / Rust）
-- 实现 `agentd.v1.DriverPluginService` 与标准 `grpc.health.v1.Health`，按 `hashicorp/go-plugin` 输出握手行（`AGENTD_DRIVER_PLUGIN=agentd-v1-driver-spi`），放至 `~/.agentd/plugins/agentd-driver-<name>`。
+- 驱动插件：实现 `agentd.v1.DriverPluginService`（握手 `AGENTD_DRIVER_PLUGIN=agentd-v1-driver-spi`），放至 `~/.agentd/plugins/agentd-driver-<name>`。
+- 工作区插件：实现 `agentd.v1.WorkspacePluginService`（握手 `AGENTD_WORKSPACE_PLUGIN=agentd-v1-workspace-spi`），放至 `~/.agentd/plugins/agentd-workspace-<name>`。
+- 生命周期钩子插件：实现 `agentd.v1.HookPluginService`（握手 `AGENTD_HOOK_PLUGIN=agentd-v1-hook-spi`），放至 `~/.agentd/plugins/agentd-hook-<name>`；或编写轻量声明式 `~/.agentd/hooks.d/<name>.yaml`。所有插件均需实现标准 `grpc.health.v1.Health` 并声明 `api_version = "1"`。
 
 ### Playbook E：接入可观测性 / 审计 / 策略拦截
 - 生命周期监听订阅 `spi.EventBus`；逐条记录检查实现 `spi.RecordHook` 并在 [internal/app/runtime.go](internal/app/runtime.go) 传入 `core.NewKernel(...)`（内核脱敏始终先执行）。
