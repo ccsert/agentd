@@ -26,6 +26,13 @@ func (k *Kernel) WithLifecycleHooks(hooks ...spi.LifecycleHook) *Kernel {
 	return k
 }
 
+func (k *Kernel) ReplaceLifecycleHooks(hooks []spi.LifecycleHook) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	next := slices.DeleteFunc(slices.Clone(hooks), func(h spi.LifecycleHook) bool { return h == nil })
+	k.lifecycleHooks = spi.SortLifecycleHooks(next)
+}
+
 func (k *Kernel) LifecycleHooks() []spi.LifecycleHook {
 	k.mu.RLock()
 	defer k.mu.RUnlock()

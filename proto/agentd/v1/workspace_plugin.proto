@@ -19,6 +19,7 @@ message GetWorkspacePluginManifestResponse {
   repeated string driver_names = 4;
   bool supports_inspect = 5;
   bool supports_cleanup = 6;
+  repeated PluginOptionSchema option_schemas = 7;
 }
 
 message PreparePluginWorkspaceRequest {

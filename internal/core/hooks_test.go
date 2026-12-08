@@ -309,3 +309,18 @@ func TestStartHookInjectsEnvironmentWithoutPreparingWorkspace(t *testing.T) {
 		t.Fatalf("summary: %v, %v", summary, err)
 	}
 }
+
+func TestReplaceLifecycleHooks(t *testing.T) {
+	k := core.NewKernel(nil, nil, nil, nil).WithLifecycleHooks(lifecycleHook{name: "old"})
+	hooks := []spi.LifecycleHook{lifecycleHook{name: "last", priority: 10}, nil, lifecycleHook{name: "first"}}
+	k.ReplaceLifecycleHooks(hooks)
+	hooks[2] = nil
+	got := k.LifecycleHooks()
+	if len(got) != 2 || got[0].Name() != "first" || got[1].Name() != "last" {
+		t.Fatalf("unexpected replacement hooks: %v", got)
+	}
+	k.ReplaceLifecycleHooks(nil)
+	if len(k.LifecycleHooks()) != 0 {
+		t.Fatal("hooks were not cleared")
+	}
+}

@@ -19,6 +19,7 @@ message GetPluginManifestResponse {
   repeated string runtime_ids = 4;
   bool supports_compact = 5;
   bool supports_session_list = 6;
+  repeated PluginOptionSchema option_schemas = 7;
 }
 
 message ProbePluginRuntimeRequest {

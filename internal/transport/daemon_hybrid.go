@@ -227,6 +227,8 @@ func (s *DaemonServer) daemonEvent(ctx context.Context, event spi.Event) *agentd
 
 func daemonEventKind(kind spi.EventKind) agentdv1.DaemonEventKind {
 	switch kind {
+	case spi.EventPluginReloaded:
+		return agentdv1.DaemonEventKind_DAEMON_EVENT_KIND_PLUGIN_RELOADED
 	case spi.EventRunStarted:
 		return agentdv1.DaemonEventKind_DAEMON_EVENT_KIND_RUN_STARTED
 	case spi.EventRunCompleted:

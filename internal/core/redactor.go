@@ -202,3 +202,78 @@ func (r *Redactor) scrubFailure(failure *agentdv1.FailureDetail) bool {
 	}
 	return changed
 }
+
+// ReplaceGlobalSecrets seeds future redactors with the new set. Existing runs
+// keep every secret they have seen so a draining process can still emit output.
+func (k *Kernel) ReplaceGlobalSecrets(secrets ...string) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.globalSecrets = nil
+	k.registerGlobalSecrets(secrets)
+}
+
+func (k *Kernel) RegisterGlobalSecrets(secrets ...string) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.registerGlobalSecrets(secrets)
+}
+
+func (k *Kernel) registerGlobalSecrets(secrets []string) {
+	for _, secret := range secrets {
+		if _, exists := k.globalSecrets[secret]; exists || secret == "" {
+			continue
+		}
+		if k.globalSecrets == nil {
+			k.globalSecrets = make(map[string]struct{})
+		}
+		k.globalSecrets[secret] = struct{}{}
+		for r := range k.startupRedactors {
+			r.registerKnownSecret(secret)
+		}
+		for run := range k.pumps {
+			run.redactor.registerKnownSecret(secret)
+		}
+	}
+}
+
+func (k *Kernel) seedRedactor() *Redactor {
+	r := NewRedactor()
+	k.addGlobalSecrets(r)
+	return r
+}
+
+func (k *Kernel) addGlobalSecrets(r *Redactor) {
+	for secret := range k.globalSecrets {
+		// Configured secrets are known values, including short values or whitespace.
+		r.registerKnownSecret(secret)
+	}
+}
+
+func (k *Kernel) seedGlobalSecrets(r *Redactor) {
+	k.mu.RLock()
+	defer k.mu.RUnlock()
+	k.addGlobalSecrets(r)
+}
+
+func (k *Kernel) newRedactor() *Redactor {
+	k.mu.RLock()
+	defer k.mu.RUnlock()
+	return k.seedRedactor()
+}
+
+func (k *Kernel) trackStartupRedactor() *Redactor {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	r := k.seedRedactor()
+	if k.startupRedactors == nil {
+		k.startupRedactors = make(map[*Redactor]struct{})
+	}
+	k.startupRedactors[r] = struct{}{}
+	return r
+}
+
+func (k *Kernel) untrackStartupRedactor(r *Redactor) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	delete(k.startupRedactors, r)
+}

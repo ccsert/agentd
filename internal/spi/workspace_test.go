@@ -47,3 +47,39 @@ func TestWorkspaceRegistryNamedProviders(t *testing.T) {
 		}
 	}
 }
+
+func TestWorkspaceRegistryUpsertAndUnregister(t *testing.T) {
+	const local = pb.WorkspaceMode_WORKSPACE_MODE_LOCAL_DIR
+	const docker = pb.WorkspaceMode_WORKSPACE_MODE_DOCKER
+	const plugin = pb.WorkspaceMode_WORKSPACE_MODE_PLUGIN
+	r := NewWorkspaceRegistry(local)
+	r.MustRegister(registryWorkspace{"first", local})
+	r.MustRegister(registryWorkspace{"second", local})
+	check := func(mode pb.WorkspaceMode, name, want string) {
+		t.Helper()
+		got, err := r.Resolve(&pb.WorkspaceSpec{Mode: mode, PluginDriver: name})
+		if want == "" && err == nil || want != "" && (err != nil || got.Name() != want) {
+			t.Fatalf("resolve %s/%q = %v, %v, want %q", mode, name, got, err, want)
+		}
+	}
+	check(local, "", "second")
+	if err := r.Upsert(registryWorkspace{"second", docker}); err != nil {
+		t.Fatal(err)
+	}
+	check(local, "", "first")
+	check(docker, "", "second")
+	if err := r.Upsert(registryWorkspace{"second", plugin}); err != nil {
+		t.Fatal(err)
+	}
+	check(docker, "", "")
+	check(plugin, "second", "second")
+	check(plugin, "", "")
+	if !r.Unregister("second") || r.Unregister("second") || !r.Unregister("first") {
+		t.Fatal("incorrect unregister result")
+	}
+	check(local, "", "")
+	check(plugin, "second", "")
+	if r.Upsert(nil) == nil {
+		t.Fatal("accepted nil provider")
+	}
+}

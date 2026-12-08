@@ -19,6 +19,8 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
+	DaemonService_ListPlugins_FullMethodName              = "/agentd.v1.DaemonService/ListPlugins"
+	DaemonService_ReloadPlugins_FullMethodName            = "/agentd.v1.DaemonService/ReloadPlugins"
 	DaemonService_ApplyWorkspaceMerge_FullMethodName      = "/agentd.v1.DaemonService/ApplyWorkspaceMerge"
 	DaemonService_RunGC_FullMethodName                    = "/agentd.v1.DaemonService/RunGC"
 	DaemonService_GetStatus_FullMethodName                = "/agentd.v1.DaemonService/GetStatus"
@@ -46,6 +48,8 @@ const (
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type DaemonServiceClient interface {
+	ListPlugins(ctx context.Context, in *ListPluginsRequest, opts ...grpc.CallOption) (*ListPluginsResponse, error)
+	ReloadPlugins(ctx context.Context, in *ReloadPluginsRequest, opts ...grpc.CallOption) (*ReloadPluginsResponse, error)
 	ApplyWorkspaceMerge(ctx context.Context, in *ApplyWorkspaceMergeRequest, opts ...grpc.CallOption) (*ApplyWorkspaceMergeResponse, error)
 	RunGC(ctx context.Context, in *RunGCRequest, opts ...grpc.CallOption) (*RunGCResponse, error)
 	GetStatus(ctx context.Context, in *GetStatusRequest, opts ...grpc.CallOption) (*GetStatusResponse, error)
@@ -75,6 +79,26 @@ type daemonServiceClient struct {
 
 func NewDaemonServiceClient(cc grpc.ClientConnInterface) DaemonServiceClient {
 	return &daemonServiceClient{cc}
+}
+
+func (c *daemonServiceClient) ListPlugins(ctx context.Context, in *ListPluginsRequest, opts ...grpc.CallOption) (*ListPluginsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListPluginsResponse)
+	err := c.cc.Invoke(ctx, DaemonService_ListPlugins_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *daemonServiceClient) ReloadPlugins(ctx context.Context, in *ReloadPluginsRequest, opts ...grpc.CallOption) (*ReloadPluginsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ReloadPluginsResponse)
+	err := c.cc.Invoke(ctx, DaemonService_ReloadPlugins_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (c *daemonServiceClient) ApplyWorkspaceMerge(ctx context.Context, in *ApplyWorkspaceMergeRequest, opts ...grpc.CallOption) (*ApplyWorkspaceMergeResponse, error) {
@@ -309,6 +333,8 @@ func (c *daemonServiceClient) ListSiblingRuns(ctx context.Context, in *ListSibli
 // All implementations must embed UnimplementedDaemonServiceServer
 // for forward compatibility.
 type DaemonServiceServer interface {
+	ListPlugins(context.Context, *ListPluginsRequest) (*ListPluginsResponse, error)
+	ReloadPlugins(context.Context, *ReloadPluginsRequest) (*ReloadPluginsResponse, error)
 	ApplyWorkspaceMerge(context.Context, *ApplyWorkspaceMergeRequest) (*ApplyWorkspaceMergeResponse, error)
 	RunGC(context.Context, *RunGCRequest) (*RunGCResponse, error)
 	GetStatus(context.Context, *GetStatusRequest) (*GetStatusResponse, error)
@@ -340,6 +366,12 @@ type DaemonServiceServer interface {
 // pointer dereference when methods are called.
 type UnimplementedDaemonServiceServer struct{}
 
+func (UnimplementedDaemonServiceServer) ListPlugins(context.Context, *ListPluginsRequest) (*ListPluginsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListPlugins not implemented")
+}
+func (UnimplementedDaemonServiceServer) ReloadPlugins(context.Context, *ReloadPluginsRequest) (*ReloadPluginsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ReloadPlugins not implemented")
+}
 func (UnimplementedDaemonServiceServer) ApplyWorkspaceMerge(context.Context, *ApplyWorkspaceMergeRequest) (*ApplyWorkspaceMergeResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ApplyWorkspaceMerge not implemented")
 }
@@ -422,6 +454,42 @@ func RegisterDaemonServiceServer(s grpc.ServiceRegistrar, srv DaemonServiceServe
 		t.testEmbeddedByValue()
 	}
 	s.RegisterService(&DaemonService_ServiceDesc, srv)
+}
+
+func _DaemonService_ListPlugins_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListPluginsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DaemonServiceServer).ListPlugins(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DaemonService_ListPlugins_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DaemonServiceServer).ListPlugins(ctx, req.(*ListPluginsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _DaemonService_ReloadPlugins_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ReloadPluginsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DaemonServiceServer).ReloadPlugins(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DaemonService_ReloadPlugins_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DaemonServiceServer).ReloadPlugins(ctx, req.(*ReloadPluginsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
 }
 
 func _DaemonService_ApplyWorkspaceMerge_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
@@ -795,6 +863,14 @@ var DaemonService_ServiceDesc = grpc.ServiceDesc{
 	ServiceName: "agentd.v1.DaemonService",
 	HandlerType: (*DaemonServiceServer)(nil),
 	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "ListPlugins",
+			Handler:    _DaemonService_ListPlugins_Handler,
+		},
+		{
+			MethodName: "ReloadPlugins",
+			Handler:    _DaemonService_ReloadPlugins_Handler,
+		},
 		{
 			MethodName: "ApplyWorkspaceMerge",
 			Handler:    _DaemonService_ApplyWorkspaceMerge_Handler,

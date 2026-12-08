@@ -90,14 +90,14 @@ func (k *Kernel) CapabilityBundleVersion() string {
 
 func (k *Kernel) ActiveCapabilityBundle() *agentdv1.CapabilityBundle {
 	_, bundle := k.hybridSnapshot()
-	return redactCapabilityBundle(bundle)
+	return k.redactCapabilityBundle(bundle)
 }
 
 func (k *Kernel) GetEffectiveCapabilities() *agentdv1.GetEffectiveCapabilitiesResponse {
 	policy, bundle := k.hybridSnapshot()
 	_, ceiling := syncBounds(policy, bundle.GetPolicy())
 	return &agentdv1.GetEffectiveCapabilitiesResponse{
-		ActiveBundle:            redactCapabilityBundle(bundle),
+		ActiveBundle:            k.redactCapabilityBundle(bundle),
 		EffectiveLocalSyncMode:  ceiling,
 		RemoteDispatchMode:      policy.remoteDispatchMode(),
 		MaxRemoteConcurrentRuns: int32(policy.MaxRemoteConcurrentRuns),

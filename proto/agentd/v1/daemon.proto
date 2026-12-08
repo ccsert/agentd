@@ -125,6 +125,7 @@ enum DaemonEventKind {
   DAEMON_EVENT_KIND_COLLABORATION_UPDATED = 4;
   DAEMON_EVENT_KIND_CAPABILITY_BUNDLE_UPDATED = 5;
   DAEMON_EVENT_KIND_CONTROL_PLANE_STATE_CHANGED = 6;
+  DAEMON_EVENT_KIND_PLUGIN_RELOADED = 7;
 }
 
 message ListRunsRequest {
@@ -323,7 +324,27 @@ message RunGCResponse {
   repeated string warnings = 5;
 }
 
+message ListPluginsRequest {}
+
+message ListPluginsResponse {
+  repeated PluginRuntimeStatus plugins = 1;
+}
+
+message ReloadPluginsRequest {
+  repeated string plugin_names = 1;
+  int32 drain_timeout_seconds = 2;
+}
+
+message ReloadPluginsResponse {
+  repeated PluginRuntimeStatus plugins = 1;
+  repeated string reloaded = 2;
+  repeated string draining = 3;
+  repeated string errors = 4;
+}
+
 service DaemonService {
+  rpc ListPlugins(ListPluginsRequest) returns (ListPluginsResponse);
+  rpc ReloadPlugins(ReloadPluginsRequest) returns (ReloadPluginsResponse);
   rpc ApplyWorkspaceMerge(ApplyWorkspaceMergeRequest) returns (ApplyWorkspaceMergeResponse);
   rpc RunGC(RunGCRequest) returns (RunGCResponse);
   rpc GetStatus(GetStatusRequest) returns (GetStatusResponse);

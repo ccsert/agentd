@@ -3,6 +3,7 @@ package spi
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -55,33 +56,67 @@ type WorkspaceInspector interface {
 // without hardcoding workspace branches in internal/core.
 type WorkspaceRegistry struct {
 	mu          sync.RWMutex
-	byMode      map[agentdv1.WorkspaceMode]WorkspaceProvider
+	byMode      map[agentdv1.WorkspaceMode][]WorkspaceProvider
 	byName      map[string]WorkspaceProvider
 	defaultMode agentdv1.WorkspaceMode
 }
 
 func NewWorkspaceRegistry(defaultMode agentdv1.WorkspaceMode) *WorkspaceRegistry {
 	return &WorkspaceRegistry{
-		byMode:      make(map[agentdv1.WorkspaceMode]WorkspaceProvider),
+		byMode:      make(map[agentdv1.WorkspaceMode][]WorkspaceProvider),
 		byName:      make(map[string]WorkspaceProvider),
 		defaultMode: defaultMode,
 	}
 }
 
 func (r *WorkspaceRegistry) Register(p WorkspaceProvider) error {
+	return r.register(p, false)
+}
+
+func (r *WorkspaceRegistry) Upsert(p WorkspaceProvider) error {
+	return r.register(p, true)
+}
+
+func (r *WorkspaceRegistry) register(p WorkspaceProvider, replace bool) error {
 	if p == nil || p.Name() == "" {
 		return fmt.Errorf("workspace provider and non-empty name are required")
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if _, dup := r.byName[p.Name()]; dup {
-		return fmt.Errorf("duplicate workspace provider %q", p.Name())
+	if old, exists := r.byName[p.Name()]; exists {
+		if !replace {
+			return fmt.Errorf("duplicate workspace provider %q", p.Name())
+		}
+		r.removeMode(old)
 	}
 	r.byName[p.Name()] = p
-	if p.Mode() != agentdv1.WorkspaceMode_WORKSPACE_MODE_UNSPECIFIED && p.Mode() != agentdv1.WorkspaceMode_WORKSPACE_MODE_PLUGIN {
-		r.byMode[p.Mode()] = p
+	if mode := p.Mode(); mode != agentdv1.WorkspaceMode_WORKSPACE_MODE_UNSPECIFIED && mode != agentdv1.WorkspaceMode_WORKSPACE_MODE_PLUGIN {
+		r.byMode[mode] = append(r.byMode[mode], p)
 	}
 	return nil
+}
+
+func (r *WorkspaceRegistry) Unregister(name string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	p, exists := r.byName[name]
+	if exists {
+		r.removeMode(p)
+		delete(r.byName, name)
+	}
+	return exists
+}
+
+func (r *WorkspaceRegistry) removeMode(p WorkspaceProvider) {
+	mode := p.Mode()
+	providers := slices.DeleteFunc(r.byMode[mode], func(candidate WorkspaceProvider) bool {
+		return candidate.Name() == p.Name()
+	})
+	if len(providers) == 0 {
+		delete(r.byMode, mode)
+	} else {
+		r.byMode[mode] = providers
+	}
 }
 
 func (r *WorkspaceRegistry) MustRegister(p WorkspaceProvider) {
@@ -113,11 +148,11 @@ func (r *WorkspaceRegistry) Resolve(spec *agentdv1.WorkspaceSpec) (WorkspaceProv
 	if mode == agentdv1.WorkspaceMode_WORKSPACE_MODE_PLUGIN {
 		return nil, fmt.Errorf("plugin_driver is required for mode %s", mode)
 	}
-	p, ok := r.byMode[mode]
-	if !ok {
+	providers := r.byMode[mode]
+	if len(providers) == 0 {
 		return nil, fmt.Errorf("no workspace provider registered for mode %s", mode.String())
 	}
-	return p, nil
+	return providers[len(providers)-1], nil
 }
 
 func (r *WorkspaceRegistry) Names() []string {

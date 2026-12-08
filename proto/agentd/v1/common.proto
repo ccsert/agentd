@@ -418,3 +418,69 @@ enum AgentVisibility {
   AGENT_VISIBILITY_SIBLINGS_READONLY = 2;
   AGENT_VISIBILITY_SIBLINGS_COLLABORATE = 3;
 }
+
+enum PluginKind {
+  PLUGIN_KIND_UNSPECIFIED = 0;
+  PLUGIN_KIND_DRIVER = 1;
+  PLUGIN_KIND_WORKSPACE = 2;
+  PLUGIN_KIND_HOOK = 3;
+  PLUGIN_KIND_HOOK_MANIFEST = 4;
+  PLUGIN_KIND_ACP_MANIFEST = 5;
+}
+
+enum PluginOptionType {
+  PLUGIN_OPTION_TYPE_UNSPECIFIED = 0;
+  PLUGIN_OPTION_TYPE_STRING = 1;
+  PLUGIN_OPTION_TYPE_BOOL = 2;
+  PLUGIN_OPTION_TYPE_INT = 3;
+  PLUGIN_OPTION_TYPE_ENUM = 4;
+}
+
+enum PluginLifecycleState {
+  PLUGIN_LIFECYCLE_STATE_UNSPECIFIED = 0;
+  PLUGIN_LIFECYCLE_STATE_LOADED = 1;
+  PLUGIN_LIFECYCLE_STATE_DRAINING = 2;
+  PLUGIN_LIFECYCLE_STATE_DISABLED = 3;
+  PLUGIN_LIFECYCLE_STATE_UNLISTED = 4;
+  PLUGIN_LIFECYCLE_STATE_FAILED = 5;
+}
+
+message PluginOptionSchema {
+  string key = 1;
+  PluginOptionType type = 2;
+  string description = 3;
+  string default_value = 4;
+  bool required = 5;
+  bool secret = 6;
+  repeated string allowed_values = 7;
+}
+
+message PluginOptionState {
+  string key = 1;
+  PluginOptionType type = 2;
+  // Secret options always leave value empty.
+  string value = 3;
+  bool is_set = 4;
+  bool secret = 5;
+  string source = 6;
+}
+
+message PluginRuntimeStatus {
+  string name = 1;
+  PluginKind kind = 2;
+  string api_version = 3;
+  string plugin_version = 4;
+  string installed_version = 5;
+  string sha256 = 6;
+  string source = 7;
+  bool enabled = 8;
+  string allowlist_status = 9;
+  PluginLifecycleState state = 10;
+  int64 generation = 11;
+  int32 active_uses = 12;
+  repeated string capabilities = 13;
+  repeated PluginOptionSchema option_schemas = 14;
+  repeated PluginOptionState options = 15;
+  string last_error = 16;
+  google.protobuf.Timestamp loaded_at = 17;
+}

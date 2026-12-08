@@ -76,6 +76,7 @@ message GetHookPluginManifestResponse {
   HookFailurePolicy default_failure_policy = 5;
   int32 default_timeout_ms = 6;
   int32 priority = 7;
+  repeated PluginOptionSchema option_schemas = 8;
 }
 
 message BeforeStartRunRequest {

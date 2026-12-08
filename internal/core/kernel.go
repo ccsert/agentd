@@ -30,11 +30,13 @@ type Kernel struct {
 	hooks            []spi.RecordHook
 	lifecycleHooks   []spi.LifecycleHook
 
-	mu          sync.RWMutex
-	activeRuns  map[string]*activeRun
-	openingRuns map[string]agentdv1.RunOrigin
-	pumps       map[*activeRun]struct{}
-	subscribers map[string]map[chan struct{}]struct{}
+	mu               sync.RWMutex
+	globalSecrets    map[string]struct{}
+	startupRedactors map[*Redactor]struct{}
+	activeRuns       map[string]*activeRun
+	openingRuns      map[string]agentdv1.RunOrigin
+	pumps            map[*activeRun]struct{}
+	subscribers      map[string]map[chan struct{}]struct{}
 
 	admission    sync.Mutex
 	startups     map[*context.CancelFunc]struct{}
@@ -149,6 +151,7 @@ func (k *Kernel) startRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoc
 	prepareWorkspace := spec.GetWorkspace() != nil
 
 	var redactor *Redactor
+	defer func() { k.untrackStartupRedactor(redactor) }()
 	var policy HybridPolicy
 	var bundle *agentdv1.CapabilityBundle
 	admit := func() error {
@@ -156,7 +159,7 @@ func (k *Kernel) startRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoc
 		if err := k.mergeRunCapabilities(ctx, spec, origin, policy, bundle); err != nil {
 			return err
 		}
-		redactor = newRunRedactor(spec)
+		redactor = k.newRunRedactor(spec)
 		if err := k.beforeStartRun(ctx, spec, origin, policy, bundle, redactor); err != nil {
 			return err
 		}

@@ -11,6 +11,7 @@ import (
 type EventKind string
 
 const (
+	EventPluginReloaded           EventKind = "plugin.reloaded"
 	EventRunStarted               EventKind = "run.started"
 	EventRunCompleted             EventKind = "run.completed"
 	EventCommandAcked             EventKind = "command.acked"

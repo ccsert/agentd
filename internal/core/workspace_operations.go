@@ -20,7 +20,7 @@ func (k *Kernel) workspaceRedactor(runID string) *Redactor {
 	if ar := k.activeRun(runID); ar != nil {
 		return ar.redactor
 	}
-	return NewRedactor()
+	return k.newRedactor()
 }
 
 func (k *Kernel) resolveRunWorkspace(ctx context.Context, runID string) (spi.WorkspaceProvider, spi.RunRecord, spi.RunHybridMeta, error) {
@@ -77,6 +77,8 @@ func (k *Kernel) GetRunDiff(ctx context.Context, req *pb.GetRunDiffRequest) (*pb
 	limit = min(limit, maxDiffPatchBytes)
 	redactor := k.workspaceRedactor(id)
 	result, err := differ.Diff(ctx, rec.Workdir, req.GetIncludePatch(), 8*maxDiffPatchBytes)
+	// A reload may register a new secret while a provider operation is in flight.
+	k.seedGlobalSecrets(redactor)
 	if err != nil {
 		return nil, errors.New(scrub(redactor, err.Error()))
 	}

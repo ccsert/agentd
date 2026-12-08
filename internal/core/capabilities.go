@@ -221,8 +221,8 @@ func mergeMCPServers(spec *agentdv1.RunSpec, defaults []*agentdv1.McpServerSpec,
 	return nil
 }
 
-func newRunRedactor(spec *agentdv1.RunSpec) *Redactor {
-	r := NewRedactor()
+func (k *Kernel) newRunRedactor(spec *agentdv1.RunSpec) *Redactor {
+	r := k.trackStartupRedactor()
 	for _, value := range spec.GetRunCredentials() {
 		r.registerKnownSecret(value)
 	}
@@ -259,7 +259,7 @@ func sensitiveEnvKey(key string) bool {
 	return false
 }
 
-func redactCapabilityBundle(bundle *agentdv1.CapabilityBundle) *agentdv1.CapabilityBundle {
+func (k *Kernel) redactCapabilityBundle(bundle *agentdv1.CapabilityBundle) *agentdv1.CapabilityBundle {
 	if bundle == nil {
 		return nil
 	}
@@ -268,7 +268,7 @@ func redactCapabilityBundle(bundle *agentdv1.CapabilityBundle) *agentdv1.Capabil
 	if stamp := bundle.GetUpdatedAt(); stamp != nil {
 		stamp.ProtoReflect().SetUnknown(nil)
 	}
-	r := NewRedactor()
+	r := k.newRedactor()
 	registerMCPSecrets(r, bundle.GetMcpServers())
 	registerEnvSecrets(r, bundle.GetEnvDefaults())
 	bundle.BundleVersion = scrub(r, bundle.GetBundleVersion())

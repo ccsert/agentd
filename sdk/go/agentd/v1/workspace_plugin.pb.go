@@ -65,6 +65,7 @@ type GetWorkspacePluginManifestResponse struct {
 	DriverNames     []string               `protobuf:"bytes,4,rep,name=driver_names,json=driverNames,proto3" json:"driver_names,omitempty"`
 	SupportsInspect bool                   `protobuf:"varint,5,opt,name=supports_inspect,json=supportsInspect,proto3" json:"supports_inspect,omitempty"`
 	SupportsCleanup bool                   `protobuf:"varint,6,opt,name=supports_cleanup,json=supportsCleanup,proto3" json:"supports_cleanup,omitempty"`
+	OptionSchemas   []*PluginOptionSchema  `protobuf:"bytes,7,rep,name=option_schemas,json=optionSchemas,proto3" json:"option_schemas,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -139,6 +140,13 @@ func (x *GetWorkspacePluginManifestResponse) GetSupportsCleanup() bool {
 		return x.SupportsCleanup
 	}
 	return false
+}
+
+func (x *GetWorkspacePluginManifestResponse) GetOptionSchemas() []*PluginOptionSchema {
+	if x != nil {
+		return x.OptionSchemas
+	}
+	return nil
 }
 
 type PreparePluginWorkspaceRequest struct {
@@ -506,7 +514,7 @@ var File_agentd_v1_workspace_plugin_proto protoreflect.FileDescriptor
 const file_agentd_v1_workspace_plugin_proto_rawDesc = "" +
 	"\n" +
 	" agentd/v1/workspace_plugin.proto\x12\tagentd.v1\x1a\x16agentd/v1/common.proto\"#\n" +
-	"!GetWorkspacePluginManifestRequest\"\x86\x02\n" +
+	"!GetWorkspacePluginManifestRequest\"\xcc\x02\n" +
 	"\"GetWorkspacePluginManifestResponse\x12\x1f\n" +
 	"\vplugin_name\x18\x01 \x01(\tR\n" +
 	"pluginName\x12%\n" +
@@ -515,7 +523,8 @@ const file_agentd_v1_workspace_plugin_proto_rawDesc = "" +
 	"apiVersion\x12!\n" +
 	"\fdriver_names\x18\x04 \x03(\tR\vdriverNames\x12)\n" +
 	"\x10supports_inspect\x18\x05 \x01(\bR\x0fsupportsInspect\x12)\n" +
-	"\x10supports_cleanup\x18\x06 \x01(\bR\x0fsupportsCleanup\"\x8d\x01\n" +
+	"\x10supports_cleanup\x18\x06 \x01(\bR\x0fsupportsCleanup\x12D\n" +
+	"\x0eoption_schemas\x18\a \x03(\v2\x1d.agentd.v1.PluginOptionSchemaR\roptionSchemas\"\x8d\x01\n" +
 	"\x1dPreparePluginWorkspaceRequest\x12\x1f\n" +
 	"\vdriver_name\x18\x01 \x01(\tR\n" +
 	"driverName\x12\x1d\n" +
@@ -574,25 +583,27 @@ var file_agentd_v1_workspace_plugin_proto_goTypes = []any{
 	(*InspectPluginWorkspaceResponse)(nil),     // 5: agentd.v1.InspectPluginWorkspaceResponse
 	(*CleanupPluginWorkspaceRequest)(nil),      // 6: agentd.v1.CleanupPluginWorkspaceRequest
 	(*CleanupPluginWorkspaceResponse)(nil),     // 7: agentd.v1.CleanupPluginWorkspaceResponse
-	(*WorkspaceSpec)(nil),                      // 8: agentd.v1.WorkspaceSpec
-	(*WorkspaceSummary)(nil),                   // 9: agentd.v1.WorkspaceSummary
+	(*PluginOptionSchema)(nil),                 // 8: agentd.v1.PluginOptionSchema
+	(*WorkspaceSpec)(nil),                      // 9: agentd.v1.WorkspaceSpec
+	(*WorkspaceSummary)(nil),                   // 10: agentd.v1.WorkspaceSummary
 }
 var file_agentd_v1_workspace_plugin_proto_depIdxs = []int32{
-	8, // 0: agentd.v1.PreparePluginWorkspaceRequest.spec:type_name -> agentd.v1.WorkspaceSpec
-	9, // 1: agentd.v1.InspectPluginWorkspaceResponse.summary:type_name -> agentd.v1.WorkspaceSummary
-	0, // 2: agentd.v1.WorkspacePluginService.GetWorkspacePluginManifest:input_type -> agentd.v1.GetWorkspacePluginManifestRequest
-	2, // 3: agentd.v1.WorkspacePluginService.PreparePluginWorkspace:input_type -> agentd.v1.PreparePluginWorkspaceRequest
-	4, // 4: agentd.v1.WorkspacePluginService.InspectPluginWorkspace:input_type -> agentd.v1.InspectPluginWorkspaceRequest
-	6, // 5: agentd.v1.WorkspacePluginService.CleanupPluginWorkspace:input_type -> agentd.v1.CleanupPluginWorkspaceRequest
-	1, // 6: agentd.v1.WorkspacePluginService.GetWorkspacePluginManifest:output_type -> agentd.v1.GetWorkspacePluginManifestResponse
-	3, // 7: agentd.v1.WorkspacePluginService.PreparePluginWorkspace:output_type -> agentd.v1.PreparePluginWorkspaceResponse
-	5, // 8: agentd.v1.WorkspacePluginService.InspectPluginWorkspace:output_type -> agentd.v1.InspectPluginWorkspaceResponse
-	7, // 9: agentd.v1.WorkspacePluginService.CleanupPluginWorkspace:output_type -> agentd.v1.CleanupPluginWorkspaceResponse
-	6, // [6:10] is the sub-list for method output_type
-	2, // [2:6] is the sub-list for method input_type
-	2, // [2:2] is the sub-list for extension type_name
-	2, // [2:2] is the sub-list for extension extendee
-	0, // [0:2] is the sub-list for field type_name
+	8,  // 0: agentd.v1.GetWorkspacePluginManifestResponse.option_schemas:type_name -> agentd.v1.PluginOptionSchema
+	9,  // 1: agentd.v1.PreparePluginWorkspaceRequest.spec:type_name -> agentd.v1.WorkspaceSpec
+	10, // 2: agentd.v1.InspectPluginWorkspaceResponse.summary:type_name -> agentd.v1.WorkspaceSummary
+	0,  // 3: agentd.v1.WorkspacePluginService.GetWorkspacePluginManifest:input_type -> agentd.v1.GetWorkspacePluginManifestRequest
+	2,  // 4: agentd.v1.WorkspacePluginService.PreparePluginWorkspace:input_type -> agentd.v1.PreparePluginWorkspaceRequest
+	4,  // 5: agentd.v1.WorkspacePluginService.InspectPluginWorkspace:input_type -> agentd.v1.InspectPluginWorkspaceRequest
+	6,  // 6: agentd.v1.WorkspacePluginService.CleanupPluginWorkspace:input_type -> agentd.v1.CleanupPluginWorkspaceRequest
+	1,  // 7: agentd.v1.WorkspacePluginService.GetWorkspacePluginManifest:output_type -> agentd.v1.GetWorkspacePluginManifestResponse
+	3,  // 8: agentd.v1.WorkspacePluginService.PreparePluginWorkspace:output_type -> agentd.v1.PreparePluginWorkspaceResponse
+	5,  // 9: agentd.v1.WorkspacePluginService.InspectPluginWorkspace:output_type -> agentd.v1.InspectPluginWorkspaceResponse
+	7,  // 10: agentd.v1.WorkspacePluginService.CleanupPluginWorkspace:output_type -> agentd.v1.CleanupPluginWorkspaceResponse
+	7,  // [7:11] is the sub-list for method output_type
+	3,  // [3:7] is the sub-list for method input_type
+	3,  // [3:3] is the sub-list for extension type_name
+	3,  // [3:3] is the sub-list for extension extendee
+	0,  // [0:3] is the sub-list for field type_name
 }
 
 func init() { file_agentd_v1_workspace_plugin_proto_init() }

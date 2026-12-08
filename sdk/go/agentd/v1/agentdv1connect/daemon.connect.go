@@ -33,6 +33,12 @@ const (
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
+	// DaemonServiceListPluginsProcedure is the fully-qualified name of the DaemonService's ListPlugins
+	// RPC.
+	DaemonServiceListPluginsProcedure = "/agentd.v1.DaemonService/ListPlugins"
+	// DaemonServiceReloadPluginsProcedure is the fully-qualified name of the DaemonService's
+	// ReloadPlugins RPC.
+	DaemonServiceReloadPluginsProcedure = "/agentd.v1.DaemonService/ReloadPlugins"
 	// DaemonServiceApplyWorkspaceMergeProcedure is the fully-qualified name of the DaemonService's
 	// ApplyWorkspaceMerge RPC.
 	DaemonServiceApplyWorkspaceMergeProcedure = "/agentd.v1.DaemonService/ApplyWorkspaceMerge"
@@ -93,6 +99,8 @@ const (
 
 // DaemonServiceClient is a client for the agentd.v1.DaemonService service.
 type DaemonServiceClient interface {
+	ListPlugins(context.Context, *connect.Request[v1.ListPluginsRequest]) (*connect.Response[v1.ListPluginsResponse], error)
+	ReloadPlugins(context.Context, *connect.Request[v1.ReloadPluginsRequest]) (*connect.Response[v1.ReloadPluginsResponse], error)
 	ApplyWorkspaceMerge(context.Context, *connect.Request[v1.ApplyWorkspaceMergeRequest]) (*connect.Response[v1.ApplyWorkspaceMergeResponse], error)
 	RunGC(context.Context, *connect.Request[v1.RunGCRequest]) (*connect.Response[v1.RunGCResponse], error)
 	GetStatus(context.Context, *connect.Request[v1.GetStatusRequest]) (*connect.Response[v1.GetStatusResponse], error)
@@ -127,6 +135,18 @@ func NewDaemonServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 	baseURL = strings.TrimRight(baseURL, "/")
 	daemonServiceMethods := v1.File_agentd_v1_daemon_proto.Services().ByName("DaemonService").Methods()
 	return &daemonServiceClient{
+		listPlugins: connect.NewClient[v1.ListPluginsRequest, v1.ListPluginsResponse](
+			httpClient,
+			baseURL+DaemonServiceListPluginsProcedure,
+			connect.WithSchema(daemonServiceMethods.ByName("ListPlugins")),
+			connect.WithClientOptions(opts...),
+		),
+		reloadPlugins: connect.NewClient[v1.ReloadPluginsRequest, v1.ReloadPluginsResponse](
+			httpClient,
+			baseURL+DaemonServiceReloadPluginsProcedure,
+			connect.WithSchema(daemonServiceMethods.ByName("ReloadPlugins")),
+			connect.WithClientOptions(opts...),
+		),
 		applyWorkspaceMerge: connect.NewClient[v1.ApplyWorkspaceMergeRequest, v1.ApplyWorkspaceMergeResponse](
 			httpClient,
 			baseURL+DaemonServiceApplyWorkspaceMergeProcedure,
@@ -258,6 +278,8 @@ func NewDaemonServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 
 // daemonServiceClient implements DaemonServiceClient.
 type daemonServiceClient struct {
+	listPlugins              *connect.Client[v1.ListPluginsRequest, v1.ListPluginsResponse]
+	reloadPlugins            *connect.Client[v1.ReloadPluginsRequest, v1.ReloadPluginsResponse]
 	applyWorkspaceMerge      *connect.Client[v1.ApplyWorkspaceMergeRequest, v1.ApplyWorkspaceMergeResponse]
 	runGC                    *connect.Client[v1.RunGCRequest, v1.RunGCResponse]
 	getStatus                *connect.Client[v1.GetStatusRequest, v1.GetStatusResponse]
@@ -279,6 +301,16 @@ type daemonServiceClient struct {
 	getRunDiff               *connect.Client[v1.GetRunDiffRequest, v1.GetRunDiffResponse]
 	checkMergeWorkspaces     *connect.Client[v1.CheckMergeWorkspacesRequest, v1.CheckMergeWorkspacesResponse]
 	listSiblingRuns          *connect.Client[v1.ListSiblingRunsRequest, v1.ListSiblingRunsResponse]
+}
+
+// ListPlugins calls agentd.v1.DaemonService.ListPlugins.
+func (c *daemonServiceClient) ListPlugins(ctx context.Context, req *connect.Request[v1.ListPluginsRequest]) (*connect.Response[v1.ListPluginsResponse], error) {
+	return c.listPlugins.CallUnary(ctx, req)
+}
+
+// ReloadPlugins calls agentd.v1.DaemonService.ReloadPlugins.
+func (c *daemonServiceClient) ReloadPlugins(ctx context.Context, req *connect.Request[v1.ReloadPluginsRequest]) (*connect.Response[v1.ReloadPluginsResponse], error) {
+	return c.reloadPlugins.CallUnary(ctx, req)
 }
 
 // ApplyWorkspaceMerge calls agentd.v1.DaemonService.ApplyWorkspaceMerge.
@@ -388,6 +420,8 @@ func (c *daemonServiceClient) ListSiblingRuns(ctx context.Context, req *connect.
 
 // DaemonServiceHandler is an implementation of the agentd.v1.DaemonService service.
 type DaemonServiceHandler interface {
+	ListPlugins(context.Context, *connect.Request[v1.ListPluginsRequest]) (*connect.Response[v1.ListPluginsResponse], error)
+	ReloadPlugins(context.Context, *connect.Request[v1.ReloadPluginsRequest]) (*connect.Response[v1.ReloadPluginsResponse], error)
 	ApplyWorkspaceMerge(context.Context, *connect.Request[v1.ApplyWorkspaceMergeRequest]) (*connect.Response[v1.ApplyWorkspaceMergeResponse], error)
 	RunGC(context.Context, *connect.Request[v1.RunGCRequest]) (*connect.Response[v1.RunGCResponse], error)
 	GetStatus(context.Context, *connect.Request[v1.GetStatusRequest]) (*connect.Response[v1.GetStatusResponse], error)
@@ -418,6 +452,18 @@ type DaemonServiceHandler interface {
 // and JSON codecs. They also support gzip compression.
 func NewDaemonServiceHandler(svc DaemonServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
 	daemonServiceMethods := v1.File_agentd_v1_daemon_proto.Services().ByName("DaemonService").Methods()
+	daemonServiceListPluginsHandler := connect.NewUnaryHandler(
+		DaemonServiceListPluginsProcedure,
+		svc.ListPlugins,
+		connect.WithSchema(daemonServiceMethods.ByName("ListPlugins")),
+		connect.WithHandlerOptions(opts...),
+	)
+	daemonServiceReloadPluginsHandler := connect.NewUnaryHandler(
+		DaemonServiceReloadPluginsProcedure,
+		svc.ReloadPlugins,
+		connect.WithSchema(daemonServiceMethods.ByName("ReloadPlugins")),
+		connect.WithHandlerOptions(opts...),
+	)
 	daemonServiceApplyWorkspaceMergeHandler := connect.NewUnaryHandler(
 		DaemonServiceApplyWorkspaceMergeProcedure,
 		svc.ApplyWorkspaceMerge,
@@ -546,6 +592,10 @@ func NewDaemonServiceHandler(svc DaemonServiceHandler, opts ...connect.HandlerOp
 	)
 	return "/agentd.v1.DaemonService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case DaemonServiceListPluginsProcedure:
+			daemonServiceListPluginsHandler.ServeHTTP(w, r)
+		case DaemonServiceReloadPluginsProcedure:
+			daemonServiceReloadPluginsHandler.ServeHTTP(w, r)
 		case DaemonServiceApplyWorkspaceMergeProcedure:
 			daemonServiceApplyWorkspaceMergeHandler.ServeHTTP(w, r)
 		case DaemonServiceRunGCProcedure:
@@ -596,6 +646,14 @@ func NewDaemonServiceHandler(svc DaemonServiceHandler, opts ...connect.HandlerOp
 
 // UnimplementedDaemonServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedDaemonServiceHandler struct{}
+
+func (UnimplementedDaemonServiceHandler) ListPlugins(context.Context, *connect.Request[v1.ListPluginsRequest]) (*connect.Response[v1.ListPluginsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.DaemonService.ListPlugins is not implemented"))
+}
+
+func (UnimplementedDaemonServiceHandler) ReloadPlugins(context.Context, *connect.Request[v1.ReloadPluginsRequest]) (*connect.Response[v1.ReloadPluginsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.DaemonService.ReloadPlugins is not implemented"))
+}
 
 func (UnimplementedDaemonServiceHandler) ApplyWorkspaceMerge(context.Context, *connect.Request[v1.ApplyWorkspaceMergeRequest]) (*connect.Response[v1.ApplyWorkspaceMergeResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.DaemonService.ApplyWorkspaceMerge is not implemented"))

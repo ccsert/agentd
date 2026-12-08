@@ -13,6 +13,7 @@ import (
 
 	"agentd.dev/agentd/internal/config"
 	"agentd.dev/agentd/internal/core"
+	"agentd.dev/agentd/internal/spi"
 	"agentd.dev/agentd/internal/version"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 	"agentd.dev/agentd/sdk/go/agentd/v1/agentdv1connect"
@@ -32,6 +33,7 @@ type DaemonServer struct {
 	startedAt      time.Time
 	localAuthToken string
 	events         daemonEvents
+	pluginManager  spi.PluginManager
 }
 
 func NewDaemonServer(cfg config.Config, machineID string, kernel *core.Kernel) *DaemonServer {
@@ -80,7 +82,7 @@ func (s *DaemonServer) requireLocalBearer(next http.Handler) http.Handler {
 			return
 		}
 		auth := r.Header.Values("Authorization")
-		if len(auth) == 0 && s.localAuthToken == "" {
+		if len(auth) == 0 && s.localAuthToken == "" && !requiresPluginBearer(r.URL.Path) {
 			next.ServeHTTP(w, r)
 			return
 		}

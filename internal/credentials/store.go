@@ -30,6 +30,9 @@ func NewStore(profile, profileDataDir string) *Store {
 }
 
 func (s *Store) Set(key, secret string) error {
+	if pluginOptionKey.MatchString(key) {
+		return s.setPluginOption(key, secret)
+	}
 	if !validKey(key) {
 		return errInvalidKey
 	}
@@ -44,6 +47,9 @@ func (s *Store) Set(key, secret string) error {
 }
 
 func (s *Store) Get(key string) (string, error) {
+	if pluginOptionKey.MatchString(key) {
+		return s.getPluginOption(key)
+	}
 	if !validKey(key) {
 		return "", errInvalidKey
 	}
@@ -62,12 +68,19 @@ func (s *Store) Get(key string) (string, error) {
 }
 
 func (s *Store) Delete(key string) error {
+	if pluginOptionKey.MatchString(key) {
+		return removeCredential(s.pluginOptionPath(key))
+	}
 	if !validKey(key) {
 		return errInvalidKey
 	}
 	service := keyringServicePrefix + s.profile
 	_ = keyring.Delete(service, key)
-	err := os.Remove(s.fallbackPath(key))
+	return removeCredential(s.fallbackPath(key))
+}
+
+func removeCredential(path string) error {
+	err := os.Remove(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}

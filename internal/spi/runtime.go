@@ -74,12 +74,28 @@ func NewRuntimeRegistry() *RuntimeRegistry {
 }
 
 func (r *RuntimeRegistry) Register(d RuntimeDriver) error {
+	return r.register(d, false)
+}
+
+func (r *RuntimeRegistry) Upsert(d RuntimeDriver) error {
+	return r.register(d, true)
+}
+
+func (r *RuntimeRegistry) Unregister(runtimeID string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	_, exists := r.drivers[runtimeID]
+	delete(r.drivers, runtimeID)
+	return exists
+}
+
+func (r *RuntimeRegistry) register(d RuntimeDriver, replace bool) error {
 	if d == nil || d.ID() == "" {
 		return fmt.Errorf("runtime driver and non-empty ID are required")
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if _, exists := r.drivers[d.ID()]; exists {
+	if _, exists := r.drivers[d.ID()]; exists && !replace {
 		return fmt.Errorf("duplicate runtime driver ID %q", d.ID())
 	}
 	r.drivers[d.ID()] = d
