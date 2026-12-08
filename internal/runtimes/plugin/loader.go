@@ -2,17 +2,15 @@ package plugin
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
 
+	"agentd.dev/agentd/internal/procgroup"
 	"agentd.dev/agentd/internal/spi"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 	goplugin "github.com/hashicorp/go-plugin"
@@ -62,8 +60,12 @@ func (l *LoadedPlugin) Close() {
 }
 
 func LoadFromBinary(ctx context.Context, binPath, expectedSHA256 string) (*LoadedPlugin, error) {
+	cmd := exec.Command(binPath)
+	if cmd.Err != nil {
+		return nil, cmd.Err
+	}
 	if expectedSHA256 != "" {
-		actual, err := fileSHA256(binPath)
+		actual, err := fileSHA256(cmd.Path)
 		if err != nil {
 			return nil, fmt.Errorf("hash plugin %s: %w", binPath, err)
 		}
@@ -75,7 +77,7 @@ func LoadFromBinary(ctx context.Context, binPath, expectedSHA256 string) (*Loade
 	client := goplugin.NewClient(&goplugin.ClientConfig{
 		HandshakeConfig:  HandshakeConfig,
 		Plugins:          map[string]goplugin.Plugin{PluginKey: &GRPCPlugin{}},
-		Cmd:              exec.Command(binPath),
+		Cmd:              cmd,
 		AllowedProtocols: []goplugin.Protocol{goplugin.ProtocolGRPC},
 	})
 
@@ -99,6 +101,10 @@ func LoadFromBinary(ctx context.Context, binPath, expectedSHA256 string) (*Loade
 	if err != nil {
 		client.Kill()
 		return nil, fmt.Errorf("query plugin manifest %s: %w", binPath, err)
+	}
+	if version := strings.TrimSpace(manifest.GetApiVersion()); version != "1" {
+		client.Kill()
+		return nil, fmt.Errorf("plugin %s api_version mismatch: got %q, want %q", binPath, version, "1")
 	}
 
 	loaded := &LoadedPlugin{Path: binPath, Client: client, RPC: svc}
@@ -352,16 +358,7 @@ func (s *remoteSession) Close(ctx context.Context, force bool) agentdv1.CleanupS
 }
 
 func fileSHA256(path string) (string, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = f.Close() }()
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
+	return procgroup.ExecutableSHA256(path)
 }
 
 type listingDriver struct{ *remoteDriver }

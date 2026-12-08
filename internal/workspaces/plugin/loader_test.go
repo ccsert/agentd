@@ -32,7 +32,11 @@ func (f workspaceFixture) GetWorkspacePluginManifest(context.Context, *pb.GetWor
 	case "blank":
 		names = []string{"first", " "}
 	}
-	return &pb.GetWorkspacePluginManifestResponse{
+	version := "1"
+	if value, ok := os.LookupEnv("AGENTD_WORKSPACE_TEST_VERSION"); ok {
+		version = value
+	}
+	return &pb.GetWorkspacePluginManifestResponse{ApiVersion: version,
 		DriverNames: names, SupportsInspect: f.scenario != "cleanup" && f.scenario != "neither",
 		SupportsCleanup: f.scenario != "inspect" && f.scenario != "neither",
 	}, nil
@@ -120,7 +124,7 @@ func TestWorkspaceCapabilities(t *testing.T) {
 		{"inspect", true, false, ""},
 		{"cleanup", false, true, ""},
 		{"neither", false, false, ""},
-		{"unimplemented", true, true, ""},
+		{"unimplemented", true, true, "declared cleanup support"},
 		{"refused", true, true, "container busy"},
 		{"silent", true, true, "plugin did not confirm cleanup"},
 	} {
@@ -265,5 +269,24 @@ func TestWorkspaceDiscoveryRollsBack(t *testing.T) {
 	if err := process.Signal(syscall.Signal(0)); !errors.Is(err, os.ErrProcessDone) {
 		_ = process.Kill()
 		t.Fatalf("expected first plugin to be gone, signal result: %v", err)
+	}
+}
+
+func TestRejectsUnsupportedAPIVersion(t *testing.T) {
+	bin, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, version := range []string{"", "2"} {
+		t.Run("version="+version, func(t *testing.T) {
+			t.Setenv("AGENTD_WORKSPACE_TEST_VERSION", version)
+			loaded, err := LoadFromBinary(t.Context(), bin, "")
+			if loaded != nil {
+				loaded.Close()
+			}
+			if loaded != nil || err == nil || !strings.Contains(err.Error(), "api_version mismatch") {
+				t.Fatalf("expected api_version mismatch, got %v, %v", loaded, err)
+			}
+		})
 	}
 }

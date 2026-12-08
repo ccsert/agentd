@@ -2,11 +2,8 @@ package hooks
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"agentd.dev/agentd/internal/procgroup"
 	"agentd.dev/agentd/internal/spi"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 	goplugin "github.com/hashicorp/go-plugin"
@@ -65,11 +63,6 @@ func LoadFromBinary(ctx context.Context, binPath, expectedSHA256 string) (*Loade
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if expectedSHA256 != "" {
-		if err := verifySHA256(binPath, expectedSHA256); err != nil {
-			return nil, err
-		}
-	}
 	startupTimeout := time.Minute
 	if deadline, ok := ctx.Deadline(); ok {
 		startupTimeout = min(startupTimeout, time.Until(deadline))
@@ -81,6 +74,12 @@ func LoadFromBinary(ctx context.Context, binPath, expectedSHA256 string) (*Loade
 	absolutePath, err := filepath.Abs(binPath)
 	if err != nil {
 		return nil, err
+	}
+
+	if expectedSHA256 != "" {
+		if err := verifySHA256(absolutePath, expectedSHA256); err != nil {
+			return nil, err
+		}
 	}
 
 	client := goplugin.NewClient(&goplugin.ClientConfig{
@@ -111,6 +110,10 @@ func LoadFromBinary(ctx context.Context, binPath, expectedSHA256 string) (*Loade
 	if err != nil {
 		client.Kill()
 		return nil, fmt.Errorf("query plugin manifest %s: %w", binPath, err)
+	}
+	if version := strings.TrimSpace(manifest.GetApiVersion()); version != "1" {
+		client.Kill()
+		return nil, fmt.Errorf("plugin %s api_version mismatch: got %q, want %q", binPath, version, "1")
 	}
 
 	name := manifest.GetPluginName()
@@ -198,16 +201,7 @@ func verifySHA256(path, expected string) error {
 	return nil
 }
 func fileSHA256(path string) (string, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = f.Close() }()
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
+	return procgroup.ExecutableSHA256(path)
 }
 
 func (h *remoteHook) BeforeStartRun(ctx context.Context, req *agentdv1.BeforeStartRunRequest) (*agentdv1.BeforeStartRunResponse, error) {

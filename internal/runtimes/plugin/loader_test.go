@@ -424,7 +424,11 @@ func TestMain(m *testing.M) {
 }
 
 func (f parityFixture) GetPluginManifest(context.Context, *agentdv1.GetPluginManifestRequest) (*agentdv1.GetPluginManifestResponse, error) {
-	return &agentdv1.GetPluginManifestResponse{
+	version := "1"
+	if value, ok := os.LookupEnv("AGENTD_RUNTIME_TEST_VERSION"); ok {
+		version = value
+	}
+	return &agentdv1.GetPluginManifestResponse{ApiVersion: version,
 		RuntimeIds: []string{"fixture"}, SupportsCompact: f.scenario != "legacy", SupportsSessionList: f.scenario == "full",
 	}, nil
 }
@@ -526,6 +530,25 @@ func TestRuntimePluginParity(t *testing.T) {
 			}
 			if got := session.Close(ctx, true); got != agentdv1.CleanupState_CLEANUP_STATE_CONFIRMED {
 				t.Fatalf("close = %v", got)
+			}
+		})
+	}
+}
+
+func TestRejectsUnsupportedAPIVersion(t *testing.T) {
+	bin, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, version := range []string{"", "2"} {
+		t.Run("version="+version, func(t *testing.T) {
+			t.Setenv("AGENTD_RUNTIME_TEST_VERSION", version)
+			loaded, err := plugin.LoadFromBinary(t.Context(), bin, "")
+			if loaded != nil {
+				loaded.Close()
+			}
+			if loaded != nil || err == nil || !strings.Contains(err.Error(), "api_version mismatch") {
+				t.Fatalf("expected api_version mismatch, got %v, %v", loaded, err)
 			}
 		})
 	}

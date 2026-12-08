@@ -9,7 +9,6 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"agentd.dev/agentd/internal/config"
@@ -102,11 +101,11 @@ func (h *stdioHook) invoke(ctx context.Context, point agentdv1.HookPoint, req, r
 	if err != nil {
 		return fmt.Errorf("encode hook request: %w", err)
 	}
-	cmd := exec.CommandContext(runCtx, h.executable, h.args...)
+	cmd := exec.Command(h.executable, h.args...)
 	if cmd.Err != nil {
 		return cmd.Err
 	}
-	// CommandContext resolves the executable with LookPath. Hash that exact path.
+	// Command resolves the executable with LookPath. Hash that exact path.
 	if h.sha256 != "" {
 		if err := verifySHA256(cmd.Path, h.sha256); err != nil {
 			return err
@@ -119,26 +118,28 @@ func (h *stdioHook) invoke(ctx context.Context, point agentdv1.HookPoint, req, r
 	cmd.WaitDelay = time.Second
 	procgroup.Configure(cmd)
 
-	assigned := make(chan struct{})
-	var cleanupOnce sync.Once
-	cleanup := func() {
-		cleanupOnce.Do(func() { procgroup.Terminate(cmd, 0) })
-	}
-	cmd.Cancel = func() error {
-		<-assigned
-		cleanup()
-		return nil
+	if err := runCtx.Err(); err != nil {
+		return err
 	}
 	if err := cmd.Start(); err != nil {
 		return err
 	}
 	assignErr := procgroup.Assign(cmd)
-	close(assigned)
-	if assignErr != nil {
-		cleanup()
+	terminated := make(chan struct{})
+	stop := context.AfterFunc(runCtx, func() {
+		procgroup.Terminate(cmd, 0)
+		close(terminated)
+	})
+	var observeErr error
+	if assignErr == nil {
+		observeErr = procgroup.ObserveExit(cmd)
+	}
+	if stop() {
+		procgroup.Terminate(cmd, 0)
+	} else {
+		<-terminated
 	}
 	err = cmd.Wait()
-	cleanup()
 
 	switch {
 	case ctx.Err() != nil:
@@ -147,6 +148,8 @@ func (h *stdioHook) invoke(ctx context.Context, point agentdv1.HookPoint, req, r
 		return fmt.Errorf("assign hook process group: %w", assignErr)
 	case output.buffer.Len() > maxHookOutput:
 		return fmt.Errorf("hook stdout exceeds %d bytes", maxHookOutput)
+	case observeErr != nil:
+		return fmt.Errorf("observe hook exit: %w", observeErr)
 	case err != nil:
 		return fmt.Errorf("run hook executable: %w", err)
 	case output.buffer.Len() == 0 && point == agentdv1.HookPoint_HOOK_POINT_AFTER_RUN_COMPLETED:

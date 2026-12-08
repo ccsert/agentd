@@ -37,13 +37,20 @@ func TestStdioHelper(t *testing.T) {
 	case "empty":
 	case "child":
 		time.Sleep(10 * time.Second)
-	case "timeout":
+	case "timeout", "leader-exits":
 		child := exec.Command(os.Args[0], "-test.run=^TestStdioHelper$", "--", "child", "")
+		if mode == "leader-exits" {
+			child.Stdout = os.Stdout
+		}
 		if err := child.Start(); err != nil {
 			os.Exit(11)
 		}
 		if err := os.WriteFile(marker, []byte(fmt.Sprint(child.Process.Pid)), 0600); err != nil {
 			os.Exit(12)
+		}
+		if mode == "leader-exits" {
+			fmt.Print("{}")
+			break
 		}
 		_ = child.Wait()
 	case "roundtrip":
@@ -183,4 +190,16 @@ func assertProcessExited(t *testing.T, marker string) {
 		}
 		time.Sleep(25 * time.Millisecond)
 	}
+}
+
+func TestStdioReapsDescendantAfterLeaderExit(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "pid")
+	hook, err := FromManifest(stdioManifest(t, "leader-exits", marker))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := hook.BeforeStartRun(t.Context(), &pb.BeforeStartRunRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	assertProcessExited(t, marker)
 }

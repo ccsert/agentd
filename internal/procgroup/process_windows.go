@@ -97,3 +97,15 @@ func waitProcess(handle windows.Handle, timeout time.Duration) agentdv1.CleanupS
 	}
 	return agentdv1.CleanupState_CLEANUP_STATE_UNKNOWN
 }
+
+func openExecutable(path string) (*os.File, error) { return os.Open(path) }
+
+// ConfirmAfterWait preserves the cleanup result obtained from the job handle.
+func ConfirmAfterWait(_ *exec.Cmd, cleanup agentdv1.CleanupState) agentdv1.CleanupState {
+	return cleanup
+}
+
+// TerminateOnExit uses job accounting to wait for the Windows process tree.
+func TerminateOnExit(cmd *exec.Cmd, grace time.Duration, _ <-chan struct{}) agentdv1.CleanupState {
+	return Terminate(cmd, grace)
+}

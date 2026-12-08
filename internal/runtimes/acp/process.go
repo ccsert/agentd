@@ -63,18 +63,24 @@ func startSession(cmd *exec.Cmd, nativeID acpsdk.SessionId, hostQuestions bool) 
 		children:      make(map[acpsdk.SessionId]childSession),
 		tools:         make(map[toolKey]toolState),
 	}
-	s.conn = acpsdk.NewClientSideConnection(s, promptWriter{File: input, session: s}, output)
-	// SDK diagnostics can include raw protocol payloads. The event stream goes
-	// through the host's redactor before persistence and publication.
-	s.conn.SetLogger(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	ready := make(chan struct{})
+	diagnostics := &streamDiagnostics{
+		Handler: slog.NewTextHandler(io.Discard, nil),
+		closed:  make(chan struct{}),
+	}
+	s.conn = acpsdk.NewClientSideConnection(s, promptWriter{File: input, session: s}, diagnosticReader{Reader: output, ready: ready})
+	s.conn.SetLogger(slog.New(diagnostics))
+	close(ready)
 
-	exited := make(chan error, 1)
+	exited := make(chan struct{})
+	var observeErr error
 	s.process.Add(2)
 	go func() {
 		defer s.process.Done()
-		exited <- cmd.Wait()
+		observeErr = procgroup.ObserveExit(cmd)
+		close(exited)
 	}()
-	go s.watchProcess(cmd, input, output, exited)
+	go s.watchProcess(cmd, input, output, exited, &observeErr, diagnostics)
 	return s, ctx, nil
 }
 
@@ -107,16 +113,13 @@ func (w promptWriter) Write(p []byte) (int, error) {
 	return n, nil
 }
 
-func (s *acpSession) watchProcess(cmd *exec.Cmd, input, output *os.File, exited <-chan error) {
+func (s *acpSession) watchProcess(cmd *exec.Cmd, input, output *os.File, exited <-chan struct{}, observeErr *error, diagnostics *streamDiagnostics) {
 	defer s.process.Done()
 	defer close(s.finished)
 
-	var waitErr error
-	var reaped bool
 	select {
 	case <-s.stopping:
-	case waitErr = <-exited:
-		reaped = true
+	case <-exited:
 	case <-s.conn.Done():
 	}
 
@@ -131,10 +134,14 @@ func (s *acpSession) watchProcess(cmd *exec.Cmd, input, output *os.File, exited 
 	if force {
 		grace = 0
 	}
-	cleanup := procgroup.Terminate(cmd, grace)
+	cleanup := procgroup.TerminateOnExit(cmd, grace, exited)
 	input.Close()
-	if !reaped {
-		waitErr = <-exited
+	<-exited
+
+	waitErr := cmd.Wait()
+	cleanup = procgroup.ConfirmAfterWait(cmd, cleanup)
+	if waitErr == nil {
+		waitErr = *observeErr
 	}
 
 	// Descendants may still hold stdout after the leader exits.
@@ -146,6 +153,7 @@ func (s *acpSession) watchProcess(cmd *exec.Cmd, input, output *os.File, exited 
 	timer.Stop()
 	output.Close()
 	<-s.conn.Done()
+	<-diagnostics.closed
 	s.lifecycle.Wait()
 
 	s.mu.Lock()
@@ -161,7 +169,9 @@ func (s *acpSession) watchProcess(cmd *exec.Cmd, input, output *os.File, exited 
 	if failed {
 		s.runState = agentdv1.RunState_RUN_STATE_FAILED
 		message := "ACP process exited unexpectedly"
-		if waitErr != nil {
+		if diagnostic := diagnostics.message(); diagnostic != "" {
+			message = diagnostic
+		} else if waitErr != nil {
 			message += ": " + waitErr.Error()
 		}
 		s.failure = &agentdv1.FailureDetail{Code: agentdv1.FailureCode_FAILURE_CODE_PROCESS_CRASHED, Message: message}

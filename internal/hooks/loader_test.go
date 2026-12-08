@@ -26,7 +26,11 @@ func (testHookServer) GetHookPluginManifest(context.Context, *pb.GetHookPluginMa
 			return nil, err
 		}
 	}
-	return &pb.GetHookPluginManifestResponse{HookPoints: []pb.HookPoint{1, 2, 3, 4, 5}, DefaultFailurePolicy: pb.HookFailurePolicy_HOOK_FAILURE_POLICY_FAIL_OPEN, DefaultTimeoutMs: 300, Priority: 7}, nil
+	version := "1"
+	if value, ok := os.LookupEnv("HOOK_TEST_VERSION"); ok {
+		version = value
+	}
+	return &pb.GetHookPluginManifestResponse{ApiVersion: version, HookPoints: []pb.HookPoint{1, 2, 3, 4, 5}, DefaultFailurePolicy: pb.HookFailurePolicy_HOOK_FAILURE_POLICY_FAIL_OPEN, DefaultTimeoutMs: 300, Priority: 7}, nil
 }
 
 func TestMain(m *testing.M) {
@@ -213,4 +217,23 @@ func (testHookServer) AfterRunCompleted(_ context.Context, req *pb.AfterRunCompl
 		return nil, fmt.Errorf("unexpected request for %s", method.point)
 	}
 	return method.want.(*pb.AfterRunCompletedResponse), nil
+}
+
+func TestRejectsUnsupportedAPIVersion(t *testing.T) {
+	bin, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, version := range []string{"", "2"} {
+		t.Run("version="+version, func(t *testing.T) {
+			t.Setenv("HOOK_TEST_VERSION", version)
+			loaded, err := LoadFromBinary(t.Context(), bin, "")
+			if loaded != nil {
+				loaded.Close()
+			}
+			if loaded != nil || err == nil || !strings.Contains(err.Error(), "api_version mismatch") {
+				t.Fatalf("expected api_version mismatch, got %v, %v", loaded, err)
+			}
+		})
+	}
 }

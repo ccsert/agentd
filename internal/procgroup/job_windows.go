@@ -50,7 +50,10 @@ func Assign(cmd *exec.Cmd) error {
 	err := process.WithHandle(func(handle uintptr) {
 		assignErr = assignJob(process, windows.Handle(handle))
 	})
-	if err != nil && !processHasExited(pid) {
+	if errors.Is(err, os.ErrProcessDone) {
+		return nil
+	}
+	if err != nil {
 		return fmt.Errorf("assign Windows job to PID %d: %w", pid, err)
 	}
 	return assignErr

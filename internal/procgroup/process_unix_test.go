@@ -79,3 +79,18 @@ func TestProcgroupHelperExit(t *testing.T) {
 	}
 	os.Exit(0)
 }
+
+func TestObserveExitKeepsLeaderPIDReserved(t *testing.T) {
+	cmd := exec.Command(os.Args[0], "-test.run=^TestProcgroupHelperExit$")
+	cmd.Env = append(os.Environ(), "AGENTD_PROCGROUP_HELPER=1", "GORACE=atexit_sleep_ms=0")
+	Configure(cmd)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer cmd.Wait()
+	if err := ObserveExit(cmd); err != nil {
+		t.Fatal(err)
+	}
+	assertProcessAlive(t, cmd.Process.Pid)
+	Terminate(cmd, 0)
+}
