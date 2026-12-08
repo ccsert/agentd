@@ -140,47 +140,61 @@ func (r *RuntimeRegistry) ProbeAll(ctx context.Context, level agentdv1.ProbeLeve
 		targetIDs = r.IDs()
 	}
 
-	out := make([]*agentdv1.RuntimeDescriptor, 0, len(targetIDs))
-	for _, id := range targetIDs {
-		d, ok := r.Get(id)
-		if !ok {
-			continue
-		}
-		desc, err := d.Probe(ctx, level)
-		if err == nil && desc == nil {
-			err = fmt.Errorf("runtime probe returned no descriptor")
-		}
-		if err != nil {
-			out = append(out, &agentdv1.RuntimeDescriptor{
-				RuntimeId:      id,
-				DisplayName:    id,
-				ProtocolFamily: d.Family(),
-				Installed:      false,
-				Source:         d.Source(),
-				AuthState:      agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED,
-				ProbeError:     err.Error(),
-				ProbedAt:       timestamppb.Now(),
-			})
-			continue
-		}
-		// A driver may reuse a descriptor across concurrent probes.
-		if desc.ProbedAt == nil || desc.AuthState == agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_UNSPECIFIED {
-			desc = proto.CloneOf(desc)
-			if desc.ProbedAt == nil {
-				desc.ProbedAt = timestamppb.Now()
-			}
-			if desc.AuthState == agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_UNSPECIFIED {
-				switch {
-				case level == agentdv1.ProbeLevel_PROBE_LEVEL_LOCAL || !desc.GetInstalled():
-					desc.AuthState = agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_NOT_PROBED
-				case desc.GetAuthenticated():
-					desc.AuthState = agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED
-				default:
-					desc.AuthState = agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_UNAUTHENTICATED
-				}
-			}
-		}
-		out = append(out, desc)
+	type target struct {
+		id     string
+		driver RuntimeDriver
 	}
+	targets := make([]target, 0, len(targetIDs))
+	for _, id := range targetIDs {
+		if d, ok := r.Get(id); ok {
+			targets = append(targets, target{id: id, driver: d})
+		}
+	}
+
+	out := make([]*agentdv1.RuntimeDescriptor, len(targets))
+	var wg sync.WaitGroup
+	for i, item := range targets {
+		wg.Go(func() {
+			out[i] = probeDriver(ctx, item.id, item.driver, level)
+		})
+	}
+	wg.Wait()
 	return out, nil
+}
+
+func probeDriver(ctx context.Context, id string, d RuntimeDriver, level agentdv1.ProbeLevel) *agentdv1.RuntimeDescriptor {
+	desc, err := d.Probe(ctx, level)
+	if err == nil && desc == nil {
+		err = fmt.Errorf("runtime probe returned no descriptor")
+	}
+	if err != nil {
+		return &agentdv1.RuntimeDescriptor{
+			RuntimeId:      id,
+			DisplayName:    id,
+			ProtocolFamily: d.Family(),
+			Installed:      false,
+			Source:         d.Source(),
+			AuthState:      agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED,
+			ProbeError:     err.Error(),
+			ProbedAt:       timestamppb.Now(),
+		}
+	}
+	// A driver may reuse a descriptor across concurrent probes.
+	if desc.ProbedAt == nil || desc.AuthState == agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_UNSPECIFIED {
+		desc = proto.CloneOf(desc)
+		if desc.ProbedAt == nil {
+			desc.ProbedAt = timestamppb.Now()
+		}
+		if desc.AuthState == agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_UNSPECIFIED {
+			switch {
+			case level == agentdv1.ProbeLevel_PROBE_LEVEL_LOCAL || !desc.GetInstalled():
+				desc.AuthState = agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_NOT_PROBED
+			case desc.GetAuthenticated():
+				desc.AuthState = agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED
+			default:
+				desc.AuthState = agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_UNAUTHENTICATED
+			}
+		}
+	}
+	return desc
 }
