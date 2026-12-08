@@ -13,7 +13,10 @@ import (
 
 const lockedModelProvider = "model provider is locked by platform policy"
 
-var providerKeyReference = regexp.MustCompile(`^\{\{agentd:secret:[a-z][a-z0-9_-]{0,63}\}\}$`)
+var (
+	providerKeyReference    = regexp.MustCompile(`^\{\{agentd:secret:[a-z][a-z0-9_-]{0,63}\}\}$`)
+	providerHeaderReference = regexp.MustCompile(`^(?:(?:Bearer|Basic|Token)\s+)?\{\{agentd:secret:[a-z][a-z0-9_-]{0,63}\}\}$`)
+)
 
 func matchesRuntime(targets []string, runtimeID string) bool {
 	return len(targets) == 0 || slices.Contains(targets, runtimeID)
@@ -102,7 +105,7 @@ func applyHookProviderAndSkills(spec *pb.RunSpec, bundle *pb.CapabilityBundle, p
 	if override := patch.GetModelProviderOverride(); override != nil {
 		registerModelProviderSecrets(r, override)
 		platform := platformModelProvider(bundle, spec.GetRuntimeId())
-		if platform.GetLocked() && !proto.Equal(platform, override) {
+		if platform.GetLocked() && !lockedProviderMatchesHookOverride(platform, override) {
 			return policyRejected(lockedModelProvider)
 		}
 		spec.ModelProvider = proto.CloneOf(override)
@@ -126,12 +129,53 @@ func applyHookProviderAndSkills(spec *pb.RunSpec, bundle *pb.CapabilityBundle, p
 	return nil
 }
 
+func lockedProviderMatchesHookOverride(platform, override *pb.ModelProviderConfig) bool {
+	if proto.Equal(platform, override) {
+		return true
+	}
+	left := proto.CloneOf(platform)
+	right := proto.CloneOf(override)
+	if providerKeyReference.MatchString(left.GetApiKey()) {
+		left.ApiKey = ""
+		right.ApiKey = ""
+	}
+	for k, v := range left.GetHeaders() {
+		if providerHeaderReference.MatchString(strings.TrimSpace(v)) {
+			delete(left.Headers, k)
+			delete(right.Headers, k)
+		}
+	}
+	return proto.Equal(left, right)
+}
+
+func restoreProviderPlaceholderRefs(dst, src *pb.ModelProviderConfig) {
+	if dst == nil || src == nil {
+		return
+	}
+	if key := src.GetApiKey(); providerKeyReference.MatchString(key) {
+		dst.ApiKey = key
+	}
+	for k, v := range src.GetHeaders() {
+		if providerHeaderReference.MatchString(strings.TrimSpace(v)) {
+			if dst.Headers == nil {
+				dst.Headers = make(map[string]string)
+			}
+			dst.Headers[k] = v
+		}
+	}
+}
+
 func registerModelProviderSecrets(r *Redactor, provider *pb.ModelProviderConfig) {
 	if key := provider.GetApiKey(); !providerKeyReference.MatchString(key) {
 		r.registerKnownSecret(key)
 	}
-	registerEnvSecrets(r, provider.GetHeaders())
 	for key, value := range provider.GetHeaders() {
+		if providerHeaderReference.MatchString(strings.TrimSpace(value)) {
+			continue
+		}
+		if _, matched := r.Scrub(value); sensitiveEnvKey(key) || matched {
+			r.registerKnownSecret(value)
+		}
 		if !strings.EqualFold(key, "Authorization") && !strings.EqualFold(key, "Proxy-Authorization") {
 			continue
 		}
@@ -156,20 +200,18 @@ func capabilityBundleForCache(bundle *pb.CapabilityBundle) *pb.CapabilityBundle 
 	for _, provider := range bundle.GetModelProviders() {
 		registerModelProviderSecrets(r, provider)
 	}
-	for _, provider := range cached.GetModelProviders() {
+	for i, provider := range cached.GetModelProviders() {
 		if provider == nil {
 			continue
 		}
-		key := provider.GetApiKey()
+		orig := bundle.GetModelProviders()[i]
 		redactModelProvider(r, provider)
 		for name, value := range provider.Headers {
 			if value == redactedMarker {
 				delete(provider.Headers, name)
 			}
 		}
-		if providerKeyReference.MatchString(key) {
-			provider.ApiKey = key
-		}
+		restoreProviderPlaceholderRefs(provider, orig)
 	}
 	return cached
 }

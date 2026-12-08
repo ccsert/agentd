@@ -149,6 +149,7 @@ func TestChaos12OrchestratorControls(t *testing.T) {
 			if tc.vaultAndSkills {
 				spec.ModelProvider = &pb.ModelProviderConfig{
 					ProviderId: "magpie", BaseUrl: "http://127.0.0.1:3425/v1", ApiKey: controlsVaultMarker,
+					Headers: map[string]string{"Authorization": "Bearer " + controlsVaultMarker},
 				}
 				spec.Skills = []*pb.SkillSpec{{Name: "inline", Content: "inline skill"}, {Name: "from-disk", SourceDir: skillSource}}
 			}
@@ -260,7 +261,8 @@ func checkControlsProjection(t *testing.T, ctx context.Context, req spi.OpenRequ
 	t.Helper()
 	provider := req.Spec.GetModelProvider()
 	if provider.GetApiKey() != controlsVaultKey || provider.GetProviderId() != "magpie" ||
-		provider.GetBaseUrl() != "http://127.0.0.1:3425/v1" {
+		provider.GetBaseUrl() != "http://127.0.0.1:3425/v1" ||
+		provider.GetHeaders()["Authorization"] != "Bearer "+controlsVaultKey {
 		t.Fatal("runtime did not receive the resolved model provider")
 	}
 	if req.Spec.GetWorkspace().GetEnvVars()["MAGPIE_KEY"] != "" || req.Spec.GetRunCredentials()[controlsVaultAlias] != "" ||

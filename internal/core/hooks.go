@@ -116,9 +116,7 @@ func (k *Kernel) beforeStartRun(ctx context.Context, spec *pb.RunSpec, origin pb
 		}
 		req := &pb.BeforeStartRunRequest{Context: runHookContext(spec, origin), Spec: clean}
 		scrubHookMessage(r, req.ProtoReflect())
-		if key := spec.GetModelProvider().GetApiKey(); providerKeyReference.MatchString(key) {
-			clean.ModelProvider.ApiKey = key
-		}
+		restoreProviderPlaceholderRefs(clean.GetModelProvider(), spec.GetModelProvider())
 		res, err := callHook(k, ctx, h, h.BeforeStartRun, req)
 		if err == nil && !res.GetAllow() {
 			registerNamedRedactions(r, res.GetPatch().GetNamedRedactions())
