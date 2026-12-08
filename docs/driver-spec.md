@@ -133,3 +133,13 @@ spec:
    - `agentd run/steer --auto-vault-secrets` 可在本地提交前自动检测已知密钥或常见明文凭据并入库转为 `{{agentd:secret:<name>}}`；
    - `agentd watch --reveal-secrets` 仅在本地终端显式开启时将占位符还原展示；
    - `agentd secret export-magpie` 导出同一套占位符与域名规则清单供本机 Magpie LLM 网关复用。
+
+### 8. `v0.14.0` 编排可控 Worktree、模型供应商与标准 Skill 投影规范
+1. **编排可控 Git Worktree**：
+   - Profile 支持配置 `default_workspace_mode`（`git_worktree` 或 `local_dir`），编排方也可按 Run 显式选择模式。
+   - `gitworktree` 支持 `worktree_path`（受 `allowed_workspace_roots` 校验）、`reuse_existing_worktree`（直接复用编排方已建好的 worktree 且标记 `ManagedWT=false` 绝不误删，同时保留 `diff`/`merge-check`/`merge-apply` 能力）、`detach_head`（无分支污染）以及 `cleanup_policy`（`KEEP`/`ON_SUCCESS`/`ALWAYS`）+ `CleanupRunWorkspace` 按需精确清理。
+2. **结构化模型供应商注入（`ModelProviderConfig`）**：
+   - 各内置驱动必须在每 Run 独立的临时 `0600` 目录或进程环境变量中生成协议配置（`codex` 临时 `CODEX_HOME/config.toml`、`claude` `ANTHROPIC_BASE_URL/API_KEY`、`pi` 临时 `PI_CODING_AGENT_DIR/models.json`、`acp` 临时 `XDG_CONFIG_HOME/opencode/opencode.json` + 标准网关环境变量），**严禁改写宿主机用户登录目录**，并在会话 `Close` 时清理临时目录。
+   - `ModelProviderConfig.api_key` 支持 `{{agentd:secret:<alias>}}` 占位符，由 `agentd-hook-secret-vault` 在 `BeforeStartRun` 阶段按授权解析并注册具名脱敏。
+3. **标准 Skill 包目录外投影（`SkillSpec`）**：
+   - 合并后的 `SkillSpec` 统一投影至工作区之外的每 Run 临时目录（校验无符号链接与路径穿越，零 `.git` 脏文件），会话结束自动清理；支持原生 `--skill` 的驱动（如 `pi`）直接传递路径，其余驱动通过结构化 `SystemInstructions` 索引暴露 `SKILL.md` 路径与摘要。

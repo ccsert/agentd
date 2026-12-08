@@ -193,6 +193,14 @@ RecordEnvelope {
   - 占位符必须严格匹配 `^\{\{[a-zA-Z0-9:._-]{1,128}\}\}$`；非法或空占位符将被安全忽略，对应的 `extra_env`/`extra_run_credentials` 仍 fail-closed 退回 `[REDACTED]`。
   - SQLite WAL、`RecordEnvelope` 与 `full_redacted` 平台同步中永远只保留具名占位符或 `[REDACTED]`，严禁落明文；仅受信任本地客户端在用户显式请求时（如 `agentd watch --reveal-secrets`）于展示层还原。
 
+### 2.11 `v0.14.0` 编排可控 Worktree、统一模型供应商与标准 Skill 注入增量扩展
+- **编排可控 Git Worktree 契约（`common.proto` + `daemon.proto`）**：
+  - 新增 `WorktreeCleanupPolicy`（`KEEP` / `ON_SUCCESS` / `ALWAYS`，未指定默认 `KEEP`），`WorkspaceSpec` 追加 `worktree_path`、`reuse_existing_worktree`、`detach_head`、`cleanup_policy` 与 `delete_branch_on_cleanup`；`WorkspaceSummary` 追加 `managed_worktree` 与 `cleanup_policy`；`GetRunResponse` 追加仅面向本机主令牌调用方的 `resolved_workdir`。
+  - `DaemonService` 新增 `CleanupRunWorkspace(CleanupRunWorkspaceRequest) returns (CleanupRunWorkspaceResponse)`（严禁 Scoped Run Token 调用）；拒绝清理运行中的 Run，且对外部编排方自管目录（`managed_worktree = false`）返回 `cleaned = false` 绝不误删。
+- **统一模型供应商与标准 Skill 包注入（`common.proto` + `hook_plugin.proto`）**：
+  - 新增 `ModelWireAPI`（`OPENAI_CHAT` / `OPENAI_RESPONSES` / `ANTHROPIC_MESSAGES`）、`ModelProviderConfig`（含 `provider_id`、`wire_api`、`base_url`、`api_key`、`default_model`、`headers`、`locked`、`target_runtimes`）与 `SkillSpec`（含 `name`、`description`、`source_dir`、`content`、`locked`、`target_runtimes`）。
+  - `RunSpec`、`CapabilityBundle` 与 `RunSpecPatch` 均支持四层确定性合并（平台锁定条目优先），所有 `api_key` 与敏感请求头强制注册进 `core.Redactor` 并在只读能力查询与第三方 Hook 视图中剥离。
+
 ---
 
 ## 3. 诚实能力声明与 `Deliver` 投递原语
