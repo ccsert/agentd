@@ -69,6 +69,9 @@ func applyRunPolicy(spec *agentdv1.RunSpec, origin agentdv1.RunOrigin, policy Hy
 	if limit := guard.GetMaxDurationSeconds(); limit > 0 && (spec.GetMaxDurationSeconds() < 0 || spec.GetMaxDurationSeconds() > limit) {
 		return policyRejected("requested run duration exceeds policy")
 	}
+	if err := applyWatchdogPolicy(spec, guard); err != nil {
+		return err
+	}
 	if origin == originLocal {
 		if spec.GetCollaborationMode() == shared && !localCollaborationAllowed(guard) {
 			return policyRejected("shared local collaboration is disabled by policy")
@@ -82,6 +85,32 @@ func applyRunPolicy(spec *agentdv1.RunSpec, origin agentdv1.RunOrigin, policy Hy
 		}
 	}
 	return nil
+}
+
+func applyWatchdogPolicy(spec *agentdv1.RunSpec, guard *agentdv1.PolicyGuardrails) error {
+	if spec.GetIdleTimeoutSeconds() < 0 || spec.GetToolIdleTimeoutSeconds() < 0 || spec.GetInteractionTimeoutSeconds() < 0 {
+		return policyRejected("run watchdog timeouts must be non-negative")
+	}
+	if limit := guard.GetMaxIdleTimeoutSeconds(); limit > 0 && spec.GetIdleTimeoutSeconds() > limit {
+		return policyRejected("requested idle timeout exceeds policy")
+	}
+	if limit := guard.GetMaxInteractionTimeoutSeconds(); limit > 0 && spec.GetInteractionTimeoutSeconds() > limit {
+		return policyRejected("requested interaction timeout exceeds policy")
+	}
+	spec.IdleTimeoutSeconds = watchdogTimeout(spec.GetIdleTimeoutSeconds(), guard.GetDefaultIdleTimeoutSeconds(), guard.GetMaxIdleTimeoutSeconds())
+	spec.ToolIdleTimeoutSeconds = watchdogTimeout(spec.GetToolIdleTimeoutSeconds(), guard.GetDefaultToolIdleTimeoutSeconds(), 0)
+	spec.InteractionTimeoutSeconds = watchdogTimeout(spec.GetInteractionTimeoutSeconds(), guard.GetDefaultInteractionTimeoutSeconds(), guard.GetMaxInteractionTimeoutSeconds())
+	return nil
+}
+
+func watchdogTimeout(requested, fallback, limit int32) int32 {
+	if requested > 0 {
+		return requested
+	}
+	if limit > 0 && (fallback <= 0 || fallback > limit) {
+		return limit
+	}
+	return max(0, fallback)
 }
 
 func checkWorkspacePolicy(workspace *agentdv1.WorkspaceSpec, origin agentdv1.RunOrigin, policy HybridPolicy, guard *agentdv1.PolicyGuardrails, resolved bool) error {
@@ -278,6 +307,8 @@ func (k *Kernel) redactCapabilityBundle(bundle *agentdv1.CapabilityBundle) *agen
 			redactModelProvider(r, provider)
 		}
 	}
+	registerSkillTransferSecrets(r, bundle.GetSkills())
+	stripSkillTransfers(bundle.GetSkills())
 	for _, skill := range bundle.GetSkills() {
 		if skill != nil {
 			scrubHookMessage(r, skill.ProtoReflect())

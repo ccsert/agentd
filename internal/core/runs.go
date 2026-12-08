@@ -28,6 +28,7 @@ func (k *Kernel) GetRun(ctx context.Context, runID string) (*agentdv1.GetRunResp
 		LatestSeq: run.LatestSeq, Usage: run.Usage, Failure: run.Failure,
 		Origin: run.Origin, CollaborationMode: run.CollaborationMode, LocalSyncMode: run.LocalSyncMode,
 		Model: run.Model, WorkspaceSummary: run.WorkspaceSummary, ResolvedWorkdir: rec.Workdir,
+		AppliedSkills: run.AppliedSkills, StructuredOutput: run.StructuredOutput, RecoveryHandoff: run.RecoveryHandoff,
 	}, nil
 }
 
@@ -72,6 +73,7 @@ func (k *Kernel) runSummary(ctx context.Context, rec spi.RunRecord, meta spi.Run
 		StartedAt: timestamppb.New(rec.StartedAt), UpdatedAt: timestamppb.New(updatedAt),
 		Origin: meta.Origin, CollaborationMode: meta.CollaborationMode, LocalSyncMode: meta.LocalSyncMode,
 		WorkspaceGroup: meta.WorkspaceGroup, AgentVisibility: meta.AgentVisibility, Model: meta.Model, WorkspaceSummary: meta.WorkspaceSummary, CorrelationRef: meta.CorrelationRef, Metadata: meta.Metadata,
+		AppliedSkills: meta.AppliedSkills, StructuredOutput: meta.StructuredOutput, RecoveryHandoff: meta.RecoveryHandoff,
 	}
 	if rec.CompletedAt != nil {
 		run.CompletedAt = timestamppb.New(*rec.CompletedAt)

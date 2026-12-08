@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"math"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -13,11 +14,12 @@ import (
 )
 
 type runOutcome struct {
-	terminal *agentdv1.ControlEvent
-	lastTurn *agentdv1.ControlEvent
-	usage    *agentdv1.UsageMetrics
-	summary  string
-	writeErr error
+	terminal     *agentdv1.ControlEvent
+	lastTurn     *agentdv1.ControlEvent
+	usage        *agentdv1.UsageMetrics
+	summary      string
+	writeErr     error
+	summaryLimit int
 }
 
 func (o *runOutcome) observe(rec *agentdv1.RecordEnvelope) {
@@ -36,9 +38,12 @@ func (o *runOutcome) observe(rec *agentdv1.RecordEnvelope) {
 	}
 	if event := rec.GetSemanticEvent(); event.GetKind() == agentdv1.SemanticEventKind_SEMANTIC_EVENT_KIND_ASSISTANT_TEXT_DELTA && len(rec.GetAgentPath()) == 0 {
 		o.summary += event.GetText()
-		const maxSummaryBytes = 8192
-		if len(o.summary) > maxSummaryBytes {
-			offset := len(o.summary) - maxSummaryBytes
+		limit := o.summaryLimit
+		if limit == 0 {
+			limit = 8192
+		}
+		if len(o.summary) > limit {
+			offset := len(o.summary) - limit
 			for offset < len(o.summary) && !utf8.RuneStart(o.summary[offset]) {
 				offset++
 			}
@@ -97,6 +102,8 @@ func (o *runOutcome) report(ar *activeRun) *agentdv1.CompleteRunRequest {
 	switch {
 	case intent.fenced:
 		state, failure = agentdv1.RunState_RUN_STATE_FAILED, fencingFailure()
+	case intent.failure != nil:
+		state, failure = agentdv1.RunState_RUN_STATE_FAILED, intent.failure
 	case intent.timedOut:
 		state = agentdv1.RunState_RUN_STATE_FAILED
 		failure = &agentdv1.FailureDetail{Code: agentdv1.FailureCode_FAILURE_CODE_TIMEOUT, Message: intent.reason}
@@ -116,6 +123,17 @@ func (o *runOutcome) report(ar *activeRun) *agentdv1.CompleteRunRequest {
 		handle = ar.record.NativeSessionHandle
 	}
 	summary, _ := ar.redactor.Scrub(strings.TrimSpace(o.summary))
+	var structured *agentdv1.StructuredOutputResult
+	if ar.outputSchema != nil && state == agentdv1.RunState_RUN_STATE_SUCCEEDED {
+		structured, summary = ar.outputSchema.validateSummary(summary, ar.redactor)
+		if !structured.GetValid() && ar.strictOutputSchema {
+			state = agentdv1.RunState_RUN_STATE_FAILED
+			failure = &agentdv1.FailureDetail{
+				Code:    agentdv1.FailureCode_FAILURE_CODE_OUTPUT_SCHEMA_INVALID,
+				Message: structured.GetValidationError(),
+			}
+		}
+	}
 	if failure != nil {
 		failure = proto.CloneOf(failure)
 		ar.redactor.scrubFailure(failure)
@@ -123,6 +141,7 @@ func (o *runOutcome) report(ar *activeRun) *agentdv1.CompleteRunRequest {
 	return &agentdv1.CompleteRunRequest{
 		TerminalState: state, CleanupState: ar.cleanup, NativeSessionHandle: handle,
 		FinalSummary: summary, Usage: o.usage, Failure: failure, CompletedAt: timestamppb.Now(),
+		AppliedSkills: ar.appliedSkills, StructuredOutput: structured,
 	}
 }
 
@@ -191,27 +210,68 @@ func (ar *activeRun) inspectWorkspace(ctx context.Context) *agentdv1.WorkspaceSu
 	if ar == nil || ar.record.Workdir == "" {
 		return nil
 	}
-	inspector, ok := ar.workspace.(spi.WorkspaceInspector)
-	if !ok {
-		return nil
+	summary := proto.CloneOf(ar.workspaceSummary)
+	if summary == nil {
+		summary = workspaceSummary(&agentdv1.WorkspaceSpec{}, ar.prepared, ar.redactor)
 	}
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	if inspector, ok := ar.workspace.(spi.WorkspaceInspector); ok {
+		inspectCtx, cancel := context.WithTimeout(ctx, workspaceInspectionTimeout)
+		final, err := inspector.Inspect(inspectCtx, ar.record.Workdir)
+		cancel()
+		if err == nil && final != nil {
+			if final.GetMode() != 0 {
+				summary.Mode = final.GetMode()
+			}
+			summary.CheckoutBranch = scrub(ar.redactor, final.GetCheckoutBranch())
+			summary.HeadSha = scrub(ar.redactor, final.GetHeadSha())
+			if final.GetWorkspaceRef() != "" {
+				summary.WorkspaceRef = scrub(ar.redactor, final.GetWorkspaceRef())
+			}
+		}
+	}
+	if differ, ok := ar.workspace.(spi.WorkspaceDiffer); ok {
+		diff, err := inspectWorkspaceDiff(ctx, differ, ar.record.Workdir)
+		if err == nil && diff != nil {
+			summary.DiffStats = workspaceDiffStats(diff, ar.redactor)
+		}
+	}
+	return summary
+}
+
+const workspaceInspectionTimeout = 3 * time.Second
+
+func inspectWorkspaceDiff(ctx context.Context, differ spi.WorkspaceDiffer, workdir string) (*agentdv1.GetRunDiffResponse, error) {
+	ctx, cancel := context.WithTimeout(ctx, workspaceInspectionTimeout)
 	defer cancel()
-	final, err := inspector.Inspect(ctx, ar.record.Workdir)
-	if err != nil || final == nil {
-		return nil
+	return differ.Diff(ctx, workdir, false, 0)
+}
+
+func workspaceDiffStats(diff *agentdv1.GetRunDiffResponse, r *Redactor) *agentdv1.WorkspaceDiffStats {
+	const maxFiles = 256
+	files := diff.GetFiles()
+	stats := &agentdv1.WorkspaceDiffStats{
+		FilesChanged: int32(min(len(files), math.MaxInt32)), Dirty: diff.GetDirty() || len(files) != 0, Truncated: len(files) > maxFiles,
+		Files: make([]*agentdv1.WorkspaceDiffFile, 0, min(len(files), maxFiles)),
 	}
-	return &agentdv1.WorkspaceSummary{
-		Driver: scrub(ar.redactor, ar.prepared.Driver), Mode: final.GetMode(), CheckoutBranch: scrub(ar.redactor, final.GetCheckoutBranch()),
-		BaseSha: scrub(ar.redactor, ar.prepared.BaseSHA), ShadowGit: ar.prepared.ShadowGit, HeadSha: scrub(ar.redactor, final.GetHeadSha()), WorkspaceRef: scrub(ar.redactor, final.GetWorkspaceRef()),
-		ManagedWorktree: ar.prepared.ManagedWT, CleanupPolicy: ar.prepared.CleanupPolicy,
+	var additions, deletions int64
+	for i, file := range files {
+		additions += int64(file.GetAdditions())
+		deletions += int64(file.GetDeletions())
+		if i < maxFiles {
+			stats.Files = append(stats.Files, &agentdv1.WorkspaceDiffFile{
+				Path: scrub(r, file.GetPath()), Status: scrub(r, file.GetStatus()),
+				Additions: file.GetAdditions(), Deletions: file.GetDeletions(),
+			})
+		}
 	}
+	stats.Additions, stats.Deletions = int32(min(additions, math.MaxInt32)), int32(min(deletions, math.MaxInt32))
+	return stats
 }
 
 func (k *Kernel) persistTerminal(ctx context.Context, rec spi.RunRecord, report *agentdv1.CompleteRunRequest, seq uint64, fenced bool, ar *activeRun) (*agentdv1.RecordEnvelope, error) {
 	report.RunId, report.LeaseEpoch = rec.RunID, rec.LeaseEpoch
-	workspace := ar.inspectWorkspace(ctx)
-	if workspace != nil {
+	if workspace := ar.inspectWorkspace(ctx); workspace != nil {
+		report.WorkspaceSummary = workspace
 		report.WorkspaceBranch, report.WorkspaceHeadSha = workspace.GetCheckoutBranch(), workspace.GetHeadSha()
 	}
 	completed := report.GetCompletedAt().AsTime()
@@ -228,11 +288,13 @@ func (k *Kernel) persistTerminal(ctx context.Context, rec spi.RunRecord, report 
 			Usage: report.GetUsage(), Failure: report.GetFailure(),
 		}},
 	}
-	summary := report.GetFinalSummary()
+	metadata := spi.TerminalRunMetadata{
+		FinalSummary: report.GetFinalSummary(), WorkspaceSummary: report.GetWorkspaceSummary(),
+		AppliedSkills: report.GetAppliedSkills(), StructuredOutput: report.GetStructuredOutput(), RecoveryHandoff: report.GetRecoveryHandoff(),
+	}
 	if rec.LeaseEpoch <= 0 || fenced {
 		report = nil
 	}
-	metadata := spi.TerminalRunMetadata{FinalSummary: summary, WorkspaceSummary: workspace}
 	if err := k.store.FinishRun(ctx, rec, terminal, report, fenced, metadata); err != nil {
 		return nil, err
 	}

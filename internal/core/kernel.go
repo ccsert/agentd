@@ -131,6 +131,10 @@ func (k *Kernel) startRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoc
 	if leaseEpoch < 0 {
 		return nil, fmt.Errorf("%w: lease epoch must be non-negative", ErrInvalidSessionRequest)
 	}
+	schema, err := parseRunOutputSchema(spec.GetOutputSchemaJson())
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalidSessionRequest, err)
+	}
 	spec = proto.CloneOf(spec)
 	var key, fingerprint string
 	if len(idempotencyKey) > 0 && idempotencyKey[0] != "" {
@@ -163,6 +167,8 @@ func (k *Kernel) startRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoc
 		policy, bundle = k.hybridSnapshot()
 		modelFromProvider := spec.GetModel() == ""
 		redactor = k.newRunRedactor(spec)
+		registerSkillTransferSecrets(redactor, spec.GetSkills())
+		registerSkillTransferSecrets(redactor, bundle.GetSkills())
 		if err := mergeProviderAndSkills(spec, bundle, redactor); err != nil {
 			return err
 		}
@@ -280,7 +286,7 @@ func (k *Kernel) startRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoc
 			}
 			return nil, func() error { return waitForWorkspace(changed) }, nil
 		}
-		response, openErr := k.launchRun(ctx, spec, leaseEpoch, previous, err == nil, policy, bundle.GetPolicy(), redactor, provider, lease)
+		response, openErr := k.launchRun(ctx, spec, leaseEpoch, previous, err == nil, policy, bundle.GetPolicy(), redactor, provider, lease, schema)
 		return response, nil, openErr
 	}
 	for {

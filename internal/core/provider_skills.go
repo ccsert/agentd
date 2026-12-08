@@ -131,8 +131,11 @@ func (s *skillSet) add(entries []*pb.SkillSpec, platform bool) error {
 		if err := spi.ValidateSkillName(name); err != nil {
 			return policyRejected(err.Error())
 		}
-		if skill.GetSourceDir() == "" && skill.GetContent() == "" {
-			return policyRejected(fmt.Sprintf("skill %q requires source_dir or content", name))
+		transfer := skill.GetBundleTransfer()
+		cachedPlatformSkill := platform && validSnapshotSHA(transfer.GetExpectedSha256())
+		if skill.GetSourceDir() == "" && skill.GetContent() == "" && len(skill.GetFiles()) == 0 &&
+			transfer.GetDownloadUrl() == "" && !cachedPlatformSkill {
+			return policyRejected(fmt.Sprintf("skill %q requires source_dir, content, files, or a bundle download", name))
 		}
 		if s.locked[name] {
 			if platform {
@@ -140,11 +143,18 @@ func (s *skillSet) add(entries []*pb.SkillSpec, platform bool) error {
 			}
 			return policyRejected(fmt.Sprintf("skill %q is locked by platform policy", name))
 		}
+		if transfer.GetDownloadUrl() != "" && !validSnapshotSHA(transfer.GetExpectedSha256()) {
+			return policyRejected("skill bundle requires a valid expected_sha256")
+		}
+		candidate := proto.CloneOf(skill)
+		if transfer.GetDownloadUrl() == "" && !cachedPlatformSkill {
+			candidate.BundleTransfer = nil
+		}
 		if i, ok := s.indices[name]; ok {
-			s.items[i] = proto.CloneOf(skill)
+			s.items[i] = candidate
 		} else {
 			s.indices[name] = len(s.items)
-			s.items = append(s.items, proto.CloneOf(skill))
+			s.items = append(s.items, candidate)
 		}
 		s.locked[name] = platform && skill.GetLocked()
 	}
@@ -172,8 +182,9 @@ func applyHookProviderAndSkills(spec *pb.RunSpec, bundle *pb.CapabilityBundle, p
 		return nil
 	}
 	skills := newSkillSet(spec.GetRuntimeId())
-	if err := skills.add(spec.GetSkills(), false); err != nil {
-		return err
+	skills.items = append(skills.items, spec.GetSkills()...)
+	for i, skill := range skills.items {
+		skills.indices[skill.GetName()] = i
 	}
 	for _, platform := range bundle.GetSkills() {
 		if platform.GetLocked() && matchesRuntime(platform.GetTargetRuntimes(), spec.GetRuntimeId()) {
@@ -250,11 +261,25 @@ func redactModelProvider(r *Redactor, provider *pb.ModelProviderConfig) {
 }
 
 func capabilityBundleForCache(bundle *pb.CapabilityBundle) *pb.CapabilityBundle {
-	if len(bundle.GetModelProviders()) == 0 {
+	if len(bundle.GetModelProviders()) == 0 && len(bundle.GetSkills()) == 0 {
 		return bundle
 	}
 	cached := proto.CloneOf(bundle)
 	r := NewRedactor()
+	registerSkillTransferSecrets(r, bundle.GetSkills())
+	for _, skill := range cached.GetSkills() {
+		if skill == nil {
+			continue
+		}
+		transfer := skill.GetBundleTransfer()
+		skill.BundleTransfer = nil
+		scrubHookMessage(r, skill.ProtoReflect())
+		if transfer != nil {
+			// Offline startup can use an already verified bundle by digest.
+			// Presigned URLs and headers are kept only in the live bundle.
+			skill.BundleTransfer = &pb.ArtifactTransferTarget{ExpectedSha256: transfer.GetExpectedSha256()}
+		}
+	}
 	for _, provider := range bundle.GetModelProviders() {
 		registerModelProviderSecrets(r, provider)
 	}
@@ -279,14 +304,4 @@ func (k *Kernel) WithAllowedSkillRoots(roots ...string) *Kernel {
 	defer k.mu.Unlock()
 	k.allowedSkillRoots = append([]string(nil), roots...)
 	return k
-}
-
-func (k *Kernel) materializeSkills(skills []*pb.SkillSpec) (*spi.MaterializedSkills, error) {
-	if len(skills) == 0 {
-		return nil, nil
-	}
-	k.mu.RLock()
-	roots := append([]string(nil), k.allowedSkillRoots...)
-	k.mu.RUnlock()
-	return spi.MaterializeSkillsIn(k.scratchDir(), skills, roots)
 }

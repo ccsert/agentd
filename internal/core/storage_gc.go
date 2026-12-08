@@ -32,6 +32,9 @@ func (k *Kernel) pruneStorage(ctx context.Context, req *pb.RunGCRequest, age tim
 	if err != nil {
 		result.Warnings = append(result.Warnings, "scratch pruning incomplete")
 	}
+	if err := k.pruneSkillCaches(ctx, cutoff, dry, result); err != nil {
+		return err
+	}
 	if !req.GetPruneWorktrees() || k.workspaces == nil {
 		return ctx.Err()
 	}
@@ -39,13 +42,15 @@ func (k *Kernel) pruneStorage(ctx context.Context, req *pb.RunGCRequest, age tim
 	if err != nil {
 		return err
 	}
-	if protected == nil {
-		return nil
+	if protected != nil {
+		for path := range active {
+			protected[path] = struct{}{}
+		}
+		if err := k.pruneProviderWorktrees(ctx, protected, age, dry, result); err != nil {
+			return err
+		}
 	}
-	for path := range active {
-		protected[path] = struct{}{}
-	}
-	return k.pruneProviderWorktrees(ctx, protected, age, dry, result)
+	return k.pruneRepoCaches(ctx, age, dry, result)
 }
 
 func (k *Kernel) pruneSnapshotImports(cutoff time.Time, dry bool) int64 {

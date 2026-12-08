@@ -149,23 +149,16 @@ func (k *Kernel) consumeSession(ar *activeRun) {
 	closed := make(chan struct{})
 	closer.Go(func() {
 		defer close(closed)
-		var deadline <-chan time.Time
-		if !ar.deadline.IsZero() {
-			timer := time.NewTimer(time.Until(ar.deadline))
-			defer timer.Stop()
-			deadline = timer.C
-		}
-		select {
-		case <-ar.stop:
-		case <-deadline:
-			ar.requestStop(runStop{timedOut: true, abort: true, reason: "maximum run duration exceeded"})
-		}
+		ar.waitForStop()
 		cancelInteractions()
 		ar.closeSession()
 	})
 
 	bg := context.Background()
-	var outcome runOutcome
+	outcome := runOutcome{}
+	if ar.outputSchema != nil {
+		outcome.summaryLimit = maxStructuredSummaryBytes
+	}
 	var seq uint64
 	events := ar.session.Events()
 	persist := func(rec *agentdv1.RecordEnvelope) {
@@ -175,7 +168,18 @@ func (k *Kernel) consumeSession(ar *activeRun) {
 		if rec.GetObservedAt() == nil {
 			rec.ObservedAt = timestamppb.Now()
 		}
-		requestID := rec.GetControlEvent().GetInteraction().GetRequestId()
+		control := rec.GetControlEvent()
+		semantic := rec.GetSemanticEvent()
+		semanticKind, toolCallID := semantic.GetKind(), semantic.GetToolCallId()
+		requestID := control.GetInteraction().GetRequestId()
+		var pending *interactionDeadline
+		var fresh bool
+		switch control.GetKind() {
+		case agentdv1.ControlEventKind_CONTROL_EVENT_KIND_INTERACTION_REQUESTED:
+			pending, fresh = ar.watchdog.prepareInteraction(control.GetInteraction(), time.Now())
+		case agentdv1.ControlEventKind_CONTROL_EVENT_KIND_INTERACTION_RESOLVED:
+			ar.watchdog.resolveInteraction(requestID)
+		}
 		k.redactRecord(bg, ar.redactor, rec)
 		outcome.observe(rec)
 		if outcome.writeErr == nil {
@@ -184,6 +188,10 @@ func (k *Kernel) consumeSession(ar *activeRun) {
 				ar.requestStop(runStop{force: true})
 			} else {
 				seq = rec.GetSeq()
+				ar.watchdog.recordPersisted(semanticKind, toolCallID)
+				if fresh {
+					k.watchInteraction(interactionCtx, ar, requestID, pending)
+				}
 				k.evaluateInteraction(interactionCtx, ar, rec.GetControlEvent(), requestID)
 				k.publishRecord(bg, ar, rec)
 			}
@@ -224,6 +232,8 @@ drain:
 				break drain
 			}
 			consume(rec)
+		case <-ar.watchdog.resolved:
+			flushInputs()
 		case <-closed:
 			// Close may finish while records are still buffered, or the driver may
 			// leave its events channel open. Persist everything already emitted.
@@ -241,6 +251,7 @@ drain:
 		}
 	}
 	closer.Wait()
+	ar.watchdog.workers.Wait()
 	flushInputs()
 
 	lock := k.runLock(ar.runID)

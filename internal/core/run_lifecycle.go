@@ -33,6 +33,12 @@ type activeRun struct {
 	workspace             spi.WorkspaceProvider
 	redactor              *Redactor
 	deadline              time.Time
+	watchdog              runWatchdog
+	outputSchema          *outputSchema
+	strictOutputSchema    bool
+	workspaceSummary      *agentdv1.WorkspaceSummary
+	appliedSkills         []*agentdv1.SkillReceipt
+	skillCachePaths       []string
 	inputs                inputQueue
 	interactions          map[string]bool
 	interactionSlots      atomic.Int32
@@ -55,12 +61,24 @@ type runStop struct {
 	abort     bool
 	force     bool
 	reason    string
+	failure   *agentdv1.FailureDetail
+}
+
+func (s runStop) hasOutcome() bool {
+	return s.cancelled || s.timedOut || s.failure != nil
 }
 
 func (ar *activeRun) requestStop(intent runStop) {
 	ar.stopMu.Lock()
 	defer ar.stopMu.Unlock()
-	if intent.fenced || ((intent.cancelled || intent.timedOut) && !ar.intent.fenced && !ar.intent.cancelled && !ar.intent.timedOut) {
+	if intent.failure != nil {
+		select {
+		case <-ar.stop:
+			return
+		default:
+		}
+	}
+	if intent.fenced || (intent.hasOutcome() && !ar.intent.fenced && !ar.intent.hasOutcome()) {
 		ar.intent = intent
 	}
 	ar.intent.force = ar.intent.force || intent.force
@@ -206,7 +224,7 @@ func (k *Kernel) UpdateLeaseEpoch(ctx context.Context, runID string, previous, c
 	return nil
 }
 
-func (k *Kernel) launchRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch int64, previous spi.RunRecord, found bool, policy HybridPolicy, guard *agentdv1.PolicyGuardrails, redactor *Redactor, provider spi.WorkspaceProvider, lease *workspaceLease) (response *agentdv1.StartRunResponse, err error) {
+func (k *Kernel) launchRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch int64, previous spi.RunRecord, found bool, policy HybridPolicy, guard *agentdv1.PolicyGuardrails, redactor *Redactor, provider spi.WorkspaceProvider, lease *workspaceLease, schema *outputSchema) (response *agentdv1.StartRunResponse, err error) {
 	defer func() {
 		if err != nil {
 			lease.release()
@@ -225,10 +243,10 @@ func (k *Kernel) launchRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpo
 			return nil, err
 		}
 	}
-	return k.openRun(ctx, spec, leaseEpoch, previous.StreamID, policy, guard, redactor, provider, lease)
+	return k.openRun(ctx, spec, leaseEpoch, previous.StreamID, policy, guard, redactor, provider, lease, schema)
 }
 
-func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch int64, previousStream string, policy HybridPolicy, guard *agentdv1.PolicyGuardrails, redactor *Redactor, provider spi.WorkspaceProvider, lease *workspaceLease) (*agentdv1.StartRunResponse, error) {
+func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch int64, previousStream string, policy HybridPolicy, guard *agentdv1.PolicyGuardrails, redactor *Redactor, provider spi.WorkspaceProvider, lease *workspaceLease, schema *outputSchema) (*agentdv1.StartRunResponse, error) {
 	drv, ok := k.runtimes.Get(spec.GetRuntimeId())
 	if !ok {
 		return nil, fmt.Errorf("%w: %q", ErrRuntimeNotRegistered, spec.GetRuntimeId())
@@ -271,7 +289,7 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 		return nil, scrubAgentOpenError(redactor, err)
 	}
 
-	skills, err := k.materializeSkills(spec.GetSkills())
+	skills, skillCachePaths, err := k.materializeRunSkills(ctx, spec.GetSkills(), guard, redactor)
 	ownsSkills := skills != nil
 	defer func() {
 		if ownsSkills {
@@ -279,6 +297,10 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 		}
 	}()
 	if err != nil {
+		var rejected *PolicyError
+		if errors.As(err, &rejected) {
+			return nil, &PolicyError{Code: rejected.Code, Message: scrub(redactor, rejected.Message)}
+		}
 		return nil, fmt.Errorf("%w: %w", ErrWorkspacePrecondition, scrubAgentOpenError(redactor, err))
 	}
 
@@ -287,7 +309,7 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 	}
 
 	sess, err := drv.OpenSession(ctx, spi.OpenRequest{
-		Spec:            spec,
+		Spec:            specWithProjectedSkills(spec),
 		ResolvedWorkdir: prepared.Path,
 		Host:            &sessionHost{redactor: redactor, bus: k.bus},
 		Skills:          skills,
@@ -302,7 +324,8 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 	if streamID == "" || streamID == previousStream {
 		streamID = mustUUIDv7()
 	}
-	now := time.Now().UTC()
+	started := time.Now()
+	now := started.UTC()
 	if err := k.store.CreateEventStream(ctx, streamID, "", spec.GetRunId(), spec.GetSessionId()); err != nil {
 		sess.Close(context.WithoutCancel(ctx), true)
 		return nil, fmt.Errorf("create event stream: %w", err)
@@ -329,6 +352,12 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 		Model:          scrub(redactor, spec.GetModel()),
 		CorrelationRef: scrubLabels(redactor, spec.GetCorrelationRef(), false),
 		Metadata:       scrubLabels(redactor, spec.GetMetadata(), false),
+		AppliedSkills:  skills.Receipts(),
+	}
+	for _, receipt := range meta.AppliedSkills {
+		// Only caller-supplied receipt fields can contain credentials.
+		receipt.Name = scrub(redactor, receipt.GetName())
+		receipt.Version = scrub(redactor, receipt.GetVersion())
 	}
 	if provider != nil {
 		meta.WorkspaceSummary = workspaceSummary(spec.GetWorkspace(), prepared, redactor)
@@ -349,7 +378,15 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 	}
 
 	ar := &activeRun{
-		scopeToken: scopeToken, broker: broker, skills: skills,
+		scopeToken: scopeToken, broker: broker, skills: skills, skillCachePaths: skillCachePaths,
+		appliedSkills: meta.AppliedSkills, workspaceSummary: meta.WorkspaceSummary,
+		outputSchema: schema, strictOutputSchema: spec.GetStrictOutputSchema(),
+		watchdog: runWatchdog{
+			idle:           time.Duration(spec.GetIdleTimeoutSeconds()) * time.Second,
+			toolIdle:       time.Duration(spec.GetToolIdleTimeoutSeconds()) * time.Second,
+			interactionTTL: time.Duration(spec.GetInteractionTimeoutSeconds()) * time.Second,
+			lastRecord:     started, changed: make(chan struct{}, 1), resolved: make(chan struct{}, 1),
+		},
 		snapshotBeforeCleanup: snapshot,
 		runID:                 record.RunID, sessionID: record.SessionID, runtimeID: record.RuntimeID,
 		streamID: streamID, leaseEpoch: leaseEpoch, origin: meta.Origin, record: record,
@@ -359,7 +396,7 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 	ownsSkills = false
 	ar.hookContext.StreamId = streamID
 	if duration := spec.GetMaxDurationSeconds(); duration > 0 {
-		ar.deadline = now.Add(time.Duration(duration) * time.Second)
+		ar.deadline = started.Add(time.Duration(duration) * time.Second)
 	}
 	if input := inputWALRecord(spec.GetInputId(), spec.GetSender(), spec.GetPrompt(), spec.GetInputParts()); input != nil {
 		ar.inputs.expect(input, spec.GetPrompt() == "").accepted = true

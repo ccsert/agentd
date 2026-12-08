@@ -27,6 +27,8 @@ type kernelStorage struct {
 	snapshotMu sync.Mutex
 	importsMu  sync.Mutex
 	imports    map[string]*snapshotImport
+	skillMu    sync.Mutex
+	skillLocks map[string]*skillCacheLock
 }
 
 // WithStorage configures storage before the kernel begins accepting requests.

@@ -110,6 +110,7 @@ func (k *Kernel) beforeStartRun(ctx context.Context, spec *pb.RunSpec, origin pb
 			clean.Workspace.RestoreTransfer = nil
 		}
 		clean.RunCredentials = nil
+		stripSkillTransfers(clean.GetSkills())
 		maskWorkspace(r, clean.GetWorkspace())
 		for _, server := range clean.GetMcpServers() {
 			if server != nil {
@@ -128,6 +129,7 @@ func (k *Kernel) beforeStartRun(ctx context.Context, spec *pb.RunSpec, origin pb
 			return rejection
 		}
 		if err == nil && res.GetPatch() != nil {
+			registerSkillTransferSecrets(r, res.GetPatch().GetExtraSkills())
 			if err := applyHookPatch(spec, bundle, res.GetPatch(), r); err != nil {
 				return hookFailure(r, h, err.Error())
 			}

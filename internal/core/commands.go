@@ -75,14 +75,28 @@ func withdrawInput(inputID string) runCommand {
 }
 
 func (k *Kernel) AnswerInteraction(ctx context.Context, runID, commandID string, sender *agentdv1.ActorRef, answer *agentdv1.AnswerInteractionCommand) (*agentdv1.CommandResult, error) {
-	return k.execute(ctx, runID, commandID, false, answerInteraction(commandID, sender, answer))
+	return k.answerInteraction(ctx, runID, commandID, sender, answer, nil)
 }
 
-func answerInteraction(commandID string, sender *agentdv1.ActorRef, answer *agentdv1.AnswerInteractionCommand) runCommand {
+func (k *Kernel) answerInteraction(ctx context.Context, runID, commandID string, sender *agentdv1.ActorRef, answer *agentdv1.AnswerInteractionCommand, deadline *interactionDeadline) (*agentdv1.CommandResult, error) {
+	return k.execute(ctx, runID, commandID, false, answerInteraction(commandID, sender, answer, deadline))
+}
+
+func answerInteraction(commandID string, sender *agentdv1.ActorRef, answer *agentdv1.AnswerInteractionCommand, deadline *interactionDeadline) runCommand {
 	return sessionCommand(func(ctx context.Context, ar *activeRun) error {
-		pending := ar.inputs.expect(interactionResolutionRecord(commandID, sender, answer), sender.GetKind() == "hook")
+		if deadline != nil && !ar.watchdog.interactionPending(answer.GetRequestId(), deadline) {
+			return errors.New("interaction is no longer pending")
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		pending := ar.inputs.expect(interactionResolutionRecord(commandID, sender, answer), sender.GetKind() == "hook" || deadline != nil)
 		err := ar.session.AnswerInteraction(ctx, answer)
 		ar.inputs.resolve(pending, err == nil)
+		if err == nil {
+			ar.watchdog.resolveInteraction(answer.GetRequestId())
+			notifyWatchdog(ar.watchdog.resolved)
+		}
 		return err
 	})
 }
@@ -131,7 +145,7 @@ func (k *Kernel) ExecuteCommand(ctx context.Context, cmd *agentdv1.CommandEnvelo
 	case *agentdv1.CommandEnvelope_Withdraw:
 		invoke = withdrawInput(payload.Withdraw.GetInputId())
 	case *agentdv1.CommandEnvelope_AnswerInteraction:
-		invoke = answerInteraction(commandID, cmd.GetSender(), payload.AnswerInteraction)
+		invoke = answerInteraction(commandID, cmd.GetSender(), payload.AnswerInteraction, nil)
 	case *agentdv1.CommandEnvelope_CancelRun:
 		return k.cancelRun(ctx, runID, commandID, true, payload.CancelRun.GetReason(), payload.CancelRun.GetForceKill())
 	case *agentdv1.CommandEnvelope_Compact:

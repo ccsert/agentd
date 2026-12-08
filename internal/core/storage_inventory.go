@@ -212,6 +212,9 @@ func (k *Kernel) ListManagedArtifacts(ctx context.Context, req *pb.ListManagedAr
 			err = k.appendOrphanSnapshots(ctx, filter.Limit, res)
 		}
 	}
+	if err == nil && filter.RunID == "" {
+		err = k.appendCacheInventory(ctx, filter, tracked, res)
+	}
 	if err == nil {
 		err = ctx.Err()
 	}
