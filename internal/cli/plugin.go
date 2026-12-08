@@ -1,168 +1,263 @@
 package cli
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"os"
-	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 
 	"agentd.dev/agentd/internal/config"
+	"agentd.dev/agentd/internal/pluginmgr"
+	pb "agentd.dev/agentd/sdk/go/agentd/v1"
+	"connectrpc.com/connect"
 	"github.com/spf13/cobra"
 )
 
-type pluginEntry struct {
-	Name      string `json:"name"`
-	Kind      string `json:"kind"`
-	SHA256    string `json:"sha256,omitempty"`
-	Allowlist string `json:"allowlist"`
+func newPluginCmd(flags *globalFlags) *cobra.Command {
+	cmd := &cobra.Command{Use: "plugin", Short: "Manage local plugins"}
+	cmd.AddCommand(
+		newPluginListCmd(flags, false),
+		newPluginListCmd(flags, true),
+		newPluginInspectCmd(flags),
+		newPluginInstallCmd(flags),
+		newPluginRollbackCmd(flags),
+		newPluginEnabledCmd(flags, true),
+		newPluginEnabledCmd(flags, false),
+		newPluginRemoveCmd(flags),
+		newPluginOptionsCmd(flags),
+		newPluginReloadCmd(flags),
+	)
+	return cmd
 }
 
-func newPluginCmd(flags *globalFlags) *cobra.Command {
-	parent := &cobra.Command{Use: "plugin", Short: "Inspect local plugins and manifests"}
-	for _, action := range []string{"list", "verify"} {
-		parent.AddCommand(&cobra.Command{
-			Use: action, Args: cobra.NoArgs, SilenceUsage: true,
-			RunE: func(cmd *cobra.Command, _ []string) error {
-				cfg, err := config.Load(flags.profile, flags.configPath)
+func newPluginListCmd(flags *globalFlags, verify bool) *cobra.Command {
+	var live bool
+	cmd := &cobra.Command{
+		Use: "list", Short: "List local plugins and manifests", Args: cobra.NoArgs, SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := config.Load(flags.profile, flags.configPath)
+			if err != nil {
+				return err
+			}
+			views, readErr, verifyErr := pluginmgr.InspectAll(cfg)
+			var statuses []*pb.PluginRuntimeStatus
+			if live {
+				statuses, err = listLivePlugins(cmd, flags)
+				if err != nil {
+					return errors.Join(readErr, err)
+				}
+			}
+			rows := pluginListRows(views, statuses, verify)
+			err = writePluginList(cmd, rows, flags.jsonOut, live, verify)
+			if verify {
+				return errors.Join(err, readErr, verifyErr)
+			}
+			return errors.Join(err, readErr)
+		},
+	}
+	if verify {
+		cmd.Use = "verify"
+		cmd.Short = "Verify local plugin files, metadata and options"
+	} else {
+		cmd.Flags().BoolVar(&live, "live", false, "include daemon plugin generations")
+	}
+	return cmd
+}
+
+func newPluginInspectCmd(flags *globalFlags) *cobra.Command {
+	var live bool
+	cmd := &cobra.Command{
+		Use: "inspect <name>", Short: "Inspect a local plugin", Args: cobra.ExactArgs(1), SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cfg, err := config.Load(flags.profile, flags.configPath)
+			if err != nil {
+				return err
+			}
+			view, readErr, _ := pluginmgr.InspectOne(cfg, args[0])
+			if readErr != nil && (!live || !errors.Is(readErr, pluginmgr.ErrPluginNotFound)) {
+				return readErr
+			}
+			var statuses []*pb.PluginRuntimeStatus
+			if live {
+				statuses, err = listLivePlugins(cmd, flags)
 				if err != nil {
 					return err
 				}
-				entries, readErr, verifyErr := inspectPlugins(cfg)
-				if flags.jsonOut {
-					err = json.NewEncoder(cmd.OutOrStdout()).Encode(entries)
-				} else {
-					w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
-					fmt.Fprintln(w, "NAME\tKIND\tSHA256\tALLOWLIST")
-					for _, entry := range entries {
-						fmt.Fprintf(w, "%s\t%s\t%.12s\t%s\n", entry.Name, entry.Kind, entry.SHA256, entry.Allowlist)
+			}
+			if view.Status == nil {
+				for _, status := range statuses {
+					if status.GetName() == args[0] {
+						view.Status = daemonOnlyPlugin(status)
+						break
 					}
-					err = w.Flush()
 				}
-				if action == "verify" {
-					return errors.Join(err, readErr, verifyErr)
+				if view.Status == nil {
+					return readErr
 				}
-				return errors.Join(err, readErr)
-			},
-		})
+			}
+			return writePluginInspection(cmd, view, liveGenerations(view.Status, statuses), flags.jsonOut)
+		},
 	}
-	return parent
+	cmd.Flags().BoolVar(&live, "live", false, "include daemon plugin generations")
+	return cmd
 }
 
-func inspectPlugins(cfg config.Config) ([]pluginEntry, error, error) {
-	entries := make([]pluginEntry, 0)
-	files, readErr := pluginDirEntries(cfg.PluginsDir)
-	var verifyErr error
-	seen := make(map[string]bool)
-	for _, file := range files {
-		name := file.Name()
-		kind := pluginKind(name)
-		if kind == "" || file.IsDir() {
+func listLivePlugins(cmd *cobra.Command, flags *globalFlags) ([]*pb.PluginRuntimeStatus, error) {
+	client, err := flags.daemonClient()
+	if err != nil {
+		return nil, fmt.Errorf("list daemon plugins: %w", err)
+	}
+	resp, err := client.ListPlugins(cmd.Context(), connect.NewRequest(&pb.ListPluginsRequest{}))
+	if err != nil {
+		return nil, fmt.Errorf("list daemon plugins: %w", err)
+	}
+	return resp.Msg.GetPlugins(), nil
+}
+
+type pluginListRow struct {
+	Name         string             `json:"name"`
+	Kind         string             `json:"kind"`
+	Version      string             `json:"version"`
+	Enabled      string             `json:"enabled"`
+	Allowlist    string             `json:"allowlist"`
+	State        string             `json:"state"`
+	SHA256       string             `json:"sha256,omitempty"`
+	Source       string             `json:"source,omitempty"`
+	Live         []pluginGeneration `json:"live,omitempty"`
+	VerifyErrors []string           `json:"verify_errors,omitempty"`
+}
+
+type pluginGeneration struct {
+	State         string   `json:"state"`
+	Generation    int64    `json:"generation"`
+	ActiveUses    int32    `json:"active_uses"`
+	PluginVersion string   `json:"plugin_version"`
+	APIVersion    string   `json:"api_version"`
+	SHA256        string   `json:"sha256,omitempty"`
+	Capabilities  []string `json:"capabilities,omitempty"`
+	LastError     string   `json:"last_error,omitempty"`
+}
+
+func pluginKindLabel(kind pb.PluginKind) string {
+	return pluginEnumLabel(kind.String(), "PLUGIN_KIND_")
+}
+
+func pluginEnumLabel(value, prefix string) string {
+	label := strings.ToLower(strings.TrimPrefix(value, prefix))
+	return strings.ReplaceAll(label, "_", "-")
+}
+
+func pluginStateLabel(state pb.PluginLifecycleState) string {
+	return pluginEnumLabel(state.String(), "PLUGIN_LIFECYCLE_STATE_")
+}
+
+func liveGenerations(plugin *pb.PluginRuntimeStatus, statuses []*pb.PluginRuntimeStatus) []pluginGeneration {
+	var generations []pluginGeneration
+	for _, status := range statuses {
+		if status.GetName() != plugin.GetName() || (status.GetKind() != pb.PluginKind_PLUGIN_KIND_UNSPECIFIED &&
+			plugin.GetKind() != pb.PluginKind_PLUGIN_KIND_UNSPECIFIED && status.GetKind() != plugin.GetKind()) {
 			continue
 		}
-		seen[name] = true
-		digest, err := pluginDigest(cfg.PluginsDir, file)
-		if err != nil {
-			readErr = errors.Join(readErr, fmt.Errorf("hash plugin %q: %w", name, err))
-		}
-		expected, listed := cfg.PluginAllowlist[name]
-		status := "unrestricted"
-		switch {
-		case listed && expected == "":
-			status = "empty-hash"
-		case listed && !strings.EqualFold(expected, digest):
-			status = "mismatch"
-		case listed:
-			status = "allowed"
-		case len(cfg.PluginAllowlist) > 0:
-			status = "unlisted"
-		}
-		entries = append(entries, pluginEntry{Name: name, Kind: kind, SHA256: digest, Allowlist: status})
-		if status == "empty-hash" || status == "mismatch" {
-			verifyErr = errors.Join(verifyErr, fmt.Errorf("plugin %q: %s", name, status))
-		}
+		generations = append(generations, pluginGeneration{
+			State: pluginStateLabel(status.GetState()), Generation: status.GetGeneration(), ActiveUses: status.GetActiveUses(),
+			PluginVersion: status.GetPluginVersion(), APIVersion: status.GetApiVersion(),
+			SHA256: status.GetSha256(), Capabilities: status.GetCapabilities(), LastError: status.GetLastError(),
+		})
 	}
-	var missing []string
-	for name := range cfg.PluginAllowlist {
-		if !seen[name] {
-			missing = append(missing, name)
-		}
-	}
-	slices.Sort(missing)
-	for _, name := range missing {
-		verifyErr = errors.Join(verifyErr, fmt.Errorf("allowlisted plugin %q is missing", name))
-	}
-
-	hooks, err := loadPluginManifests(cfg.HooksDir, false, config.LoadHookManifests)
-	readErr = errors.Join(readErr, err)
-	for _, manifest := range hooks {
-		entries = append(entries, pluginEntry{Name: manifest.Metadata.ID, Kind: "hook-manifest", Allowlist: "unrestricted"})
-	}
-	runtimes, err := loadPluginManifests(cfg.RuntimesDir, true, config.LoadRuntimeManifests)
-	readErr = errors.Join(readErr, err)
-	for _, manifest := range runtimes {
-		if manifest.Spec.ProtocolFamily == "acp" {
-			entries = append(entries, pluginEntry{Name: manifest.Metadata.ID, Kind: "acp-manifest", Allowlist: "unrestricted"})
-		}
-	}
-	return entries, readErr, verifyErr
+	return generations
 }
 
-func pluginKind(name string) string {
-	for _, kind := range []string{"driver", "workspace", "hook"} {
-		if strings.HasPrefix(name, "agentd-"+kind+"-") {
-			return kind
-		}
+func pluginListRows(views []pluginmgr.Inspection, statuses []*pb.PluginRuntimeStatus, verify bool) []pluginListRow {
+	rows := make([]pluginListRow, 0, len(views))
+	type identity struct {
+		name string
+		kind pb.PluginKind
 	}
-	return ""
+	seen := make(map[identity]bool)
+	seenNames := make(map[string]bool)
+	add := func(status *pb.PluginRuntimeStatus, verifyErrors []string) {
+		seen[identity{status.GetName(), status.GetKind()}] = true
+		seenNames[status.GetName()] = true
+		rows = append(rows, pluginListRow{
+			Name: status.GetName(), Kind: pluginKindLabel(status.GetKind()),
+			Version: status.GetInstalledVersion(), Enabled: strconv.FormatBool(status.GetEnabled()),
+			Allowlist: status.GetAllowlistStatus(), State: pluginStateLabel(status.GetState()),
+			SHA256: status.GetSha256(), Source: status.GetSource(),
+			Live: liveGenerations(status, statuses), VerifyErrors: verifyErrors,
+		})
+	}
+	for _, view := range views {
+		// An allowlist-only entry for a missing file belongs in verification.
+		if !verify && view.Installed == nil && view.LastLoaded == nil &&
+			slices.Contains(view.VerifyErrors, "plugin binary is missing") {
+			continue
+		}
+		var failures []string
+		if verify {
+			failures = view.VerifyErrors
+		}
+		add(view.Status, failures)
+	}
+	for _, status := range statuses {
+		name, kind := status.GetName(), status.GetKind()
+		if name == "" || seen[identity{name, kind}] || (kind == pb.PluginKind_PLUGIN_KIND_UNSPECIFIED && seenNames[name]) {
+			continue
+		}
+		add(daemonOnlyPlugin(status), nil)
+	}
+	return rows
 }
 
-func pluginDirEntries(dir string) ([]os.DirEntry, error) {
-	if dir == "" {
-		return nil, nil
+// The daemon can still have generations for a plugin removed from disk.
+func daemonOnlyPlugin(status *pb.PluginRuntimeStatus) *pb.PluginRuntimeStatus {
+	return &pb.PluginRuntimeStatus{
+		Name: status.GetName(), Kind: status.GetKind(), Enabled: status.GetEnabled(),
+		AllowlistStatus: status.GetAllowlistStatus(), Source: status.GetSource(),
 	}
-	entries, err := os.ReadDir(dir)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	return entries, err
 }
 
-func pluginDigest(dir string, entry os.DirEntry) (string, error) {
-	if !entry.Type().IsRegular() {
-		return "", errors.New("expected a regular file")
+func writePluginList(cmd *cobra.Command, rows []pluginListRow, jsonOut, live, verify bool) error {
+	if jsonOut {
+		return json.NewEncoder(cmd.OutOrStdout()).Encode(rows)
 	}
-	file, err := os.Open(filepath.Join(dir, entry.Name()))
-	if err != nil {
-		return "", err
+	w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
+	fmt.Fprint(w, "NAME\tKIND\tVERSION\tENABLED\tALLOWLIST\tSTATE\tSHA256")
+	if live {
+		fmt.Fprint(w, "\tGENERATION\tACTIVE USES\tPLUGIN VERSION\tAPI VERSION\tLAST ERROR")
 	}
-	defer file.Close()
-	hash := sha256.New()
-	if _, err := io.Copy(hash, file); err != nil {
-		return "", err
+	if verify {
+		fmt.Fprint(w, "\tVERIFICATION ERRORS")
 	}
-	return hex.EncodeToString(hash.Sum(nil)), nil
+	fmt.Fprintln(w)
+	for _, row := range rows {
+		for _, generation := range row.Live {
+			writePluginListColumns(w, row, generation.State)
+			fmt.Fprintf(w, "\t%d\t%d\t%s\t%s\t%s\n", generation.Generation, generation.ActiveUses,
+				quotePluginField(generation.PluginVersion), quotePluginField(generation.APIVersion), quotePluginField(generation.LastError))
+		}
+		if len(row.Live) != 0 {
+			continue
+		}
+		writePluginListColumns(w, row, row.State)
+		if verify {
+			fmt.Fprintf(w, "\t%s", quotePluginField(strings.Join(row.VerifyErrors, "; ")))
+		}
+		fmt.Fprintln(w)
+	}
+	return w.Flush()
 }
 
-func loadPluginManifests[T any](dir string, foldExtension bool, load func(string) ([]T, error)) ([]T, error) {
-	files, err := pluginDirEntries(dir)
-	if err != nil || len(files) == 0 {
-		return nil, err
+func writePluginListColumns(w *tabwriter.Writer, row pluginListRow, state string) {
+	fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s",
+		row.Name, row.Kind, row.Version, row.Enabled, row.Allowlist, state, row.SHA256)
+}
+
+func quotePluginField(value string) string {
+	if value == "" {
+		return ""
 	}
-	for _, file := range files {
-		ext := filepath.Ext(file.Name())
-		if foldExtension {
-			ext = strings.ToLower(ext)
-		}
-		if !file.IsDir() && (ext == ".yaml" || ext == ".yml") && !file.Type().IsRegular() {
-			return nil, fmt.Errorf("manifest %q must be a regular file", filepath.Join(dir, file.Name()))
-		}
-	}
-	return load(dir)
+	return fmt.Sprintf("%q", value)
 }

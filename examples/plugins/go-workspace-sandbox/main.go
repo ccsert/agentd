@@ -50,6 +50,10 @@ func (*sandboxServer) GetWorkspacePluginManifest(context.Context, *pb.GetWorkspa
 	return &pb.GetWorkspacePluginManifestResponse{
 		PluginName: "go-workspace-sandbox", PluginVersion: driverkit.Version, ApiVersion: "1",
 		DriverNames: []string{driverName}, SupportsInspect: true, SupportsCleanup: true,
+		OptionSchemas: []*pb.PluginOptionSchema{{
+			Key: "sandbox_tier", Type: pb.PluginOptionType_PLUGIN_OPTION_TYPE_ENUM,
+			DefaultValue: "standard", AllowedValues: []string{"standard", "strict"},
+		}},
 	}, nil
 }
 

@@ -5,6 +5,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
@@ -12,6 +13,20 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
+
+func TestSandboxTierSchema(t *testing.T) {
+	manifest, err := (&sandboxServer{}).GetWorkspacePluginManifest(t.Context(), &pb.GetWorkspacePluginManifestRequest{})
+	schemas := manifest.GetOptionSchemas()
+	if err != nil || len(schemas) != 1 {
+		t.Fatalf("manifest: %v, %v", manifest, err)
+	}
+	tier := schemas[0]
+	if tier.GetKey() != "sandbox_tier" || tier.GetType() != pb.PluginOptionType_PLUGIN_OPTION_TYPE_ENUM ||
+		tier.GetDefaultValue() != "standard" || tier.GetSecret() || tier.GetRequired() ||
+		!slices.Equal(tier.GetAllowedValues(), []string{"standard", "strict"}) {
+		t.Fatalf("sandbox tier schema: %v", tier)
+	}
+}
 
 func TestWorkspaceLifecycle(t *testing.T) {
 	root, err := openSandbox(t.TempDir())

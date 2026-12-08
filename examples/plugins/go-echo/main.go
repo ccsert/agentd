@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"os"
 	"strings"
 	"sync"
 
@@ -15,7 +16,10 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-const runtimeID = "echo"
+const (
+	runtimeID             = "echo"
+	defaultGreetingPrefix = "echo:"
+)
 
 type echoServer struct {
 	agentdv1.UnimplementedDriverPluginServiceServer
@@ -51,6 +55,10 @@ func (s *echoServer) GetPluginManifest(context.Context, *agentdv1.GetPluginManif
 	manifest := driverkit.Manifest(runtimeID)
 	manifest.SupportsCompact = true
 	manifest.SupportsSessionList = true
+	manifest.OptionSchemas = []*agentdv1.PluginOptionSchema{
+		{Key: "greeting_prefix", Type: agentdv1.PluginOptionType_PLUGIN_OPTION_TYPE_STRING, DefaultValue: defaultGreetingPrefix},
+		{Key: "api_secret", Type: agentdv1.PluginOptionType_PLUGIN_OPTION_TYPE_STRING, Secret: true, Description: "Optional upstream API secret"},
+	}
 	return manifest, nil
 }
 
@@ -252,10 +260,14 @@ func (s *echoSession) startTurn(input *agentdv1.DeliverInputCommand, sender *age
 }
 
 func (s *echoSession) echo(text string, sender *agentdv1.ActorRef) {
+	prefix, configured := os.LookupEnv("AGENTD_PLUGIN_OPT_GREETING_PREFIX")
+	if !configured {
+		prefix = defaultGreetingPrefix
+	}
 	s.log.Append(&agentdv1.RecordEnvelope{
 		TurnId: s.turn,
 		Payload: &agentdv1.RecordEnvelope_SemanticEvent{SemanticEvent: &agentdv1.SemanticEvent{
-			Kind: agentdv1.SemanticEventKind_SEMANTIC_EVENT_KIND_ASSISTANT_TEXT_DELTA, Text: text, Sender: sender,
+			Kind: agentdv1.SemanticEventKind_SEMANTIC_EVENT_KIND_ASSISTANT_TEXT_DELTA, Text: prefix + text, Sender: sender,
 		}},
 	})
 }

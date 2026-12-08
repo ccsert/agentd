@@ -47,3 +47,42 @@ plugin_sha256_allowlist:
 Linux 也可使用 `sha256sum`，PowerShell 可使用 `Get-FileHash -Algorithm SHA256`。启用非空白名单后，agentd 跳过所有未列出的文件。列出的候选文件摘要为空或不匹配时，加载失败。更新插件后计算并登记新摘要，再启动 agentd。
 
 白名单以实际启动文件为校验对象。Node 和 Python 示例的被校验文件是 launcher。插件目录、launcher 引用的运行时和依赖安装目录应由可信账号维护，避免在守护进程运行时原地替换这些文件。握手 Cookie 用于识别宿主启动的子进程，TCP gRPC 示例面向可信的本机运行环境。
+
+## 离线包与 Profile 选项
+
+归档包可在二进制旁附上 `plugin-manifest.yaml`。安装单独的二进制时，用 `--manifest` 显式指定清单。清单中的 `spec.optionSchemas` 对应 gRPC Manifest 的 `option_schemas`，让 CLI 在插件首次运行前也能校验并展示选项。
+
+```yaml
+apiVersion: agentd.dev/v1
+kind: PluginPackage
+metadata:
+  name: agentd-driver-echo
+  kind: driver
+  version: "0.1.0"
+spec:
+  binary: agentd-driver-echo
+  optionSchemas:
+    - key: greeting_prefix
+      type: STRING
+      defaultValue: "echo:"
+    - key: api_secret
+      type: STRING
+      secret: true
+      description: Optional upstream API secret
+```
+
+守护进程将有效值传给对应插件进程，例如 `AGENTD_PLUGIN_OPT_GREETING_PREFIX` 和 `AGENTD_PLUGIN_OPT_DENY_SUBSTRING`。示例中的 `api_secret` 和 `audit_token` 演示敏感选项声明。敏感值通过标准输入写入 Profile 凭据存储，CLI 只显示设置状态。Workspace 示例中的 `sandbox_tier` 演示枚举校验。
+
+```sh
+agentd plugin install ./agentd-driver-echo --manifest ./plugin-manifest.yaml
+# 审核安装命令打印的摘要，并在 config.yaml 中登记白名单条目。
+agentd plugin verify
+agentd plugin options list agentd-driver-echo
+agentd plugin options set agentd-driver-echo 'greeting_prefix=hello: '
+agentd plugin options set agentd-driver-echo --key api_secret --value-stdin < /path/to/secret-file
+agentd plugin enable agentd-driver-echo
+agentd plugin reload agentd-driver-echo --drain-timeout 30s
+agentd plugin inspect agentd-driver-echo --live
+```
+
+安装后插件默认处于禁用状态，安装命令只打印白名单条目供管理员审核。升级后可用 `agentd plugin rollback agentd-driver-echo` 恢复上一版本。回滚后核对命令打印的摘要，更新白名单并再次重载。

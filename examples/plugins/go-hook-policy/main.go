@@ -4,12 +4,17 @@ package main
 
 import (
 	"context"
+	"os"
+	"strings"
 
 	"agentd.dev/agentd/examples/plugins/internal/driverkit"
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
 )
 
-const pluginName = "go-hook-policy"
+const (
+	pluginName           = "go-hook-policy"
+	defaultDenySubstring = "forbidden"
+)
 
 type policyServer struct {
 	pb.UnimplementedHookPluginServiceServer
@@ -28,12 +33,23 @@ func (*policyServer) GetHookPluginManifest(context.Context, *pb.GetHookPluginMan
 		},
 		DefaultFailurePolicy: pb.HookFailurePolicy_HOOK_FAILURE_POLICY_FAIL_CLOSED,
 		DefaultTimeoutMs:     5000, Priority: 10,
+		OptionSchemas: []*pb.PluginOptionSchema{
+			{Key: "deny_substring", Type: pb.PluginOptionType_PLUGIN_OPTION_TYPE_STRING, DefaultValue: defaultDenySubstring},
+			{Key: "audit_token", Type: pb.PluginOptionType_PLUGIN_OPTION_TYPE_STRING, Secret: true, Description: "Optional audit token"},
+		},
 	}, nil
 }
 
 func (s *policyServer) BeforeStartRun(_ context.Context, req *pb.BeforeStartRunRequest) (*pb.BeforeStartRunResponse, error) {
 	if req.GetContext().GetMetadata()["policy_deny"] == "true" || req.GetSpec().GetMetadata()["policy_deny"] == "true" {
 		return &pb.BeforeStartRunResponse{DenyReason: "run metadata sets policy_deny=true"}, nil
+	}
+	deny, configured := os.LookupEnv("AGENTD_PLUGIN_OPT_DENY_SUBSTRING")
+	if !configured {
+		deny = defaultDenySubstring
+	}
+	if deny != "" && strings.Contains(req.GetSpec().GetPrompt(), deny) {
+		return &pb.BeforeStartRunResponse{DenyReason: "run prompt matches the deny_substring policy"}, nil
 	}
 	return &pb.BeforeStartRunResponse{Allow: true, Patch: &pb.RunSpecPatch{
 		ExtraMetadata:            map[string]string{"policy_checked": "true"},

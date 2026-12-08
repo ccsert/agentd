@@ -3,10 +3,51 @@
 package main
 
 import (
+	"os"
 	"testing"
 
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
 )
+
+func TestPolicyOptions(t *testing.T) {
+	server := &policyServer{}
+	manifest, err := server.GetHookPluginManifest(t.Context(), &pb.GetHookPluginManifestRequest{})
+	schemas := manifest.GetOptionSchemas()
+	if err != nil || len(schemas) != 2 {
+		t.Fatalf("manifest: %v, %v", manifest, err)
+	}
+	deny, audit := schemas[0], schemas[1]
+	if deny.GetKey() != "deny_substring" || deny.GetType() != pb.PluginOptionType_PLUGIN_OPTION_TYPE_STRING ||
+		deny.GetDefaultValue() != "forbidden" || deny.GetSecret() || deny.GetRequired() ||
+		audit.GetKey() != "audit_token" || audit.GetType() != pb.PluginOptionType_PLUGIN_OPTION_TYPE_STRING ||
+		audit.GetDescription() != "Optional audit token" || !audit.GetSecret() || audit.GetRequired() {
+		t.Fatalf("option schemas: %v", schemas)
+	}
+	const env = "AGENTD_PLUGIN_OPT_DENY_SUBSTRING"
+	t.Setenv(env, "")
+	if err := os.Unsetenv(env); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("AGENTD_PLUGIN_OPT_AUDIT_TOKEN", "example-audit-token")
+	req := &pb.BeforeStartRunRequest{Spec: &pb.RunSpec{Prompt: "a forbidden request"}}
+	check := func(wantAllowed bool) {
+		t.Helper()
+		result, err := server.BeforeStartRun(t.Context(), req)
+		if err != nil || result.GetAllow() != wantAllowed {
+			t.Fatalf("policy response: %v, %v", result, err)
+		}
+		if !wantAllowed && result.GetDenyReason() != "run prompt matches the deny_substring policy" {
+			t.Fatalf("policy reason: %q", result.GetDenyReason())
+		}
+	}
+	check(false)
+	t.Setenv(env, "blocked")
+	check(true)
+	req.Spec.Prompt = "a blocked request"
+	check(false)
+	t.Setenv(env, "")
+	check(true)
+}
 
 func TestBeforeStartRun(t *testing.T) {
 	server := &policyServer{systemInstructions: "Use the status endpoint."}
