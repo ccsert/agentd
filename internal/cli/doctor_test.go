@@ -172,3 +172,42 @@ func TestDoctorToolVersions(t *testing.T) {
 	}
 	t.Fatalf("missing stopped Docker daemon warning: %s", out)
 }
+
+func TestDoctorExtensionInventory(t *testing.T) {
+	hooksDir := t.TempDir()
+	cfg, _ := doctorConfig(t, "hooks_dir: "+hooksDir+"\n")
+	addr := serveCLI(t, &mockDaemon{status: &agentdv1.GetStatusResponse{}})
+	check := func(name, status, detail string) {
+		t.Helper()
+		out, _, err := execCLI(t, addr, nil, "doctor", "--config", cfg, "--json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, got := range parseDoctorOutput(t, out).Checks {
+			if got.Name == name && got.Status == status && strings.Contains(got.Detail, detail) {
+				return
+			}
+		}
+		t.Fatalf("missing check %q (%s, %q): %s", name, status, detail, out)
+	}
+	check("workspace inventory", "OK", "docker, git_worktree, local_dir")
+	check("lifecycle hooks", "OK", "0 configured")
+
+	manifest := `apiVersion: agentd/v1
+kind: HookManifest
+metadata:
+  id: policy-check
+spec:
+  executable: policy-check
+  hookPoints: [before_start_run]
+`
+	path := filepath.Join(hooksDir, "policy.yaml")
+	if err := os.WriteFile(path, []byte(manifest), 0600); err != nil {
+		t.Fatal(err)
+	}
+	check("lifecycle hooks", "OK", "1 configured (policy-check)")
+	if err := os.WriteFile(path, []byte("spec: ["), 0600); err != nil {
+		t.Fatal(err)
+	}
+	check("lifecycle hooks", "WARN", "policy.yaml")
+}

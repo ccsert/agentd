@@ -14,6 +14,7 @@ import (
 	"agentd.dev/agentd/internal/core"
 	"agentd.dev/agentd/internal/credentials"
 	"agentd.dev/agentd/internal/events"
+	"agentd.dev/agentd/internal/hooks"
 	"agentd.dev/agentd/internal/localnet"
 	"agentd.dev/agentd/internal/runtimes/acp"
 	"agentd.dev/agentd/internal/runtimes/claude"
@@ -29,6 +30,7 @@ import (
 	"agentd.dev/agentd/internal/workspaces/docker"
 	"agentd.dev/agentd/internal/workspaces/gitworktree"
 	"agentd.dev/agentd/internal/workspaces/localdir"
+	wsplugin "agentd.dev/agentd/internal/workspaces/plugin"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 	"github.com/google/uuid"
 	"golang.org/x/sync/errgroup"
@@ -37,16 +39,19 @@ import (
 // Application is the single composition root wiring registries, built-in and
 // external plugins, micro-kernel, store, and phased graceful drain on SIGTERM.
 type Application struct {
-	Config    config.Config
-	MachineID string
-	Store     spi.Store
-	Bus       *events.Bus
-	Telemetry *telemetry.Provider
-	Runtimes  *spi.RuntimeRegistry
-	Workspace *spi.WorkspaceRegistry
-	Kernel    *core.Kernel
-	Plugins   []*plugin.LoadedPlugin
-	Logger    *slog.Logger
+	Config           config.Config
+	MachineID        string
+	Store            spi.Store
+	Bus              *events.Bus
+	Telemetry        *telemetry.Provider
+	Runtimes         *spi.RuntimeRegistry
+	Workspace        *spi.WorkspaceRegistry
+	Kernel           *core.Kernel
+	Plugins          []*plugin.LoadedPlugin
+	Logger           *slog.Logger
+	WorkspacePlugins []*wsplugin.LoadedPlugin
+	HookPlugins      []*hooks.LoadedPlugin
+	Hooks            []spi.LifecycleHook
 }
 
 // BuildRuntimes composes the runtime registry (built-in protocol families +
@@ -111,9 +116,16 @@ func Compose(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Appl
 		return nil, err
 	}
 
+	application := &Application{Config: cfg, Store: st, Logger: logger}
+	ready := false
+	defer func() {
+		if !ready {
+			application.Close()
+		}
+	}()
+
 	machineID, ok, err := st.GetMachineID(ctx, cfg.Profile)
 	if err != nil {
-		_ = st.Close()
 		return nil, err
 	}
 	if !ok {
@@ -123,42 +135,41 @@ func Compose(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Appl
 			machineID = uuid.NewString()
 		}
 		if err := st.UpsertMachineState(ctx, cfg.Profile, machineID, cfg.ControlPlaneEndpoint); err != nil {
-			_ = st.Close()
 			return nil, err
 		}
 	}
-
-	runtimes, plugins, err := BuildRuntimes(ctx, cfg)
+	application.MachineID = machineID
+	application.Runtimes, application.Plugins, err = BuildRuntimes(ctx, cfg)
 	if err != nil {
-		_ = st.Close()
 		return nil, err
 	}
-	wsReg := BuildWorkspaces(cfg)
+	application.Workspace, application.WorkspacePlugins, err = BuildWorkspacePlugins(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	application.Hooks, application.HookPlugins, err = BuildLifecycleHooks(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
 	bus := events.NewBus()
 	tel, err := telemetry.Setup(ctx, cfg.Telemetry, cfg.Profile, machineID, version.Version)
 	if err != nil {
-		closePlugins(plugins)
-		_ = st.Close()
 		return nil, fmt.Errorf("setup telemetry: %w", err)
 	}
+	application.Bus, application.Telemetry = bus, tel
+
 	tel.Attach(bus)
-	kernel := core.NewKernel(runtimes, wsReg, st, bus, tel.RecordHook())
+	kernel := core.NewKernel(application.Runtimes, application.Workspace, st, bus, tel.RecordHook()).WithLifecycleHooks(application.Hooks...)
 	kernel.SetHybridPolicy(core.HybridPolicy{
 		Profile: cfg.Profile, LocalSyncMode: localSyncMode(cfg),
 		RemoteDispatchMode: cfg.EffectiveRemoteDispatchMode(), MaxConcurrentRuns: cfg.MaxConcurrentRuns,
 		MaxRemoteConcurrentRuns: cfg.EffectiveMaxRemoteConcurrentRuns(),
 	})
 	if err := kernel.LoadCachedCapabilityBundle(ctx); err != nil {
-		_ = tel.Shutdown(ctx)
-		closePlugins(plugins)
-		_ = st.Close()
 		return nil, fmt.Errorf("load cached capability bundle: %w", err)
 	}
 	reconciled, err := kernel.ReconcileInterruptedRuns(ctx)
 	if err != nil {
-		_ = tel.Shutdown(ctx)
-		closePlugins(plugins)
-		_ = st.Close()
 		return nil, fmt.Errorf("reconcile interrupted runs: %w", err)
 	}
 	if reconciled > 0 {
@@ -168,18 +179,9 @@ func Compose(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Appl
 		)
 	}
 
-	return &Application{
-		Config:    cfg,
-		MachineID: machineID,
-		Store:     st,
-		Bus:       bus,
-		Telemetry: tel,
-		Runtimes:  runtimes,
-		Workspace: wsReg,
-		Kernel:    kernel,
-		Plugins:   plugins,
-		Logger:    logger,
-	}, nil
+	application.Kernel = kernel
+	ready = true
+	return application, nil
 }
 
 func localSyncMode(cfg config.Config) agentdv1.LocalSyncMode {
@@ -236,6 +238,10 @@ func (a *Application) Run(ctx context.Context, localOnly bool) error {
 		BaseContext:       func(net.Listener) context.Context { return gctx },
 	}
 
+	hookNames := make([]string, 0, len(a.Hooks))
+	for _, hook := range a.Hooks {
+		hookNames = append(hookNames, hook.Name())
+	}
 	g.Go(func() error {
 		a.Logger.Info("agentd listening (Connect + gRPC h2c)",
 			"addr", ln.Addr().String(),
@@ -244,6 +250,7 @@ func (a *Application) Run(ctx context.Context, localOnly bool) error {
 			"machine_id", a.MachineID,
 			"runtimes", len(a.Runtimes.IDs()),
 			"workspaces", a.Workspace.Names(),
+			"hooks", hookNames,
 		)
 		if err := httpSrv.Serve(ln); err != nil && err != http.ErrServerClosed {
 			return fmt.Errorf("local daemon server: %w", err)
@@ -288,12 +295,14 @@ func (a *Application) closeResources(ctx context.Context) {
 		_ = a.Telemetry.Shutdown(ctx)
 	}
 	closePlugins(a.Plugins)
+	closePlugins(a.WorkspacePlugins)
+	closePlugins(a.HookPlugins)
 	if a.Store != nil {
 		_ = a.Store.Close()
 	}
 }
 
-func closePlugins(plugins []*plugin.LoadedPlugin) {
+func closePlugins[P interface{ Close() }](plugins []P) {
 	for _, p := range plugins {
 		p.Close()
 	}

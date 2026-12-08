@@ -260,6 +260,11 @@ func TestHybridRejectsInvalidFlagsBeforeRPC(t *testing.T) {
 		{[]string{"run", "hello", "--runtime", "example", "--docker-network", "bridge"}, []string{"--docker-network", "require --docker-image"}},
 		{[]string{"run", "hello", "--runtime", "example", "--docker-workdir", "/code"}, []string{"--docker-workdir", "require --docker-image"}},
 		{[]string{"run", "hello", "--runtime", "example", "--docker-image", "alpine", "--branch", "main"}, []string{"--branch", "require --repo-url"}},
+		{[]string{"run", "hello", "--runtime", "example", "--workspace-plugin", "sandbox", "--docker-image", "alpine"}, []string{"mutually exclusive"}},
+		{[]string{"run", "hello", "--runtime", "example", "--workspace-plugin", "sandbox", "--repo-url", "file:///repo"}, []string{"mutually exclusive"}},
+		{[]string{"run", "hello", "--runtime", "example", "--workspace-plugin", "sandbox", "--workspace-opt", " =value"}, []string{"non-blank key"}},
+		{[]string{"run", "hello", "--runtime", "example", "--workspace-plugin", "sandbox", "--workspace-opt", "broken"}, []string{"invalid --workspace-opt"}},
+		{[]string{"run", "hello", "--runtime", "example", "--workspace-opt", "a=b"}, []string{"requires --workspace-plugin"}},
 		{[]string{"run", "--runtime", "example", "--attach", ""}, []string{"--attach", "non-empty path"}},
 	} {
 		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
@@ -491,6 +496,17 @@ func TestRunWorkspaceAndAttachments(t *testing.T) {
 				{Kind: "file_ref", Path: "image.png", Label: "image.png"},
 			},
 		},
+		{
+			name: "external workspace with repeatable options",
+			args: []string{"review", "--workspace-plugin", "sandbox", "--workdir", dir,
+				"--workspace-opt", "value=a,b=c", "--workspace-opt", "empty="},
+			prompt: "review",
+			workspace: &agentdv1.WorkspaceSpec{
+				Mode: agentdv1.WorkspaceMode_WORKSPACE_MODE_PLUGIN, PluginDriver: "sandbox", LocalPath: dir,
+				PluginOptions: map[string]string{"value": "a,b=c", "empty": ""},
+			},
+		},
+
 		{
 			name: "worktree with only an attachment",
 			args: []string{"--repo-url", "file:///repo", "--base-ref", "main", "--branch", "isolated", "--attach", file},

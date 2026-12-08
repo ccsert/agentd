@@ -18,6 +18,8 @@ type runOptions struct {
 	sessionID, runID, inputID, actor, questions    string
 	workdir, repoURL, baseRef, branch              string
 	dockerImage, dockerNetwork, dockerWorkdir      string
+	workspacePlugin                                string
+	workspaceOptions                               []string
 	attachments                                    []string
 	collaboration                                  agentdv1.CollaborationMode
 	syncMode                                       agentdv1.LocalSyncMode
@@ -87,8 +89,12 @@ func fileRefParts(paths []string) ([]*agentdv1.InputPart, error) {
 }
 
 func (opts runOptions) workspace() (*agentdv1.WorkspaceSpec, error) {
-	if opts.dockerImage != "" && opts.repoURL != "" {
-		return nil, fmt.Errorf("--docker-image and --repo-url are mutually exclusive")
+	if (opts.dockerImage != "" && opts.repoURL != "") ||
+		(opts.workspacePlugin != "" && (opts.dockerImage != "" || opts.repoURL != "")) {
+		return nil, fmt.Errorf("--workspace-plugin, --docker-image, and --repo-url are mutually exclusive")
+	}
+	if len(opts.workspaceOptions) > 0 && opts.workspacePlugin == "" {
+		return nil, fmt.Errorf("--workspace-opt requires --workspace-plugin")
 	}
 	if opts.dockerImage == "" && (opts.dockerNetwork != "" || opts.dockerWorkdir != "") {
 		return nil, fmt.Errorf("--docker-network and --docker-workdir require --docker-image")
@@ -112,6 +118,20 @@ func (opts runOptions) workspace() (*agentdv1.WorkspaceSpec, error) {
 		}
 	}
 	switch {
+	case opts.workspacePlugin != "":
+		options := make(map[string]string, len(opts.workspaceOptions))
+		for _, entry := range opts.workspaceOptions {
+			key, value, ok := strings.Cut(entry, "=")
+			key = strings.TrimSpace(key)
+			if !ok || key == "" {
+				return nil, fmt.Errorf("invalid --workspace-opt %q (want key=value with a non-blank key)", entry)
+			}
+			options[key] = value
+		}
+		return &agentdv1.WorkspaceSpec{
+			Mode: agentdv1.WorkspaceMode_WORKSPACE_MODE_PLUGIN, PluginDriver: opts.workspacePlugin,
+			PluginOptions: options, LocalPath: path,
+		}, nil
 	case opts.dockerImage != "":
 		return &agentdv1.WorkspaceSpec{
 			Mode: agentdv1.WorkspaceMode_WORKSPACE_MODE_DOCKER, LocalPath: path,
@@ -185,6 +205,8 @@ func newRunCmd(flags *globalFlags) *cobra.Command {
 	f.StringVar(&opts.sessionID, "session-id", "", "logical session ID")
 	f.StringVar(&opts.runID, "run-id", "", "logical run ID")
 	f.StringVar(&opts.inputID, "input-id", "", "initial input ID")
+	f.StringVar(&opts.workspacePlugin, "workspace-plugin", "", "external workspace driver name")
+	f.StringArrayVar(&opts.workspaceOptions, "workspace-opt", nil, "external workspace option key=value (repeatable)")
 	f.StringVar(&opts.repoURL, "repo-url", "", "repository URL for a Git worktree")
 	f.StringVar(&opts.baseRef, "base-ref", "", "Git worktree base ref")
 	f.StringVar(&opts.branch, "branch", "", "Git worktree checkout branch")

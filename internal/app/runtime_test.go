@@ -2,13 +2,19 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -193,5 +199,140 @@ func TestBuildRuntimesRegistersCursor(t *testing.T) {
 	driver, ok := reg.Get("cursor")
 	if !ok || driver.Family() != agentdv1.ProtocolFamily_PROTOCOL_FAMILY_CURSOR || driver.Source() != "builtin" {
 		t.Fatalf("expected built-in Cursor driver, got %v", driver)
+	}
+}
+
+func TestComposeRunsDeclarativeLifecycleHook(t *testing.T) {
+	cat, err := exec.LookPath("cat")
+	if err != nil {
+		t.Skip("cat required for the stdio hook fixture")
+	}
+	dir := t.TempDir()
+	cfg := config.Config{Profile: "hook-test", DataDir: dir, HooksDir: filepath.Join(dir, "hooks.d")}
+	if err := os.Mkdir(cfg.HooksDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	response := filepath.Join(dir, "decision.json")
+	if err := os.WriteFile(response, []byte(`{"allow":false,"denyReason":"fixture denied this run"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	manifest := fmt.Sprintf(`apiVersion: agentd/v1
+kind: HookManifest
+metadata:
+  id: deny-run
+spec:
+  executable: %q
+  args: [%q]
+  hookPoints: [before_start_run]
+  failurePolicy: fail_closed
+`, cat, response)
+	if err := os.WriteFile(filepath.Join(cfg.HooksDir, "deny.yaml"), []byte(manifest), 0600); err != nil {
+		t.Fatal(err)
+	}
+	app, err := Compose(t.Context(), cfg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Close()
+	got := app.Kernel.LifecycleHooks()
+	if len(got) != 1 || got[0].Name() != "deny-run" {
+		t.Fatalf("unexpected lifecycle hooks: %v", got)
+	}
+	_, err = app.Kernel.StartRun(t.Context(), &agentdv1.RunSpec{RuntimeId: "codex"}, 0)
+	var denial *core.PolicyError
+	if !errors.As(err, &denial) || !strings.Contains(denial.Message, "fixture denied this run") {
+		t.Fatalf("expected the declarative hook to deny StartRun, got %v", err)
+	}
+}
+
+func TestComposeLoadsAndClosesExternalPlugins(t *testing.T) {
+	dir := t.TempDir()
+	cfg := config.Config{Profile: "plugin-test", DataDir: dir, PluginsDir: filepath.Join(dir, "plugins"),
+		PluginAllowlist: make(map[string]string), HooksDir: filepath.Join(dir, "hooks.d")}
+	if err := os.Mkdir(cfg.PluginsDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	hookBinary := "agentd-hook-policy"
+	workspaceBinary := "agentd-workspace-sandbox"
+	if runtime.GOOS == "windows" {
+		hookBinary += ".exe"
+		workspaceBinary += ".exe"
+	}
+	for _, fixture := range []struct{ name, example string }{
+		{hookBinary, "go-hook-policy"},
+		{workspaceBinary, "go-workspace-sandbox"},
+	} {
+		path := filepath.Join(cfg.PluginsDir, fixture.name)
+		cmd := exec.CommandContext(t.Context(), "go", "build", "-o", path, "../../examples/plugins/"+fixture.example)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("build plugin %s: %v\n%s", fixture.name, err, out)
+		}
+		binary, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg.PluginAllowlist[fixture.name] = fmt.Sprintf("%x", sha256.Sum256(binary))
+	}
+	// A binary omitted from the allowlist must be ignored.
+	if err := os.WriteFile(filepath.Join(cfg.PluginsDir, "agentd-hook-unlisted"), nil, 0700); err != nil {
+		t.Fatal(err)
+	}
+	app, err := Compose(t.Context(), cfg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(app.Close)
+	if len(app.WorkspacePlugins) != 1 || len(app.HookPlugins) != 1 {
+		t.Fatal("expected one plugin of each kind")
+	}
+	workspace, hook := app.WorkspacePlugins[0], app.HookPlugins[0]
+	if workspace.Client.Exited() || hook.Client.Exited() {
+		t.Fatal("plugin exited before application shutdown")
+	}
+	provider, err := app.Workspace.Resolve(&agentdv1.WorkspaceSpec{
+		Mode: agentdv1.WorkspaceMode_WORKSPACE_MODE_PLUGIN, PluginDriver: "sandbox-dir",
+	})
+	if err != nil || provider.Name() != "sandbox-dir" || provider.Mode() != agentdv1.WorkspaceMode_WORKSPACE_MODE_PLUGIN {
+		t.Fatalf("resolve external workspace: %v, %v", provider, err)
+	}
+	got := app.Kernel.LifecycleHooks()
+	if len(got) != 1 || got[0].Name() != "go-hook-policy" {
+		t.Fatalf("unexpected external hooks: %v", got)
+	}
+	app.Close()
+	if !workspace.Client.Exited() || !hook.Client.Exited() {
+		t.Fatal("application close left plugin processes running")
+	}
+
+	if err := os.Mkdir(cfg.HooksDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	duplicate := filepath.Join(cfg.HooksDir, "duplicate.yaml")
+	if err := os.WriteFile(duplicate, []byte(`apiVersion: agentd/v1
+kind: HookManifest
+metadata:
+  id: go-hook-policy
+spec:
+  executable: fixture
+  hookPoints: [before_start_run]
+`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if failed, err := Compose(t.Context(), cfg, nil); err == nil || !strings.Contains(err.Error(), "duplicate lifecycle hook") {
+		if failed != nil {
+			failed.Close()
+		}
+		t.Fatalf("expected startup failure for duplicate hook, got %v", err)
+	}
+	if err := os.Remove(duplicate); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg.PluginAllowlist[hookBinary] = strings.Repeat("0", 64)
+	if failed, err := Compose(t.Context(), cfg, nil); err == nil || !strings.Contains(err.Error(), "sha256 mismatch") {
+		if failed != nil {
+			failed.Close()
+		}
+		t.Fatalf("expected startup failure for mismatched digest, got %v", err)
 	}
 }

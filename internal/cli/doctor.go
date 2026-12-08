@@ -97,6 +97,8 @@ func diagnose(ctx context.Context, flags *globalFlags, deep bool) (doctorReport,
 	report.add(doctorCheck{Name: "profile config", Status: doctorOK, Detail: "loaded and validated"})
 	report.checkTools(ctx)
 	report.checkRuntimes(ctx, cfg, level)
+	report.checkWorkspaceInventory(ctx, cfg)
+	report.checkLifecycleHooks(ctx, cfg)
 	report.checkDaemon(ctx, flags)
 	return report, nil
 }
@@ -213,6 +215,42 @@ func (r *doctorReport) checkRuntimes(ctx context.Context, cfg config.Config, lev
 		}
 		r.add(check)
 	}
+}
+
+func (r *doctorReport) checkWorkspaceInventory(ctx context.Context, cfg config.Config) {
+	reg, plugins, err := app.BuildWorkspacePlugins(ctx, cfg)
+	defer func() {
+		for _, plugin := range plugins {
+			plugin.Close()
+		}
+	}()
+	check := doctorCheck{Name: "workspace inventory", Status: doctorOK}
+	if err != nil {
+		check.Status, check.Detail = doctorWarn, err.Error()
+	} else {
+		check.Detail = strings.Join(reg.Names(), ", ")
+	}
+	r.add(check)
+}
+
+func (r *doctorReport) checkLifecycleHooks(ctx context.Context, cfg config.Config) {
+	hooks, plugins, err := app.BuildLifecycleHooks(ctx, cfg)
+	defer func() {
+		for _, plugin := range plugins {
+			plugin.Close()
+		}
+	}()
+	check := doctorCheck{Name: "lifecycle hooks", Status: doctorOK, Detail: "0 configured"}
+	if err != nil {
+		check.Status, check.Detail = doctorWarn, err.Error()
+	} else if len(hooks) > 0 {
+		names := make([]string, 0, len(hooks))
+		for _, hook := range hooks {
+			names = append(names, hook.Name())
+		}
+		check.Detail = fmt.Sprintf("%d configured (%s)", len(names), strings.Join(names, ", "))
+	}
+	r.add(check)
 }
 
 func (r *doctorReport) checkDaemon(ctx context.Context, flags *globalFlags) {
