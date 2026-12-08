@@ -42,7 +42,12 @@ class WireConformanceTest {
             Map.entry("hook_before_start_run_response",
                     new Fixture<>(BeforeStartRunResponse.parser(), WireConformanceTest::assertBeforeStartRun)),
             Map.entry("hook_evaluate_interaction_response",
-                    new Fixture<>(EvaluateInteractionResponse.parser(), WireConformanceTest::assertInteractionHook)));
+                    new Fixture<>(EvaluateInteractionResponse.parser(), WireConformanceTest::assertInteractionHook)),
+            Map.entry("shadow_worktree_run_spec", new Fixture<>(RunSpec.parser(), WireConformanceTest::assertShadowRun)),
+            Map.entry("get_run_diff_response",
+                    new Fixture<>(GetRunDiffResponse.parser(), WireConformanceTest::assertRunDiff)),
+            Map.entry("check_merge_workspaces_response",
+                    new Fixture<>(CheckMergeWorkspacesResponse.parser(), WireConformanceTest::assertMergeCheck)));
 
     @TestFactory
     List<DynamicTest> wireFixtures() throws IOException {
@@ -311,6 +316,44 @@ class WireConformanceTest {
         assertEquals("策略助手", responder.getDisplayName());
         assertEquals("hook", responder.getKind());
         assertEquals(Map.of("source", "policy"), responder.getMetadataMap());
+    }
+
+    private static void assertShadowRun(RunSpec run) {
+        assertTrue(run.hasWorkspace());
+        var workspace = run.getWorkspace();
+        assertEquals(WorkspaceMode.WORKSPACE_MODE_GIT_WORKTREE, workspace.getMode());
+        assertEquals("/workspace/notes", workspace.getLocalPath());
+        assertTrue(workspace.getAllowShadowGit());
+        assertEquals("batch-42", workspace.getShadowBaseId());
+        assertEquals("group-docs-42", run.getWorkspaceGroup());
+        assertEquals(AgentVisibility.AGENT_VISIBILITY_SIBLINGS_READONLY, run.getAgentVisibility());
+    }
+
+    private static void assertRunDiff(GetRunDiffResponse diff) {
+        assertEquals("run-docs-42", diff.getRunId());
+        assertEquals("git_worktree", diff.getWorkspaceDriver());
+        assertTrue(diff.getShadowGit());
+        assertEquals("0123456789abcdef0123456789abcdef01234567", diff.getBaseSha());
+        assertEquals("89abcdef0123456789abcdef0123456789abcdef", diff.getHeadSha());
+        assertEquals("fixture/docs", diff.getBranch());
+        assertTrue(diff.getDirty());
+        assertEquals(List.of(
+                ChangedFile.newBuilder().setPath("docs/plan.md").setStatus("M").setAdditions(1).setDeletions(1).build(),
+                ChangedFile.newBuilder().setPath("docs/notes.md").setStatus("A").setAdditions(1).build()),
+                diff.getFilesList());
+        assertEquals("--- a/docs/plan.md\n+++ b/docs/plan.md\n@@ -1 +1 @@\n-Draft\n+Final\n"
+                + "--- /dev/null\n+++ b/docs/notes.md\n@@ -0,0 +1 @@\n+Notes\n", diff.getPatch());
+        assertFalse(diff.getPatchTruncated());
+    }
+
+    private static void assertMergeCheck(CheckMergeWorkspacesResponse merge) {
+        assertFalse(merge.getClean());
+        assertEquals(List.of("docs/plan.md"), merge.getConflictFilesList());
+        assertEquals(List.of("docs/plan.md", "docs/notes.md"), merge.getChangedFilesList());
+        assertFalse(merge.getApplied());
+        assertEquals("Merge has conflicts", merge.getMessage());
+        assertEquals(List.of(MergeConflictDetail.newBuilder().setPath("docs/plan.md")
+                .setReason("content conflict").build()), merge.getConflictsList());
     }
 
     private static void assertTimestamp(Timestamp timestamp, long seconds, int nanos) {

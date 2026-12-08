@@ -1,0 +1,12 @@
+
+run-docs-42git_worktree"(0123456789abcdef0123456789abcdef01234567*(89abcdef0123456789abcdef0123456789abcdef2fixture/docs8B
+docs/plan.mdM B
+docs/notes.mdAJw--- a/docs/plan.md
++++ b/docs/plan.md
+@@ -1 +1 @@
+-Draft
++Final
+--- /dev/null
++++ b/docs/notes.md
+@@ -0,0 +1 @@
++Notes

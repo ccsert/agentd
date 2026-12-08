@@ -452,5 +452,38 @@ func wireFixtures() []wireFixture {
 				Metadata:    map[string]string{"source": "policy"},
 			},
 		}},
+		{"shadow_worktree_run_spec", &pb.RunSpec{
+			Workspace: &pb.WorkspaceSpec{
+				Mode:           pb.WorkspaceMode_WORKSPACE_MODE_GIT_WORKTREE,
+				LocalPath:      "/workspace/notes",
+				AllowShadowGit: true,
+				ShadowBaseId:   "batch-42",
+			},
+			WorkspaceGroup:  "group-docs-42",
+			AgentVisibility: pb.AgentVisibility_AGENT_VISIBILITY_SIBLINGS_READONLY,
+		}},
+		{"get_run_diff_response", &pb.GetRunDiffResponse{
+			RunId:           "run-docs-42",
+			WorkspaceDriver: "git_worktree",
+			ShadowGit:       true,
+			BaseSha:         "0123456789abcdef0123456789abcdef01234567",
+			HeadSha:         "89abcdef0123456789abcdef0123456789abcdef",
+			Branch:          "fixture/docs",
+			Dirty:           true,
+			Files: []*pb.ChangedFile{
+				{Path: "docs/plan.md", Status: "M", Additions: 1, Deletions: 1},
+				{Path: "docs/notes.md", Status: "A", Additions: 1},
+			},
+			Patch: "--- a/docs/plan.md\n+++ b/docs/plan.md\n@@ -1 +1 @@\n-Draft\n+Final\n" +
+				"--- /dev/null\n+++ b/docs/notes.md\n@@ -0,0 +1 @@\n+Notes\n",
+		}},
+		{"check_merge_workspaces_response", &pb.CheckMergeWorkspacesResponse{
+			ConflictFiles: []string{"docs/plan.md"},
+			ChangedFiles:  []string{"docs/plan.md", "docs/notes.md"},
+			Message:       "Merge has conflicts",
+			Conflicts: []*pb.MergeConflictDetail{
+				{Path: "docs/plan.md", Reason: "content conflict"},
+			},
+		}},
 	}
 }

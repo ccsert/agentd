@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { equals, fromBinary, fromJsonString, toBinary, toJsonString } from "@bufbuild/protobuf";
 import {
+  AgentVisibility,
   CapabilityBundleSchema,
   CleanupState,
   CollaborationMode,
@@ -19,10 +20,12 @@ import {
 } from "../dist/gen/agentd/v1/common_pb.js";
 import { SyncLocalRunRequestSchema } from "../dist/gen/agentd/v1/control_plane_pb.js";
 import {
+  CheckMergeWorkspacesResponseSchema,
   CompactRunRequestSchema,
   DaemonEventKind,
   DaemonEventSchema,
   ForkRunRequestSchema,
+  GetRunDiffResponseSchema,
   ListRuntimeSessionsResponseSchema,
   ProbeRuntimesResponseSchema,
 } from "../dist/gen/agentd/v1/daemon_pb.js";
@@ -299,6 +302,51 @@ const fixtures = {
       assert.equal(responder.displayName, "策略助手");
       assert.equal(responder.kind, "hook");
       assert.deepEqual(responder.metadata, { source: "policy" });
+    },
+  },
+  shadow_worktree_run_spec: {
+    schema: RunSpecSchema,
+    check(run) {
+      assert.equal(run.workspace.mode, WorkspaceMode.GIT_WORKTREE);
+      assert.equal(run.workspace.localPath, "/workspace/notes");
+      assert.equal(run.workspace.allowShadowGit, true);
+      assert.equal(run.workspace.shadowBaseId, "batch-42");
+      assert.equal(run.workspaceGroup, "group-docs-42");
+      assert.equal(run.agentVisibility, AgentVisibility.SIBLINGS_READONLY);
+    },
+  },
+  get_run_diff_response: {
+    schema: GetRunDiffResponseSchema,
+    check(diff) {
+      assert.equal(diff.runId, "run-docs-42");
+      assert.equal(diff.workspaceDriver, "git_worktree");
+      assert.equal(diff.shadowGit, true);
+      assert.equal(diff.baseSha, "0123456789abcdef0123456789abcdef01234567");
+      assert.equal(diff.headSha, "89abcdef0123456789abcdef0123456789abcdef");
+      assert.equal(diff.branch, "fixture/docs");
+      assert.equal(diff.dirty, true);
+      assert.deepEqual(diff.files.map(({ path, status, additions, deletions }) =>
+        ({ path, status, additions, deletions })), [
+        { path: "docs/plan.md", status: "M", additions: 1, deletions: 1 },
+        { path: "docs/notes.md", status: "A", additions: 1, deletions: 0 },
+      ]);
+      assert.equal(diff.patch,
+        "--- a/docs/plan.md\n+++ b/docs/plan.md\n@@ -1 +1 @@\n-Draft\n+Final\n" +
+        "--- /dev/null\n+++ b/docs/notes.md\n@@ -0,0 +1 @@\n+Notes\n");
+      assert.equal(diff.patchTruncated, false);
+    },
+  },
+  check_merge_workspaces_response: {
+    schema: CheckMergeWorkspacesResponseSchema,
+    check(merge) {
+      assert.equal(merge.clean, false);
+      assert.deepEqual(merge.conflictFiles, ["docs/plan.md"]);
+      assert.deepEqual(merge.changedFiles, ["docs/plan.md", "docs/notes.md"]);
+      assert.equal(merge.applied, false);
+      assert.equal(merge.message, "Merge has conflicts");
+      assert.deepEqual(merge.conflicts.map(({ path, reason }) => ({ path, reason })), [
+        { path: "docs/plan.md", reason: "content conflict" },
+      ]);
     },
   },
 };

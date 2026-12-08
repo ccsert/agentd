@@ -1,0 +1,23 @@
+{
+  "runId": "run-docs-42",
+  "workspaceDriver": "git_worktree",
+  "shadowGit": true,
+  "baseSha": "0123456789abcdef0123456789abcdef01234567",
+  "headSha": "89abcdef0123456789abcdef0123456789abcdef",
+  "branch": "fixture/docs",
+  "dirty": true,
+  "files": [
+    {
+      "path": "docs/plan.md",
+      "status": "M",
+      "additions": 1,
+      "deletions": 1
+    },
+    {
+      "path": "docs/notes.md",
+      "status": "A",
+      "additions": 1
+    }
+  ],
+  "patch": "--- a/docs/plan.md\n+++ b/docs/plan.md\n@@ -1 +1 @@\n-Draft\n+Final\n--- /dev/null\n+++ b/docs/notes.md\n@@ -0,0 +1 @@\n+Notes\n"
+}

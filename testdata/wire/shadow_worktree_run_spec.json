@@ -1,0 +1,10 @@
+{
+  "workspace": {
+    "mode": "WORKSPACE_MODE_GIT_WORKTREE",
+    "localPath": "/workspace/notes",
+    "allowShadowGit": true,
+    "shadowBaseId": "batch-42"
+  },
+  "workspaceGroup": "group-docs-42",
+  "agentVisibility": "AGENT_VISIBILITY_SIBLINGS_READONLY"
+}

@@ -88,5 +88,23 @@
     "message": "agentd.v1.EvaluateInteractionResponse",
     "binary": "hook_evaluate_interaction_response.binpb",
     "json": "hook_evaluate_interaction_response.json"
+  },
+  {
+    "name": "shadow_worktree_run_spec",
+    "message": "agentd.v1.RunSpec",
+    "binary": "shadow_worktree_run_spec.binpb",
+    "json": "shadow_worktree_run_spec.json"
+  },
+  {
+    "name": "get_run_diff_response",
+    "message": "agentd.v1.GetRunDiffResponse",
+    "binary": "get_run_diff_response.binpb",
+    "json": "get_run_diff_response.json"
+  },
+  {
+    "name": "check_merge_workspaces_response",
+    "message": "agentd.v1.CheckMergeWorkspacesResponse",
+    "binary": "check_merge_workspaces_response.binpb",
+    "json": "check_merge_workspaces_response.json"
   }
 ]

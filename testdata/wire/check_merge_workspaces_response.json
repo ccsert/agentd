@@ -1,0 +1,16 @@
+{
+  "conflictFiles": [
+    "docs/plan.md"
+  ],
+  "changedFiles": [
+    "docs/plan.md",
+    "docs/notes.md"
+  ],
+  "message": "Merge has conflicts",
+  "conflicts": [
+    {
+      "path": "docs/plan.md",
+      "reason": "content conflict"
+    }
+  ]
+}
