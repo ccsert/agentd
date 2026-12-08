@@ -17,6 +17,10 @@ import (
 
 const modulePrefix = "agentd.dev/agentd/"
 
+func packageWithin(path, root string) bool {
+	return path == root || strings.HasPrefix(path, root+"/")
+}
+
 // TestMicrokernelBoundaries enforces agentd's Arka-inspired micro-kernel,
 // plugin isolation, type discipline, domain-neutrality, and file-size invariants.
 func TestMicrokernelBoundaries(t *testing.T) {
@@ -57,7 +61,8 @@ func TestMicrokernelBoundaries(t *testing.T) {
 		rel, _ := filepath.Rel(repoRoot, p)
 		relSlash := filepath.ToSlash(rel)
 		pkgRel := filepath.ToSlash(filepath.Dir(rel))
-		isPluginManager := pkgRel == "internal/pluginmgr" || strings.HasPrefix(pkgRel, "internal/pluginmgr/")
+		isPluginManager := packageWithin(pkgRel, "internal/pluginmgr")
+		isVault := packageWithin(pkgRel, "internal/vault")
 
 		// Rule 8: File size ceiling preventing god-files.
 		lines := countLines(t, p)
@@ -86,7 +91,18 @@ func TestMicrokernelBoundaries(t *testing.T) {
 		}
 
 		for _, imp := range file.Imports {
-			target := strings.Trim(imp.Path.Value, `"`)
+			target, err := strconv.Unquote(imp.Path.Value)
+			if err != nil {
+				t.Errorf("parse import in %s: %v", relSlash, err)
+				continue
+			}
+
+			// Vault access must stay outside the kernel, transport, and offline plugin manager.
+			if packageWithin(target, modulePrefix+"internal/vault") &&
+				(packageWithin(pkgRel, "internal/spi") || packageWithin(pkgRel, "internal/core") ||
+					packageWithin(pkgRel, "internal/transport") || isPluginManager) {
+				t.Errorf("ARCH VIOLATION in %s: %s must not import %s", relSlash, pkgRel, target)
+			}
 
 			// Rule 1: internal/spi MUST stay a pure contract & registry layer.
 			if pkgRel == "internal/spi" {
@@ -186,8 +202,8 @@ func TestMicrokernelBoundaries(t *testing.T) {
 				}
 			}
 
-			// The offline plugin manager must stay independent of the daemon and plugin implementations.
-			if isPluginManager {
+			// The offline plugin manager and vault must stay independent of the daemon and concrete plugins.
+			if isPluginManager || isVault {
 				for _, forbidden := range []string{
 					modulePrefix + "internal/core",
 					modulePrefix + "internal/transport",
@@ -200,15 +216,19 @@ func TestMicrokernelBoundaries(t *testing.T) {
 					"modernc.org/sqlite",
 					"connectrpc.com/connect",
 				} {
-					if strings.HasPrefix(target, forbidden) {
-						t.Errorf("ARCH VIOLATION in %s: pluginmgr must not import %s", relSlash, target)
+					if strings.HasPrefix(target, forbidden) ||
+						(isVault && target == strings.TrimSuffix(forbidden, "/")) {
+						t.Errorf("ARCH VIOLATION in %s: %s must not import %s", relSlash, pkgRel, target)
 					}
 				}
 			}
+			if isVault && packageWithin(target, modulePrefix+"internal/pluginmgr") {
+				t.Errorf("ARCH VIOLATION in %s: vault must not import %s", relSlash, target)
+			}
 		}
 
-		// Rule 6: Zero untyped map[string]any in spi, core, transport, or pluginmgr.
-		if pkgRel == "internal/spi" || pkgRel == "internal/core" || pkgRel == "internal/transport" || isPluginManager {
+		// Rule 6: Zero untyped map[string]any in spi, core, transport, pluginmgr, or vault.
+		if pkgRel == "internal/spi" || pkgRel == "internal/core" || pkgRel == "internal/transport" || isPluginManager || isVault {
 			ast.Inspect(file, func(n ast.Node) bool {
 				mt, ok := n.(*ast.MapType)
 				if !ok {

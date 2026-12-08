@@ -43,6 +43,7 @@ import {
 } from "../dist/gen/agentd/v1/record_pb.js";
 
 import {
+  BeforeDeliverInputResponseSchema,
   BeforeStartRunResponseSchema,
   EvaluateInteractionResponseSchema,
   InteractionHookAction,
@@ -50,6 +51,8 @@ import {
 
 const wireDir = new URL("../../../testdata/wire/", import.meta.url);
 const manifest = JSON.parse(await readFile(new URL("manifest.json", wireDir), "utf8"));
+const vaultPlaceholder = "{{agentd:secret:github_token}}";
+const vaultValue = "fixture-secret-value-1";
 
 const fixtures = {
   record_envelope_semantic: {
@@ -421,6 +424,30 @@ const fixtures = {
       assert.deepEqual(response.plugins.map(({ state }) => state), [
         PluginLifecycleState.LOADED, PluginLifecycleState.DRAINING,
       ]);
+    },
+  },
+  hook_before_start_run_secret_vault_response: {
+    schema: BeforeStartRunResponseSchema,
+    checkGoldenEncoding: true,
+    check(response) {
+      assert.equal(response.allow, true);
+      const { patch } = response;
+      assert.deepEqual(patch.extraEnv, { GITHUB_TOKEN: vaultValue });
+      assert.equal(patch.appendSystemInstructions, "Read the token from the runtime environment.");
+      assert.deepEqual(patch.extraMetadata, { secret_vault_injected: "github_token" });
+      assert.equal(patch.promptOverride, `Use $GITHUB_TOKEN (${vaultPlaceholder}) to inspect PRs.`);
+      assert.deepEqual(patch.namedRedactions, { [vaultPlaceholder]: vaultValue });
+    },
+  },
+  hook_before_deliver_input_secret_vault_response: {
+    schema: BeforeDeliverInputResponseSchema,
+    checkGoldenEncoding: true,
+    check(response) {
+      assert.equal(response.allow, true);
+      assert.equal(response.mutatedInput.inputId, "input-vault-24");
+      assert.equal(response.mutatedInput.content, `Use $GITHUB_TOKEN (${vaultPlaceholder}) to check the next PR.`);
+      assert.equal(response.mutatedInput.mode, DeliveryMode.AFTER_TURN);
+      assert.deepEqual(response.namedRedactions, { [vaultPlaceholder]: vaultValue });
     },
   },
 };

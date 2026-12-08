@@ -153,6 +153,9 @@ func assertWireEqual(t *testing.T, label string, got, want proto.Message) {
 }
 
 func wireFixtures() []wireFixture {
+	const vaultPlaceholder = "{{agentd:secret:github_token}}"
+	const vaultValue = "fixture-secret-value-1"
+
 	actor := &pb.ActorRef{
 		ActorId:     "actor-7",
 		DisplayName: "林",
@@ -539,6 +542,25 @@ func wireFixtures() []wireFixture {
 			Reloaded: []string{loadedDriver.Name},
 			Draining: []string{drainingHook.Name},
 			Errors:   []string{"agentd-hook-missing: plugin not found"},
+		}},
+		{"hook_before_start_run_secret_vault_response", &pb.BeforeStartRunResponse{
+			Allow: true,
+			Patch: &pb.RunSpecPatch{
+				ExtraEnv:                 map[string]string{"GITHUB_TOKEN": vaultValue},
+				AppendSystemInstructions: "Read the token from the runtime environment.",
+				ExtraMetadata:            map[string]string{"secret_vault_injected": "github_token"},
+				PromptOverride:           "Use $GITHUB_TOKEN (" + vaultPlaceholder + ") to inspect PRs.",
+				NamedRedactions:          map[string]string{vaultPlaceholder: vaultValue},
+			},
+		}},
+		{"hook_before_deliver_input_secret_vault_response", &pb.BeforeDeliverInputResponse{
+			Allow: true,
+			MutatedInput: &pb.DeliverInputCommand{
+				InputId: "input-vault-24",
+				Content: "Use $GITHUB_TOKEN (" + vaultPlaceholder + ") to check the next PR.",
+				Mode:    pb.DeliveryMode_DELIVERY_MODE_AFTER_TURN,
+			},
+			NamedRedactions: map[string]string{vaultPlaceholder: vaultValue},
 		}},
 	}
 }

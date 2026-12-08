@@ -23,6 +23,8 @@ import static org.junit.jupiter.api.DynamicTest.dynamicTest;
 class WireConformanceTest {
     private static final Path WIRE_DIR = Path.of("..", "..", "testdata", "wire");
     private static final String BINARY_SUFFIX = ".binpb";
+    private static final String VAULT_PLACEHOLDER = "{{agentd:secret:github_token}}";
+    private static final String VAULT_VALUE = "fixture-secret-value-1";
 
     private static final Map<String, Fixture<?>> FIXTURES = Map.ofEntries(
             Map.entry("record_envelope_semantic", new Fixture<>(RecordEnvelope.parser(), WireConformanceTest::assertSemantic)),
@@ -57,7 +59,32 @@ class WireConformanceTest {
             Map.entry("reload_plugins_request",
                     new Fixture<>(ReloadPluginsRequest.parser(), WireConformanceTest::assertReloadRequest, true)),
             Map.entry("reload_plugins_response",
-                    new Fixture<>(ReloadPluginsResponse.parser(), WireConformanceTest::assertReloadResponse, true)));
+                    new Fixture<>(ReloadPluginsResponse.parser(), WireConformanceTest::assertReloadResponse, true)),
+            Map.entry("hook_before_start_run_secret_vault_response",
+                    new Fixture<>(BeforeStartRunResponse.parser(), WireConformanceTest::assertVaultBeforeStartRun, true)),
+            Map.entry("hook_before_deliver_input_secret_vault_response",
+                    new Fixture<>(BeforeDeliverInputResponse.parser(), WireConformanceTest::assertVaultBeforeDeliverInput, true)));
+
+    private static void assertVaultBeforeStartRun(BeforeStartRunResponse response) {
+        assertTrue(response.getAllow());
+        assertTrue(response.hasPatch());
+        RunSpecPatch patch = response.getPatch();
+        assertEquals(Map.of("GITHUB_TOKEN", VAULT_VALUE), patch.getExtraEnvMap());
+        assertEquals("Read the token from the runtime environment.", patch.getAppendSystemInstructions());
+        assertEquals(Map.of("secret_vault_injected", "github_token"), patch.getExtraMetadataMap());
+        assertEquals("Use $GITHUB_TOKEN (" + VAULT_PLACEHOLDER + ") to inspect PRs.", patch.getPromptOverride());
+        assertEquals(Map.of(VAULT_PLACEHOLDER, VAULT_VALUE), patch.getNamedRedactionsMap());
+    }
+
+    private static void assertVaultBeforeDeliverInput(BeforeDeliverInputResponse response) {
+        assertTrue(response.getAllow());
+        assertTrue(response.hasMutatedInput());
+        DeliverInputCommand input = response.getMutatedInput();
+        assertEquals("input-vault-24", input.getInputId());
+        assertEquals("Use $GITHUB_TOKEN (" + VAULT_PLACEHOLDER + ") to check the next PR.", input.getContent());
+        assertEquals(DeliveryMode.DELIVERY_MODE_AFTER_TURN, input.getMode());
+        assertEquals(Map.of(VAULT_PLACEHOLDER, VAULT_VALUE), response.getNamedRedactionsMap());
+    }
 
     private static void assertMergeApply(ApplyWorkspaceMergeRequest request) {
         assertEquals(List.of("run-docs-42", "run-notes-43"), request.getRunIdsList());

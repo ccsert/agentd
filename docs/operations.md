@@ -278,3 +278,94 @@ agentd --profile personal plugin inspect agentd-driver-example --live
 执行 `agentd --profile personal plugin rollback agentd-driver-example`。回滚会先核对归档二进制的 SHA-256，核验通过后原子恢复上一安装版本。按 §9.2 核对并批准恢复版本的摘要，使更新后的允许列表生效。如当前处于禁用状态且要恢复服务，先执行 `plugin enable`。重载后用 `inspect --live` 确认预期版本已加载。
 
 清理前先完成停用与排空。若多个 Profile 共用同一个 `plugins_dir`，逐个确认该插件已经停用并退出。需要删除私有选项时，先用对应 Profile 的 `options unset` 清除。执行 `agentd --profile personal plugin remove agentd-driver-example --purge` 将删除安装和本地版本归档，随后手动清理对应的允许列表条目，并用 `plugin list` 与 `plugin verify` 复查。
+
+## 10. 可复用密钥库与脱敏还原插件运维手册
+
+以下命令需要包含 v0.13.0 密钥库 CLI 和官方外置插件的构建。示例使用 `personal` Profile。CLI、守护进程和插件应使用同一 OS 账户、Profile 与实际数据目录。
+
+### 10.1 录入、轮换与删除
+
+从受信来源通过标准输入或受限权限的文件提供密钥。以下变量指向已有的受限权限文件。授权范围通过可重复的 `--allow-runtime` 设置，域名规则通过 `--allow-host` 登记，标签通过 `--tag` 登记。域名随 Magpie 规则导出，Runtime 的实际出网范围由网络策略控制。
+
+```sh
+agentd --profile personal secret set github_token --env GITHUB_TOKEN \
+  --allow-runtime codex --allow-host api.github.com --tag github \
+  --value-stdin < "$token_file"
+agentd --profile personal secret list
+agentd --profile personal secret inspect github_token
+agentd --profile personal secret rotate github_token --value-file "$replacement_file"
+agentd --profile personal secret inspect github_token
+```
+
+`set` 和 `rotate` 各接受一种来源，使用 `--value-stdin` 或 `--value-file`。环境变量名须匹配 `^[A-Z][A-Z0-9_]{0,127}$`，`PATH`、`HOME`、`LD_PRELOAD`、`DYLD_*`、`AGENTD_*` 等系统保留变量会被拒绝。轮换后用 `inspect` 核对版本与指纹，并重新启动需要新值的 Run。下线时先在凭据签发端撤销密钥，再用 `agentd --profile personal secret rm github_token` 删除本机副本。
+
+`<data_dir>/vault-index.json` 保存别名、环境变量名、授权、标签、版本与加盐指纹。密钥原文独立保存在 `<data_dir>/credentials/vault/<name>.secret`，Unix 文件权限为 `0600`，备份时按凭据保护。日常查询使用仅展示元数据的 `list` 和 `inspect`。确需查看原文时，在受信本地终端显式执行 `agentd --profile personal secret reveal github_token`，避免将输出写入日志。
+
+### 10.2 安装、审批与热重载
+
+将 `trusted_binary_sha256` 设为从可信发布渠道取得的二进制摘要。本地构建时，用经过审核的构建产物计算并核准摘要。安装默认在当前 Profile 禁用插件。
+
+```sh
+agentd --profile personal plugin install bin/agentd-hook-secret-vault \
+  --sha256 "$trusted_binary_sha256"
+agentd --profile personal plugin inspect agentd-hook-secret-vault
+```
+
+比对安装后的摘要，把条目合并到 `~/.agentd/profiles/personal/config.yaml` 的现有允许列表，替换下例摘要并运行 `agentd --profile personal plugin verify`，确认状态为 `allowed`。守护进程若仍使用旧允许列表，按 §9.2 排空并重启以应用新配置。
+
+```yaml
+plugin_sha256_allowlist:
+  agentd-hook-secret-vault: "<已核准的二进制 SHA-256>"
+```
+
+| 选项 | 配置 |
+| --- | --- |
+| `profile` | 密钥所属 Profile，显式设置为目标 Profile。 |
+| `data_dir` | 留空时使用 `~/.agentd/profiles/<profile>`。Profile 配置覆盖了数据目录时，填写同一个绝对路径。 |
+| `strict_mode` | 默认 `true`，显式引用的密钥缺失或越权时拒绝请求。 |
+| `rewrite_prompt_mode` | 默认 `annotate_env`，在占位符旁标注环境变量名。选择 `keep_placeholder` 保留占位符原样。 |
+| `auto_inject_tags` | 默认留空，仅按请求注入。配置逗号分隔的标签后，授权 Runtime 的 Run 会在启动时自动注入匹配项。 |
+| `magpie_export_path` | 可选。设置后，启动 Run 时插件尝试刷新仅含元数据的 Magpie 规则文件。 |
+
+```sh
+plugin=agentd-hook-secret-vault
+agentd --profile personal plugin options set "$plugin" profile=personal
+agentd --profile personal plugin options set "$plugin" strict_mode=true
+agentd --profile personal plugin options set "$plugin" rewrite_prompt_mode=annotate_env
+# 按需配置，可用 options unset 清除
+# agentd --profile personal plugin options set "$plugin" "data_dir=$data_dir"
+# agentd --profile personal plugin options set "$plugin" auto_inject_tags=github
+agentd --profile personal plugin enable "$plugin"
+agentd --profile personal plugin reload "$plugin" --drain-timeout 30s
+agentd --profile personal plugin inspect "$plugin" --live
+agentd --profile personal plugin options list "$plugin"
+```
+
+确认预期摘要与选项已生效，旧代际按 §9.4 排空。后续调整选项时，重载并读回新代际。停用、升级与回滚沿用 §9 的步骤。
+
+### 10.3 按 Run 使用与本地还原
+
+```sh
+agentd --profile personal run --runtime codex --secret github_token \
+  '使用 {{agentd:secret:github_token}} 检查目标 PR。'
+agentd --profile personal steer "$run_id" \
+  '使用 {{agentd:secret:github_token}} 继续检查下一个 PR。'
+agentd --profile personal watch "$run_id"
+agentd --profile personal watch "$run_id" --reveal-secrets
+```
+
+`run --secret <name>` 可重复指定按别名申请注入的密钥。在 `run` 或 `steer` 使用 `--auto-vault-secrets` 时，CLI 会在发送请求到守护进程前，将已知密钥及识别出的常见凭据转成具名占位符，必要时先在本机入库。优先在命令行使用占位符，避免 Shell 历史与进程参数留存原文。追加输入应引用启动时已注入的密钥，需要新增密钥时启动新 Run。
+
+插件通过 Runtime 进程边界注入授权值，提示词中使用环境变量名或 `{{agentd:secret:<name>}}`。命中已注册密钥的记录以具名占位符写入 SQLite WAL，ControlPlane 的 `full_redacted` 同步沿用脱敏记录。默认用 `watch` 核对占位符。仅在受信本地终端显式使用 `--reveal-secrets`，由 CLI 用本机 Profile 当前的密钥值还原显示。轮换后还原使用当前版本。
+
+### 10.4 与 Magpie LLM 网关联动
+
+```sh
+agentd --profile personal secret export-magpie
+agentd --profile personal secret export-magpie --out "$rules_file"
+agentd --profile personal secret export-magpie --include-values --out "$private_rules_file"
+```
+
+默认导出占位符、环境变量名、Runtime 与域名规则等元数据。需要向受信本机 Magpie 提供明文映射时，显式指定 `--include-values` 与 `--out`。含值文件以 Unix `0600` 写入，存放在受限目录并避免纳入版本库。轮换后重新导出并更新网关规则。
+
+agentd 负责 Profile 密钥库、Runtime 边界注入、WAL 与同步记录的具名脱敏，以及本地客户端还原。经 Magpie 转发的 LLM HTTP 请求由网关在出站边界应用脱敏规则，包括工具输出进入模型上下文的流量。

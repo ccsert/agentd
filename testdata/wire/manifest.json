@@ -130,5 +130,17 @@
     "message": "agentd.v1.ReloadPluginsResponse",
     "binary": "reload_plugins_response.binpb",
     "json": "reload_plugins_response.json"
+  },
+  {
+    "name": "hook_before_start_run_secret_vault_response",
+    "message": "agentd.v1.BeforeStartRunResponse",
+    "binary": "hook_before_start_run_secret_vault_response.binpb",
+    "json": "hook_before_start_run_secret_vault_response.json"
+  },
+  {
+    "name": "hook_before_deliver_input_secret_vault_response",
+    "message": "agentd.v1.BeforeDeliverInputResponse",
+    "binary": "hook_before_deliver_input_secret_vault_response.binpb",
+    "json": "hook_before_deliver_input_secret_vault_response.json"
   }
 ]
