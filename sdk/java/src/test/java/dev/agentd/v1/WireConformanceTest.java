@@ -36,7 +36,13 @@ class WireConformanceTest {
             Map.entry("list_runtime_sessions_response",
                     new Fixture<>(ListRuntimeSessionsResponse.parser(), WireConformanceTest::assertRuntimeSessions)),
             Map.entry("probe_runtimes_response",
-                    new Fixture<>(ProbeRuntimesResponse.parser(), WireConformanceTest::assertRuntimes)));
+                    new Fixture<>(ProbeRuntimesResponse.parser(), WireConformanceTest::assertRuntimes)),
+            Map.entry("workspace_plugin_spec",
+                    new Fixture<>(WorkspaceSpec.parser(), WireConformanceTest::assertWorkspacePlugin)),
+            Map.entry("hook_before_start_run_response",
+                    new Fixture<>(BeforeStartRunResponse.parser(), WireConformanceTest::assertBeforeStartRun)),
+            Map.entry("hook_evaluate_interaction_response",
+                    new Fixture<>(EvaluateInteractionResponse.parser(), WireConformanceTest::assertInteractionHook)));
 
     @TestFactory
     List<DynamicTest> wireFixtures() throws IOException {
@@ -262,6 +268,49 @@ class WireConformanceTest {
         assertTrue(capabilities.getSupportsFork());
         assertTrue(capabilities.getSupportsSessionList());
         assertTrue(capabilities.getSupportsImageInput());
+    }
+
+    private static void assertWorkspacePlugin(WorkspaceSpec workspace) {
+        assertEquals(WorkspaceMode.WORKSPACE_MODE_PLUGIN, workspace.getMode());
+        assertEquals("k8s-pod", workspace.getPluginDriver());
+        assertEquals(Map.of("namespace", "agents", "profile", "restricted"), workspace.getPluginOptionsMap());
+        assertEquals(Map.of("CI", "true"), workspace.getEnvVarsMap());
+    }
+
+    private static void assertBeforeStartRun(BeforeStartRunResponse response) {
+        assertTrue(response.getAllow());
+        assertTrue(response.hasPatch());
+        var patch = response.getPatch();
+        assertEquals(Map.of("HOOK_ENABLED", "true"), patch.getExtraEnvMap());
+        assertEquals(1, patch.getExtraMcpServersCount());
+        var server = patch.getExtraMcpServers(0);
+        assertEquals("catalog", server.getName());
+        assertEquals("http", server.getTransport());
+        assertEquals("https://mcp.example.test/catalog", server.getEndpoint());
+        assertTrue(server.getOptional());
+        assertEquals(List.of("claude", "codex"), server.getTargetRuntimesList());
+        assertEquals("Summarize findings in Chinese.", patch.getAppendSystemInstructions());
+        assertEquals(Map.of("source", "hook"), patch.getExtraMetadataMap());
+        assertEquals(Map.of("key", "ref-42"), patch.getExtraCorrelationRefMap());
+        assertEquals("fixture-model", patch.getModelOverride());
+        assertEquals("high", patch.getReasoningEffortOverride());
+        assertEquals(300, patch.getMaxDurationSecondsOverride());
+    }
+
+    private static void assertInteractionHook(EvaluateInteractionResponse response) {
+        assertEquals(InteractionHookAction.INTERACTION_HOOK_ACTION_AUTO_ANSWER, response.getAction());
+        assertTrue(response.hasAnswer());
+        var answer = response.getAnswer();
+        assertEquals("request-9", answer.getRequestId());
+        assertTrue(answer.getApproved());
+        assertEquals("已批准", answer.getAnswerText());
+        assertEquals(List.of("markdown", "text"), answer.getSelectedOptionsList());
+        assertTrue(response.hasResponder());
+        var responder = response.getResponder();
+        assertEquals("actor-hook", responder.getActorId());
+        assertEquals("策略助手", responder.getDisplayName());
+        assertEquals("hook", responder.getKind());
+        assertEquals(Map.of("source", "policy"), responder.getMetadataMap());
     }
 
     private static void assertTimestamp(Timestamp timestamp, long seconds, int nanos) {

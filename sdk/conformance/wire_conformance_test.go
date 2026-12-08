@@ -412,5 +412,45 @@ func wireFixtures() []wireFixture {
 				},
 			},
 		}},
+		{"workspace_plugin_spec", &pb.WorkspaceSpec{
+			Mode:          pb.WorkspaceMode_WORKSPACE_MODE_PLUGIN,
+			PluginDriver:  "k8s-pod",
+			PluginOptions: map[string]string{"namespace": "agents", "profile": "restricted"},
+			EnvVars:       map[string]string{"CI": "true"},
+		}},
+		{"hook_before_start_run_response", &pb.BeforeStartRunResponse{
+			Allow: true,
+			Patch: &pb.RunSpecPatch{
+				ExtraEnv: map[string]string{"HOOK_ENABLED": "true"},
+				ExtraMcpServers: []*pb.McpServerSpec{{
+					Name:           "catalog",
+					Transport:      "http",
+					Endpoint:       "https://mcp.example.test/catalog",
+					Optional:       true,
+					TargetRuntimes: []string{"claude", "codex"},
+				}},
+				AppendSystemInstructions:   "Summarize findings in Chinese.",
+				ExtraMetadata:              map[string]string{"source": "hook"},
+				ExtraCorrelationRef:        map[string]string{"key": "ref-42"},
+				ModelOverride:              "fixture-model",
+				ReasoningEffortOverride:    "high",
+				MaxDurationSecondsOverride: 300,
+			},
+		}},
+		{"hook_evaluate_interaction_response", &pb.EvaluateInteractionResponse{
+			Action: pb.InteractionHookAction_INTERACTION_HOOK_ACTION_AUTO_ANSWER,
+			Answer: &pb.AnswerInteractionCommand{
+				RequestId:       "request-9",
+				Approved:        true,
+				AnswerText:      "已批准",
+				SelectedOptions: []string{"markdown", "text"},
+			},
+			Responder: &pb.ActorRef{
+				ActorId:     "actor-hook",
+				DisplayName: "策略助手",
+				Kind:        "hook",
+				Metadata:    map[string]string{"source": "policy"},
+			},
+		}},
 	}
 }

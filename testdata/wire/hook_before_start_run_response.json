@@ -1,0 +1,30 @@
+{
+  "allow": true,
+  "patch": {
+    "extraEnv": {
+      "HOOK_ENABLED": "true"
+    },
+    "extraMcpServers": [
+      {
+        "name": "catalog",
+        "transport": "http",
+        "endpoint": "https://mcp.example.test/catalog",
+        "optional": true,
+        "targetRuntimes": [
+          "claude",
+          "codex"
+        ]
+      }
+    ],
+    "appendSystemInstructions": "Summarize findings in Chinese.",
+    "extraMetadata": {
+      "source": "hook"
+    },
+    "extraCorrelationRef": {
+      "key": "ref-42"
+    },
+    "modelOverride": "fixture-model",
+    "reasoningEffortOverride": "high",
+    "maxDurationSecondsOverride": 300
+  }
+}

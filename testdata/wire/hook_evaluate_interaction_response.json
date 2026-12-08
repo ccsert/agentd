@@ -1,0 +1,20 @@
+{
+  "action": "INTERACTION_HOOK_ACTION_AUTO_ANSWER",
+  "answer": {
+    "requestId": "request-9",
+    "approved": true,
+    "answerText": "已批准",
+    "selectedOptions": [
+      "markdown",
+      "text"
+    ]
+  },
+  "responder": {
+    "actorId": "actor-hook",
+    "displayName": "策略助手",
+    "kind": "hook",
+    "metadata": {
+      "source": "policy"
+    }
+  }
+}

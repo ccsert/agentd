@@ -15,6 +15,7 @@ import {
   RunSpecSchema,
   RunState,
   WorkspaceMode,
+  WorkspaceSpecSchema,
 } from "../dist/gen/agentd/v1/common_pb.js";
 import { SyncLocalRunRequestSchema } from "../dist/gen/agentd/v1/control_plane_pb.js";
 import {
@@ -30,6 +31,12 @@ import {
   RecordEnvelopeSchema,
   SemanticEventKind,
 } from "../dist/gen/agentd/v1/record_pb.js";
+
+import {
+  BeforeStartRunResponseSchema,
+  EvaluateInteractionResponseSchema,
+  InteractionHookAction,
+} from "../dist/gen/agentd/v1/hook_plugin_pb.js";
 
 const wireDir = new URL("../../../testdata/wire/", import.meta.url);
 const manifest = JSON.parse(await readFile(new URL("manifest.json", wireDir), "utf8"));
@@ -244,6 +251,54 @@ const fixtures = {
       assert.equal(codex.capabilities.supportsFork, true);
       assert.equal(codex.capabilities.supportsSessionList, true);
       assert.equal(codex.capabilities.supportsImageInput, true);
+    },
+  },
+  workspace_plugin_spec: {
+    schema: WorkspaceSpecSchema,
+    check(workspace) {
+      assert.equal(workspace.mode, WorkspaceMode.PLUGIN);
+      assert.equal(workspace.pluginDriver, "k8s-pod");
+      assert.deepEqual(workspace.pluginOptions, { namespace: "agents", profile: "restricted" });
+      assert.deepEqual(workspace.envVars, { CI: "true" });
+    },
+  },
+  hook_before_start_run_response: {
+    schema: BeforeStartRunResponseSchema,
+    check(response) {
+      assert.equal(response.allow, true);
+      const { patch } = response;
+      assert.ok(patch);
+      assert.deepEqual(patch.extraEnv, { HOOK_ENABLED: "true" });
+      assert.equal(patch.extraMcpServers.length, 1);
+      const [server] = patch.extraMcpServers;
+      assert.equal(server.name, "catalog");
+      assert.equal(server.transport, "http");
+      assert.equal(server.endpoint, "https://mcp.example.test/catalog");
+      assert.equal(server.optional, true);
+      assert.deepEqual(server.targetRuntimes, ["claude", "codex"]);
+      assert.equal(patch.appendSystemInstructions, "Summarize findings in Chinese.");
+      assert.deepEqual(patch.extraMetadata, { source: "hook" });
+      assert.deepEqual(patch.extraCorrelationRef, { key: "ref-42" });
+      assert.equal(patch.modelOverride, "fixture-model");
+      assert.equal(patch.reasoningEffortOverride, "high");
+      assert.equal(patch.maxDurationSecondsOverride, 300);
+    },
+  },
+  hook_evaluate_interaction_response: {
+    schema: EvaluateInteractionResponseSchema,
+    check(response) {
+      assert.equal(response.action, InteractionHookAction.AUTO_ANSWER);
+      const { answer, responder } = response;
+      assert.ok(answer);
+      assert.equal(answer.requestId, "request-9");
+      assert.equal(answer.approved, true);
+      assert.equal(answer.answerText, "已批准");
+      assert.deepEqual(answer.selectedOptions, ["markdown", "text"]);
+      assert.ok(responder);
+      assert.equal(responder.actorId, "actor-hook");
+      assert.equal(responder.displayName, "策略助手");
+      assert.equal(responder.kind, "hook");
+      assert.deepEqual(responder.metadata, { source: "policy" });
     },
   },
 };

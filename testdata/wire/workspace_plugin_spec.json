@@ -1,0 +1,11 @@
+{
+  "mode": "WORKSPACE_MODE_PLUGIN",
+  "envVars": {
+    "CI": "true"
+  },
+  "pluginDriver": "k8s-pod",
+  "pluginOptions": {
+    "namespace": "agents",
+    "profile": "restricted"
+  }
+}

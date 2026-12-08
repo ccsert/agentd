@@ -70,5 +70,23 @@
     "message": "agentd.v1.ProbeRuntimesResponse",
     "binary": "probe_runtimes_response.binpb",
     "json": "probe_runtimes_response.json"
+  },
+  {
+    "name": "workspace_plugin_spec",
+    "message": "agentd.v1.WorkspaceSpec",
+    "binary": "workspace_plugin_spec.binpb",
+    "json": "workspace_plugin_spec.json"
+  },
+  {
+    "name": "hook_before_start_run_response",
+    "message": "agentd.v1.BeforeStartRunResponse",
+    "binary": "hook_before_start_run_response.binpb",
+    "json": "hook_before_start_run_response.json"
+  },
+  {
+    "name": "hook_evaluate_interaction_response",
+    "message": "agentd.v1.EvaluateInteractionResponse",
+    "binary": "hook_evaluate_interaction_response.binpb",
+    "json": "hook_evaluate_interaction_response.json"
   }
 ]
