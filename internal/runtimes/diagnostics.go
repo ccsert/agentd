@@ -89,9 +89,6 @@ func collectErrorFields(in *spi.UpstreamFailureInput, diagnostics *[]string, raw
 	// Keep independently valid fields even when one vendor-added field has
 	// an unexpected type.
 	_ = json.Unmarshal([]byte(object), &fields)
-	if object != text {
-		*diagnostics = append(*diagnostics, text)
-	}
 	collectErrorFields(in, diagnostics, fields.Error, depth+1)
 	collectErrorFields(in, diagnostics, fields.Body, depth+1)
 	if in.HTTPStatus == 0 {
@@ -125,7 +122,7 @@ func collectErrorFields(in *spi.UpstreamFailureInput, diagnostics *[]string, raw
 			in.RetryAfterSeconds, _ = strconv.Atoi(header(fields.Headers, "retry-after"))
 		}
 	}
-	*diagnostics = append(*diagnostics, fields.Message)
+	*diagnostics = append(*diagnostics, text)
 }
 
 func firstText(values ...string) string {

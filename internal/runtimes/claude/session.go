@@ -66,6 +66,8 @@ type session struct {
 	projection   projection
 	lastState    pb.RunState
 	lastFailure  *pb.FailureDetail
+	authRetries  int
+	authStopped  bool
 	finished     bool
 }
 
@@ -167,7 +169,7 @@ func (s *session) NativeSessionHandle() string {
 	return s.nativeID
 }
 
-func (s *session) Close(ctx context.Context, force bool) pb.CleanupState {
+func (s *session) requestClose(force bool) {
 	s.closeOnce.Do(func() {
 		s.force = force
 		s.wasBusy = s.busy.Load()
@@ -175,6 +177,10 @@ func (s *session) Close(ctx context.Context, force bool) pb.CleanupState {
 		_ = s.stdin.SetWriteDeadline(time.Now())
 		close(s.stopping)
 	})
+}
+
+func (s *session) Close(ctx context.Context, force bool) pb.CleanupState {
+	s.requestClose(force)
 	select {
 	case <-s.done:
 		s.wg.Wait()
@@ -269,6 +275,8 @@ func (s *session) supervise(stdout, stderr *drainablePipe, waited, read <-chan e
 		state = pb.RunState_RUN_STATE_SUCCEEDED
 	}
 	switch {
+	case s.authStopped:
+		// Preserve the authentication failure if the CLI exits during teardown.
 	case requested && s.wasBusy && !(exitedBeforeTermination && waitErr != nil):
 		state = pb.RunState_RUN_STATE_CANCELLED
 		failure = &pb.FailureDetail{Code: pb.FailureCode_FAILURE_CODE_CANCELLED, Message: "Claude session closed during a turn"}

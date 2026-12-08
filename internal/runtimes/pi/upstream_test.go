@@ -47,6 +47,40 @@ func TestPiUpstreamErrors(t *testing.T) {
 	}
 }
 
+func TestPiGatewayFailureEvidence(t *testing.T) {
+	for _, tc := range []struct {
+		status    int32
+		kind, msg string
+		code      pb.FailureCode
+	}{
+		{401, "access_not_found", "The credential does not exist or has been revoked.", pb.FailureCode_FAILURE_CODE_AUTH_EXPIRED},
+		{402, "budget_exceeded", "The budget was exhausted.", pb.FailureCode_FAILURE_CODE_BUDGET_EXCEEDED},
+		{429, "request_limited", "request limit exceeded (1/1, resets every 5m)", pb.FailureCode_FAILURE_CODE_RATE_LIMITED},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			body := fmt.Sprintf(`{"type":%q,"message":%q,"extra_fields":{"requestId":"req-pi-gateway","retry_after":8}}`, tc.kind, tc.msg)
+			raw := fmt.Sprintf("%d: %s", tc.status, body)
+			for _, event := range []string{
+				fmt.Sprintf(`{"type":"message_end","message":{"role":"assistant","stopReason":"error","errorMessage":%q}}`, raw),
+				fmt.Sprintf(`{"type":"agent_error","error":%q}`, raw),
+				fmt.Sprintf(`{"type":"agent_error","errorMessage":"%d: request failed","error":%s}`, tc.status, body),
+			} {
+				var f frame
+				if err := json.Unmarshal([]byte(event), &f); err != nil {
+					t.Fatal(err)
+				}
+				s := &session{}
+				s.project(f, event)
+				got := s.failure
+				if got.GetCode() != tc.code || got.GetHttpStatus() != tc.status || got.GetErrorType() != tc.kind ||
+					got.GetRetryable() != (tc.status == 429) || got.GetUpstreamRequestId() != "req-pi-gateway" || got.GetRetryAfterSeconds() != 8 {
+					t.Fatalf("unexpected %s failure: %v", f.Type, got)
+				}
+			}
+		})
+	}
+}
+
 func TestPiUsageAccumulatesAssistantMessages(t *testing.T) {
 	s := &session{recording: true, events: make(chan *pb.RecordEnvelope, 10)}
 	s.sessionOpened(json.RawMessage(`{"sessionId":"root","model":{"id":"model","provider":"provider","contextWindow":4096}}`))

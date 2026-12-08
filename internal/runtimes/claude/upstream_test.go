@@ -2,10 +2,65 @@ package claude
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
 )
+
+func TestClaudeAuthRetriesCloseSession(t *testing.T) {
+	s := openFake(t, "auth-retry", &pb.RunSpec{Prompt: "initial", InputId: "input-1"}, nil, "")
+	turns := 0
+	for {
+		event := nextRecord(t, s).GetControlEvent()
+		switch event.GetKind() {
+		case pb.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED:
+			turns++
+			if event.GetInputId() != "input-1" {
+				t.Fatalf("unexpected turn identity: %v", event)
+			}
+		case pb.ControlEventKind_CONTROL_EVENT_KIND_RUN_TERMINAL:
+			if turns != 1 || !expectedCleanup(event.GetCleanupState()) {
+				t.Fatalf("turn count %d, terminal %v", turns, event)
+			}
+		default:
+			continue
+		}
+		f := event.GetFailure()
+		if event.GetRunState() != pb.RunState_RUN_STATE_FAILED || f.GetCode() != pb.FailureCode_FAILURE_CODE_AUTH_EXPIRED ||
+			f.GetHttpStatus() != 401 || f.GetErrorType() != "authentication_error" || f.GetRetryable() {
+			t.Fatalf("unexpected auth event: %v", event)
+		}
+		if event.GetKind() == pb.ControlEventKind_CONTROL_EVENT_KIND_RUN_TERMINAL {
+			break
+		}
+	}
+	if event := nextRecord(t, s).GetControlEvent(); event.GetKind() != pb.ControlEventKind_CONTROL_EVENT_KIND_SESSION_CLOSED {
+		t.Fatalf("expected session closed, got %v", event)
+	}
+}
+
+func TestClaudeBudgetResultHasCleanMessage(t *testing.T) {
+	s := openFake(t, "budget-result", &pb.RunSpec{Prompt: "initial"}, nil, "")
+	f := waitControl(t, s, pb.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED).GetFailure()
+	if f.GetCode() != pb.FailureCode_FAILURE_CODE_BUDGET_EXCEEDED || f.GetHttpStatus() != 402 || f.GetRetryable() ||
+		f.GetMessage() != "API Error: 402 budget exceeded" || strings.Contains(f.GetEvidence(), "success") {
+		t.Fatalf("unexpected budget failure: %v", f)
+	}
+}
+
+func TestClaudeTransientRetriesKeepSessionUsable(t *testing.T) {
+	s := openFake(t, "rate-recovery", &pb.RunSpec{Prompt: "initial"}, nil, "")
+	checkTurn := func() {
+		ended := waitControl(t, s, pb.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED)
+		if ended.GetRunState() != pb.RunState_RUN_STATE_SUCCEEDED || ended.GetFailure() != nil {
+			t.Fatalf("unexpected turn result: %v", ended)
+		}
+	}
+	checkTurn()
+	status(t, s, pb.DeliveryMode_DELIVERY_MODE_UNSPECIFIED, "follow-up", pb.DeliveryStatus_DELIVERY_STATUS_STARTED)
+	checkTurn()
+}
 
 func TestClaudeUpstreamFrames(t *testing.T) {
 	for _, tc := range []struct {

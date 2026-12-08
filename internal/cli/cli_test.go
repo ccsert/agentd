@@ -38,6 +38,7 @@ type mockDaemon struct {
 	abort     func(*agentdv1.AbortRunRequest)
 	withdraw  func(*agentdv1.WithdrawInputRequest)
 	answer    func(*agentdv1.AnswerInteractionRequest)
+	cancel    func(*agentdv1.CancelRunRequest) *agentdv1.CommandResult
 }
 
 func (s *mockDaemon) GetStatus(context.Context, *connect.Request[agentdv1.GetStatusRequest]) (*connect.Response[agentdv1.GetStatusResponse], error) {
@@ -65,6 +66,13 @@ func (s *mockDaemon) AbortRun(_ context.Context, req *connect.Request[agentdv1.A
 	s.abort(req.Msg)
 	result := &agentdv1.CommandResult{CommandId: req.Msg.GetCommandId(), RunId: req.Msg.GetRunId(), Accepted: true}
 	return connect.NewResponse(&agentdv1.AbortRunResponse{Result: result}), nil
+}
+
+func (s *mockDaemon) CancelRun(ctx context.Context, req *connect.Request[agentdv1.CancelRunRequest]) (*connect.Response[agentdv1.CancelRunResponse], error) {
+	if s.cancel == nil {
+		return s.UnimplementedDaemonServiceHandler.CancelRun(ctx, req)
+	}
+	return connect.NewResponse(&agentdv1.CancelRunResponse{Result: s.cancel(req.Msg)}), nil
 }
 
 func (s *mockDaemon) WithdrawInput(_ context.Context, req *connect.Request[agentdv1.WithdrawInputRequest]) (*connect.Response[agentdv1.WithdrawInputResponse], error) {
@@ -281,6 +289,50 @@ func TestRunStreamsInitialTurn(t *testing.T) {
 			}
 			if strings.Contains(out, "too late") {
 				t.Fatalf("wrote records after initial result: %q", out)
+			}
+		})
+	}
+}
+
+func TestRunClosesAfterInitialTurn(t *testing.T) {
+	failure := &agentdv1.FailureDetail{Code: agentdv1.FailureCode_FAILURE_CODE_BUDGET_EXCEEDED, Message: "test budget exhausted"}
+	for _, tc := range []struct {
+		name    string
+		failure *agentdv1.FailureDetail
+		status  agentdv1.DeliveryStatus
+	}{
+		{"success", nil, agentdv1.DeliveryStatus_DELIVERY_STATUS_STARTED},
+		{"failure", failure, agentdv1.DeliveryStatus_DELIVERY_STATUS_STARTED},
+		{"failure after auto close", failure, agentdv1.DeliveryStatus_DELIVERY_STATUS_REJECTED_NO_ACTIVE_TURN},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cancelled := make(chan *agentdv1.CancelRunRequest, 1)
+			addr := serveCLI(t, &mockDaemon{
+				start: func(*agentdv1.RunSpec) {},
+				subscribe: func(_ context.Context, _ *agentdv1.SubscribeEventsRequest, stream *connect.ServerStream[agentdv1.SubscribeEventsResponse]) error {
+					return sendRecords(stream, controlRecord(1, &agentdv1.ControlEvent{
+						Kind: agentdv1.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED, Failure: tc.failure,
+					}))
+				},
+				cancel: func(req *agentdv1.CancelRunRequest) *agentdv1.CommandResult {
+					cancelled <- req
+					return &agentdv1.CommandResult{Accepted: tc.status == agentdv1.DeliveryStatus_DELIVERY_STATUS_STARTED, DeliveryStatus: tc.status}
+				},
+			})
+			_, _, err := execCLI(t, addr, nil, "run", "--runtime", "example", "--prompt", "test", "--close-after-turn")
+			select {
+			case request := <-cancelled:
+				if !request.GetCompleteIfIdle() || request.GetForceKill() || request.GetRunId() != "run-1" {
+					t.Fatalf("unexpected close request: %v", request)
+				}
+			default:
+				t.Fatal("run did not request session close")
+			}
+			if tc.failure == nil && err != nil {
+				t.Fatal(err)
+			}
+			if tc.failure != nil && (err == nil || !strings.Contains(err.Error(), failure.GetMessage())) {
+				t.Fatalf("initial turn failure was lost: %v", err)
 			}
 		})
 	}

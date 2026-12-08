@@ -194,6 +194,7 @@ func (s *session) startTurn(ctx context.Context, in input) error {
 	s.busy.Store(true)
 	s.turnID = uuid.NewString()
 	s.lastFailure = nil
+	s.authRetries = 0
 	s.control("", &pb.ControlEvent{Kind: pb.ControlEventKind_CONTROL_EVENT_KIND_TURN_STARTED, InputId: in.id,
 		CommandId: in.commandID, Sender: in.sender})
 	s.recordInput(in)

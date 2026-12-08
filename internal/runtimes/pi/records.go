@@ -17,6 +17,7 @@ type assistantMessage struct {
 	ErrorMessage string          `json:"errorMessage"`
 	Error        json.RawMessage `json:"error"`
 	StatusCode   int             `json:"statusCode"`
+	HTTPStatus   int             `json:"http_status"`
 	Model        string          `json:"model"`
 	Provider     string          `json:"provider"`
 	Usage        *usage          `json:"usage"`
@@ -222,7 +223,7 @@ func (s *session) setOutcome(msg assistantMessage) {
 	switch msg.StopReason {
 	case "error":
 		s.outcome = pb.RunState_RUN_STATE_FAILED
-		failure := runtimes.UpstreamFailure(spi.UpstreamFailureInput{Message: msg.ErrorMessage, HTTPStatus: msg.StatusCode}, msg.Error)
+		failure := runtimes.UpstreamFailure(spi.UpstreamFailureInput{Message: msg.ErrorMessage, HTTPStatus: max(msg.StatusCode, msg.HTTPStatus)}, msg.Error)
 		s.failure = s.diagnostics.Failure(runtimes.WithUpstreamDetails(failure, s.failure))
 	case "aborted":
 		s.outcome = pb.RunState_RUN_STATE_CANCELLED

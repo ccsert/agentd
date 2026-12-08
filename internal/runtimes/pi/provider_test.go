@@ -121,8 +121,10 @@ func checkPiProvider(t *testing.T, args []string) {
 		t.Fatalf("invalid Pi config: %s, %v", data, err)
 	}
 	p := config.Providers["fixture"]
-	if len(config.Providers) != 1 || p.BaseURL != "http://localhost:3425/v1" || p.APIKey != "provider-secret" ||
-		p.API != "openai-responses" || p.Headers["X-Key"] != "$!literal$$VALUE" ||
+	if len(config.Providers) != 1 || p.BaseURL != "http://localhost:3425/v1" || p.APIKey != "${AGENTD_PI_API_KEY}" ||
+		p.API != "openai-responses" || p.Headers["X-Key"] != "${AGENTD_PI_HEADER_1}" ||
+		os.Getenv("AGENTD_PI_API_KEY") != "provider-secret" || os.Getenv("AGENTD_PI_HEADER_1") != "!literal$VALUE" ||
+		strings.Contains(string(data), "provider-secret") || strings.Contains(string(data), "!literal$VALUE") ||
 		!slices.Equal(p.Models, []modelConfig{{ID: "zcode/GLM-5.3-Flash"}}) {
 		t.Fatalf("unexpected Pi provider config: %+v", p)
 	}
@@ -134,5 +136,19 @@ func checkPiProvider(t *testing.T, args []string) {
 	}
 	if err := os.WriteFile("provider-dir", []byte(dir), 0600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestPiProviderWithoutAPIKey(t *testing.T) {
+	provider, err := configureProvider(spi.OpenRequest{ScratchDir: t.TempDir(), Spec: &pb.RunSpec{
+		ModelProvider: &pb.ModelProviderConfig{BaseUrl: "http://localhost:8080/v1"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(provider.dir, "models.json"))
+	if err != nil || !strings.Contains(string(data), "${AGENTD_PI_API_KEY}") || strings.Contains(string(data), "agentd-no-auth") ||
+		!slices.Contains(provider.env, "AGENTD_PI_API_KEY=agentd-no-auth") {
+		t.Fatalf("unexpected no-auth provider config: %s, %v", data, err)
 	}
 }

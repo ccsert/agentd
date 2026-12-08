@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -372,20 +373,19 @@ func runDirect(cmd *cobra.Command, flags *globalFlags, opts runOptions, watch bo
 	if spec.GetPrompt() != "" || len(spec.GetInputParts()) > 0 {
 		initialInput = spec.GetInputId()
 	}
-	if err := streamEvents(ctx, client, &agentdv1.SubscribeEventsRequest{RunId: started.GetRunId(), Follow: true},
-		&recordRenderer{out: cmd.OutOrStdout(), jsonOut: flags.jsonOut}, initialInput, true); err != nil {
-		return err
+	ended, streamErr := streamRunEvents(ctx, client, &agentdv1.SubscribeEventsRequest{RunId: started.GetRunId(), Follow: true},
+		&recordRenderer{out: cmd.OutOrStdout(), jsonOut: flags.jsonOut}, initialInput, true)
+	if !opts.closeAfterTurn || !ended || ctx.Err() != nil {
+		return streamErr
 	}
-	if opts.closeAfterTurn {
-		res, err := (runControls{client: client, runID: started.GetRunId()}).cancel(ctx, "turn completed", "", false, true)
-		if err != nil {
-			return err
-		}
-		if !res.GetAccepted() && res.GetDeliveryStatus() != agentdv1.DeliveryStatus_DELIVERY_STATUS_REJECTED_NO_ACTIVE_TURN {
-			return fmt.Errorf("close run after turn: %s", deliveryStatus(res))
-		}
+	res, closeErr := (runControls{client: client, runID: started.GetRunId()}).cancel(ctx, "turn completed", "", false, true)
+	if closeErr == nil && !res.GetAccepted() && res.GetDeliveryStatus() != agentdv1.DeliveryStatus_DELIVERY_STATUS_REJECTED_NO_ACTIVE_TURN {
+		closeErr = fmt.Errorf("close run after turn: %s", deliveryStatus(res))
 	}
-	return nil
+	if closeErr != nil {
+		return errors.Join(streamErr, closeErr)
+	}
+	return streamErr
 }
 
 func tokenizeRunSecrets(cfg config.Config, spec *agentdv1.RunSpec) error {

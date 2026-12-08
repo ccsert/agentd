@@ -1,11 +1,12 @@
 package acp
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"agentd.dev/agentd/internal/spi"
@@ -88,6 +89,22 @@ func (d *Driver) configureProvider(req spi.OpenRequest) (providerConfig, error) 
 	if model == "" {
 		model = "default"
 	}
+	if !literalOpenCodeValue(baseURL) || !literalOpenCodeValue(id) || !literalOpenCodeValue(model) {
+		return providerConfig{}, fmt.Errorf("%s: OpenCode provider values must be literal", pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION)
+	}
+	var keyRef string
+	if key != "" {
+		keyRef = openCodeReference(&env, "AGENTD_OPENCODE_API_KEY", key)
+	}
+	headers := make(map[string]string, len(mp.GetHeaders()))
+	for i, name := range slices.Sorted(maps.Keys(mp.GetHeaders())) {
+		value := mp.GetHeaders()[name]
+		if !literalOpenCodeValue(name) || !literalOpenCodeValue(value) {
+			return providerConfig{}, fmt.Errorf("%s: OpenCode provider values must be literal", pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION)
+		}
+		headers[name] = openCodeReference(&env, fmt.Sprintf("AGENTD_OPENCODE_HEADER_%d", i+1), value)
+	}
+
 	// Set the default for OpenCode versions without session/set_config_option.
 	qualifiedModel := id + "/" + model
 	config, err := json.Marshal(struct {
@@ -98,17 +115,13 @@ func (d *Driver) configureProvider(req spi.OpenRequest) (providerConfig, error) 
 		Schema: "https://opencode.ai/config.json",
 		Provider: map[string]openCodeProvider{id: {
 			NPM: npm, Name: id,
-			Options: openCodeOptions{BaseURL: baseURL, APIKey: key, Headers: mp.GetHeaders()},
+			Options: openCodeOptions{BaseURL: baseURL, APIKey: keyRef, Headers: headers},
 			Models:  map[string]openCodeModel{model: {Name: model}},
 		}},
 		Model: qualifiedModel,
 	})
 	if err != nil {
 		return providerConfig{}, fmt.Errorf("encode OpenCode provider config: %w", err)
-	}
-	// OpenCode expands these expressions before parsing its config.
-	if bytes.Contains(config, []byte("{env:")) || bytes.Contains(config, []byte("{file:")) {
-		return providerConfig{}, fmt.Errorf("%s: OpenCode provider values must be literal", pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION)
 	}
 	var root string
 	if req.ScratchDir != "" {
@@ -134,6 +147,20 @@ func (d *Driver) configureProvider(req spi.OpenRequest) (providerConfig, error) 
 		"OPENCODE_CONFIG="+filepath.Join(dir, "opencode", "opencode.json"),
 		"OPENCODE_CONFIG_DIR="+filepath.Join(dir, "opencode"),
 		"OPENCODE_CONFIG_CONTENT="+string(config))}, nil
+}
+
+func literalOpenCodeValue(value string) bool {
+	return !strings.Contains(value, "{env:") && !strings.Contains(value, "{file:")
+}
+
+func openCodeReference(env *[]string, name, value string) string {
+	// OpenCode substitutes env values before parsing JSON, then resolves
+	// file references. Escape JSON string content and hide opening braces
+	// until parsing so a credential cannot introduce another reference.
+	quoted, _ := json.Marshal(value)
+	content := strings.ReplaceAll(string(quoted[1:len(quoted)-1]), "{", `\u007b`)
+	*env = append(*env, name+"="+content)
+	return "{env:" + name + "}"
 }
 
 func writeOpenCodeConfig(dir string, config []byte) error {

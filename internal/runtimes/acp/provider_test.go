@@ -125,8 +125,10 @@ func checkOpenCodeProvider(cwd string) error {
 	if config.Schema != "https://opencode.ai/config.json" || config.Model != "fixture/zcode/GLM-5.3-Flash" ||
 		len(config.Provider) != 1 || p.Name != "fixture" || p.NPM != "@ai-sdk/openai-compatible" ||
 		p.Models["zcode/GLM-5.3-Flash"].Name != "zcode/GLM-5.3-Flash" ||
-		p.Options.BaseURL != "http://localhost:3425/v1" || p.Options.APIKey != "provider-secret" ||
-		p.Options.Headers["X-Key"] != "header-secret" || os.Getenv("OPENCODE_CONFIG") != path ||
+		p.Options.BaseURL != "http://localhost:3425/v1" || p.Options.APIKey != "{env:AGENTD_OPENCODE_API_KEY}" ||
+		p.Options.Headers["X-Key"] != "{env:AGENTD_OPENCODE_HEADER_1}" || os.Getenv("OPENCODE_CONFIG") != path ||
+		os.Getenv("AGENTD_OPENCODE_API_KEY") != "provider-secret" || os.Getenv("AGENTD_OPENCODE_HEADER_1") != "header-secret" ||
+		strings.Contains(string(data), "provider-secret") || strings.Contains(string(data), "header-secret") ||
 		os.Getenv("OPENCODE_CONFIG_CONTENT") != string(data) ||
 		os.Getenv("OPENAI_API_KEY") != "provider-secret" || os.Getenv("OPENAI_BASE_URL") != "http://localhost:3425/v1" {
 		return errors.New("unexpected OpenCode config or provider environment")
@@ -211,6 +213,39 @@ func TestOpenCodeModelWireMapping(t *testing.T) {
 				t.Fatalf("OpenCode adapter = %s (%v), want %s", data, err, want)
 			}
 		})
+	}
+}
+
+func TestOpenCodeProviderReferenceSafety(t *testing.T) {
+	d := New(Spec{ID: "opencode"})
+	key := `fixture-"\-{env:SECRET}-{file:fixture}`
+	req := spi.OpenRequest{ScratchDir: t.TempDir(), Spec: &pb.RunSpec{Model: "model", ModelProvider: &pb.ModelProviderConfig{
+		ProviderId: "fixture", BaseUrl: "http://localhost:8080/v1", ApiKey: key,
+	}}}
+	provider, err := d.configureProvider(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range provider.env {
+		if name, value, _ := strings.Cut(entry, "="); name == "AGENTD_OPENCODE_API_KEY" {
+			var decoded string
+			if !literalOpenCodeValue(value) || json.Unmarshal([]byte(`"`+value+`"`), &decoded) != nil || decoded != key {
+				t.Fatal("environment reference does not preserve the literal secret")
+			}
+		}
+	}
+	for _, bad := range []func(*pb.RunSpec){
+		func(spec *pb.RunSpec) { spec.Model = "{env:MODEL}" },
+		func(spec *pb.RunSpec) { spec.ModelProvider.BaseUrl = "http://{env:HOST}" },
+		func(spec *pb.RunSpec) { spec.ModelProvider.ProviderId = "{env:PROVIDER}" },
+		func(spec *pb.RunSpec) { spec.ModelProvider.Headers = map[string]string{"X-Test": "{file:fixture}"} },
+		func(spec *pb.RunSpec) { spec.ModelProvider.Headers = map[string]string{"{env:HEADER}": "fixture"} },
+	} {
+		spec := proto.CloneOf(req.Spec)
+		bad(spec)
+		if _, err := d.configureProvider(spi.OpenRequest{Spec: spec, ScratchDir: req.ScratchDir}); err == nil {
+			t.Fatal("provider input allowed OpenCode expansion")
+		}
 	}
 }
 

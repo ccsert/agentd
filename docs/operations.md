@@ -571,3 +571,11 @@ GC 同时报告清理的托管 worktree、bare-repo 缓存和 Skill 缓存数量
 `daemon status` 同时查询系统服务与本地 API，显示端点、数据目录、日志路径以及在线 daemon 的版本、活跃 Run 数与控制面连接状态。即使 daemon 已停止，查询仍正常退出。脚本可读取 `reachable` 和 `service_status` 分别判断连接与服务状态。本地健康端点仍可访问时，`reachable` 可为 `true`，详细状态查询的错误会写入 `error`。
 
 `daemon logs` 默认读取最近 100 行，`-n` 与 `-f` 分别是 `--lines` 与 `--follow` 的简写。使用 `--json` 时每行日志对应一个 `{"line":"..."}` 对象。默认文件为 `<data_dir>/logs/agentd.log`，可在 Profile 中用 `log_file` 覆盖。文件按 10 MiB 轮转，保留 `.1`、`.2` 两份备份。日志文件无法打开时，daemon 继续向原输出写日志。
+
+### 14.6 Runtime 用量与网关账单
+
+`UsageMetrics.input_tokens` 保留各 Runtime 协议的上报口径。Codex 上报的输入用量包含缓存命中，`cache_read_tokens` 是其中的子集。Claude、Pi 和 OpenCode 按未缓存输入上报，并在协议提供时单列 `cache_read_tokens` 与 `cache_write_tokens`。跨 Runtime 汇总前应按各协议口径换算。
+
+计费和配额以中央 HTTP 网关的用量台账为准。请求取消、连接断开或进程退出时，上游可能已经处理并计费，Runtime 却还未收到最终用量。
+
+Pi 的临时模型配置使用 `${AGENTD_PI_API_KEY}` 和 `${AGENTD_PI_HEADER_<N>}` 引用子进程环境，需要使用支持该模板语法的 Pi 版本。未配置密钥时，Pi 需要一个公开占位值来选择自定义模型，免鉴权端点应忽略该值。OpenCode 的临时模型配置和内联覆盖同样从子进程环境读取凭据。

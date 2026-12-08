@@ -550,6 +550,21 @@ func (c fakeCLI) run(scenario string) error {
 	case "auth":
 		fmt.Fprintln(os.Stderr, "API Error: 401")
 		os.Exit(18)
+	case "auth-retry":
+		c.emit(`{"type":"system","subtype":"api_retry","error":"authentication_failed","attempt":1,"max_retries":10,"retry_delay_ms":600}`)
+		c.emit(`{"type":"system","subtype":"api_retry","error":"authentication_failed","attempt":2,"max_retries":10,"retry_delay_ms":1200}`)
+		c.emit(resultFrame) // A buffered frame must not emit a second turn end.
+		time.Sleep(30 * time.Second)
+	case "budget-result":
+		c.emit(`{"type":"result","subtype":"success","is_error":true,"result":"API Error: 402 budget exceeded"}`)
+		return nil
+	case "rate-recovery":
+		c.emit(`{"type":"system","subtype":"api_retry","error":"rate_limit_error","status_code":429,"attempt":1}`)
+		c.emit(`{"type":"system","subtype":"api_retry","error":"overloaded_error","status_code":503,"attempt":2}`)
+		c.emit(resultFrame)
+		if err := c.user("follow-up"); err != nil {
+			return err
+		}
 	case "rate":
 		c.emit(`{"type":"result","subtype":"error_during_execution","is_error":true,"errors":["rate_limit"]}`)
 		return nil

@@ -122,6 +122,9 @@ func readLine(r *bufio.Reader) ([]byte, bool, error) {
 }
 
 func (s *session) handleFrame(line []byte, tooLarge bool) error {
+	if s.authStopped {
+		return nil
+	}
 	var f frame
 	var decodeErr error
 	if tooLarge {
@@ -159,23 +162,37 @@ func (s *session) handleFrame(line []byte, tooLarge bool) error {
 		if f.Parent == "" && f.Message.Model != "" {
 			s.modelID = f.Message.Model
 		}
-		if f.Parent == "" && runtimes.DiagnosticText(f.Error) != "" {
-			s.lastFailure = s.frameFailure(f)
+		if f.Parent == "" {
+			if runtimes.DiagnosticText(f.Error) != "" {
+				if s.observeFailure(s.frameFailure(f)) {
+					return nil
+				}
+			} else {
+				s.authRetries = 0
+			}
 		}
 		s.projectMessage(f, false)
 	case "error":
 		failure := s.frameFailure(f)
-		if f.Parent == "" {
-			s.lastFailure = failure
+		if f.Parent == "" && s.observeFailure(failure) {
+			return nil
 		}
 		s.control(f.Parent, &pb.ControlEvent{Kind: pb.ControlEventKind_CONTROL_EVENT_KIND_WARNING, Failure: failure})
 	case "system":
-		if f.Parent == "" && f.Model != "" {
-			s.modelID = f.Model
+		if f.Parent == "" {
+			if f.Model != "" {
+				s.modelID = f.Model
+			}
+			if f.Subtype == "api_retry" && s.active != nil {
+				s.observeFailure(s.frameFailure(f))
+			}
 		}
 	case "user":
 		s.projectMessage(f, true)
 	case "stream_event":
+		if f.Parent == "" && (f.Event.Type == "content_block_start" || f.Event.Type == "content_block_delta") {
+			s.authRetries = 0
+		}
 		s.projectPartial(f)
 	case "result":
 		return s.handleResult(f)
@@ -265,12 +282,41 @@ func (s *session) handleResult(f frame) error {
 		s.control(f.Parent, ended)
 		return nil
 	}
+	return s.endTurn(ended)
+}
+
+// observeFailure runs under mu in the stdout reader. The supervisor owns
+// termination and reaping, so the reader must never wait in Close.
+func (s *session) observeFailure(failure *pb.FailureDetail) bool {
+	s.lastFailure = failure
+	status := failure.GetHttpStatus()
+	if s.active == nil || s.isStopping() || failure.GetRetryable() || (status != 0 && status != 401) ||
+		failure.GetCode() != pb.FailureCode_FAILURE_CODE_AUTH_EXPIRED {
+		s.authRetries = 0
+		return false
+	}
+	s.authRetries++
+	if s.authRetries < 2 {
+		return false
+	}
+	s.authStopped = true
+	_ = s.endTurn(&pb.ControlEvent{Kind: pb.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED,
+		RunState: pb.RunState_RUN_STATE_FAILED, Failure: failure})
+	return true
+}
+
+func (s *session) endTurn(ended *pb.ControlEvent) error {
 	if s.active != nil {
 		ended.InputId, ended.CommandId, ended.Sender = s.active.id, s.active.commandID, s.active.sender
 	}
 	s.lastState, s.lastFailure = ended.RunState, ended.Failure
 	s.busy.Store(false)
-	s.control("", ended)
+	if s.authStopped {
+		s.requestClose(true)
+		s.terminal(ended)
+	} else {
+		s.control("", ended)
+	}
 	s.finishInteractionRequests("Claude turn ended")
 	s.turnID, s.active = "", nil
 	s.projection.resetTurn()
@@ -279,17 +325,29 @@ func (s *session) handleResult(f frame) error {
 
 func (s *session) frameFailure(f frame) *pb.FailureDetail {
 	frames := append([]json.RawMessage{f.Error}, f.Errors...)
-	evidence := []string{f.Subtype}
-	for _, raw := range frames {
-		evidence = append(evidence, runtimes.DiagnosticText(raw))
+	var evidence []string
+	if f.Subtype != "" && f.Subtype != "success" {
+		evidence = append(evidence, f.Subtype)
 	}
-	evidence = append(evidence, f.Result)
+	for _, raw := range frames {
+		if text := runtimes.DiagnosticText(raw); text != "" {
+			evidence = append(evidence, text)
+		}
+	}
+	if f.Result != "" {
+		evidence = append(evidence, f.Result)
+	}
 	errorType := f.ErrorType
-	if value := runtimes.DiagnosticText(f.Error); value == "authentication_failed" && errorType == "" {
+	status := max(f.HTTPStatus, f.StatusCode)
+	if errorType == "" && runtimes.DiagnosticText(f.Error) == "authentication_failed" {
 		errorType = "authentication_error"
+		// api_retry reports the CLI's authentication marker without an HTTP status.
+		if status == 0 && f.Subtype == "api_retry" {
+			status = 401
+		}
 	}
 	in := spi.UpstreamFailureInput{
-		HTTPStatus: max(f.HTTPStatus, f.StatusCode), RequestID: f.RequestUpstreamID, RetryAfterSeconds: f.RetryAfter,
+		HTTPStatus: status, RequestID: f.RequestUpstreamID, RetryAfterSeconds: f.RetryAfter,
 		ErrorType: errorType, Evidence: strings.TrimSpace(strings.Join(evidence, "\n")),
 		FallbackCode: pb.FailureCode_FAILURE_CODE_INTERNAL,
 	}

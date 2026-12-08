@@ -176,13 +176,13 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 		}
 		args = append(args, "--session-dir", dir)
 	}
-	configDir, providerID, model, err := configureProvider(req)
+	provider, err := configureProvider(req)
 	if err != nil {
 		return nil, err
 	}
-	if configDir != "" {
-		env = append(env, "PI_CODING_AGENT_DIR="+configDir)
-		args = append(args, "--provider", providerID)
+	env = append(env, provider.env...)
+	if provider.dir != "" {
+		args = append(args, "--provider", provider.id)
 	}
 	if req.Skills != nil {
 		for _, skill := range req.Skills.Skills {
@@ -190,7 +190,7 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 		}
 	}
 	for _, option := range []struct{ flag, value string }{
-		{"--model", model}, {"--append-system-prompt", spec.GetSystemInstructions()},
+		{"--model", provider.model}, {"--append-system-prompt", spec.GetSystemInstructions()},
 		{"--session", spec.GetNativeSessionHandle()}, {"--thinking", spec.GetReasoningEffort()},
 	} {
 		if option.value != "" {
@@ -200,9 +200,9 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 
 	ctx, cancel := context.WithTimeout(ctx, rpcTimeout)
 	defer cancel()
-	s, err := d.spawn(ctx, d.executable, req, env, configDir, true, args...)
+	s, err := d.spawn(ctx, d.executable, req, env, provider.dir, true, args...)
 	if err != nil {
-		_ = os.RemoveAll(configDir)
+		_ = os.RemoveAll(provider.dir)
 		return nil, err
 	}
 	if err := s.open(ctx, input); err != nil {

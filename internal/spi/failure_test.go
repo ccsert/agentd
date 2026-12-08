@@ -1,6 +1,7 @@
 package spi
 
 import (
+	"strconv"
 	"testing"
 
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
@@ -27,6 +28,7 @@ func TestClassifyUpstreamFailure(t *testing.T) {
 			wantRetryable:  false,
 			wantHTTPStatus: 401,
 			wantRequestID:  "req_auth_12345",
+			wantErrorType:  "authentication_error",
 		},
 		{
 			name: "402 budget exceeded",
@@ -108,5 +110,49 @@ func TestClassifyUpstreamFailure(t *testing.T) {
 				t.Fatalf("error_type = %q, want %q", got.GetErrorType(), tc.wantErrorType)
 			}
 		})
+	}
+}
+
+func TestParseHTTPStatusColon(t *testing.T) {
+	for _, status := range []int{401, 402, 403, 429, 500, 502, 503, 504} {
+		for _, prefix := range []string{"", "Request failed ", "Diagnostic:\n"} {
+			text := prefix + strconv.Itoa(status) + `: {"message":"upstream failed"}`
+			if got := parseHTTPStatus(text); got != status {
+				t.Errorf("%q got %d, want %d", text, got, status)
+			}
+		}
+	}
+	for _, text := range []string{
+		"connect to http://127.0.0.1:4010", "http://localhost:401/path", "12:401: malformed time", "at 500:42 UTC",
+		`{"port":401,"next":429}`, "worker.go:401: panic", "line 401: invalid format", "port 503: offline", "1401: local ID",
+	} {
+		if got := parseHTTPStatus(text); got != 0 {
+			t.Errorf("%q matched status %d", text, got)
+		}
+	}
+}
+
+func TestUpstreamExtraFields(t *testing.T) {
+	for _, tc := range []struct {
+		body, kind, requestID string
+		status, retryAfter    int32
+		code                  agentdv1.FailureCode
+	}{
+		{`{"type":"error","error":{"message":"request limit exceeded"},"extra_fields":{"error_type":"request_limited","requestId":"req-top-extra","status_code":429,"retry_after":12}}`,
+			"request_limited", "req-top-extra", 429, 12, agentdv1.FailureCode_FAILURE_CODE_RATE_LIMITED},
+		{`{"error":{"extra_fields":{"error_type":"access_not_found","request_id":"req-inner-extra","status_code":401,"retry_after":3}}}`,
+			"access_not_found", "req-inner-extra", 401, 3, agentdv1.FailureCode_FAILURE_CODE_AUTH_EXPIRED},
+		{`{"type":"budget_exceeded","request_id":"req-primary","status_code":402,"retry_after":2,"error":{"extra_fields":{"error_type":"request_limited","request_id":"req-extra","status_code":429,"retry_after":12}}}`,
+			"budget_exceeded", "req-primary", 402, 2, agentdv1.FailureCode_FAILURE_CODE_BUDGET_EXCEEDED},
+		{`{"error_type":"policy_access_denied","message":"The credential does not exist or has been revoked."}`,
+			"policy_access_denied", "", 0, 0, agentdv1.FailureCode_FAILURE_CODE_AUTH_EXPIRED},
+		{`{"type":"request_limited"}`, "request_limited", "", 0, 0, agentdv1.FailureCode_FAILURE_CODE_RATE_LIMITED},
+	} {
+		got := ClassifyUpstreamFailure(UpstreamFailureInput{Body: tc.body})
+		if got.GetCode() != tc.code || got.GetErrorType() != tc.kind || got.GetUpstreamRequestId() != tc.requestID ||
+			got.GetHttpStatus() != tc.status || got.GetRetryAfterSeconds() != tc.retryAfter ||
+			got.GetRetryable() != (tc.code == agentdv1.FailureCode_FAILURE_CODE_RATE_LIMITED) {
+			t.Errorf("%s produced %v", tc.body, got)
+		}
 	}
 }

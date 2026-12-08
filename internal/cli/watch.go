@@ -57,7 +57,12 @@ func newWatchCmd(flags *globalFlags) *cobra.Command {
 	return cmd
 }
 
-func streamEvents(ctx context.Context, client agentdv1connect.DaemonServiceClient, req *agentdv1.SubscribeEventsRequest, renderer *recordRenderer, initialInput string, failTerminal bool) (err error) {
+func streamEvents(ctx context.Context, client agentdv1connect.DaemonServiceClient, req *agentdv1.SubscribeEventsRequest, renderer *recordRenderer, initialInput string, failTerminal bool) error {
+	_, err := streamRunEvents(ctx, client, req, renderer, initialInput, failTerminal)
+	return err
+}
+
+func streamRunEvents(ctx context.Context, client agentdv1connect.DaemonServiceClient, req *agentdv1.SubscribeEventsRequest, renderer *recordRenderer, initialInput string, failTerminal bool) (ended bool, err error) {
 	defer func() {
 		if flushErr := renderer.finishLine(); err == nil {
 			err = flushErr
@@ -65,7 +70,7 @@ func streamEvents(ctx context.Context, client agentdv1connect.DaemonServiceClien
 	}()
 	stream, err := client.SubscribeEvents(ctx, connect.NewRequest(req))
 	if err != nil {
-		return subscriptionError(ctx, err)
+		return false, subscriptionError(ctx, err)
 	}
 	defer func() { _ = stream.Close() }()
 
@@ -76,15 +81,15 @@ func streamEvents(ctx context.Context, client agentdv1connect.DaemonServiceClien
 			continue
 		}
 		if err := renderer.record(rec); err != nil {
-			return err
+			return false, err
 		}
 		event := rec.GetControlEvent()
 		switch event.GetKind() {
 		case agentdv1.ControlEventKind_CONTROL_EVENT_KIND_RUN_TERMINAL:
 			if failTerminal && event.GetFailure() != nil {
-				return fmt.Errorf("run %s: %s", req.GetRunId(), failureLabel(event.GetFailure()))
+				return true, fmt.Errorf("run %s: %s", req.GetRunId(), failureLabel(event.GetFailure()))
 			}
-			return nil
+			return true, nil
 		case agentdv1.ControlEventKind_CONTROL_EVENT_KIND_TURN_STARTED:
 			if initialInput != "" && initialTurn == "" && len(rec.GetAgentPath()) == 0 &&
 				(event.GetInputId() == "" || event.GetInputId() == initialInput) {
@@ -101,12 +106,12 @@ func streamEvents(ctx context.Context, client agentdv1connect.DaemonServiceClien
 				continue
 			}
 			if event.GetFailure() != nil {
-				return fmt.Errorf("initial turn of run %s: %s", req.GetRunId(), failureLabel(event.GetFailure()))
+				return true, fmt.Errorf("initial turn of run %s: %s", req.GetRunId(), failureLabel(event.GetFailure()))
 			}
-			return nil
+			return true, nil
 		}
 	}
-	return subscriptionError(ctx, stream.Err())
+	return false, subscriptionError(ctx, stream.Err())
 }
 
 func subscriptionError(ctx context.Context, err error) error {
