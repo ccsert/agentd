@@ -456,6 +456,8 @@ max_snapshot_bytes: 268435456
 
 `scratch_dir` 存放临时运行配置、Skill 投影和暂存文件，默认是 `<data_dir>/tmp`。`artifacts_dir` 是本地存储驱动的快照根，默认是 `<data_dir>/artifacts`。`max_snapshot_bytes` 按字节限制快照大小，默认 128 MiB。仅使用本地存储时，可将 `allowed_artifact_hosts` 留空。启用预签名传输时，填写允许的对象存储主机名。
 
+支持持久化原生会话的 Runtime 使用 Profile 下的 `<data_dir>/runtime-sessions` 保存会话数据。启动时的临时目录清扫仅处理 `scratch_dir` 下的暂存内容。
+
 ### 12.1 盘点和清理
 
 ```sh
@@ -467,6 +469,8 @@ agentd --profile personal storage list --include-cleaned
 ```
 
 查看 `Disk`、汇总体积和警告，先以 `--dry-run` 核对待清理范围，再执行 GC。用 `storage snapshots --run "$run_id"` 查询快照 ID、分支、未提交改动标记和制品 URI。存储命令使用 Profile 的本机主令牌。
+
+盘点将存储驱动中缺少 SQLite 快照记录的制品标记为 `orphan`。GC 按制品创建时间清理超龄孤儿。对启用了 `snapshot_before_cleanup` 的托管工作树，GC 在没有可用快照时先创建快照，失败时保留工作树并回报警告。
 
 ### 12.2 清理前存档与回退
 
@@ -481,7 +485,7 @@ agentd --profile personal run --runtime codex --restore-snapshot "$snapshot_id" 
 
 ### 12.3 对象存储和隔离环境转移
 
-平台或编排层可生成短时有效的 S3、OSS 或兼容对象存储上传与下载 URL。主机名必须在 Profile 的白名单中，下载必须提供上传结果中的完整 SHA-256。若签名绑定了 HTTP 请求头，用可重复的 `--header 'Key=Value'` 传入对应的值。避免将签名 URL 或认证头写进工单和日志。
+平台或编排层可生成短时有效的 S3、OSS 或兼容对象存储上传与下载 URL。Profile 的 `allowed_artifact_hosts` 是出网硬上限。该列表为空时，所有预签名 HTTP(S) 上传和下载均被拒绝。平台也下发非空白名单时，请求地址必须同时匹配两份列表。下载必须提供上传结果中的完整 SHA-256。若签名绑定了 HTTP 请求头，用可重复的 `--header 'Key=Value'` 传入对应的值。避免将签名 URL 或认证头写进工单和日志。
 
 ```sh
 agentd --profile personal storage snapshot "$run_id" \

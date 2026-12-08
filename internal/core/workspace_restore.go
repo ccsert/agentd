@@ -23,7 +23,7 @@ func (k *Kernel) RestoreWorkspaceSnapshot(ctx context.Context, req *pb.RestoreWo
 	if err != nil {
 		return nil, err
 	}
-	if err := k.trackWorktree(ctx, "", "", prepared, artifactRetained); err != nil {
+	if err := k.trackWorktree(ctx, "", "", prepared, artifactRetained, snapshotCleanupConfig{}); err != nil {
 		slog.Warn("could not record restored workspace in managed artifact inventory")
 	}
 	return &pb.RestoreWorkspaceSnapshotResponse{
@@ -59,7 +59,7 @@ func (k *Kernel) restoreWorkspace(ctx context.Context, req *pb.RestoreWorkspaceS
 	if err != nil {
 		return prepared, nil, rec, unsupportedSessionOption("workspace provider is unavailable")
 	}
-	if err := checkWorkspacePolicy(&pb.WorkspaceSpec{Mode: provider.Mode()}, origin, policy, guard); err != nil {
+	if err := checkWorkspacePolicy(&pb.WorkspaceSpec{Mode: provider.Mode()}, origin, policy, guard, true); err != nil {
 		return prepared, nil, rec, err
 	}
 	snapshotter, ok := provider.(spi.WorkspaceSnapshottable)
@@ -130,7 +130,7 @@ func (k *Kernel) prepareRunWorkspace(ctx context.Context, spec *pb.RunSpec, orig
 			err = fmt.Errorf("workspace provider did not reuse the restored path")
 		}
 		if err != nil {
-			if trackErr := k.trackWorktree(context.WithoutCancel(ctx), spec.GetRunId(), "", prepared, artifactRetained); trackErr != nil {
+			if trackErr := k.trackWorktree(context.WithoutCancel(ctx), spec.GetRunId(), spec.GetSessionId(), prepared, artifactRetained, workspaceSnapshotPolicy(spec, guard)); trackErr != nil {
 				slog.Warn("could not record retained restore after workspace preparation failed")
 			}
 			return nil, spi.PreparedWorkspace{}, fmt.Errorf("%w: prepare restored workspace: %w", ErrWorkspacePrecondition, scrubAgentOpenError(r, err))
@@ -149,7 +149,7 @@ func (k *Kernel) prepareRunWorkspace(ctx context.Context, spec *pb.RunSpec, orig
 		return nil, spi.PreparedWorkspace{}, fmt.Errorf("%w: resolve workspace provider: %w", ErrWorkspacePrecondition, scrubAgentOpenError(r, err))
 	}
 	ws.Mode = provider.Mode()
-	if err := checkWorkspacePolicy(ws, origin, policy, guard); err != nil {
+	if err := checkWorkspacePolicy(ws, origin, policy, guard, true); err != nil {
 		return nil, spi.PreparedWorkspace{}, err
 	}
 	prepared, err := provider.Prepare(ctx, spec.GetSessionId(), ws)

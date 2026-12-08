@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"agentd.dev/agentd/internal/spi"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 )
 
@@ -87,15 +88,16 @@ func TestPrepareContainerLifecycle(t *testing.T) {
 	if err != nil || restarted != workspace {
 		t.Fatalf("restart = %+v, %v", restarted, err)
 	}
-	if err := p.Cleanup(t.Context(), sessionID); err != nil {
+	var cleaner spi.WorkspaceCleaner = p
+	if err := cleaner.Cleanup(t.Context(), sessionID, workspace); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.Cleanup(t.Context(), sessionID); err != nil {
+	if err := cleaner.Cleanup(t.Context(), sessionID, workspace); err != nil {
 		t.Fatalf("repeated cleanup: %v", err)
 	}
 	calls = readCalls(t, fake)
 	assertActions(t, calls, "inspect", "run", "inspect", "inspect", "inspect", "start", "inspect", "inspect", "rm", "inspect")
-	if !slices.Equal(calls[5].Args, []string{"start", name}) || !slices.Equal(calls[8].Args, []string{"rm", "-f", name}) {
+	if !slices.Equal(calls[5].Args, []string{"start", name}) || !slices.Equal(calls[8].Args, []string{"rm", "-f", workspace.ContainerID}) {
 		t.Fatal("expected start and force remove for the session's container")
 	}
 	if _, err := realDirectory(dir); err != nil {
@@ -271,7 +273,7 @@ func TestPrepareAndCleanupFailClosed(t *testing.T) {
 		if _, err := p.Prepare(t.Context(), sessionID, &agentdv1.WorkspaceSpec{}); err == nil {
 			t.Fatal("reused a foreign container")
 		}
-		if err := p.Cleanup(t.Context(), sessionID); err == nil {
+		if err := p.Cleanup(t.Context(), sessionID, spi.PreparedWorkspace{ContainerID: fakeID}); err == nil {
 			t.Fatal("removed a foreign container")
 		}
 		assertActions(t, readCalls(t, fake), "inspect", "inspect")
@@ -279,7 +281,8 @@ func TestPrepareAndCleanupFailClosed(t *testing.T) {
 	t.Run("same session in another workspace root", func(t *testing.T) {
 		p, fake := newFakeProvider(t, Options{WorkspacesDir: t.TempDir(), DefaultImage: "alpine"})
 		spec := &agentdv1.WorkspaceSpec{}
-		if _, err := p.Prepare(t.Context(), sessionID, spec); err != nil {
+		prepared, err := p.Prepare(t.Context(), sessionID, spec)
+		if err != nil {
 			t.Fatal(err)
 		}
 		other := NewWithOptions(Options{WorkspacesDir: t.TempDir(), DockerBinary: p.dockerBin, DefaultImage: "alpine"})
@@ -287,7 +290,7 @@ func TestPrepareAndCleanupFailClosed(t *testing.T) {
 		if _, err := other.Prepare(t.Context(), sessionID, spec); err == nil {
 			t.Fatal("reused a container from another workspace root")
 		}
-		if err := other.Cleanup(t.Context(), sessionID); err == nil {
+		if err := other.Cleanup(t.Context(), sessionID, prepared); err == nil {
 			t.Fatal("removed a container from another workspace root")
 		}
 		assertActions(t, readCalls(t, fake), "inspect", "run", "inspect", "inspect", "inspect")
@@ -379,7 +382,8 @@ func TestDockerFakeCLI(t *testing.T) {
 			os.Exit(1)
 		}
 		name := args[len(args)-1]
-		if _, err := os.Stat(fakeStatePath(dir, name)); errors.Is(err, os.ErrNotExist) {
+		path := fakeContainerName(t, dir, name)
+		if _, err := os.Stat(fakeStatePath(dir, path)); errors.Is(err, os.ErrNotExist) {
 			fmt.Fprintln(os.Stderr, "Error response from daemon: No such container:", name)
 			os.Exit(1)
 		}
@@ -393,7 +397,7 @@ func TestDockerFakeCLI(t *testing.T) {
 				os.Exit(1)
 			}
 		}
-		state := readStateFor(t, dir, name)
+		state := readStateFor(t, dir, path)
 		labels, err := json.Marshal(state.Labels)
 		if err != nil {
 			t.Fatal(err)
@@ -419,14 +423,7 @@ func TestDockerFakeCLI(t *testing.T) {
 		state.Running = true
 		writeJSON(t, fakeStatePath(dir, name), state)
 	case "rm":
-		name := args[2]
-		if name == fakeID {
-			entries, err := filepath.Glob(filepath.Join(dir, "agentd-ws-*.json"))
-			if err != nil || len(entries) != 1 {
-				t.Fatalf("cannot resolve fake container ID: %v %v", entries, err)
-			}
-			name = strings.TrimSuffix(filepath.Base(entries[0]), ".json")
-		}
+		name := fakeContainerName(t, dir, args[2])
 		if err := os.Remove(fakeStatePath(dir, name)); err != nil {
 			t.Fatal(err)
 		}
@@ -434,6 +431,20 @@ func TestDockerFakeCLI(t *testing.T) {
 		t.Fatalf("unexpected command %q", args[0])
 	}
 	os.Exit(0)
+}
+
+func fakeContainerName(t *testing.T, dir, name string) string {
+	t.Helper()
+	if name == fakeID {
+		entries, err := filepath.Glob(filepath.Join(dir, "agentd-ws-*.json"))
+		if err != nil || len(entries) > 1 {
+			t.Fatalf("cannot resolve fake container ID: %v %v", entries, err)
+		}
+		if len(entries) == 1 {
+			return strings.TrimSuffix(filepath.Base(entries[0]), ".json")
+		}
+	}
+	return name
 }
 
 func flagValue(args []string, flag string) string {

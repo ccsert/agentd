@@ -112,6 +112,9 @@ func (k *Kernel) RunGC(ctx context.Context, req *pb.RunGCRequest) (*pb.RunGCResp
 	cutoff := time.Now().Add(-age)
 	const limit = 1000
 	result := &pb.RunGCResponse{}
+	if err := k.pruneStorage(ctx, req, age, result); err != nil {
+		return nil, err
+	}
 	runs, records, err := k.store.PruneExpiredTerminalRuns(ctx, cutoff, req.GetDryRun(), limit)
 	if err != nil {
 		return nil, err
@@ -119,9 +122,6 @@ func (k *Kernel) RunGC(ctx context.Context, req *pb.RunGCRequest) (*pb.RunGCResp
 	result.DeletedRuns, result.DeletedRecords = runs, records
 	if runs == limit {
 		result.Warnings = append(result.Warnings, "run GC reached the batch limit")
-	}
-	if err := k.pruneStorage(ctx, req, age, result); err != nil {
-		return nil, err
 	}
 	return result, nil
 }

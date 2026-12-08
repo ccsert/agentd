@@ -8,6 +8,8 @@ import (
 
 	"agentd.dev/agentd/internal/spi"
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 type pluginWorkspace struct {
@@ -53,21 +55,30 @@ func (w *pluginWorkspace) Prepare(ctx context.Context, session string, spec *pb.
 func (w *pluginWorkspace) Cleanup(ctx context.Context, session string, prepared spi.PreparedWorkspace) error {
 	w.mu.Lock()
 	_, exists := w.prepared[session]
-	if !exists || w.operations[session] {
+	if w.operations[session] {
+		w.mu.Unlock()
+		return fmt.Errorf("workspace session %q has an operation in progress", session)
+	}
+	if !exists {
 		w.mu.Unlock()
 		return nil
 	}
 	w.operations[session] = true
 	w.mu.Unlock()
 
-	defer func() {
-		w.mu.Lock()
+	err := w.cleaner.Cleanup(ctx, session, prepared)
+	cleaned := err == nil || status.Code(err) == codes.NotFound
+	w.mu.Lock()
+	delete(w.operations, session)
+	if cleaned {
 		delete(w.prepared, session)
-		delete(w.operations, session)
-		w.mu.Unlock()
+	}
+	w.mu.Unlock()
+	if cleaned {
 		w.generation.release()
-	}()
-	return w.cleaner.Cleanup(ctx, session, prepared)
+		return nil
+	}
+	return err
 }
 
 func (w *pluginWorkspace) Inspect(ctx context.Context, path string) (*pb.WorkspaceSummary, error) {

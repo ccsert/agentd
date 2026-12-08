@@ -171,7 +171,8 @@ func Compose(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Appl
 	kernel := core.NewKernel(application.Runtimes, application.Workspace, st, bus, tel.RecordHook()).
 		WithAgentBroker(mcpbroker.NewAgentBrokerFactory()).WithStorage(core.StorageConfig{
 		Stores: stores, ScratchDir: cfg.EffectiveScratchDir(), ArtifactsDir: cfg.EffectiveArtifactsDir(),
-		WorktreesDir: cfg.WorktreesDir(), MaxSnapshotBytes: cfg.EffectiveMaxSnapshotBytes(),
+		SessionStoreDir: cfg.RuntimeSessionsDir(),
+		WorktreesDir:    cfg.WorktreesDir(), MaxSnapshotBytes: cfg.EffectiveMaxSnapshotBytes(),
 		AllowedArtifactHosts: cfg.AllowedArtifactHosts, AllowedWorkspaceRoots: cfg.AllowedWorkspaceRoot,
 	})
 	if len(cfg.AllowedWorkspaceRoot) > 0 {

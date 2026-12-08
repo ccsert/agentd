@@ -113,8 +113,7 @@ func (k *Kernel) transferRequest(ctx context.Context, method, raw string, target
 		return nil, policyRejected("artifact transfer requires HTTPS or HTTP loopback")
 	}
 	profileHosts, policyHosts := k.storage.AllowedArtifactHosts, guard.GetAllowedArtifactHosts()
-	if len(profileHosts) == 0 && len(policyHosts) == 0 ||
-		len(profileHosts) > 0 && !allowedTransferHost(u, profileHosts) ||
+	if !allowedTransferHost(u, profileHosts) ||
 		len(policyHosts) > 0 && !allowedTransferHost(u, policyHosts) {
 		return nil, policyRejected("artifact transfer host is not allowed")
 	}

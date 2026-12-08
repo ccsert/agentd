@@ -56,7 +56,7 @@ func applyRunPolicy(spec *agentdv1.RunSpec, origin agentdv1.RunOrigin, policy Hy
 	if origin == originRemote && policy.remoteDispatchMode() == "disabled" {
 		return policyRejected("remote dispatch is disabled")
 	}
-	if err := checkWorkspacePolicy(spec.GetWorkspace(), origin, policy, guard); err != nil {
+	if err := checkWorkspacePolicy(spec.GetWorkspace(), origin, policy, guard, false); err != nil {
 		return err
 	}
 	if slices.Contains(guard.GetDeniedRuntimes(), spec.GetRuntimeId()) ||
@@ -84,16 +84,18 @@ func applyRunPolicy(spec *agentdv1.RunSpec, origin agentdv1.RunOrigin, policy Hy
 	return nil
 }
 
-func checkWorkspacePolicy(workspace *agentdv1.WorkspaceSpec, origin agentdv1.RunOrigin, policy HybridPolicy, guard *agentdv1.PolicyGuardrails) error {
-	if workspace == nil {
-		return nil
-	}
-	if origin == originRemote && workspace.GetMode() == localDir &&
-		(policy.remoteDispatchMode() == "isolated_only" || guard.GetRequireIsolatedRemoteWorkspace()) {
-		return policyRejected("remote runs require an isolated workspace")
+func checkWorkspacePolicy(workspace *agentdv1.WorkspaceSpec, origin agentdv1.RunOrigin, policy HybridPolicy, guard *agentdv1.PolicyGuardrails, resolved bool) error {
+	mode := workspace.GetMode()
+	if origin == originRemote && (workspace == nil || mode == localDir || resolved && mode == 0) {
+		if policy.remoteDispatchMode() == "isolated_only" {
+			return policyRejected("remote dispatch mode isolated_only requires an isolated workspace")
+		}
+		if guard.GetRequireIsolatedRemoteWorkspace() {
+			return policyRejected("remote runs require an isolated workspace")
+		}
 	}
 	if allowed := guard.GetAllowedWorkspaceModes(); len(allowed) > 0 &&
-		workspace.GetMode() != agentdv1.WorkspaceMode_WORKSPACE_MODE_UNSPECIFIED && !slices.Contains(allowed, workspace.GetMode()) {
+		mode != agentdv1.WorkspaceMode_WORKSPACE_MODE_UNSPECIFIED && !slices.Contains(allowed, mode) {
 		return policyRejected("workspace mode is disallowed by policy")
 	}
 	return nil

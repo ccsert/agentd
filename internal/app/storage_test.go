@@ -1,11 +1,14 @@
 package app
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"agentd.dev/agentd/internal/config"
+	"agentd.dev/agentd/internal/spi"
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
 )
 
@@ -45,4 +48,24 @@ func TestComposeSweepsProfileScratchAndWiresArtifactStore(t *testing.T) {
 	if got, err := os.ReadFile(path); err != nil || string(got) != "snapshot data" {
 		t.Fatalf("stored snapshot: %q, %v", got, err)
 	}
+	driver := &sessionDirectoryDriver{}
+	application.Runtimes.MustRegister(driver)
+	_, err = application.Kernel.StartRun(t.Context(), &pb.RunSpec{RuntimeId: driver.ID()}, 0)
+	if !errors.Is(err, errSessionDirectoryProbe) || driver.opened.SessionStoreDir != cfg.RuntimeSessionsDir() || driver.opened.ScratchDir != cfg.ScratchDir {
+		t.Fatalf("runtime directories: session=%q scratch=%q, %v", driver.opened.SessionStoreDir, driver.opened.ScratchDir, err)
+	}
+}
+
+var errSessionDirectoryProbe = errors.New("captured runtime request")
+
+type sessionDirectoryDriver struct {
+	spi.RuntimeDriver
+	opened spi.OpenRequest
+}
+
+func (*sessionDirectoryDriver) ID() string { return "session-directory-fixture" }
+
+func (d *sessionDirectoryDriver) OpenSession(_ context.Context, request spi.OpenRequest) (spi.RuntimeSession, error) {
+	d.opened = request
+	return nil, errSessionDirectoryProbe
 }

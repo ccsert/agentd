@@ -26,6 +26,7 @@ import (
 )
 
 var _ spi.WorkspaceProvider = (*Provider)(nil)
+var _ spi.WorkspaceCleaner = (*Provider)(nil)
 
 // Options configures the host workspace root and Docker CLI defaults.
 type Options struct {
@@ -236,21 +237,27 @@ func (p *Provider) cleanupFailedPrepare(ctx context.Context, name, sessionID, id
 }
 
 // Cleanup removes the session container. The host workspace remains available.
-func (p *Provider) Cleanup(ctx context.Context, sessionID string) error {
+func (p *Provider) Cleanup(ctx context.Context, sessionID string, prepared spi.PreparedWorkspace) error {
 	key, err := sessionKey(sessionID)
 	if err != nil {
 		return err
 	}
+	id := prepared.ContainerID
+	if !containerID.MatchString(id) {
+		return errors.New("prepared workspace has no valid Docker container ID")
+	}
 	defer p.lockSession(key)()
-	name := "agentd-ws-" + key
-	current, err := p.inspect(ctx, name, sessionID)
+	current, err := p.inspect(ctx, id, sessionID)
 	if err != nil || current.id == "" {
 		return err
 	}
-	_, stderr, err := p.command(ctx, nil, "rm", "-f", name)
+	if current.id != id {
+		return errors.New("Docker inspect returned a different container ID")
+	}
+	_, stderr, err := p.command(ctx, nil, "rm", "-f", id)
 	if err != nil {
 		var exitErr *exec.ExitError
-		if !errors.As(err, &exitErr) || !containerAbsent(stderr, name) {
+		if !errors.As(err, &exitErr) || !containerAbsent(stderr, id) {
 			return fmt.Errorf("remove Docker container: %w", err)
 		}
 	}

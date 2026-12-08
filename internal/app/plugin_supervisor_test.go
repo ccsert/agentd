@@ -21,6 +21,8 @@ import (
 	"agentd.dev/agentd/internal/spi"
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
 	goplugin "github.com/hashicorp/go-plugin"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 func TestMain(m *testing.M) {
@@ -269,12 +271,42 @@ func (countedWorkspace) Inspect(context.Context, string) (*pb.WorkspaceSummary, 
 
 type cleaningWorkspace struct {
 	countedWorkspace
-	calls atomic.Int32
+	calls  atomic.Int32
+	errors []error
 }
 
 func (w *cleaningWorkspace) Cleanup(context.Context, string, spi.PreparedWorkspace) error {
-	w.calls.Add(1)
+	call := int(w.calls.Add(1))
+	if call <= len(w.errors) {
+		return w.errors[call-1]
+	}
 	return nil
+}
+
+func TestPluginWorkspaceCleanupRetry(t *testing.T) {
+	for _, result := range []codes.Code{codes.OK, codes.NotFound} {
+		t.Run(result.String(), func(t *testing.T) {
+			ctx := t.Context()
+			generation := &pluginGeneration{zeroCh: make(chan struct{})}
+			cleaningErr := status.Error(codes.Unavailable, "transient cleanup error")
+			raw := &cleaningWorkspace{errors: []error{cleaningErr, status.Error(result, "workspace absent")}}
+			provider := wrapWorkspace(generation, raw)
+			prepared, err := provider.Prepare(ctx, "retry", nil)
+			if err != nil || !generation.beginDrain() {
+				t.Fatalf("prepare and drain: %v", err)
+			}
+			cleaner := provider.(spi.WorkspaceCleaner)
+			if err := cleaner.Cleanup(ctx, "retry", prepared); !errors.Is(err, cleaningErr) || generation.active.Load() != 1 {
+				t.Fatalf("failed cleanup released the reference: %v", err)
+			}
+			if err := cleaner.Cleanup(ctx, "retry", prepared); err != nil || raw.calls.Load() != 2 || generation.active.Load() != 0 {
+				t.Fatalf("cleanup retry: calls=%d references=%d, %v", raw.calls.Load(), generation.active.Load(), err)
+			}
+			if err := cleaner.Cleanup(ctx, "retry", prepared); err != nil || raw.calls.Load() != 2 {
+				t.Fatalf("cleanup repeated after confirmation: calls=%d, %v", raw.calls.Load(), err)
+			}
+		})
+	}
 }
 
 func (*cleaningWorkspace) Diff(context.Context, string, bool, int) (*pb.GetRunDiffResponse, error) {

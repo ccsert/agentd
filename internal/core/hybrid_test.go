@@ -276,6 +276,8 @@ func TestHybridGuardrails(t *testing.T) {
 		{name: "sync profile ceiling", policy: core.HybridPolicy{LocalSyncMode: usage}, spec: &pb.RunSpec{LocalSyncMode: full}},
 		{name: "remote disabled", epoch: 1, policy: core.HybridPolicy{RemoteDispatchMode: "disabled"}},
 		{name: "isolated mode", epoch: 1, policy: core.HybridPolicy{RemoteDispatchMode: "isolated_only"}, spec: &pb.RunSpec{Workspace: &pb.WorkspaceSpec{Mode: dir}}},
+		{name: "missing workspace under isolated mode", epoch: 1, policy: core.HybridPolicy{RemoteDispatchMode: "isolated_only"}},
+		{name: "missing workspace under platform isolation", epoch: 1, policy: core.HybridPolicy{RemoteDispatchMode: "allow_all"}, guard: &pb.PolicyGuardrails{RequireIsolatedRemoteWorkspace: true}},
 		{name: "implicit local workspace", epoch: 1, policy: core.HybridPolicy{RemoteDispatchMode: "isolated_only"}, spec: &pb.RunSpec{Workspace: &pb.WorkspaceSpec{}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -292,6 +294,9 @@ func TestHybridGuardrails(t *testing.T) {
 			tc.spec.RuntimeId = "fake"
 			_, err := k.StartRun(ctx, tc.spec, tc.epoch)
 			requirePolicyRejected(t, err)
+			if tc.policy.RemoteDispatchMode == "isolated_only" && err.Error() != "remote dispatch mode isolated_only requires an isolated workspace" {
+				t.Fatalf("isolation error: %v", err)
+			}
 		})
 	}
 }

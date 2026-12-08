@@ -189,6 +189,9 @@ func TestStartRunRestoresAndSnapshotsBeforeTerminalCleanup(t *testing.T) {
 				if artifact.GetStatus() != pb.ManagedArtifactStatus_MANAGED_ARTIFACT_STATUS_ACTIVE {
 					t.Fatalf("artifact did not enter active status: %v", artifact)
 				}
+				if artifact.GetKind() == pb.ManagedArtifactKind_MANAGED_ARTIFACT_KIND_WORKTREE && artifact.GetMetadata()["snapshot_before_cleanup"] != "true" {
+					t.Fatalf("snapshot protection missing from worktree inventory: %v", artifact)
+				}
 			}
 			_, err = k.CreateWorkspaceSnapshot(t.Context(), &pb.CreateWorkspaceSnapshotRequest{RunId: run.GetRunId()})
 			if !errors.Is(err, core.ErrWorkspacePrecondition) {
@@ -258,6 +261,20 @@ func TestPresignedSnapshotTransfer(t *testing.T) {
 	}
 	_, err = restore(server.URL+"/file", sha, 0)
 	requirePolicyRejected(t, err)
+	applyArtifactHosts := func(version string, hosts ...string) {
+		t.Helper()
+		if err := k.ApplyCapabilityBundle(t.Context(), &pb.CapabilityBundle{BundleVersion: version,
+			Policy: &pb.PolicyGuardrails{AllowedArtifactHosts: hosts}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	applyArtifactHosts("platform-only", u.Host)
+	_, err = restore(server.URL+"/file", sha, 0)
+	requirePolicyRejected(t, err)
+	_, err = k.CreateWorkspaceSnapshot(t.Context(), &pb.CreateWorkspaceSnapshotRequest{RunId: sourceRunID,
+		Transfer: &pb.ArtifactTransferTarget{UploadUrl: server.URL + "/file", LogicalUri: "s3://bucket/key"}})
+	requirePolicyRejected(t, err)
+	applyArtifactHosts("clear-platform")
 	cfg.AllowedArtifactHosts = []string{"unrelated.test", "example.test"}
 	k.WithStorage(cfg)
 	_, err = restore(server.URL+"/file", sha, 0)
@@ -315,10 +332,15 @@ func TestPresignedSnapshotTransfer(t *testing.T) {
 			t.Fatalf("transfer credentials reached %s", filepath.Base(path))
 		}
 	}
-	if err := k.ApplyCapabilityBundle(t.Context(), &pb.CapabilityBundle{BundleVersion: "restrict-transfers",
-		Policy: &pb.PolicyGuardrails{AllowedArtifactHosts: []string{"different.test"}}}); err != nil {
-		t.Fatal(err)
+	applyArtifactHosts("restrict-transfers", "different.test")
+	_, err = restore(server.URL+"/file", sha, 0)
+	requirePolicyRejected(t, err)
+	applyArtifactHosts("shared-host", u.Hostname(), "different.test")
+	if _, err := restore(server.URL+"/file", sha, 0); err != nil {
+		t.Fatalf("host allowed by both policies: %v", err)
 	}
+	cfg.AllowedArtifactHosts = []string{"unrelated.test"}
+	k.WithStorage(cfg)
 	_, err = restore(server.URL+"/file", sha, 0)
 	requirePolicyRejected(t, err)
 }

@@ -261,6 +261,7 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 	var prepared spi.PreparedWorkspace
 	ownsWorkspace := false
 	var provider spi.WorkspaceProvider
+	snapshot := workspaceSnapshotPolicy(spec, guard)
 	if prepareWorkspace {
 		var err error
 		provider, prepared, err = k.prepareRunWorkspace(ctx, spec, originForEpoch(leaseEpoch), policy, guard, redactor)
@@ -271,10 +272,10 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 		defer func() {
 			if ownsWorkspace {
 				record := spi.RunRecord{RunID: spec.GetRunId(), SessionID: spec.GetSessionId(), Workdir: prepared.Path}
-				k.cleanupWorkspace(ctx, provider, record, prepared, agentdv1.RunState_RUN_STATE_FAILED, workspaceSnapshotPolicy(spec.GetWorkspace(), guard), redactor)
+				k.cleanupWorkspace(ctx, provider, record, prepared, agentdv1.RunState_RUN_STATE_FAILED, snapshot, redactor)
 			}
 		}()
-		if err := k.trackWorktree(ctx, spec.GetRunId(), spec.GetSessionId(), prepared, artifactActive); err != nil {
+		if err := k.trackWorktree(ctx, spec.GetRunId(), spec.GetSessionId(), prepared, artifactActive, snapshot); err != nil {
 			return nil, fmt.Errorf("record managed workspace: %w", err)
 		}
 		if err := k.afterWorkspacePrepare(ctx, spec, prepared, originForEpoch(leaseEpoch), redactor); err != nil {
@@ -314,6 +315,7 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 		Host:            &sessionHost{redactor: redactor, bus: k.bus},
 		Skills:          skills,
 		ScratchDir:      k.scratchDir(),
+		SessionStoreDir: k.sessionStoreDir(),
 	})
 	if err != nil {
 		return nil, scrubAgentOpenError(redactor, err)
@@ -371,7 +373,7 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 
 	ar := &activeRun{
 		scopeToken: scopeToken, broker: broker, skills: skills,
-		snapshotBeforeCleanup: workspaceSnapshotPolicy(spec.GetWorkspace(), guard),
+		snapshotBeforeCleanup: snapshot,
 		runID:                 record.RunID, sessionID: record.SessionID, runtimeID: record.RuntimeID,
 		streamID: streamID, leaseEpoch: leaseEpoch, origin: meta.Origin, record: record,
 		session: sess, workspace: provider, prepared: prepared, hookContext: runHookContext(spec, meta.Origin), redactor: redactor, stop: make(chan struct{}), done: make(chan struct{}),

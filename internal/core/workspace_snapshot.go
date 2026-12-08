@@ -17,7 +17,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-func snapshotKey(id string) string { return "snapshots/" + id + ".tar.gz" }
+func snapshotKey(id string) string { return snapshotPrefix + id + ".tar.gz" }
 
 func (k *Kernel) terminalWorkspace(ctx context.Context, runID string) (spi.WorkspaceProvider, spi.RunRecord, spi.RunHybridMeta, error) {
 	if strings.TrimSpace(runID) == "" {

@@ -38,7 +38,7 @@ func (p *Provider) PruneOrphans(ctx context.Context, activeWorkdirs map[string]s
 		if err := ctx.Err(); err != nil {
 			return pruned, freedBytes, warnings, err
 		}
-		if !entry.IsDir() || !managedDirName(entry.Name()) {
+		if !entry.IsDir() || !(managedDirName(entry.Name()) || restoredDirName(entry.Name())) {
 			continue
 		}
 		dir := filepath.Join(root, entry.Name())
@@ -79,7 +79,7 @@ func (p *Provider) pruneWorktree(ctx context.Context, dir string, cutoff time.Ti
 	repoLock.Lock()
 	defer repoLock.Unlock()
 	meta, managed, err := p.managedMetadata(ctx, dir, repo)
-	if err != nil || !managed {
+	if err != nil || !managed || restoredDirName(filepath.Base(dir)) && !meta.RestoredSnapshot {
 		return 0, false, err
 	}
 	var total int64
@@ -119,4 +119,9 @@ func managedDirName(name string) bool {
 	}
 	_, err := hex.DecodeString(suffix)
 	return err == nil
+}
+
+func restoredDirName(name string) bool {
+	suffix, ok := strings.CutPrefix(name, "restore-")
+	return ok && suffix != ""
 }

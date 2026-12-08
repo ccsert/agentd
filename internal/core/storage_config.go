@@ -12,6 +12,7 @@ import (
 type StorageConfig struct {
 	Stores                *spi.ArtifactStoreRegistry
 	ScratchDir            string
+	SessionStoreDir       string
 	ArtifactsDir          string
 	WorktreesDir          string
 	AllowedArtifactHosts  []string
@@ -37,6 +38,8 @@ func (k *Kernel) WithStorage(cfg StorageConfig) *Kernel {
 }
 
 func (k *Kernel) scratchDir() string { return k.storage.ScratchDir }
+
+func (k *Kernel) sessionStoreDir() string { return k.storage.SessionStoreDir }
 
 func (k *Kernel) storagePolicy() *pb.PolicyGuardrails {
 	_, bundle := k.hybridSnapshot()

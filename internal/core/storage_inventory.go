@@ -63,14 +63,14 @@ func overlapsAnyPath(path string, active map[string]struct{}) bool {
 	return false
 }
 
-func (k *Kernel) trackWorktree(ctx context.Context, runID, sessionID string, prepared spi.PreparedWorkspace, status pb.ManagedArtifactStatus) error {
+func (k *Kernel) trackWorktree(ctx context.Context, runID, sessionID string, prepared spi.PreparedWorkspace, status pb.ManagedArtifactStatus, snapshot snapshotCleanupConfig) error {
 	if !prepared.ManagedWT || prepared.Path == "" {
 		return nil
 	}
 	return k.store.UpsertManagedArtifact(ctx, spi.ManagedArtifactRecord{
 		ArtifactID: pathArtifactID(artifactWorktree, prepared.Path), Kind: artifactWorktree, Status: status,
 		RunID: runID, SessionID: sessionID, Driver: prepared.Driver, Path: prepared.Path, Managed: true,
-		ExistsOnDisk: true,
+		ExistsOnDisk: true, Metadata: snapshot.metadata(),
 	})
 }
 
@@ -205,7 +205,12 @@ func (k *Kernel) ListManagedArtifacts(ctx context.Context, req *pb.ListManagedAr
 		appendArtifact(res, rec)
 	}
 	if int64(len(recs)) < filter.Limit && filter.RunID == "" && (filter.Status == 0 || filter.Status == artifactOrphan) {
-		err = k.appendOrphanArtifacts(ctx, filter, tracked, res)
+		if filter.Kind != artifactSnapshot {
+			err = k.appendOrphanArtifacts(ctx, filter, tracked, res)
+		}
+		if err == nil && int64(len(res.Artifacts)) < filter.Limit && (filter.Kind == 0 || filter.Kind == artifactSnapshot) {
+			err = k.appendOrphanSnapshots(ctx, filter.Limit, res)
+		}
 	}
 	if err == nil {
 		err = ctx.Err()

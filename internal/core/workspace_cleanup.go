@@ -16,9 +16,24 @@ type snapshotCleanupConfig struct {
 	driver  string
 }
 
-func workspaceSnapshotPolicy(ws *pb.WorkspaceSpec, guard *pb.PolicyGuardrails) snapshotCleanupConfig {
+const snapshotBeforeCleanupKey = "snapshot_before_cleanup"
+const snapshotStorageDriverKey = "storage_driver"
+
+func (c snapshotCleanupConfig) metadata() map[string]string {
+	if !c.enabled {
+		return nil
+	}
+	metadata := map[string]string{snapshotBeforeCleanupKey: "true"}
+	if c.driver != "" {
+		metadata[snapshotStorageDriverKey] = c.driver
+	}
+	return metadata
+}
+
+func workspaceSnapshotPolicy(spec *pb.RunSpec, guard *pb.PolicyGuardrails) snapshotCleanupConfig {
+	ws := spec.GetWorkspace()
 	return snapshotCleanupConfig{
-		enabled: ws.GetSnapshotBeforeCleanup() || guard.GetDefaultSnapshotBeforeCleanup(),
+		enabled: ws.GetSnapshotBeforeCleanup() || guard.GetDefaultSnapshotBeforeCleanup() || spec.GetMetadata()[snapshotBeforeCleanupKey] == "true",
 		driver:  ws.GetStorageDriver(),
 	}
 }
