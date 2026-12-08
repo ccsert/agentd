@@ -5,9 +5,11 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -22,6 +24,8 @@ type Broker struct {
 	httpSrv  *http.Server
 	endpoint string
 	token    string
+	done     chan struct{}
+	cancel   context.CancelFunc
 }
 
 // Start creates and starts an isolated loopback HTTP MCP server backed by the
@@ -52,23 +56,27 @@ func Start(name, version string, register func(srv *mcp.Server)) (*Broker, error
 
 	secured := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Reject browser cross-origin DNS-rebinding attempts.
-		if origin := r.Header.Get("Origin"); origin != "" && !strings.HasPrefix(origin, "http://127.0.0.1") && !strings.HasPrefix(origin, "http://localhost") {
+		if origin := r.Header.Get("Origin"); origin != "" && !loopbackOrigin(origin) {
 			http.Error(w, "forbidden origin", http.StatusForbidden)
 			return
 		}
-		auth := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if subtle.ConstantTimeCompare([]byte(auth), []byte(token)) != 1 {
+		auth, bearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if !bearer || subtle.ConstantTimeCompare([]byte(auth), []byte(token)) != 1 {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
 		mcpHandler.ServeHTTP(w, r)
 	})
 
+	serveCtx, cancel := context.WithCancel(context.Background())
 	httpSrv := &http.Server{
+		BaseContext:       func(net.Listener) context.Context { return serveCtx },
 		Handler:           secured,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
+	done := make(chan struct{})
 	go func() {
+		defer close(done)
 		_ = httpSrv.Serve(ln)
 	}()
 
@@ -77,6 +85,8 @@ func Start(name, version string, register func(srv *mcp.Server)) (*Broker, error
 		httpSrv:  httpSrv,
 		endpoint: "http://" + ln.Addr().String(),
 		token:    token,
+		done:     done,
+		cancel:   cancel,
 	}, nil
 }
 
@@ -84,5 +94,22 @@ func (b *Broker) Endpoint() string    { return b.endpoint }
 func (b *Broker) BearerToken() string { return b.token }
 
 func (b *Broker) Close(ctx context.Context) error {
-	return b.httpSrv.Shutdown(ctx)
+	// End persistent MCP event streams before waiting for HTTP shutdown.
+	b.cancel()
+	err := b.httpSrv.Shutdown(ctx)
+	if err != nil {
+		err = errors.Join(err, b.httpSrv.Close())
+	}
+	<-b.done
+	for session := range b.server.Sessions() {
+		err = errors.Join(err, session.Close())
+	}
+	return err
+}
+
+func loopbackOrigin(origin string) bool {
+	u, err := url.Parse(origin)
+	return err == nil && u.Scheme == "http" && u.User == nil && u.Path == "" &&
+		u.RawQuery == "" && u.Fragment == "" &&
+		(u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1")
 }
