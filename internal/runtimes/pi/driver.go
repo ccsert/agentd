@@ -40,7 +40,8 @@ func (d *Driver) Source() string            { return "builtin" }
 func capabilities() *pb.RuntimeCapabilities {
 	return &pb.RuntimeCapabilities{
 		SupportsResume: true, SupportsSteer: true, SupportsCompact: true,
-		AttributionTier: pb.AttributionTier_ATTRIBUTION_TIER_OPAQUE,
+		SupportsImageInput: true,
+		AttributionTier:    pb.AttributionTier_ATTRIBUTION_TIER_OPAQUE,
 		RefusedOptions: map[string]string{
 			"mcp_servers":                "Pi RPC does not support injecting MCP servers",
 			"user_questions_mode_host":   "Pi runtime does not support host-mediated questions",
@@ -133,6 +134,9 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	spec := req.Spec
 	if spec == nil {
 		return nil, errors.New("Pi run spec is required")
+	}
+	if spec.GetForkSession() {
+		return nil, unsupported("Pi RPC does not support fork_session")
 	}
 	if len(spec.GetMcpServers()) != 0 {
 		return nil, unsupported("Pi does not support injecting MCP servers")

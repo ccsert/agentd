@@ -101,6 +101,7 @@ func applyProbeResult(desc *agentdv1.RuntimeDescriptor, level agentdv1.ProbeLeve
 		return
 	}
 	agent := init.AgentCapabilities
+	applySessionCapabilities(desc.Capabilities, agent)
 	desc.Capabilities.SupportsResume = agent.LoadSession || extra.Capabilities.LoadSession || agent.SessionCapabilities.Resume != nil
 	desc.Capabilities.SupportsMcpHttp = agent.McpCapabilities.Http
 	desc.Capabilities.SupportsSteer = advertisesSteering(init, extra.Capabilities.SessionCapabilities)

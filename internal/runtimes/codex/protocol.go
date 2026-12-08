@@ -323,7 +323,8 @@ func (s *session) receiveReplyLocked(msg rpcMessage, oversized bool) {
 	if oversized {
 		msg.localError = errors.New("codex response exceeded the size limit")
 	}
-	if msg.Error == nil && msg.localError == nil && (call.method == "thread/start" || call.method == "thread/resume") {
+	if msg.Error == nil && msg.localError == nil &&
+		(call.method == "thread/start" || call.method == "thread/resume" || call.method == "thread/fork") {
 		var result struct {
 			Thread threadInfo `json:"thread"`
 		}

@@ -37,6 +37,10 @@ func (a *fakeAgent) Initialize(_ context.Context, params acpsdk.InitializeReques
 	result.ProtocolVersion = acpsdk.ProtocolVersionNumber
 	result.AgentCapabilities.McpCapabilities.Http = strings.HasPrefix(a.scenario, "mcp")
 	switch a.scenario {
+	case "sessions", "session-methods-not-found":
+		result.AgentCapabilities.SessionCapabilities.Fork = &acpsdk.SessionForkCapabilities{}
+		result.AgentCapabilities.SessionCapabilities.List = &acpsdk.SessionListCapabilities{}
+		result.AgentCapabilities.PromptCapabilities.Image = true
 	case "multimodal":
 		result.AgentCapabilities.PromptCapabilities.Image = true
 	case "steer", "steer-idle", "stale-steer":

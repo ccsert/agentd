@@ -71,6 +71,11 @@ func BuiltinPresets() []Spec {
 			Args: []string{"--acp"}, VersionArgs: []string{"--version"}, Source: "builtin",
 			SupportsSteer: false, Attribution: agentdv1.AttributionTier_ATTRIBUTION_TIER_OPAQUE,
 		},
+		{
+			ID: "qwen", DisplayName: "Qwen Code (ACP)", Executable: "qwen",
+			Args: []string{"--acp"}, VersionArgs: []string{"--version"}, Source: "builtin",
+			SupportsSteer: false, Attribution: agentdv1.AttributionTier_ATTRIBUTION_TIER_OPAQUE,
+		},
 	}
 }
 
@@ -146,6 +151,11 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	if req.Spec == nil {
 		return nil, errors.New("run spec is required")
 	}
+	handle := acpsdk.SessionId(strings.TrimSpace(req.Spec.GetNativeSessionHandle()))
+	fork := req.Spec.GetForkSession()
+	if fork && handle == "" {
+		return nil, errors.New("native_session_handle is required for ACP fork_session")
+	}
 	if req.Spec.GetUserConfigurationMode() == "exclude" {
 		return nil, fmt.Errorf("unsupported option user_configuration=exclude on ACP runtime %s", d.spec.ID)
 	}
@@ -162,11 +172,14 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 		return nil, fmt.Errorf("resolve ACP workdir: %w", err)
 	}
 
-	handle := acpsdk.SessionId(strings.TrimSpace(req.Spec.GetNativeSessionHandle()))
 	hostQuestions := req.Spec.GetUserQuestionsMode() == "host"
-	cmd := exec.Command(binPath, d.spec.Args...)
+	cmd := exec.CommandContext(context.WithoutCancel(ctx), binPath, d.spec.Args...)
 	cmd.Dir = cwd
-	sess, runCtx, err := startSession(cmd, handle, hostQuestions)
+	nativeID := handle
+	if fork {
+		nativeID = ""
+	}
+	sess, runCtx, err := startSession(cmd, nativeID, hostQuestions)
 	if err != nil {
 		return nil, err
 	}
@@ -195,6 +208,7 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 
 	caps := d.capabilities()
 	agent := init.AgentCapabilities
+	applySessionCapabilities(caps, agent)
 	caps.SupportsResume = agent.LoadSession || agent.SessionCapabilities.Resume != nil
 	caps.SupportsSteer = advertisesSteering(init)
 	caps.SupportsUserQuestions = hostQuestions
@@ -215,7 +229,11 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 		}
 	}
 
-	nativeID, err := openNativeSession(ctx, sess.conn, handle, cwd, servers, agent)
+	if fork {
+		nativeID, err = forkNativeSession(ctx, sess.conn, handle, cwd, servers, caps.GetSupportsFork())
+	} else {
+		nativeID, err = openNativeSession(ctx, sess.conn, handle, cwd, servers, agent)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -230,7 +248,7 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	}
 	sess.nativeID = nativeID
 	sess.caps = caps
-	sess.imageSupported = agent.PromptCapabilities.Image
+	sess.imageSupported = caps.GetSupportsImageInput()
 	sess.controlLocked(&agentdv1.ControlEvent{
 		Kind:         agentdv1.ControlEventKind_CONTROL_EVENT_KIND_SESSION_OPENED,
 		Capabilities: proto.CloneOf(caps),

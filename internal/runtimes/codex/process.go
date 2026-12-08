@@ -19,8 +19,10 @@ type stopReason struct {
 	force   bool
 }
 
-func (d *Driver) spawn(path string, req spi.OpenRequest, env []string) (*session, error) {
-	cmd := exec.Command(path, d.args("app-server", "--listen", "stdio://")...)
+func (d *Driver) spawn(ctx context.Context, path string, req spi.OpenRequest, env []string) (*session, error) {
+	cmd := exec.CommandContext(ctx, path, d.args("app-server", "--listen", "stdio://")...)
+	// The supervisor owns process-group termination after an RPC times out.
+	cmd.Cancel = nil
 	cmd.Dir = req.ResolvedWorkdir
 	if len(env) != 0 {
 		cmd.Env = append(cmd.Environ(), env...)
@@ -48,7 +50,13 @@ func (d *Driver) spawn(path string, req spi.OpenRequest, env []string) (*session
 		procgroup.Terminate(cmd, 0)
 		return nil, fmt.Errorf("start codex app-server: %w", err)
 	}
-	_ = procgroup.Assign(cmd)
+	if err := procgroup.Assign(cmd); err != nil {
+		stdin.Close()
+		stdout.Close()
+		procgroup.Terminate(cmd, 0)
+		_ = cmd.Wait()
+		return nil, fmt.Errorf("isolate Codex process tree: %w", err)
+	}
 	s := newSession(req)
 	s.workers.Go(func() {
 		s.waitErr = cmd.Wait()

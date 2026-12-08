@@ -21,14 +21,14 @@ var _ spi.RuntimeDriver = (*Driver)(nil)
 // stream-json protocol family via spi.RuntimeDriver.
 type Driver struct {
 	executable string
-	newCommand func(string, ...string) *exec.Cmd
+	newCommand func(context.Context, string, ...string) *exec.Cmd
 }
 
 func New(executable string) *Driver {
 	if strings.TrimSpace(executable) == "" {
 		executable = "claude"
 	}
-	return &Driver{executable: executable, newCommand: exec.Command}
+	return &Driver{executable: executable, newCommand: exec.CommandContext}
 }
 
 func (d *Driver) ID() string { return "claude" }
@@ -65,6 +65,9 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 		return nil, err
 	}
 	spec := req.Spec
+	if spec.GetForkSession() && strings.TrimSpace(spec.GetNativeSessionHandle()) == "" {
+		return nil, errors.New("native_session_handle is required for Claude fork_session")
+	}
 	args := []string{"-p", "--output-format", "stream-json", "--input-format", "stream-json",
 		"--verbose", "--include-partial-messages", "--forward-subagent-text"}
 	switch spec.GetUserQuestionsMode() {
@@ -94,6 +97,9 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 			} else {
 				args = append(args, option.flag, option.value)
 			}
+			if option.flag == "--resume" && spec.GetForkSession() {
+				args = append(args, "--fork-session")
+			}
 		}
 	}
 	config, err := mcpConfig(req)
@@ -103,7 +109,7 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	if config != "" {
 		args = append(args, "--mcp-config", config)
 	}
-	cmd := d.newCommand(d.executable, args...)
+	cmd := d.newCommand(context.WithoutCancel(ctx), d.executable, args...)
 	cmd.Dir = req.ResolvedWorkdir
 	s, err := startSession(ctx, cmd, spec, config)
 	if err != nil && config != "" {
@@ -169,6 +175,8 @@ func mcpConfig(req spi.OpenRequest) (string, error) {
 func defaultCapabilities() *agentdv1.RuntimeCapabilities {
 	return &agentdv1.RuntimeCapabilities{
 		SupportsResume:        true,
+		SupportsFork:          true,
+		SupportsImageInput:    true,
 		SupportsSteer:         true,
 		SupportsWithdraw:      true,
 		DurableNativeQueue:    false,

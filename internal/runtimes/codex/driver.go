@@ -70,7 +70,7 @@ func (d *Driver) Probe(ctx context.Context, level agentdv1.ProbeLevel) (*agentdv
 
 	probeCtx, cancelProbe := context.WithTimeout(ctx, 5*time.Second)
 	defer cancelProbe()
-	s, err := d.spawn(path, spi.OpenRequest{}, nil)
+	s, err := d.spawn(probeCtx, path, spi.OpenRequest{}, nil)
 	if err != nil {
 		return desc, nil
 	}
@@ -164,25 +164,27 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	if err != nil {
 		return nil, fmt.Errorf("find codex executable: %w", err)
 	}
-	s, err := d.spawn(path, req, env)
+	s, err := d.spawn(context.WithoutCancel(ctx), path, req, env)
 	if err != nil {
 		return nil, err
 	}
 	openCtx, cancel := context.WithTimeout(ctx, rpcTimeout)
 	defer cancel()
-	if err := s.open(openCtx, params, initial); err != nil {
+	if err := s.open(openCtx, params, initial, spec.GetForkSession()); err != nil {
 		s.Close(context.Background(), true)
 		return nil, err
 	}
 	return s, nil
 }
 
-func (s *session) open(ctx context.Context, params threadParams, input delivery) error {
+func (s *session) open(ctx context.Context, params threadParams, input delivery, fork bool) error {
 	if err := s.initialize(ctx); err != nil {
 		return err
 	}
 	method := "thread/start"
-	if params.ThreadID != "" {
+	if fork {
+		method = "thread/fork"
+	} else if params.ThreadID != "" {
 		method = "thread/resume"
 	}
 	var result struct {
@@ -190,8 +192,13 @@ func (s *session) open(ctx context.Context, params threadParams, input delivery)
 	}
 	if err := s.call(ctx, method, params, &result); err != nil {
 		var rejected *rpcError
-		if method == "thread/resume" && errors.As(err, &rejected) && explicitResumeRejection(rejected) {
-			return fmt.Errorf("%s: %w", agentdv1.FailureCode_FAILURE_CODE_RESUME_REJECTED, err)
+		if errors.As(err, &rejected) {
+			if fork && rejected.Code == -32601 {
+				return fmt.Errorf("%s: Codex server does not support thread/fork", agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION)
+			}
+			if method == "thread/resume" && explicitResumeRejection(rejected) {
+				return fmt.Errorf("%s: %w", agentdv1.FailureCode_FAILURE_CODE_RESUME_REJECTED, err)
+			}
 		}
 		return err
 	}
@@ -229,6 +236,7 @@ func explicitResumeRejection(err *rpcError) bool {
 func defaultCapabilities() *agentdv1.RuntimeCapabilities {
 	return &agentdv1.RuntimeCapabilities{
 		SupportsResume: true, SupportsSteer: true, SupportsWithdraw: true, SupportsUserQuestions: true, SupportsCompact: true,
+		SupportsFork: true, SupportsSessionList: true, SupportsImageInput: true,
 		SupportsMcpHttp: true, SupportsMcpStdio: true, AttributionTier: agentdv1.AttributionTier_ATTRIBUTION_TIER_NESTED,
 		RefusedOptions: map[string]string{
 			"user_configuration_exclude": "Codex does not provide a safe user-config exclusion without isolating rollout indexes.",
@@ -259,6 +267,9 @@ func sessionConfig(req spi.OpenRequest) ([]string, threadParams, error) {
 	spec := req.Spec
 	if spec == nil {
 		return nil, threadParams{}, errors.New("run spec is required")
+	}
+	if spec.GetForkSession() && strings.TrimSpace(spec.GetNativeSessionHandle()) == "" {
+		return nil, threadParams{}, errors.New("native_session_handle is required for Codex fork_session")
 	}
 	switch spec.GetUserConfigurationMode() {
 	case "", "include":

@@ -90,7 +90,11 @@ func startSession(ctx context.Context, cmd *exec.Cmd, spec *pb.RunSpec, config s
 	procgroup.Configure(cmd)
 	err = cmd.Start()
 	if err == nil {
-		_ = procgroup.Assign(cmd)
+		if assignErr := procgroup.Assign(cmd); assignErr != nil {
+			procgroup.Terminate(cmd, 0)
+			_ = cmd.Wait()
+			err = fmt.Errorf("isolate Claude process tree: %w", assignErr)
+		}
 	}
 	_ = childOut.Close()
 	_ = childErr.Close()
@@ -101,11 +105,15 @@ func startSession(ctx context.Context, cmd *exec.Cmd, spec *pb.RunSpec, config s
 		return nil, fmt.Errorf("start Claude: %w", err)
 	}
 
+	nativeID := spec.GetNativeSessionHandle()
+	if spec.GetForkSession() {
+		nativeID = ""
+	}
 	s := &session{
 		cmd: cmd, stdin: stdin.(*os.File), events: make(chan *pb.RecordEnvelope, 256),
 		stopping: make(chan struct{}), done: make(chan struct{}),
 		streamID: uuid.NewString(), sessionID: spec.GetSessionId(), runID: spec.GetRunId(),
-		resuming: spec.GetNativeSessionHandle() != "", nativeID: spec.GetNativeSessionHandle(),
+		resuming: spec.GetNativeSessionHandle() != "", nativeID: nativeID,
 		hostMode: spec.GetUserQuestionsMode() == "host", interactions: make(map[string]pendingInteraction),
 		diagnosticSecrets: diagnosticSecrets(spec),
 	}

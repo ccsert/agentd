@@ -137,6 +137,32 @@ func TestClaudeCLIOptionsAndResumeFailure(t *testing.T) {
 	}
 }
 
+func TestClaudeForkSession(t *testing.T) {
+	s := openFake(t, "fork", &pb.RunSpec{
+		NativeSessionHandle: "source", ForkSession: true, Prompt: "initial",
+	}, nil, t.TempDir())
+	waitControl(t, s, pb.ControlEventKind_CONTROL_EVENT_KIND_SESSION_OPENED)
+	if got := s.NativeSessionHandle(); got != "native-claude" {
+		t.Fatalf("native handle = %q, want native-claude", got)
+	}
+	caps := s.EffectiveCapabilities()
+	if !caps.GetSupportsFork() || !caps.GetSupportsImageInput() || caps.GetSupportsSessionList() {
+		t.Fatalf("unexpected capabilities: %v", caps)
+	}
+}
+
+func TestClaudeForkRequiresHandleBeforeSpawning(t *testing.T) {
+	d := New("claude")
+	d.newCommand = func(context.Context, string, ...string) *exec.Cmd {
+		t.Fatal("fork without a source should not spawn")
+		return nil
+	}
+	s, err := d.OpenSession(t.Context(), spi.OpenRequest{Spec: &pb.RunSpec{ForkSession: true}})
+	if s != nil || err == nil || !strings.Contains(err.Error(), "native_session_handle is required") {
+		t.Fatalf("session %v, error %v", s, err)
+	}
+}
+
 func TestClaudeDeliveryModes(t *testing.T) {
 	s := openFake(t, "delivery", &pb.RunSpec{Prompt: "initial"}, nil, "")
 	status(t, s, pb.DeliveryMode_DELIVERY_MODE_NOW, "steer", pb.DeliveryStatus_DELIVERY_STATUS_INJECTED)
@@ -308,8 +334,8 @@ func openFake(t *testing.T, scenario string, spec *pb.RunSpec, host spi.HostRunt
 	if err != nil {
 		t.Fatal(err)
 	}
-	d.newCommand = func(_ string, args ...string) *exec.Cmd {
-		cmd := exec.Command(executable, append([]string{"-test.run=^TestClaudeFakeCLI$", "--"}, args...)...)
+	d.newCommand = func(ctx context.Context, _ string, args ...string) *exec.Cmd {
+		cmd := exec.CommandContext(ctx, executable, append([]string{"-test.run=^TestClaudeFakeCLI$", "--"}, args...)...)
 		cmd.Env = append(os.Environ(), "AGENTD_FAKE_CLAUDE="+scenario, "AGENTD_FAKE_DIR="+dir, "GORACE=atexit_sleep_ms=0")
 		return cmd
 	}
@@ -427,6 +453,12 @@ func (c fakeCLI) run(scenario string) error {
 	if scenario == "resume" {
 		return c.resume(flags)
 	}
+	if scenario == "fork" {
+		i := slices.Index(flags, "--resume")
+		if i < 0 || i+2 >= len(flags) || !slices.Equal(flags[i:i+3], []string{"--resume", "source", "--fork-session"}) {
+			return fmt.Errorf("unexpected fork flags: %q", flags)
+		}
+	}
 	c.emit(fmt.Sprintf(`{"type":"control_response","response":{"request_id":%q,"subtype":"success","response":{}}}`, init))
 	initial := `"initial"`
 	if scenario == "input-multimodal" {
@@ -437,6 +469,8 @@ func (c fakeCLI) run(scenario string) error {
 	}
 	c.emit(initFrame)
 	switch scenario {
+	case "fork":
+		c.emit(resultFrame)
 	case "stream":
 		c.stream()
 	case "input-text", "input-multimodal":

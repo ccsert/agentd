@@ -25,6 +25,21 @@ func fakeDriver(t *testing.T, scenario string) *Driver {
 	return driver
 }
 
+func TestPiRejectsForkSession(t *testing.T) {
+	d := New("missing-pi-fixture")
+	session, err := d.OpenSession(t.Context(), spi.OpenRequest{Spec: &pb.RunSpec{
+		ForkSession: true, NativeSessionHandle: "source",
+	}})
+	if session != nil || err == nil || !strings.Contains(err.Error(), "UNSUPPORTED_OPTION") ||
+		!strings.Contains(err.Error(), "Pi RPC does not support fork_session") {
+		t.Fatalf("session %v, error %v", session, err)
+	}
+	caps := capabilities()
+	if caps.GetSupportsFork() || !caps.GetSupportsImageInput() {
+		t.Fatalf("unexpected capabilities: %v", caps)
+	}
+}
+
 func TestProbe(t *testing.T) {
 	d := fakeDriver(t, "probe")
 	for _, level := range []pb.ProbeLevel{pb.ProbeLevel_PROBE_LEVEL_LOCAL, pb.ProbeLevel_PROBE_LEVEL_ACCOUNT, pb.ProbeLevel_PROBE_LEVEL_MODELS} {
