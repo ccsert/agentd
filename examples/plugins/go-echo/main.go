@@ -18,7 +18,7 @@ import (
 
 const (
 	runtimeID             = "echo"
-	defaultGreetingPrefix = "echo:"
+	defaultGreetingPrefix = ""
 )
 
 type echoServer struct {

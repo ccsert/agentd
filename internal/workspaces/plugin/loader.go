@@ -117,6 +117,9 @@ func LoadFromBinaryWithEnv(ctx context.Context, binPath, expectedSHA256 string, 
 		// Bound graceful shutdown so a hung peer cannot block Kill.
 		GRPCDialOptions: []grpc.DialOption{grpc.WithDefaultServiceConfig(`{"methodConfig":[{"name":[{"service":"plugin.GRPCController","method":"Shutdown"}],"timeout":"1s"}]}`)},
 	}
+	if socketTmp := procgroup.PluginSocketTempDir(); socketTmp != "" {
+		clientConfig.UnixSocketConfig = &goplugin.UnixSocketConfig{TempDir: socketTmp}
+	}
 	if extraEnv == nil {
 		// Keep the legacy client's process and reattach information available.
 		checksum, err := hex.DecodeString(actual)

@@ -34,7 +34,7 @@ func TestGreetingOption(t *testing.T) {
 	}
 	prefix, secret := schemas[0], schemas[1]
 	if prefix.GetKey() != "greeting_prefix" || prefix.GetType() != pb.PluginOptionType_PLUGIN_OPTION_TYPE_STRING ||
-		prefix.GetDefaultValue() != "echo:" || prefix.GetRequired() || prefix.GetSecret() ||
+		prefix.GetDefaultValue() != "" || prefix.GetRequired() || prefix.GetSecret() ||
 		secret.GetKey() != "api_secret" || secret.GetType() != pb.PluginOptionType_PLUGIN_OPTION_TYPE_STRING ||
 		secret.GetDescription() != "Optional upstream API secret" || secret.GetRequired() || !secret.GetSecret() {
 		t.Fatalf("option schemas: %v", schemas)
@@ -44,7 +44,7 @@ func TestGreetingOption(t *testing.T) {
 		name, prefix, want string
 		configured         bool
 	}{
-		{"default", "", "echo:payload", false},
+		{"default", "", "payload", false},
 		{"custom", "hi: ", "hi: payload", true},
 		{"empty", "", "payload", true},
 	} {

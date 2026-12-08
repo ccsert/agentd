@@ -64,3 +64,16 @@ func checkExecutable(info os.FileInfo) error {
 func sameExecutable(a, b os.FileInfo) bool {
 	return os.SameFile(a, b) && a.Size() == b.Size() && a.ModTime().Equal(b.ModTime())
 }
+
+// PluginSocketTempDir returns a short fallback temp directory on Unix when
+// os.TempDir() is long enough that nested go-plugin socket paths risk
+// exceeding the 104-byte sockaddr_un.sun_path limit (notably on macOS).
+func PluginSocketTempDir() string {
+	if runtime.GOOS == "windows" || len(os.TempDir()) <= 60 {
+		return ""
+	}
+	if info, err := os.Stat("/tmp"); err == nil && info.IsDir() {
+		return "/tmp"
+	}
+	return ""
+}
