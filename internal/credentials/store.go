@@ -10,6 +10,8 @@ import (
 	"github.com/zalando/go-keyring"
 )
 
+var errInvalidKey = errors.New("invalid credential key")
+
 const keyringServicePrefix = "dev.agentd.profile."
 
 // Store persists profile-scoped control-plane credentials using the OS keyring
@@ -28,6 +30,9 @@ func NewStore(profile, profileDataDir string) *Store {
 }
 
 func (s *Store) Set(key, secret string) error {
+	if !validKey(key) {
+		return errInvalidKey
+	}
 	service := keyringServicePrefix + s.profile
 	if err := keyring.Set(service, key, secret); err == nil {
 		return nil
@@ -39,6 +44,9 @@ func (s *Store) Set(key, secret string) error {
 }
 
 func (s *Store) Get(key string) (string, error) {
+	if !validKey(key) {
+		return "", errInvalidKey
+	}
 	service := keyringServicePrefix + s.profile
 	if val, err := keyring.Get(service, key); err == nil {
 		return val, nil
@@ -54,6 +62,9 @@ func (s *Store) Get(key string) (string, error) {
 }
 
 func (s *Store) Delete(key string) error {
+	if !validKey(key) {
+		return errInvalidKey
+	}
 	service := keyringServicePrefix + s.profile
 	_ = keyring.Delete(service, key)
 	err := os.Remove(s.fallbackPath(key))
@@ -64,8 +75,11 @@ func (s *Store) Delete(key string) error {
 }
 
 func (s *Store) fallbackPath(key string) string {
-	safe := strings.NewReplacer("/", "_", "\\", "_", "..", "_").Replace(key)
-	return filepath.Join(s.fallbackDir, safe+".secret")
+	return filepath.Join(s.fallbackDir, key+".secret")
+}
+
+func validKey(key string) bool {
+	return strings.TrimSpace(key) != "" && !strings.Contains(key, "..") && !strings.ContainsAny(key, "/\\:\x00")
 }
 
 // ErrNotFound indicates no credential is stored for the given key.

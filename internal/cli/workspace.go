@@ -103,21 +103,25 @@ func writeMergeCheck(out io.Writer, report *agentdv1.CheckMergeWorkspacesRespons
 	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(w, "CLEAN\tMERGED TREE SHA\tAPPLIED")
 	fmt.Fprintf(w, "%t\t%s\t%t\n", report.GetClean(), report.GetMergedTreeSha(), report.GetApplied())
-	for _, path := range report.GetChangedFiles() {
+	writeMergeDetails(w, report.GetChangedFiles(), report.GetConflictFiles(), report.GetConflicts(), report.GetMessage())
+	return w.Flush()
+}
+
+func writeMergeDetails(w io.Writer, changedFiles, conflictFiles []string, conflicts []*agentdv1.MergeConflictDetail, message string) {
+	for _, path := range changedFiles {
 		fmt.Fprintf(w, "CHANGED\t%q\n", path)
 	}
-	if len(report.GetConflicts()) == 0 {
-		for _, path := range report.GetConflictFiles() {
+	if len(conflicts) == 0 {
+		for _, path := range conflictFiles {
 			fmt.Fprintf(w, "CONFLICT\t%q\n", path)
 		}
 	}
-	for _, conflict := range report.GetConflicts() {
+	for _, conflict := range conflicts {
 		fmt.Fprintf(w, "CONFLICT\t%q\t%q\n", conflict.GetPath(), conflict.GetReason())
 	}
-	if report.GetMessage() != "" {
-		fmt.Fprintln(w, report.GetMessage())
+	if message != "" {
+		fmt.Fprintln(w, message)
 	}
-	return w.Flush()
 }
 
 func newSiblingsCmd(flags *globalFlags) *cobra.Command {

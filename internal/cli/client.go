@@ -18,6 +18,10 @@ import (
 )
 
 func (flags *globalFlags) daemonClient() (agentdv1connect.DaemonServiceClient, error) {
+	return flags.daemonClientFor(localnet.NewHTTPClient)
+}
+
+func (flags *globalFlags) daemonClientFor(newHTTPClient func(string) (*http.Client, string, error)) (agentdv1connect.DaemonServiceClient, error) {
 	explicitAddr := strings.TrimSpace(flags.addr)
 	envEndpoint := strings.TrimSpace(os.Getenv("AGENTD_ENDPOINT"))
 	addr := explicitAddr
@@ -43,7 +47,7 @@ func (flags *globalFlags) daemonClient() (agentdv1connect.DaemonServiceClient, e
 	if err != nil {
 		return nil, err
 	}
-	httpClient, baseURL, err := localnet.NewHTTPClient(addr)
+	httpClient, baseURL, err := newHTTPClient(addr)
 	if err != nil {
 		return nil, err
 	}
@@ -52,7 +56,7 @@ func (flags *globalFlags) daemonClient() (agentdv1connect.DaemonServiceClient, e
 	if token == "" && endpoint.IsLocal() {
 		token = os.Getenv("AGENTD_LOCAL_TOKEN")
 	}
-	if token == "" && (explicitAddr == "" || (envEndpoint != "" && sameEndpoint(endpoint, envEndpoint))) {
+	if token == "" && (explicitAddr == "" || (endpoint.IsLocal() && sameEndpoint(endpoint, envEndpoint))) {
 		token = os.Getenv("AGENTD_RUN_TOKEN")
 	}
 	if token == "" && endpoint.IsLocal() {

@@ -13,6 +13,11 @@ function print(value: unknown): void {
   console.log(JSON.stringify(value, (_, v: unknown) => typeof v === "bigint" ? v.toString() : v));
 }
 
+function printReceipt(response: { result?: { accepted: boolean } }): void {
+  print(response);
+  if (!response.result?.accepted) process.exitCode = 1;
+}
+
 async function main(): Promise<void> {
   const [action, id, ...args] = process.argv.slice(2);
   const content = args.join(" ");
@@ -28,7 +33,7 @@ async function main(): Promise<void> {
   // The SDK emits JavaScript for Node. Its source supplies the types even
   // when the SDK hasn't been built yet.
   const sdkURL = new URL("../../sdk/ts/dist/index.js", import.meta.url);
-  const { createDaemonClient, DeliveryMode, ProbeLevel, WorkspaceMode }: typeof SDK =
+  const { createDaemonClient, ControlEventKind, DeliveryMode, ProbeLevel, RunState, WorkspaceMode }: typeof SDK =
     await import(sdkURL.href);
   const addr = process.env.AGENTD_ADDR || process.env.AGENTD_ENDPOINT || "127.0.0.1:17420";
   const baseUrl = addr.includes("://") ? addr : `http://${addr}`;
@@ -83,7 +88,13 @@ async function main(): Promise<void> {
       for await (const { record } of daemon.subscribeEvents({
         runId: started.runId, streamId: started.streamId, follow: true,
       })) {
-        if (record) print(record);
+        if (!record) continue;
+        print(record);
+        if (record.payload.case === "controlEvent" &&
+            record.payload.value.kind === ControlEventKind.RUN_TERMINAL) {
+          const state = record.payload.value.runState;
+          if (state === RunState.FAILED || state === RunState.CANCELLED) process.exitCode = 1;
+        }
       }
       break;
     }
@@ -94,16 +105,16 @@ async function main(): Promise<void> {
       }));
       break;
     case "steer":
-      print(await daemon.deliverInput({
+      printReceipt(await daemon.deliverInput({
         runId: id, commandId: crypto.randomUUID(),
         input: { inputId: crypto.randomUUID(), content, mode: DeliveryMode.NOW },
       }));
       break;
     case "abort":
-      print(await daemon.abortRun({ runId: id, commandId: crypto.randomUUID(), reason: content }));
+      printReceipt(await daemon.abortRun({ runId: id, commandId: crypto.randomUUID(), reason: content }));
       break;
     case "compact":
-      print(await daemon.compactRun({ runId: id, commandId: crypto.randomUUID(), instructions: content }));
+      printReceipt(await daemon.compactRun({ runId: id, commandId: crypto.randomUUID(), instructions: content }));
       break;
   }
 }

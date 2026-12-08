@@ -4,6 +4,8 @@ import dev.agentd.sdk.AgentdClients;
 import dev.agentd.v1.AbortRunRequest;
 import dev.agentd.v1.CheckMergeWorkspacesRequest;
 import dev.agentd.v1.CompactRunRequest;
+import dev.agentd.v1.ControlEventKind;
+import dev.agentd.v1.RunState;
 import dev.agentd.v1.DaemonServiceGrpc.DaemonServiceBlockingStub;
 import dev.agentd.v1.DeliverInputCommand;
 import dev.agentd.v1.DeliverInputRequest;
@@ -104,24 +106,42 @@ public final class DirectClientExample {
           }
           System.out.println(unary.forkRun(request.build()));
         }
-        case "steer" -> System.out.println(unary.deliverInput(DeliverInputRequest.newBuilder()
-            .setRunId(id)
-            .setCommandId(newId())
-            .setInput(DeliverInputCommand.newBuilder()
-                .setInputId(newId())
-                .setMode(DeliveryMode.DELIVERY_MODE_NOW)
-                .setContent(content))
-            .build()));
-        case "abort" -> System.out.println(unary.abortRun(AbortRunRequest.newBuilder()
-            .setRunId(id)
-            .setCommandId(newId())
-            .setReason(content)
-            .build()));
-        case "compact" -> System.out.println(unary.compactRun(CompactRunRequest.newBuilder()
-            .setRunId(id)
-            .setCommandId(newId())
-            .setInstructions(content)
-            .build()));
+        case "steer" -> {
+          var response = unary.deliverInput(DeliverInputRequest.newBuilder()
+              .setRunId(id)
+              .setCommandId(newId())
+              .setInput(DeliverInputCommand.newBuilder()
+                  .setInputId(newId())
+                  .setMode(DeliveryMode.DELIVERY_MODE_NOW)
+                  .setContent(content))
+              .build());
+          System.out.println(response);
+          if (!response.getResult().getAccepted()) {
+            throw new IllegalStateException("command rejected");
+          }
+        }
+        case "abort" -> {
+          var response = unary.abortRun(AbortRunRequest.newBuilder()
+              .setRunId(id)
+              .setCommandId(newId())
+              .setReason(content)
+              .build());
+          System.out.println(response);
+          if (!response.getResult().getAccepted()) {
+            throw new IllegalStateException("command rejected");
+          }
+        }
+        case "compact" -> {
+          var response = unary.compactRun(CompactRunRequest.newBuilder()
+              .setRunId(id)
+              .setCommandId(newId())
+              .setInstructions(content)
+              .build());
+          System.out.println(response);
+          if (!response.getResult().getAccepted()) {
+            throw new IllegalStateException("command rejected");
+          }
+        }
         default -> throw new IllegalArgumentException("unknown action " + action);
       }
     } finally {
@@ -147,7 +167,16 @@ public final class DirectClientExample {
         .setRunId(started.getRunId())
         .setStreamId(started.getStreamId())
         .setFollow(true)
-        .build()).forEachRemaining(event -> System.out.println(event.getRecord()));
+        .build()).forEachRemaining(event -> {
+          var record = event.getRecord();
+          System.out.println(record);
+          var control = record.getControlEvent();
+          if (control.getKind() == ControlEventKind.CONTROL_EVENT_KIND_RUN_TERMINAL
+              && (control.getRunState() == RunState.RUN_STATE_FAILED
+                  || control.getRunState() == RunState.RUN_STATE_CANCELLED)) {
+            throw new IllegalStateException("run ended in " + control.getRunState());
+          }
+        });
   }
 
   private static String newId() {

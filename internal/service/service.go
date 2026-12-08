@@ -3,7 +3,10 @@ package service
 import (
 	"context"
 	"fmt"
+	"os"
+	"os/signal"
 	"sync"
+	"syscall"
 
 	kservice "github.com/kardianos/service"
 )
@@ -15,19 +18,31 @@ type program struct {
 	run    Runner
 	mu     sync.Mutex
 	cancel context.CancelFunc
-	done   chan struct{}
+	active *serviceRun
 }
 
-func (p *program) Start(_ kservice.Service) error {
+type serviceRun struct {
+	done chan struct{}
+	err  error
+}
+
+func (p *program) Start(svc kservice.Service) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	p.mu.Lock()
 	p.cancel = cancel
-	p.done = make(chan struct{})
+	active := &serviceRun{done: make(chan struct{})}
+	p.active = active
 	p.mu.Unlock()
 
 	go func() {
-		defer close(p.done)
-		_ = p.run(ctx)
+		defer close(active.done)
+		err := p.run(ctx)
+		if err != nil && svc != nil {
+			if logger, loggerErr := svc.Logger(nil); loggerErr == nil {
+				_ = logger.Error(err)
+			}
+		}
+		active.err = err
 	}()
 	return nil
 }
@@ -35,20 +50,29 @@ func (p *program) Start(_ kservice.Service) error {
 func (p *program) Stop(_ kservice.Service) error {
 	p.mu.Lock()
 	cancel := p.cancel
-	done := p.done
+	active := p.active
 	p.mu.Unlock()
 	if cancel != nil {
 		cancel()
 	}
-	if done != nil {
-		<-done
+	if active != nil {
+		<-active.done
+		return active.err
 	}
 	return nil
 }
 
 // New wraps agentd with kardianos/service so macOS launchd, Linux systemd, and
 // Windows Service share a single lifecycle contract.
-func New(profile string, run Runner) (kservice.Service, error) {
+func New(profile, configPath string, run Runner) (kservice.Service, error) {
+	p := &program{run: run}
+	cfg := NewConfig(profile, configPath)
+	cfg.Option["RunWait"] = p.wait
+	return kservice.New(p, cfg)
+}
+
+// NewConfig builds the OS service configuration for an already resolved config path.
+func NewConfig(profile, configPath string) *kservice.Config {
 	if profile == "" {
 		profile = "default"
 	}
@@ -61,5 +85,21 @@ func New(profile string, run Runner) (kservice.Service, error) {
 			"UserService": true,
 		},
 	}
-	return kservice.New(&program{run: run}, cfg)
+	if configPath != "" {
+		cfg.Arguments = append(cfg.Arguments, "--config", configPath)
+	}
+	return cfg
+}
+
+// wait lets Unix service runners return when the daemon exits on its own.
+func (p *program) wait() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	p.mu.Lock()
+	done := p.active.done
+	p.mu.Unlock()
+	select {
+	case <-ctx.Done():
+	case <-done:
+	}
 }

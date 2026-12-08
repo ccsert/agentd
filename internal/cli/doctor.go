@@ -66,6 +66,9 @@ func newDoctorCmd(flags *globalFlags) *cobra.Command {
 			ctx, cancel := interruptContext(cmd)
 			defer cancel()
 			report, configErr := diagnose(ctx, flags, deep)
+			if report.Status == doctorFail && configErr == nil {
+				configErr = errors.New("doctor checks failed")
+			}
 			out := cmd.OutOrStdout()
 			if flags.jsonOut {
 				enc := json.NewEncoder(out)

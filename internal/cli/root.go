@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"text/tabwriter"
 
@@ -45,7 +46,10 @@ func NewRootCmd() *cobra.Command {
 		newDaemonCmd(flags),
 		newRuntimeCmd(flags),
 		newProfileCmd(flags),
-		newVersionCmd(),
+		newVersionCmd(flags),
+		newMergeApplyCmd(flags),
+		newGCCmd(flags),
+		newPluginCmd(flags),
 		newStatusCmd(flags),
 		newDoctorCmd(flags),
 		newRunCmd(flags),
@@ -94,7 +98,11 @@ func newDaemonCmd(flags *globalFlags) *cobra.Command {
 		Use:   "install",
 		Short: "Install agentd as a user background service (launchd / systemd / Windows Service)",
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			svc, err := service.New(flags.profile, func(ctx context.Context) error {
+			configPath, err := installConfigPath(flags.profile, flags.configPath)
+			if err != nil {
+				return err
+			}
+			svc, err := service.New(flags.profile, configPath, func(ctx context.Context) error {
 				return runDaemon(ctx, flags, false, "", false, cmd.OutOrStdout())
 			})
 			if err != nil {
@@ -112,7 +120,7 @@ func newDaemonCmd(flags *globalFlags) *cobra.Command {
 		Use:   "uninstall",
 		Short: "Uninstall the agentd OS background service for this profile",
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			svc, err := service.New(flags.profile, func(ctx context.Context) error { return nil })
+			svc, err := service.New(flags.profile, "", func(ctx context.Context) error { return nil })
 			if err != nil {
 				return err
 			}
@@ -210,11 +218,14 @@ func newProfileCmd(flags *globalFlags) *cobra.Command {
 	return cmd
 }
 
-func newVersionCmd() *cobra.Command {
+func newVersionCmd(flags *globalFlags) *cobra.Command {
 	return &cobra.Command{
 		Use:   "version",
 		Short: "Print agentd version information",
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if flags.jsonOut {
+				return json.NewEncoder(cmd.OutOrStdout()).Encode(map[string]string{"version": version.Version, "commit": version.Commit})
+			}
 			_, err := fmt.Fprintf(cmd.OutOrStdout(), "agentd %s (commit %s)\n", version.Version, version.Commit)
 			return err
 		},
@@ -236,4 +247,25 @@ func runDaemon(ctx context.Context, flags *globalFlags, localOnly bool, listen s
 		return err
 	}
 	return application.Run(ctx, localOnly)
+}
+
+func installConfigPath(profile, path string) (string, error) {
+	if path == "" {
+		return "", nil
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	info, err := os.Stat(abs)
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() {
+		return "", fmt.Errorf("config path %q must be a regular file", abs)
+	}
+	if _, err := config.Load(profile, abs); err != nil {
+		return "", err
+	}
+	return abs, nil
 }

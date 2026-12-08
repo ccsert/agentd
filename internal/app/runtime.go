@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -201,12 +202,14 @@ func localSyncMode(cfg config.Config) agentdv1.LocalSyncMode {
 // Run serves the local Connect/gRPC DaemonService and optional outbound
 // ControlPlaneService tunnel, executing Arka-style phased drain on ctx cancel:
 // 1) stop HTTP ingress & tunnel -> 2) drain Kernel WaitGroup -> 3) flush telemetry -> 4) kill plugins -> 5) close SQLite last.
-func (a *Application) Run(ctx context.Context, localOnly bool) error {
+func (a *Application) Run(ctx context.Context, localOnly bool) (runErr error) {
 	defer func() {
 		// Drain the kernel before flushing telemetry, closing external plugins, and closing SQLite.
 		drainCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		_ = a.Kernel.Shutdown(drainCtx)
+		if err := a.Kernel.Shutdown(drainCtx); err != nil {
+			runErr = errors.Join(runErr, fmt.Errorf("drain kernel: %w", err))
+		}
 		a.closeResources(drainCtx)
 	}()
 
@@ -219,11 +222,7 @@ func (a *Application) Run(ctx context.Context, localOnly bool) error {
 		return fmt.Errorf("listen for local daemon API: %w", err)
 	}
 	defer ln.Close()
-	localEndpoint := addr
-	if endpoint.Network == "tcp" {
-		localEndpoint = endpoint.Scheme + "://" + ln.Addr().String()
-	}
-	a.Kernel.WithLocalEndpoint(localEndpoint)
+	a.configureLocalEndpoint(addr, endpoint, ln.Addr())
 
 	daemonSrv := transport.NewDaemonServer(a.Config, a.MachineID, a.Kernel).WithEventBus(a.Bus)
 	if a.Config.LocalAuth {
@@ -281,14 +280,37 @@ func (a *Application) Run(ctx context.Context, localOnly bool) error {
 		token, _ := credStore.Get("control_plane_token")
 		tunnel := transport.NewTunnelClient(a.Config, a.MachineID, token, a.Kernel, a.Store, a.Logger).WithEventBus(a.Bus)
 		g.Go(func() error {
-			return tunnel.RunLoop(gctx)
+			err := tunnel.RunLoop(gctx)
+			if gctx.Err() != nil && errors.Is(err, gctx.Err()) {
+				return nil
+			}
+			return err
 		})
 	}
 
-	if runErr := g.Wait(); runErr != nil && ctx.Err() == nil {
-		return runErr
+	return g.Wait()
+}
+
+func (a *Application) configureLocalEndpoint(addr string, endpoint localnet.Endpoint, bound net.Addr) {
+	if endpoint.Network == "tcp" {
+		addr = endpoint.Scheme + "://" + dialableTCPAddress(bound.String())
 	}
-	return nil
+	a.Kernel.WithLocalEndpoint(addr).WithLocalAuthEnabled(a.Config.LocalAuth)
+}
+
+func dialableTCPAddress(addr string) string {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return addr
+	}
+	switch host {
+	case "", "0.0.0.0":
+		return net.JoinHostPort("127.0.0.1", port)
+	case "::":
+		return net.JoinHostPort("::1", port)
+	default:
+		return addr
+	}
 }
 
 // Close releases telemetry, loaded plugins, and storage for short-lived CLI invocations.

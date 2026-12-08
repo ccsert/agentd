@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
+
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -21,6 +23,8 @@ import (
 
 	"agentd.dev/agentd/internal/config"
 	"agentd.dev/agentd/internal/core"
+	"agentd.dev/agentd/internal/localnet"
+
 	"agentd.dev/agentd/internal/spi"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 )
@@ -334,5 +338,42 @@ spec:
 			failed.Close()
 		}
 		t.Fatalf("expected startup failure for mismatched digest, got %v", err)
+	}
+}
+
+func TestDialableTCPAddress(t *testing.T) {
+	for bound, want := range map[string]string{
+		"0.0.0.0:1234": "127.0.0.1:1234", ":1234": "127.0.0.1:1234",
+		"[::]:1234": "[::1]:1234", "[::1]:1234": "[::1]:1234", "192.0.2.1:1234": "192.0.2.1:1234",
+	} {
+		if got := dialableTCPAddress(bound); got != want {
+			t.Errorf("%s => %s, want %s", bound, got, want)
+		}
+	}
+}
+
+func TestConfigureLocalEndpointPropagatesAuth(t *testing.T) {
+	for _, auth := range []bool{false, true} {
+		t.Run(fmt.Sprint(auth), func(t *testing.T) {
+			dir := t.TempDir()
+			application, err := Compose(t.Context(), config.Config{
+				Profile: "test", DataDir: dir, LocalAuth: auth,
+				RuntimesDir: filepath.Join(dir, "runtimes"), PluginsDir: filepath.Join(dir, "plugins"),
+			}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer application.Close()
+			application.configureLocalEndpoint("127.0.0.1:0", localnet.Endpoint{Network: "tcp", Scheme: "http"}, &net.TCPAddr{IP: net.IPv4zero, Port: 1234})
+			_, err = application.Kernel.StartRun(t.Context(), &agentdv1.RunSpec{
+				RuntimeId: "missing-test-driver", AgentVisibility: agentdv1.AgentVisibility_AGENT_VISIBILITY_SIBLINGS_READONLY, WorkspaceGroup: "fixture",
+			}, 0)
+			if err == nil {
+				t.Fatal("unregistered runtime unexpectedly started")
+			}
+			if rejected := strings.Contains(err.Error(), "requires local_auth"); rejected == auth {
+				t.Fatalf("LocalAuth=%t, start error=%v", auth, err)
+			}
+		})
 	}
 }
