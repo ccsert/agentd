@@ -171,6 +171,10 @@ func TestClaudeForkSession(t *testing.T) {
 		NativeSessionHandle: "source", ForkSession: true, Prompt: "initial",
 	}, nil, t.TempDir())
 	waitControl(t, s, pb.ControlEventKind_CONTROL_EVENT_KIND_SESSION_OPENED)
+	// Initialization can be acknowledged before the fork announces its new ID.
+	if s.NativeSessionHandle() == "" {
+		waitNative(t, s, "system")
+	}
 	if got := s.NativeSessionHandle(); got != "native-claude" {
 		t.Fatalf("native handle = %q, want native-claude", got)
 	}

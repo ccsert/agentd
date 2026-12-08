@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sync"
 
+	"agentd.dev/agentd/internal/runtimes"
 	"agentd.dev/agentd/internal/spi"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 	"github.com/google/uuid"
@@ -22,10 +23,11 @@ const (
 )
 
 type session struct {
-	streamID, sessionID, runID string
-	effort                     string
-	host                       spi.HostRuntime
-	hostQuestions              bool
+	streamID, sessionID, runID  string
+	effort, modelID, providerID string
+	diagnostics                 runtimes.DiagnosticScrubber
+	host                        spi.HostRuntime
+	hostQuestions               bool
 
 	events                           chan *agentdv1.RecordEnvelope
 	writes                           chan writeRequest
@@ -50,6 +52,7 @@ type session struct {
 	lastState        agentdv1.RunState
 	lastFailure      *agentdv1.FailureDetail
 	lastTurnID       string
+	turnFailures     map[turnKey]*agentdv1.FailureDetail
 	eventsClosed     bool
 }
 
@@ -57,13 +60,15 @@ func newSession(req spi.OpenRequest) *session {
 	return &session{
 		streamID: uuid.NewString(), sessionID: req.Spec.GetSessionId(), runID: req.Spec.GetRunId(),
 		effort: req.Spec.GetReasoningEffort(), host: req.Host,
+		modelID: req.Spec.GetModel(), providerID: req.Spec.GetModelProvider().GetProviderId(),
+		diagnostics:   runtimes.NewDiagnosticScrubber(req.Spec),
 		hostQuestions: req.Spec.GetUserQuestionsMode() == "host",
 		events:        make(chan *agentdv1.RecordEnvelope, eventBuffer+terminalSlots),
 		writes:        make(chan writeRequest), wake: make(chan struct{}, 1),
 		stop: make(chan struct{}), readDone: make(chan struct{}),
 		exited: make(chan struct{}), finished: make(chan struct{}),
 		calls: make(map[int64]rpcCall), children: make(map[string]childLink),
-		interactions: make(map[string]*interaction),
+		interactions: make(map[string]*interaction), turnFailures: make(map[turnKey]*agentdv1.FailureDetail),
 	}
 }
 
@@ -130,6 +135,16 @@ func (s *session) finish(failure *agentdv1.FailureDetail) {
 	switch {
 	case failure != nil:
 		state = agentdv1.RunState_RUN_STATE_FAILED
+		if failure.GetCode() == agentdv1.FailureCode_FAILURE_CODE_PROCESS_CRASHED && !runtimes.UpstreamObserved(failure) {
+			if s.active != nil {
+				turnID = s.active.id
+			}
+			if turnFailure := s.turnFailures[turnKey{s.nativeID, turnID}]; runtimes.UpstreamObserved(turnFailure) {
+				failure = turnFailure
+			} else if runtimes.UpstreamObserved(s.lastFailure) {
+				failure = s.lastFailure
+			}
+		}
 	case s.active != nil:
 		state, turnID = agentdv1.RunState_RUN_STATE_CANCELLED, s.active.id
 		failure = &agentdv1.FailureDetail{Code: agentdv1.FailureCode_FAILURE_CODE_CANCELLED, Message: "codex session closed during a turn"}

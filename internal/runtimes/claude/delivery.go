@@ -184,6 +184,9 @@ func (s *session) Withdraw(ctx context.Context, inputID string) error {
 }
 
 func (s *session) startTurn(ctx context.Context, in input) error {
+	if s.lastState != pb.RunState_RUN_STATE_UNSPECIFIED {
+		s.stderr.Reset()
+	}
 	if err := s.write(ctx, makeUserMessage(s.nativeID, in.wireContent())); err != nil {
 		return err
 	}

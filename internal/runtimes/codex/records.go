@@ -5,7 +5,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
+	"agentd.dev/agentd/internal/runtimes"
+	"agentd.dev/agentd/sdk/go/agentd/v1"
 )
 
 type notification struct {
@@ -20,14 +21,15 @@ type notification struct {
 	Title     string          `json:"title"`
 	RequestID json.RawMessage `json:"requestId"`
 	Usage     struct {
-		Total *tokenUsage `json:"total"`
-		Last  *tokenUsage `json:"last"`
+		Total         *tokenUsage `json:"total"`
+		Last          *tokenUsage `json:"last"`
+		ContextWindow int64       `json:"modelContextWindow"`
 	} `json:"tokenUsage"`
-	Error struct {
-		Message string `json:"message"`
-	} `json:"error"`
-	WillRetry bool       `json:"willRetry"`
-	AgentPath nativePath `json:"agentPath"`
+	Model         string          `json:"model"`
+	ModelProvider string          `json:"modelProvider"`
+	Error         json.RawMessage `json:"error"`
+	WillRetry     bool            `json:"willRetry"`
+	AgentPath     nativePath      `json:"agentPath"`
 }
 
 type threadInfo struct {
@@ -37,10 +39,12 @@ type threadInfo struct {
 }
 
 type tokenUsage struct {
-	Input      int64 `json:"inputTokens"`
-	Output     int64 `json:"outputTokens"`
-	Cached     int64 `json:"cachedInputTokens"`
-	CacheWrite int64 `json:"cacheWriteInputTokens"`
+	Input      *int64 `json:"inputTokens"`
+	Output     *int64 `json:"outputTokens"`
+	Cached     *int64 `json:"cachedInputTokens"`
+	CacheWrite *int64 `json:"cacheWriteInputTokens"`
+	Reasoning  *int64 `json:"reasoningOutputTokens"`
+	Total      *int64 `json:"totalTokens"`
 }
 
 type itemInfo struct {
@@ -203,7 +207,7 @@ func (s *session) emitChildLocked(location recordLocation, span, child string) {
 	})
 }
 
-func (s *session) projectLocked(method string, n notification, at recordLocation) {
+func (s *session) projectLocked(method string, n notification, at recordLocation, raw json.RawMessage) {
 	switch method {
 	case "turn/started", "turn/completed":
 		s.projectTurnLocked(method, n.Turn, at)
@@ -212,16 +216,9 @@ func (s *session) projectLocked(method string, n notification, at recordLocation
 			s.requestStop(stopReason{})
 		}
 	case "thread/tokenUsage/updated":
-		usage := n.Usage.Total
-		if usage == nil {
-			usage = n.Usage.Last
-		}
-		if usage != nil {
+		if usage := s.reportedUsage(n, at); usage != nil {
 			s.emitLocked(at, &agentdv1.ControlEvent{
-				Kind: agentdv1.ControlEventKind_CONTROL_EVENT_KIND_USAGE_REPORTED,
-				Usage: &agentdv1.UsageMetrics{
-					InputTokens: usage.Input, OutputTokens: usage.Output, CacheReadTokens: usage.Cached, CacheWriteTokens: usage.CacheWrite,
-				},
+				Kind: agentdv1.ControlEventKind_CONTROL_EVENT_KIND_USAGE_REPORTED, Usage: usage,
 			})
 		}
 	case "item/agentMessage/delta":
@@ -253,12 +250,21 @@ func (s *session) projectLocked(method string, n notification, at recordLocation
 		s.emitLocked(at, &agentdv1.ControlEvent{
 			Kind: agentdv1.ControlEventKind_CONTROL_EVENT_KIND_WARNING, Message: boundedText(message),
 		})
-	case "error":
+	case "error", "item/error":
+		fallback := agentdv1.FailureCode_FAILURE_CODE_INTERNAL
+		fatal := method == "error" && !n.WillRetry && at.turnID == "" && (at.threadID == "" || at.threadID == s.nativeID)
+		if fatal {
+			fallback = agentdv1.FailureCode_FAILURE_CODE_PROCESS_CRASHED
+		}
+		failure := s.diagnostics.Failure(classifyCodexError(n.Message, 0, fallback, n.Error, raw))
 		s.emitLocked(at, &agentdv1.ControlEvent{
-			Kind: agentdv1.ControlEventKind_CONTROL_EVENT_KIND_WARNING, Message: boundedText(n.Error.Message),
+			Kind: agentdv1.ControlEventKind_CONTROL_EVENT_KIND_WARNING, Message: boundedText(failure.Message), Failure: failure,
 		})
-		if !n.WillRetry && at.turnID == "" && (at.threadID == "" || at.threadID == s.nativeID) {
-			s.processFailure("codex app-server reported a fatal error")
+		if method == "error" && !n.WillRetry && at.turnID != "" {
+			s.turnFailures[turnKey{at.threadID, at.turnID}] = failure
+		}
+		if fatal {
+			s.requestStop(stopReason{failure: failure})
 		}
 	}
 }
@@ -284,18 +290,21 @@ func (s *session) projectTurnLocked(method string, info turnInfo, at recordLocat
 	}
 
 	event.Kind = agentdv1.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED
+	key := turnKey{at.threadID, at.turnID}
+	prior := s.turnFailures[key]
+	delete(s.turnFailures, key)
 	switch info.Status {
 	case "completed":
 		event.RunState = agentdv1.RunState_RUN_STATE_SUCCEEDED
 	case "interrupted":
 		event.RunState = agentdv1.RunState_RUN_STATE_CANCELLED
 	case "failed":
-		message := "codex turn failed"
-		if info.Error != nil && info.Error.Message != "" {
-			message = boundedText(info.Error.Message)
-		}
 		event.RunState = agentdv1.RunState_RUN_STATE_FAILED
-		event.Failure = &agentdv1.FailureDetail{Code: agentdv1.FailureCode_FAILURE_CODE_INTERNAL, Message: message}
+		event.Failure = s.diagnostics.Failure(classifyCodexError("", 0, agentdv1.FailureCode_FAILURE_CODE_INTERNAL, info.Error))
+		event.Failure = runtimes.WithUpstreamDetails(event.Failure, prior)
+		if prior != nil && event.Failure.GetCode() == agentdv1.FailureCode_FAILURE_CODE_INTERNAL && !runtimes.UpstreamObserved(event.Failure) {
+			event.Failure = prior
+		}
 	}
 	s.emitLocked(at, event)
 	if root && s.active != nil && (s.active.id == "" || s.active.id == at.turnID) {
@@ -347,6 +356,14 @@ func (s *session) projectItemLocked(method string, raw json.RawMessage, at recor
 		}
 	}
 	s.emitLocked(at, event)
+	if event.IsError && len(item.Error) != 0 {
+		failure := classifyCodexError("", 0, agentdv1.FailureCode_FAILURE_CODE_INTERNAL, item.Error)
+		if runtimes.UpstreamObserved(failure) {
+			s.emitLocked(at, &agentdv1.ControlEvent{
+				Kind: agentdv1.ControlEventKind_CONTROL_EVENT_KIND_WARNING, Failure: s.diagnostics.Failure(failure),
+			})
+		}
+	}
 }
 
 func boundedText(text string) string {

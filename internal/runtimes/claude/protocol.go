@@ -7,10 +7,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
-	"slices"
 	"strings"
 
+	"agentd.dev/agentd/internal/runtimes"
+	"agentd.dev/agentd/internal/spi"
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
 )
 
@@ -33,21 +33,24 @@ type frame struct {
 		RequestID string `json:"request_id"`
 		Error     string
 	}
-	IsError bool `json:"is_error"`
-	Error   string
-	Errors  []string
-	Result  string
-	Usage   struct {
-		Input         int64 `json:"input_tokens"`
-		Output        int64 `json:"output_tokens"`
-		CacheRead     int64 `json:"cache_read_input_tokens"`
-		CacheCreation int64 `json:"cache_creation_input_tokens"`
-	}
-	TotalCost float64 `json:"total_cost_usd"`
+	IsError           bool `json:"is_error"`
+	Error             json.RawMessage
+	Errors            []json.RawMessage
+	Result            string
+	Model             string
+	Usage             *usage
+	ModelUsage        map[string]modelUsage `json:"modelUsage"`
+	TotalCost         *float64              `json:"total_cost_usd"`
+	HTTPStatus        int                   `json:"http_status"`
+	StatusCode        int                   `json:"status_code"`
+	RequestUpstreamID string                `json:"upstream_request_id"`
+	RetryAfter        int                   `json:"retry_after_seconds"`
+	ErrorType         string                `json:"error_type"`
 }
 
 type message struct {
 	ID      string
+	Model   string
 	Content json.RawMessage
 }
 
@@ -153,10 +156,23 @@ func (s *session) handleFrame(line []byte, tooLarge bool) error {
 	}
 	switch f.Type {
 	case "assistant":
-		if f.Parent == "" && f.Error != "" {
-			s.lastFailure = s.failure(f.Error, pb.FailureCode_FAILURE_CODE_INTERNAL)
+		if f.Parent == "" && f.Message.Model != "" {
+			s.modelID = f.Message.Model
+		}
+		if f.Parent == "" && runtimes.DiagnosticText(f.Error) != "" {
+			s.lastFailure = s.frameFailure(f)
 		}
 		s.projectMessage(f, false)
+	case "error":
+		failure := s.frameFailure(f)
+		if f.Parent == "" {
+			s.lastFailure = failure
+		}
+		s.control(f.Parent, &pb.ControlEvent{Kind: pb.ControlEventKind_CONTROL_EVENT_KIND_WARNING, Failure: failure})
+	case "system":
+		if f.Parent == "" && f.Model != "" {
+			s.modelID = f.Model
+		}
 	case "user":
 		s.projectMessage(f, true)
 	case "stream_event":
@@ -230,18 +246,19 @@ func prefixMetadata(line []byte) (f frame) {
 }
 
 func (s *session) handleResult(f frame) error {
-	s.control(f.Parent, &pb.ControlEvent{Kind: pb.ControlEventKind_CONTROL_EVENT_KIND_USAGE_REPORTED, Usage: &pb.UsageMetrics{
-		InputTokens: f.Usage.Input, OutputTokens: f.Usage.Output, CacheReadTokens: f.Usage.CacheRead,
-		CacheWriteTokens: f.Usage.CacheCreation, EstimatedCostUsd: f.TotalCost,
-	}})
+	if usage := s.reportedUsage(f); usage != nil {
+		s.control(f.Parent, &pb.ControlEvent{Kind: pb.ControlEventKind_CONTROL_EVENT_KIND_USAGE_REPORTED, Usage: usage})
+	}
 	ended := &pb.ControlEvent{Kind: pb.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED, RunState: pb.RunState_RUN_STATE_SUCCEEDED}
-	evidence := strings.TrimSpace(strings.Join(append([]string{f.Error}, f.Errors...), "\n"))
-	if f.IsError || strings.HasPrefix(f.Subtype, "error") || evidence != "" {
+	if f.IsError || strings.HasPrefix(f.Subtype, "error") || runtimes.DiagnosticText(f.Error) != "" || len(f.Errors) != 0 {
 		ended.RunState = pb.RunState_RUN_STATE_FAILED
-		ended.Failure = s.failure(strings.TrimSpace(strings.Join([]string{f.Subtype, evidence, f.Result}, "\n")),
-			pb.FailureCode_FAILURE_CODE_INTERNAL)
-		if ended.Failure.GetCode() == pb.FailureCode_FAILURE_CODE_INTERNAL && f.Parent == "" && s.lastFailure != nil {
-			ended.Failure = s.lastFailure
+		ended.Failure = s.frameFailure(f)
+		if f.Parent == "" {
+			ended.Failure = runtimes.WithUpstreamDetails(ended.Failure, s.lastFailure)
+			ended.Failure = runtimes.WithUpstreamDetails(ended.Failure, s.diagnostics.Failure(s.stderr.Failure(pb.FailureCode_FAILURE_CODE_INTERNAL)))
+			if ended.Failure.GetCode() == pb.FailureCode_FAILURE_CODE_INTERNAL && s.lastFailure != nil && !runtimes.UpstreamObserved(ended.Failure) {
+				ended.Failure = s.lastFailure
+			}
 		}
 	}
 	if f.Parent != "" {
@@ -260,59 +277,49 @@ func (s *session) handleResult(f frame) error {
 	return s.startNextTurn()
 }
 
-func classifyFailure(evidence string, resuming bool, fallback pb.FailureCode) *pb.FailureDetail {
-	lower := strings.ToLower(evidence)
-	code := fallback
-	switch {
-	case resuming && containsAny(lower, "no conversation found", "session not found", "invalid session id",
-		"cannot resume", "could not resume", "failed to resume", "resume rejected", "error_resume_rejected"):
-		code = pb.FailureCode_FAILURE_CODE_RESUME_REJECTED
-	case containsAny(lower, "authentication_error", "authentication_failed", "authentication failed", "not logged in",
-		"unauthorized", "invalid api key", "invalid x-api-key", "token expired", "oauth token has expired", "api error: 401", "please run /login"):
-		code = pb.FailureCode_FAILURE_CODE_AUTH_EXPIRED
-	case containsAny(lower, "rate_limit", "rate limit", "usage limit", "api error: 429", "too many requests"):
-		code = pb.FailureCode_FAILURE_CODE_RATE_LIMITED
+func (s *session) frameFailure(f frame) *pb.FailureDetail {
+	frames := append([]json.RawMessage{f.Error}, f.Errors...)
+	evidence := []string{f.Subtype}
+	for _, raw := range frames {
+		evidence = append(evidence, runtimes.DiagnosticText(raw))
 	}
-	msg := evidence
-	if msg == "" {
-		msg = "Claude subprocess ended without finishing the protocol"
+	evidence = append(evidence, f.Result)
+	errorType := f.ErrorType
+	if value := runtimes.DiagnosticText(f.Error); value == "authentication_failed" && errorType == "" {
+		errorType = "authentication_error"
 	}
-	return &pb.FailureDetail{Code: code, Evidence: evidence, Message: msg, Retryable: code == pb.FailureCode_FAILURE_CODE_RATE_LIMITED}
+	in := spi.UpstreamFailureInput{
+		HTTPStatus: max(f.HTTPStatus, f.StatusCode), RequestID: f.RequestUpstreamID, RetryAfterSeconds: f.RetryAfter,
+		ErrorType: errorType, Evidence: strings.TrimSpace(strings.Join(evidence, "\n")),
+		FallbackCode: pb.FailureCode_FAILURE_CODE_INTERNAL,
+	}
+	return s.classifyFailure(in, frames...)
 }
 
-// The kernel's text scrubber handles the native frame. Structured failure
-// details and interaction prompts also need the subprocess credentials removed.
-var diagnosticToken = regexp.MustCompile(`(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+|\bsk-[A-Za-z0-9_-]{16,}`)
-
-func diagnosticSecrets(spec *pb.RunSpec) *strings.Replacer {
-	var secrets []string
-	for _, secret := range spec.GetRunCredentials() {
-		if secret != "" {
-			secrets = append(secrets, secret)
-		}
+func (s *session) classifyFailure(in spi.UpstreamFailureInput, frames ...json.RawMessage) *pb.FailureDetail {
+	failure := runtimes.UpstreamFailure(in, frames...)
+	text := failure.Message + "\n" + failure.Evidence
+	for _, raw := range frames {
+		text += "\n" + runtimes.DiagnosticText(raw)
 	}
-	for _, server := range spec.GetMcpServers() {
-		if secret := server.GetBearerToken(); secret != "" {
-			secrets = append(secrets, secret)
-		}
+	if s.resuming && containsAny(strings.ToLower(text), "no conversation found", "session not found", "invalid session id",
+		"cannot resume", "could not resume", "failed to resume", "resume rejected", "error_resume_rejected") {
+		failure.Code = pb.FailureCode_FAILURE_CODE_RESUME_REJECTED
+		failure.Retryable = false
 	}
-	slices.SortFunc(secrets, func(a, b string) int { return len(b) - len(a) })
-	var pairs []string
-	for _, secret := range secrets {
-		pairs = append(pairs, secret, "[REDACTED]")
-	}
-	return strings.NewReplacer(pairs...)
+	return s.diagnostics.Failure(failure)
 }
 
 func (s *session) scrubDiagnostic(value string) string {
-	return s.diagnosticSecrets.Replace(diagnosticToken.ReplaceAllString(value, "[REDACTED]"))
+	return s.diagnostics.Text(value)
 }
 
 func (s *session) failure(evidence string, fallback pb.FailureCode) *pb.FailureDetail {
-	failure := classifyFailure(evidence, s.resuming, fallback)
-	failure.Message = s.scrubDiagnostic(failure.Message)
-	failure.Evidence = s.scrubDiagnostic(failure.Evidence)
-	return failure
+	in := spi.UpstreamFailureInput{Evidence: evidence, FallbackCode: fallback}
+	if evidence == "" {
+		in.Message = "Claude subprocess ended without finishing the protocol"
+	}
+	return s.classifyFailure(in)
 }
 
 func containsAny(s string, parts ...string) bool {

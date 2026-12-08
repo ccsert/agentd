@@ -106,6 +106,8 @@ func (s *acpSession) SessionUpdate(ctx context.Context, params acpsdk.SessionNot
 			key: toolKey{nativeID, t.ToolCallId}, name: value(t.Name.Ptr()), title: value(t.Title.Ptr()), status: value(t.Status.Ptr()),
 			input: value(t.RawInput.Ptr()), output: value(t.RawOutput.Ptr()), content: value(t.Content.Ptr()),
 		}, false)
+	case u.UsageUpdate != nil:
+		s.reportContextUsageLocked(nativeID, path, u.UsageUpdate)
 	case u.SubagentUpdate != nil:
 		s.linkChildLocked(u.SubagentUpdate.SessionId, nativeID, tags.ParentToolCallID, nil)
 	default:

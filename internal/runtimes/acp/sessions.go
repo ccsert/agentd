@@ -71,7 +71,7 @@ func (d *Driver) ListSessions(ctx context.Context, workdir string, limit int, cu
 	cmd.Env = d.filterEnvironment(cmd.Environ())
 	// The session supervisor terminates the process group on Close.
 	cmd.Cancel = nil
-	sess, _, err := startSession(cmd, "", false, "")
+	sess, _, err := startSession(cmd, "", false, "", nil)
 	if err != nil {
 		return nil, "", err
 	}

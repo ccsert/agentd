@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"agentd.dev/agentd/internal/procgroup"
+	"agentd.dev/agentd/internal/runtimes"
 	"agentd.dev/agentd/internal/spi"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 )
@@ -45,6 +46,7 @@ func (d *Driver) spawn(ctx context.Context, path string, req spi.OpenRequest, en
 	defer childOut.Close()
 
 	cmd.Stdin, cmd.Stdout = childIn, childOut
+	stderr := runtimes.CaptureStderr(cmd, cleanupGrace)
 	if err := cmd.Start(); err != nil {
 		stdin.Close()
 		stdout.Close()
@@ -66,7 +68,7 @@ func (d *Driver) spawn(ctx context.Context, path string, req spi.OpenRequest, en
 	s.workers.Go(func() { s.writeLoop(stdin) })
 	s.workers.Go(func() { s.readLoop(stdout) })
 	s.workers.Go(s.dispatchQueue)
-	s.lifecycle.Go(func() { s.supervise(cmd, stdin, stdout, configDir) })
+	s.lifecycle.Go(func() { s.supervise(cmd, stdin, stdout, configDir, stderr) })
 	return s, nil
 }
 
@@ -83,7 +85,7 @@ func (s *session) processFailure(message string) {
 	}})
 }
 
-func (s *session) supervise(cmd *exec.Cmd, stdin, stdout *os.File, configDir string) {
+func (s *session) supervise(cmd *exec.Cmd, stdin, stdout *os.File, configDir string, stderr *runtimes.StderrTail) {
 	defer close(s.finished)
 	select {
 	case <-s.stop:
@@ -129,10 +131,15 @@ func (s *session) supervise(cmd *exec.Cmd, stdin, stdout *os.File, configDir str
 		s.cleanup = agentdv1.CleanupState_CLEANUP_STATE_UNKNOWN
 	}
 
-	if s.reason.failure != nil && s.waitErr != nil {
-		s.reason.failure.Evidence = s.waitErr.Error()
+	failure := s.reason.failure
+	if failure.GetCode() == agentdv1.FailureCode_FAILURE_CODE_PROCESS_CRASHED && !runtimes.UpstreamObserved(failure) {
+		if upstream := stderr.Failure(failure.Code); upstream != nil {
+			failure = s.diagnostics.Failure(upstream)
+		} else if failure.Evidence == "" && s.waitErr != nil {
+			failure.Evidence = s.waitErr.Error()
+		}
 	}
-	s.finish(s.reason.failure)
+	s.finish(failure)
 }
 
 func (s *session) Close(ctx context.Context, force bool) agentdv1.CleanupState {

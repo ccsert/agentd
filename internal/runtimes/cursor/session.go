@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"agentd.dev/agentd/internal/procgroup"
+	"agentd.dev/agentd/internal/runtimes"
 	"agentd.dev/agentd/internal/spi"
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
 	"github.com/google/uuid"
@@ -24,15 +25,16 @@ const cleanupGrace = 300 * time.Millisecond
 var _ spi.RuntimeSession = (*session)(nil)
 
 type session struct {
-	driver                     *Driver
-	path, workdir, model       string
-	env                        []string
-	streamID, sessionID, runID string
-	events                     chan *pb.RecordEnvelope
-	stopping, done             chan struct{}
-	stopOnce                   sync.Once
-	workers                    sync.WaitGroup
-	seq                        uint64 // Written by one turn at a time, then by the session finalizer.
+	driver                           *Driver
+	path, workdir, model, providerID string
+	diagnostics                      runtimes.DiagnosticScrubber
+	env                              []string
+	streamID, sessionID, runID       string
+	events                           chan *pb.RecordEnvelope
+	stopping, done                   chan struct{}
+	stopOnce                         sync.Once
+	workers                          sync.WaitGroup
+	seq                              uint64 // Written by one turn at a time, then by the session finalizer.
 
 	mu           sync.Mutex
 	handle       string
@@ -100,9 +102,11 @@ type turn struct {
 	force      bool
 
 	// Written by the reader and consumed after it exits.
-	result       *frame
-	streamedText bool
-	snapshotText bool
+	result        *frame
+	streamError   *pb.FailureDetail
+	reportedModel string
+	streamedText  bool
+	snapshotText  bool
 
 	cleanup pb.CleanupState // Set before closing done.
 }
@@ -168,7 +172,9 @@ func (s *session) Deliver(ctx context.Context, commandID string, sender *pb.Acto
 		}
 		if s.isClosing() {
 			if s.failure != nil {
-				return refuse(res, pb.DeliveryStatus_DELIVERY_STATUS_FAILED, s.failure.GetCode(), s.failure.GetMessage()), nil
+				res.DeliveryStatus = pb.DeliveryStatus_DELIVERY_STATUS_FAILED
+				res.Failure = proto.CloneOf(s.failure)
+				return res, nil
 			}
 			return refuse(res, pb.DeliveryStatus_DELIVERY_STATUS_FAILED,
 				pb.FailureCode_FAILURE_CODE_CANCELLED, "Cursor session closed before delivery"), nil
@@ -298,6 +304,7 @@ func (s *session) startTurn(ctx context.Context, next input) error {
 	}
 	defer childOut.Close()
 	cmd.Stdout = childOut
+	stderr := runtimes.CaptureStderr(cmd, cleanupGrace)
 	if err := startProcess(cmd); err != nil {
 		cancel()
 		_ = stdout.Close()
@@ -306,7 +313,7 @@ func (s *session) startTurn(ctx context.Context, next input) error {
 	active := &turn{id: uuid.NewString(), input: next, stop: make(chan struct{}), done: make(chan struct{}), cancel: cancel}
 	s.active, s.started = active, true
 	s.instructions = ""
-	s.workers.Go(func() { s.runTurn(active, cmd, stdout) })
+	s.workers.Go(func() { s.runTurn(active, cmd, stdout, stderr) })
 	return nil
 }
 
@@ -318,7 +325,7 @@ func (s *session) stopTurn(t *turn, reason string, force bool) {
 	}
 }
 
-func (s *session) runTurn(t *turn, cmd *exec.Cmd, stdout *os.File) {
+func (s *session) runTurn(t *turn, cmd *exec.Cmd, stdout *os.File, stderr *runtimes.StderrTail) {
 	defer close(t.done)
 	defer t.cancel()
 	defer stdout.Close()
@@ -373,8 +380,9 @@ func (s *session) runTurn(t *turn, cmd *exec.Cmd, stdout *os.File) {
 
 	s.mu.Lock()
 	t.completing = true
-	state, failure := t.outcome(waitErr, readErr, cleanup)
-	s.outcome, s.failure, s.cleanup = state, failure, cleanup
+	state, failure := t.outcome(waitErr, readErr, cleanup, stderr)
+	failure = s.diagnostics.Failure(failure)
+	s.outcome, s.failure, s.cleanup = state, proto.CloneOf(failure), cleanup
 	s.mu.Unlock()
 
 	s.completeTurn(t, state, failure)
@@ -391,7 +399,7 @@ func (s *session) runTurn(t *turn, cmd *exec.Cmd, stdout *os.File) {
 	}
 }
 
-func (t *turn) outcome(waitErr, readErr error, cleanup pb.CleanupState) (pb.RunState, *pb.FailureDetail) {
+func (t *turn) outcome(waitErr, readErr error, cleanup pb.CleanupState, stderr *runtimes.StderrTail) (pb.RunState, *pb.FailureDetail) {
 	failed := pb.RunState_RUN_STATE_FAILED
 	crashed := pb.FailureCode_FAILURE_CODE_PROCESS_CRASHED
 	switch {
@@ -399,22 +407,31 @@ func (t *turn) outcome(waitErr, readErr error, cleanup pb.CleanupState) (pb.RunS
 		return failed, &pb.FailureDetail{Code: crashed, Message: "Cursor process tree cleanup could not be confirmed"}
 	case t.stopReason != "" && t.result == nil:
 		return pb.RunState_RUN_STATE_CANCELLED, &pb.FailureDetail{Code: pb.FailureCode_FAILURE_CODE_CANCELLED, Message: t.stopReason}
+	case t.result != nil && (t.result.IsError || strings.HasPrefix(t.result.Subtype, "error") || runtimes.DiagnosticText(t.result.Error) != ""):
+		failure := cursorFailure(*t.result)
+		failure = runtimes.WithUpstreamDetails(failure, t.streamError)
+		failure = runtimes.WithUpstreamDetails(failure, stderr.Failure(pb.FailureCode_FAILURE_CODE_INTERNAL))
+		return failed, failure
+	case t.result == nil && t.streamError != nil:
+		return failed, runtimes.WithUpstreamDetails(t.streamError, stderr.Failure(t.streamError.Code))
 	case readErr != nil:
+		if upstream := stderr.Failure(crashed); upstream != nil {
+			return failed, upstream
+		}
 		return failed, &pb.FailureDetail{Code: crashed, Message: "Cursor stream interrupted", Evidence: readErr.Error()}
 	case t.result == nil:
+		if upstream := stderr.Failure(crashed); upstream != nil {
+			return failed, upstream
+		}
 		failure := &pb.FailureDetail{Code: crashed, Message: "Cursor exited without a result frame"}
 		if waitErr != nil {
 			failure.Evidence = waitErr.Error()
 		}
 		return failed, failure
-	case t.result.IsError || strings.HasPrefix(t.result.Subtype, "error"):
-		evidence := string(t.result.Error)
-		if evidence == "" {
-			evidence = string(t.result.Result)
+	case t.result.Subtype != "success" || waitErr != nil && !errors.Is(waitErr, exec.ErrWaitDelay) && t.stopReason == "":
+		if upstream := stderr.Failure(crashed); upstream != nil {
+			return failed, upstream
 		}
-		return failed, &pb.FailureDetail{Code: pb.FailureCode_FAILURE_CODE_INTERNAL, Message: "Cursor reported a turn error",
-			Evidence: strings.TrimSpace(evidence)}
-	case t.result.Subtype != "success" || waitErr != nil && t.stopReason == "":
 		return failed, &pb.FailureDetail{Code: crashed, Message: "Cursor did not finish successfully"}
 	default:
 		return pb.RunState_RUN_STATE_SUCCEEDED, nil

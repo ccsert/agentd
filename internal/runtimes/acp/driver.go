@@ -202,7 +202,7 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	if fork {
 		nativeID = ""
 	}
-	sess, runCtx, err := startSession(cmd, nativeID, hostQuestions, provider.dir)
+	sess, runCtx, err := startSession(cmd, nativeID, hostQuestions, provider.dir, req.Spec)
 	if err != nil {
 		_ = os.RemoveAll(provider.dir)
 		return nil, err

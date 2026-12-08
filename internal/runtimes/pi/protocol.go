@@ -8,6 +8,9 @@ import (
 	"io"
 	"strings"
 
+	"agentd.dev/agentd/internal/runtimes"
+	"agentd.dev/agentd/internal/spi"
+	pb "agentd.dev/agentd/sdk/go/agentd/v1"
 	"github.com/google/uuid"
 )
 
@@ -27,15 +30,19 @@ type image struct {
 }
 
 type frame struct {
-	ID        string          `json:"id"`
-	Type      string          `json:"type"`
-	Command   string          `json:"command"`
-	Success   bool            `json:"success"`
-	Error     string          `json:"error"`
-	Data      json.RawMessage `json:"data"`
-	Method    string          `json:"method"`
-	WillRetry *bool           `json:"willRetry"`
-	Aborted   bool            `json:"aborted"`
+	ID           string          `json:"id"`
+	Type         string          `json:"type"`
+	Command      string          `json:"command"`
+	Success      bool            `json:"success"`
+	Error        json.RawMessage `json:"error"`
+	StatusCode   int             `json:"statusCode"`
+	HTTPStatus   int             `json:"http_status"`
+	ErrorMessage string          `json:"errorMessage"`
+	Message      json.RawMessage `json:"message,omitempty"`
+	Data         json.RawMessage `json:"data"`
+	Method       string          `json:"method"`
+	WillRetry    *bool           `json:"willRetry"`
+	Aborted      bool            `json:"aborted"`
 }
 
 type modelInfo struct {
@@ -105,7 +112,12 @@ func (s *session) call(ctx context.Context, req request, input *userInput, data 
 		return err
 	}
 	if !resp.Success {
-		return fmt.Errorf("Pi %s rejected: %s", req.Type, resp.Error)
+		failure := s.rpcFailure(resp)
+		message := fmt.Sprintf("Pi %s rejected: %s", req.Type, failure.Message)
+		if runtimes.UpstreamObserved(failure) {
+			message = fmt.Sprintf("%s: %s", failure.Code, message)
+		}
+		return &rejectedCall{message: message, failure: failure}
 	}
 	if data != nil && len(resp.Data) > 0 {
 		if err := json.Unmarshal(resp.Data, data); err != nil {
@@ -193,6 +205,10 @@ func (s *session) receive(event frame, raw string) {
 	}
 	s.native(event.Type, raw)
 	if event.Type == "response" {
+		if event.ID != "" && event.ID == s.statsID && event.Command == "get_session_stats" {
+			s.recordContextStats(event)
+			return
+		}
 		call, ok := s.calls[event.ID]
 		if ok && call.command == event.Command {
 			delete(s.calls, event.ID)
@@ -204,7 +220,7 @@ func (s *session) receive(event frame, raw string) {
 					Usage *usage `json:"usage"`
 				}
 				if json.Unmarshal(event.Data, &result) == nil {
-					s.recordUsage(result.Usage)
+					s.recordUsage(result.Usage, "", "")
 				}
 			}
 			call.reply <- event
@@ -212,4 +228,23 @@ func (s *session) receive(event frame, raw string) {
 		return
 	}
 	s.project(event, raw)
+}
+
+type rejectedCall struct {
+	message string
+	failure *pb.FailureDetail
+}
+
+func (e *rejectedCall) Error() string { return e.message }
+
+func (s *session) rpcFailure(event frame) *pb.FailureDetail {
+	failure := runtimes.UpstreamFailure(spi.UpstreamFailureInput{
+		HTTPStatus: max(event.HTTPStatus, event.StatusCode), Message: event.ErrorMessage,
+	}, event.Error, event.Data, event.Message)
+	if !runtimes.UpstreamObserved(failure) {
+		if upstream := s.stderr.Failure(pb.FailureCode_FAILURE_CODE_INTERNAL); upstream != nil {
+			failure = upstream
+		}
+	}
+	return s.diagnostics.Failure(failure)
 }

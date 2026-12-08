@@ -71,7 +71,42 @@ class WireConformanceTest {
             Map.entry("list_managed_artifacts_response",
                     new Fixture<>(ListManagedArtifactsResponse.parser(), WireConformanceTest::assertManagedArtifacts, true)),
             Map.entry("restore_workspace_snapshot_request",
-                    new Fixture<>(RestoreWorkspaceSnapshotRequest.parser(), WireConformanceTest::assertRestoreSnapshot, true)));
+                    new Fixture<>(RestoreWorkspaceSnapshotRequest.parser(), WireConformanceTest::assertRestoreSnapshot, true)),
+            Map.entry("run_spec_gateway_v17",
+                    new Fixture<>(RunSpec.parser(), WireConformanceTest::assertGatewayRun, true)),
+            Map.entry("record_envelope_usage_failure_v17",
+                    new Fixture<>(RecordEnvelope.parser(), WireConformanceTest::assertUsageFailure, true)));
+
+    private static void assertGatewayRun(RunSpec run) {
+        assertEquals("run-29", run.getRunId());
+        assertEquals(30, run.getWorkspace().getWriteLockWaitSeconds());
+        assertEquals("fixture-provider", run.getModelProvider().getProviderId());
+        assertTrue(run.getModelProvider().getAllowEphemeralApiKey());
+    }
+
+    private static void assertUsageFailure(RecordEnvelope record) {
+        assertTrue(record.hasControlEvent());
+        var event = record.getControlEvent();
+        assertEquals(ControlEventKind.CONTROL_EVENT_KIND_RUN_TERMINAL, event.getKind());
+        assertEquals(RunState.RUN_STATE_FAILED, event.getRunState());
+        var failure = event.getFailure();
+        assertEquals(FailureCode.FAILURE_CODE_BUDGET_EXCEEDED, failure.getCode());
+        assertEquals(402, failure.getHttpStatus());
+        assertFalse(failure.getRetryable());
+        assertEquals(90, failure.getRetryAfterSeconds());
+        assertEquals("req-fixture-30", failure.getUpstreamRequestId());
+        assertEquals("budget_exceeded", failure.getErrorType());
+        var usage = event.getUsage();
+        assertEquals(9007199254740993L, usage.getInputTokens());
+        assertEquals(UsageSource.USAGE_SOURCE_RUNTIME_REPORTED, usage.getSource());
+        assertEquals(UsageScope.USAGE_SCOPE_CUMULATIVE, usage.getScope());
+        assertTrue(usage.getComplete());
+        assertEquals("fixture-model", usage.getModelId());
+        assertEquals("fixture-provider", usage.getProviderId());
+        assertEquals(33L, usage.getReasoningTokens());
+        assertEquals(128000L, usage.getContextWindowTokens());
+        assertEquals(2048L, usage.getContextUsedTokens());
+    }
 
     private static void assertManagedArtifacts(ListManagedArtifactsResponse response) {
         var artifacts = response.getArtifactsList();

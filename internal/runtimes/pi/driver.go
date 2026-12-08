@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"agentd.dev/agentd/internal/procgroup"
+	"agentd.dev/agentd/internal/runtimes"
 	"agentd.dev/agentd/internal/spi"
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
 	"github.com/google/uuid"
@@ -255,6 +256,7 @@ func (d *Driver) spawn(ctx context.Context, path string, req spi.OpenRequest, en
 	}
 	defer childOut.Close()
 	cmd.Stdin, cmd.Stdout = childIn, childOut
+	stderr := runtimes.CaptureStderr(cmd, cleanupGrace)
 	if err := cmd.Start(); err != nil {
 		stdin.Close()
 		stdout.Close()
@@ -272,8 +274,10 @@ func (d *Driver) spawn(ctx context.Context, path string, req spi.OpenRequest, en
 
 	s := &session{
 		streamID: uuid.NewString(), sessionID: req.Spec.GetSessionId(), runID: req.Spec.GetRunId(),
+		diagnostics: runtimes.NewDiagnosticScrubber(req.Spec), stderr: stderr,
+		model:     modelInfo{ID: req.Spec.GetModel(), Provider: req.Spec.GetModelProvider().GetProviderId()},
 		recording: recording, events: make(chan *pb.RecordEnvelope, eventBuffer+2),
-		writes: make(chan request), gate: make(chan struct{}, 1), calls: make(map[string]rpcCall),
+		writes: make(chan request, 1), gate: make(chan struct{}, 1), calls: make(map[string]rpcCall),
 		stop: make(chan struct{}), done: make(chan struct{}),
 	}
 	exited, readDone := make(chan struct{}), make(chan struct{})

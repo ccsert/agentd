@@ -11,12 +11,14 @@ import (
 	"time"
 
 	"agentd.dev/agentd/internal/procgroup"
+	"agentd.dev/agentd/internal/runtimes"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 	acpsdk "github.com/coder/acp-go-sdk"
 	"github.com/google/uuid"
+	"google.golang.org/protobuf/proto"
 )
 
-func startSession(cmd *exec.Cmd, nativeID acpsdk.SessionId, hostQuestions bool, configDir string) (*acpSession, context.Context, error) {
+func startSession(cmd *exec.Cmd, nativeID acpsdk.SessionId, hostQuestions bool, configDir string, spec *agentdv1.RunSpec) (*acpSession, context.Context, error) {
 	// Own both parent pipe handles so cmd.Wait can reap the process without
 	// closing stdout before the SDK reads the last bytes.
 	childInput, input, err := os.Pipe()
@@ -32,6 +34,7 @@ func startSession(cmd *exec.Cmd, nativeID acpsdk.SessionId, hostQuestions bool, 
 	defer childOutput.Close()
 
 	cmd.Stdin, cmd.Stdout = childInput, childOutput
+	stderr := runtimes.CaptureStderr(cmd, 250*time.Millisecond)
 	procgroup.Configure(cmd)
 	if err := cmd.Start(); err != nil {
 		input.Close()
@@ -52,16 +55,18 @@ func startSession(cmd *exec.Cmd, nativeID acpsdk.SessionId, hostQuestions bool, 
 		streamID:      streamID,
 		nativeID:      nativeID,
 		hostQuestions: hostQuestions,
-		records:       newRecordStream(streamID),
-		cancel:        cancel,
-		stopping:      make(chan struct{}),
-		finished:      make(chan struct{}),
-		wake:          make(chan struct{}, 1),
-		action:        make(chan struct{}, 1),
-		runState:      agentdv1.RunState_RUN_STATE_SUCCEEDED,
-		interactions:  make(map[string]*pendingInteraction),
-		children:      make(map[acpsdk.SessionId]childSession),
-		tools:         make(map[toolKey]toolState),
+		diagnostics:   runtimes.NewDiagnosticScrubber(spec), stderr: stderr,
+		modelID: spec.GetModel(), providerID: spec.GetModelProvider().GetProviderId(),
+		records:      newRecordStream(streamID),
+		cancel:       cancel,
+		stopping:     make(chan struct{}),
+		finished:     make(chan struct{}),
+		wake:         make(chan struct{}, 1),
+		action:       make(chan struct{}, 1),
+		runState:     agentdv1.RunState_RUN_STATE_SUCCEEDED,
+		interactions: make(map[string]*pendingInteraction),
+		children:     make(map[acpsdk.SessionId]childSession),
+		tools:        make(map[toolKey]toolState),
 	}
 	ready := make(chan struct{})
 	diagnostics := &streamDiagnostics{
@@ -177,7 +182,12 @@ func (s *acpSession) watchProcess(cmd *exec.Cmd, input, output *os.File, exited 
 		} else if waitErr != nil {
 			message += ": " + waitErr.Error()
 		}
-		s.failure = &agentdv1.FailureDetail{Code: agentdv1.FailureCode_FAILURE_CODE_PROCESS_CRASHED, Message: message}
+		if !runtimes.UpstreamObserved(s.failure) {
+			s.failure = s.diagnostics.Failure(s.stderr.Failure(agentdv1.FailureCode_FAILURE_CODE_PROCESS_CRASHED))
+		}
+		if s.failure == nil {
+			s.failure = &agentdv1.FailureDetail{Code: agentdv1.FailureCode_FAILURE_CODE_PROCESS_CRASHED, Message: message}
+		}
 	} else if s.active != nil || s.runState == agentdv1.RunState_RUN_STATE_CANCELLED {
 		s.runState = agentdv1.RunState_RUN_STATE_CANCELLED
 		s.failure = &agentdv1.FailureDetail{Code: agentdv1.FailureCode_FAILURE_CODE_CANCELLED, Message: "ACP session closed during a turn"}
@@ -187,6 +197,7 @@ func (s *acpSession) watchProcess(cmd *exec.Cmd, input, output *os.File, exited 
 		RunState:     s.runState,
 		CleanupState: cleanup,
 		Failure:      s.failure,
+		Usage:        proto.CloneOf(s.usage),
 	})
 	s.controlLocked(&agentdv1.ControlEvent{
 		Kind:         agentdv1.ControlEventKind_CONTROL_EVENT_KIND_SESSION_CLOSED,

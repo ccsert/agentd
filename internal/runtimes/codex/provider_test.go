@@ -92,6 +92,7 @@ base_url = "http://localhost:3425/v1"
 env_key = "AGENTD_MODEL_API_KEY"
 wire_api = "responses"
 requires_openai_auth = false
+supports_websockets = false
 
 [model_providers.fixture.http_headers]
 "A-Header" = "other-secret"
@@ -217,7 +218,7 @@ func (s *fakeServer) persistentSession(msg rpcMessage) {
 	args := strings.Join(os.Args, " ")
 	for _, wanted := range []string{
 		`model_provider="fixture"`, `model_providers.fixture.base_url="https://gateway.invalid/v1"`,
-		`env_key="AGENTD_MODEL_API_KEY"`, `env_http_headers={"X.Custom" = "AGENTD_MODEL_HEADER_0"}`,
+		`env_key="AGENTD_MODEL_API_KEY"`, `model_providers.fixture.supports_websockets=false`, `env_http_headers={"X.Custom" = "AGENTD_MODEL_HEADER_0"}`,
 	} {
 		if !strings.Contains(args, wanted) {
 			s.t.Fatalf("missing Codex config override %q", wanted)

@@ -1,0 +1,13 @@
+{
+  "runId": "run-29",
+  "workspace": {
+    "mode": "WORKSPACE_MODE_GIT_WORKTREE",
+    "writeLockWaitSeconds": 30
+  },
+  "modelProvider": {
+    "providerId": "fixture-provider",
+    "wireApi": "MODEL_WIRE_API_OPENAI_RESPONSES",
+    "baseUrl": "https://gateway.example.test/v1",
+    "allowEphemeralApiKey": true
+  }
+}

@@ -75,6 +75,7 @@ func configureProvider(req spi.OpenRequest, params *threadParams) (providerLaunc
 			"-c", prefix + "env_key=" + tomlString("AGENTD_MODEL_API_KEY"),
 			"-c", prefix + "wire_api=" + tomlString(wireAPI),
 			"-c", prefix + "requires_openai_auth=false",
+			"-c", prefix + "supports_websockets=false",
 		}
 		var headers []string
 		for i, key := range slices.Sorted(maps.Keys(mp.GetHeaders())) {
@@ -91,7 +92,7 @@ func configureProvider(req spi.OpenRequest, params *threadParams) (providerLaunc
 	var config strings.Builder
 	fmt.Fprintf(&config, "model_provider = %s\n\n[model_providers.%s]\nname = %s\nbase_url = %s\n", tomlString(id), id, tomlString(id), tomlString(baseURL))
 	config.WriteString("env_key = \"AGENTD_MODEL_API_KEY\"\n")
-	fmt.Fprintf(&config, "wire_api = %s\nrequires_openai_auth = false\n", tomlString(wireAPI))
+	fmt.Fprintf(&config, "wire_api = %s\nrequires_openai_auth = false\nsupports_websockets = false\n", tomlString(wireAPI))
 	if len(mp.GetHeaders()) > 0 {
 		fmt.Fprintf(&config, "\n[model_providers.%s.http_headers]\n", id)
 		for _, key := range slices.Sorted(maps.Keys(mp.GetHeaders())) {

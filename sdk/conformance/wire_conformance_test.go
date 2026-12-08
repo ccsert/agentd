@@ -628,5 +628,31 @@ func wireFixtures() []wireFixture {
 			},
 			DestinationPath: "/agentd/restored/run-28", Branch: "restore/fixture-28", DetachHead: true,
 		}},
+		{"run_spec_gateway_v17", &pb.RunSpec{
+			RunId: "run-29",
+			Workspace: &pb.WorkspaceSpec{
+				Mode: pb.WorkspaceMode_WORKSPACE_MODE_GIT_WORKTREE, WriteLockWaitSeconds: 30,
+			},
+			ModelProvider: &pb.ModelProviderConfig{
+				ProviderId: "fixture-provider", BaseUrl: "https://gateway.example.test/v1",
+				WireApi: pb.ModelWireAPI_MODEL_WIRE_API_OPENAI_RESPONSES, AllowEphemeralApiKey: true,
+			},
+		}},
+		{"record_envelope_usage_failure_v17", &pb.RecordEnvelope{
+			StreamId: "stream-30", Seq: 30, RunId: "run-30",
+			Payload: &pb.RecordEnvelope_ControlEvent{ControlEvent: &pb.ControlEvent{
+				Kind: pb.ControlEventKind_CONTROL_EVENT_KIND_RUN_TERMINAL, RunState: pb.RunState_RUN_STATE_FAILED,
+				Failure: &pb.FailureDetail{
+					Code: pb.FailureCode_FAILURE_CODE_BUDGET_EXCEEDED, Message: "Upstream budget exceeded",
+					HttpStatus: 402, RetryAfterSeconds: 90, UpstreamRequestId: "req-fixture-30", ErrorType: "budget_exceeded",
+				},
+				Usage: &pb.UsageMetrics{
+					InputTokens: 9007199254740993, OutputTokens: 120,
+					Source: pb.UsageSource_USAGE_SOURCE_RUNTIME_REPORTED, Scope: pb.UsageScope_USAGE_SCOPE_CUMULATIVE,
+					Complete: true, ModelId: "fixture-model", ProviderId: "fixture-provider",
+					ReasoningTokens: 33, ContextWindowTokens: 128000, ContextUsedTokens: 2048,
+				},
+			}},
+		}},
 	}
 }

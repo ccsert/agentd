@@ -1,0 +1,29 @@
+{
+  "streamId": "stream-30",
+  "seq": "30",
+  "runId": "run-30",
+  "controlEvent": {
+    "kind": "CONTROL_EVENT_KIND_RUN_TERMINAL",
+    "runState": "RUN_STATE_FAILED",
+    "usage": {
+      "inputTokens": "9007199254740993",
+      "outputTokens": "120",
+      "source": "USAGE_SOURCE_RUNTIME_REPORTED",
+      "scope": "USAGE_SCOPE_CUMULATIVE",
+      "complete": true,
+      "modelId": "fixture-model",
+      "providerId": "fixture-provider",
+      "reasoningTokens": "33",
+      "contextWindowTokens": "128000",
+      "contextUsedTokens": "2048"
+    },
+    "failure": {
+      "code": "FAILURE_CODE_BUDGET_EXCEEDED",
+      "message": "Upstream budget exceeded",
+      "httpStatus": 402,
+      "retryAfterSeconds": 90,
+      "upstreamRequestId": "req-fixture-30",
+      "errorType": "budget_exceeded"
+    }
+  }
+}

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"agentd.dev/agentd/internal/runtimes"
+	"agentd.dev/agentd/internal/spi"
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -21,6 +23,12 @@ type frame struct {
 	Subtype     string          `json:"subtype"`
 	SessionID   string          `json:"session_id"`
 	Model       string          `json:"model"`
+	Provider    string          `json:"provider"`
+	HTTPStatus  int             `json:"http_status"`
+	StatusCode  int             `json:"statusCode"`
+	ErrorType   string          `json:"error_type"`
+	RequestID   string          `json:"request_id"`
+	RetryAfter  int             `json:"retry_after_seconds"`
 	CallID      string          `json:"call_id"`
 	ModelCallID string          `json:"model_call_id"`
 	TimestampMS *int64          `json:"timestamp_ms"`
@@ -31,20 +39,25 @@ type frame struct {
 	Error       json.RawMessage `json:"error"`
 	IsError     bool            `json:"is_error"`
 	Usage       *usage          `json:"usage"`
-	Message     struct {
-		Content []struct {
-			Type string `json:"type"`
-			Text string `json:"text"`
-		} `json:"content"`
-	} `json:"message"`
+	Message     json.RawMessage `json:"message"`
+}
+
+type assistantMessage struct {
+	Content []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	} `json:"content"`
 }
 
 type usage struct {
-	Input      int64   `json:"inputTokens"`
-	Output     int64   `json:"outputTokens"`
-	CacheRead  int64   `json:"cacheReadTokens"`
-	CacheWrite int64   `json:"cacheWriteTokens"`
-	Cost       float64 `json:"estimatedCostUsd"`
+	Input         *int64   `json:"inputTokens"`
+	Output        *int64   `json:"outputTokens"`
+	CacheRead     *int64   `json:"cacheReadTokens"`
+	CacheWrite    *int64   `json:"cacheWriteTokens"`
+	Cost          *float64 `json:"estimatedCostUsd"`
+	Reasoning     *int64   `json:"reasoningTokens"`
+	ContextWindow *int64   `json:"contextWindowTokens"`
+	ContextUsed   *int64   `json:"contextUsedTokens"`
 	// Some result producers use snake_case instead.
 	InputSnake      *int64 `json:"input_tokens"`
 	OutputSnake     *int64 `json:"output_tokens"`
@@ -116,6 +129,9 @@ func splitFrame(data []byte, atEOF bool) (int, []byte, error) {
 func (s *session) project(t *turn, f frame) {
 	switch f.Type {
 	case "system":
+		if f.Model != "" {
+			t.reportedModel = f.Model
+		}
 		if f.Subtype == "init" && !s.opened {
 			s.opened = true
 			event := t.event(pb.ControlEventKind_CONTROL_EVENT_KIND_SESSION_OPENED)
@@ -134,6 +150,8 @@ func (s *session) project(t *turn, f frame) {
 		if event := f.toolEvent(); event != nil {
 			s.semantic(t, event)
 		}
+	case "error":
+		t.streamError = cursorFailure(f)
 	case "result":
 		if t.result == nil {
 			t.result = &f
@@ -153,8 +171,10 @@ func (t *turn) assistantText(f frame) string {
 		text = f.Text
 	}
 	if text == "" {
+		var message assistantMessage
+		_ = json.Unmarshal(f.Message, &message)
 		var content strings.Builder
-		for _, part := range f.Message.Content {
+		for _, part := range message.Content {
 			if part.Type == "text" {
 				content.WriteString(part.Text)
 			}
@@ -241,29 +261,19 @@ func toolResultFailed(raw json.RawMessage) bool {
 }
 
 func (s *session) completeTurn(t *turn, state pb.RunState, failure *pb.FailureDetail) {
-	if u := t.result; u != nil && u.Usage != nil {
-		if s.usage == nil {
-			s.usage = &pb.UsageMetrics{}
-		}
-		s.usage.InputTokens += usageCount(u.Usage.Input, u.Usage.InputSnake)
-		s.usage.OutputTokens += usageCount(u.Usage.Output, u.Usage.OutputSnake)
-		s.usage.CacheReadTokens += usageCount(u.Usage.CacheRead, u.Usage.CacheReadSnake)
-		s.usage.CacheWriteTokens += usageCount(u.Usage.CacheWrite, u.Usage.CacheWriteSnake)
-		s.usage.EstimatedCostUsd += u.Usage.Cost
-		event := t.event(pb.ControlEventKind_CONTROL_EVENT_KIND_USAGE_REPORTED)
-		event.Usage = proto.CloneOf(s.usage)
-		s.control(t, event)
+	if t.result != nil && t.result.Usage != nil && *t.result.Usage != (usage{}) {
+		s.recordUsage(t)
 	}
 	event := t.event(pb.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED)
 	event.RunState, event.Failure = state, failure
 	s.control(t, event)
 }
 
-func usageCount(value int64, alias *int64) int64 {
+func usageCount(value, alias *int64) int64 {
 	if alias != nil {
 		return *alias
 	}
-	return value
+	return runtimes.Value(value)
 }
 
 func (t *turn) event(kind pb.ControlEventKind) *pb.ControlEvent {
@@ -313,4 +323,50 @@ func (s *session) emit(record *pb.RecordEnvelope, turnStop <-chan struct{}) bool
 	}
 	s.seq--
 	return false
+}
+
+func cursorFailure(f frame) *pb.FailureDetail {
+	return runtimes.UpstreamFailure(spi.UpstreamFailureInput{
+		HTTPStatus: max(f.HTTPStatus, f.StatusCode), ErrorType: f.ErrorType, RequestID: f.RequestID,
+		RetryAfterSeconds: f.RetryAfter, Evidence: f.Text,
+	}, f.Error, f.Message, f.Result)
+}
+
+func (s *session) recordUsage(t *turn) {
+	r := t.result
+	model, provider := r.Model, r.Provider
+	if model == "" {
+		model = t.reportedModel
+	}
+	if model == "" {
+		model = s.model
+	}
+	if provider == "" {
+		provider = s.providerID
+	}
+	if s.usage == nil {
+		s.usage = &pb.UsageMetrics{
+			Source: pb.UsageSource_USAGE_SOURCE_RUNTIME_REPORTED, Scope: pb.UsageScope_USAGE_SCOPE_CUMULATIVE,
+			Complete: true, ModelId: model, ProviderId: provider,
+		}
+	} else {
+		if s.usage.ModelId != model {
+			s.usage.ModelId = ""
+		}
+		if s.usage.ProviderId != provider {
+			s.usage.ProviderId = ""
+		}
+	}
+	u := r.Usage
+	s.usage.InputTokens += usageCount(u.Input, u.InputSnake)
+	s.usage.OutputTokens += usageCount(u.Output, u.OutputSnake)
+	s.usage.CacheReadTokens += usageCount(u.CacheRead, u.CacheReadSnake)
+	s.usage.CacheWriteTokens += usageCount(u.CacheWrite, u.CacheWriteSnake)
+	s.usage.ReasoningTokens += runtimes.Value(u.Reasoning)
+	s.usage.EstimatedCostUsd += runtimes.Value(u.Cost)
+	s.usage.ContextWindowTokens = runtimes.Value(u.ContextWindow)
+	s.usage.ContextUsedTokens = runtimes.Value(u.ContextUsed)
+	event := t.event(pb.ControlEventKind_CONTROL_EVENT_KIND_USAGE_REPORTED)
+	event.Usage = proto.CloneOf(s.usage)
+	s.control(t, event)
 }

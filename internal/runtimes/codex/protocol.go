@@ -294,7 +294,7 @@ func (s *session) handleFrame(raw []byte, size int) bool {
 		s.receiveReplyLocked(msg, oversized)
 	}
 	if msg.Method != "" && !request && !oversized {
-		s.projectLocked(msg.Method, notice, location)
+		s.projectLocked(msg.Method, notice, location, msg.Params)
 	}
 	s.mu.Unlock()
 

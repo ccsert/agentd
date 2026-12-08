@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"agentd.dev/agentd/internal/runtimes"
 	"agentd.dev/agentd/internal/spi"
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
 	"google.golang.org/protobuf/proto"
@@ -30,6 +31,8 @@ var (
 type session struct {
 	streamID, sessionID, runID string
 	recording                  bool
+	diagnostics                runtimes.DiagnosticScrubber
+	stderr                     *runtimes.StderrTail
 	events                     chan *pb.RecordEnvelope
 	writes                     chan request
 	gate                       chan struct{}
@@ -39,6 +42,8 @@ type session struct {
 	mu                       sync.Mutex
 	calls                    map[string]rpcCall
 	handle, nativeID, turnID string
+	statsID, statsTurnID     string
+	wantContextStats         bool
 	seq                      uint64
 	busy                     bool
 	inAgentCycle             bool
@@ -46,6 +51,7 @@ type session struct {
 	outcome                  pb.RunState
 	failure, processFailure  *pb.FailureDetail
 	usage                    *pb.UsageMetrics
+	model                    modelInfo
 	force                    bool
 	cleanup                  pb.CleanupState
 }
@@ -255,6 +261,11 @@ func (s *session) Deliver(ctx context.Context, commandID string, sender *pb.Acto
 	disposition, err := s.sendInput(ctx, commandID, command, input)
 	if err != nil {
 		res.DeliveryStatus = pb.DeliveryStatus_DELIVERY_STATUS_FAILED
+		var rejected *rejectedCall
+		if errors.As(err, &rejected) && runtimes.UpstreamObserved(rejected.failure) {
+			res.Failure = rejected.failure
+			return res, nil
+		}
 		return res, err
 	}
 	res.Accepted, res.DeliveryStatus = true, status
@@ -316,6 +327,12 @@ func (s *session) Compact(ctx context.Context, commandID, instructions string) (
 	defer s.end()
 	err := s.call(ctx, request{ID: commandID, Type: "compact", CustomInstructions: instructions}, nil, nil)
 	result.Accepted = err == nil
+	var rejected *rejectedCall
+	if errors.As(err, &rejected) && runtimes.UpstreamObserved(rejected.failure) {
+		result.DeliveryStatus = pb.DeliveryStatus_DELIVERY_STATUS_FAILED
+		result.Failure = rejected.failure
+		return result, nil
+	}
 	return result, err
 }
 
@@ -334,6 +351,15 @@ func (s *session) sessionOpened(raw json.RawMessage) {
 		return
 	}
 	s.nativeID, s.handle = info.ID, info.File
+	if info.Model != nil {
+		if info.Model.ID != "" {
+			s.model.ID = info.Model.ID
+		}
+		if info.Model.Provider != "" {
+			s.model.Provider = info.Model.Provider
+		}
+		s.model.ContextWindow = info.Model.ContextWindow
+	}
 	if s.handle == "" {
 		s.handle = info.ID
 	}

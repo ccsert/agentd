@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"agentd.dev/agentd/internal/procgroup"
+	"agentd.dev/agentd/internal/runtimes"
 	"agentd.dev/agentd/internal/spi"
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
 	"github.com/google/uuid"
@@ -143,8 +144,9 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	}
 	s := &session{
 		driver: d, path: path, workdir: req.ResolvedWorkdir, model: spec.GetModel(), env: append(env, providerEnv...),
-		instructions: instructions,
-		streamID:     uuid.NewString(), sessionID: spec.GetSessionId(), runID: spec.GetRunId(),
+		instructions: instructions, providerID: spec.GetModelProvider().GetProviderId(),
+		diagnostics: runtimes.NewDiagnosticScrubber(spec),
+		streamID:    uuid.NewString(), sessionID: spec.GetSessionId(), runID: spec.GetRunId(),
 		handle: spec.GetNativeSessionHandle(), events: make(chan *pb.RecordEnvelope, 256),
 		stopping: make(chan struct{}), done: make(chan struct{}),
 		cleanup: pb.CleanupState_CLEANUP_STATE_CONFIRMED, outcome: pb.RunState_RUN_STATE_SUCCEEDED,

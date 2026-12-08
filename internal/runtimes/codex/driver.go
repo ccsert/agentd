@@ -203,7 +203,9 @@ func (s *session) open(ctx context.Context, params threadParams, input delivery,
 		method = "thread/resume"
 	}
 	var result struct {
-		Thread threadInfo `json:"thread"`
+		Thread        threadInfo `json:"thread"`
+		Model         string     `json:"model"`
+		ModelProvider string     `json:"modelProvider"`
 	}
 	if err := s.call(ctx, method, params, &result); err != nil {
 		var rejected *rpcError
@@ -220,10 +222,23 @@ func (s *session) open(ctx context.Context, params threadParams, input delivery,
 	if result.Thread.ID == "" {
 		return fmt.Errorf("codex %s response did not contain a thread ID", method)
 	}
+	s.mu.Lock()
+	if params.Model != "" {
+		s.modelID = params.Model
+	}
+	if params.ModelProvider != "" {
+		s.providerID = params.ModelProvider
+	}
+	if result.Model != "" {
+		s.modelID = result.Model
+	}
+	if result.ModelProvider != "" {
+		s.providerID = result.ModelProvider
+	}
 	if len(input.items) == 0 {
+		s.mu.Unlock()
 		return nil
 	}
-	s.mu.Lock()
 	if s.busyLocked() {
 		s.queue = append(s.queue, input)
 		s.mu.Unlock()

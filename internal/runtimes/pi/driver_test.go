@@ -439,9 +439,15 @@ func TestPiHelperProcess(t *testing.T) {
 				fakeReply(req, `{"sessionId":"pi-id","sessionFile":"existing.jsonl","isStreaming":false,
 					"model":{"id":"test-model","name":"Test Model","provider":"local","contextWindow":64000}}`, "")
 			}
+		case "get_session_stats":
+			fakeReply(req, `{"tokens":{"input":200},"contextUsage":{"tokens":19,"contextWindow":64000}}`, "")
 		case "get_available_models":
 			fakeReply(req, `{"models":[{"id":"test-model","provider":"local","name":"Test Model","contextWindow":64000}]}`, "")
 		case "prompt":
+			if scenario == "upstream-rejected" {
+				fakeReply(req, `{"error":{"code":"rate_limit_error","status":429,"request_id":"req-pi-429","retry_after":10}}`, "provider refused the prompt")
+				continue
+			}
 			if req.Message == nil || active {
 				os.Exit(13)
 			}
@@ -513,7 +519,8 @@ func TestPiHelperProcess(t *testing.T) {
 }
 
 func fakeReply(req request, data, errText string) {
-	resp := frame{ID: req.ID, Type: "response", Command: req.Type, Success: errText == "", Error: errText}
+	resp := frame{ID: req.ID, Type: "response", Command: req.Type, Success: errText == ""}
+	resp.Error, _ = json.Marshal(errText)
 	if data != "" {
 		resp.Data = json.RawMessage(data)
 	}

@@ -31,7 +31,7 @@ func TestACPStreamFailureDiagnostics(t *testing.T) {
 		t.Run(tc.mode, func(t *testing.T) {
 			cmd := exec.Command(os.Args[0], "-test.run=^TestACPStreamDiagnosticHelper$")
 			cmd.Env = append(os.Environ(), "AGENTD_TEST_ACP_BAD_FRAME="+tc.mode, "GORACE=atexit_sleep_ms=0")
-			session, _, err := startSession(cmd, "", false, "")
+			session, _, err := startSession(cmd, "", false, "", nil)
 			if err != nil {
 				t.Fatal(err)
 			}

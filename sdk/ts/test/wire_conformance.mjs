@@ -21,6 +21,8 @@ import {
   RunOrigin,
   RunSpecSchema,
   RunState,
+  UsageScope,
+  UsageSource,
   WorkspaceMode,
   WorkspaceSpecSchema,
   WorktreeCleanupPolicy,
@@ -525,6 +527,41 @@ const fixtures = {
       assert.equal(destinationPath, "/agentd/restored/run-28");
       assert.equal(branch, "restore/fixture-28");
       assert.equal(detachHead, true);
+    },
+  },
+  run_spec_gateway_v17: {
+    schema: RunSpecSchema,
+    checkGoldenEncoding: true,
+    check({ runId, workspace, modelProvider }) {
+      assert.equal(runId, "run-29");
+      assert.equal(workspace.writeLockWaitSeconds, 30);
+      assert.equal(modelProvider.providerId, "fixture-provider");
+      assert.equal(modelProvider.allowEphemeralApiKey, true);
+    },
+  },
+  record_envelope_usage_failure_v17: {
+    schema: RecordEnvelopeSchema,
+    checkGoldenEncoding: true,
+    check({ payload }) {
+      assert.equal(payload.case, "controlEvent");
+      const { kind, runState, failure, usage } = payload.value;
+      assert.equal(kind, ControlEventKind.RUN_TERMINAL);
+      assert.equal(runState, RunState.FAILED);
+      assert.equal(failure.code, FailureCode.BUDGET_EXCEEDED);
+      assert.equal(failure.httpStatus, 402);
+      assert.equal(failure.retryable, false);
+      assert.equal(failure.retryAfterSeconds, 90);
+      assert.equal(failure.upstreamRequestId, "req-fixture-30");
+      assert.equal(failure.errorType, "budget_exceeded");
+      assert.equal(usage.inputTokens, 9007199254740993n);
+      assert.equal(usage.source, UsageSource.RUNTIME_REPORTED);
+      assert.equal(usage.scope, UsageScope.CUMULATIVE);
+      assert.equal(usage.complete, true);
+      assert.equal(usage.modelId, "fixture-model");
+      assert.equal(usage.providerId, "fixture-provider");
+      assert.equal(usage.reasoningTokens, 33n);
+      assert.equal(usage.contextWindowTokens, 128000n);
+      assert.equal(usage.contextUsedTokens, 2048n);
     },
   },
 };

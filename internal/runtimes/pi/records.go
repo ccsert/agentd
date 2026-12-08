@@ -3,6 +3,8 @@ package pi
 import (
 	"encoding/json"
 
+	"agentd.dev/agentd/internal/runtimes"
+	"agentd.dev/agentd/internal/spi"
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
@@ -10,11 +12,15 @@ import (
 )
 
 type assistantMessage struct {
-	Role         string    `json:"role"`
-	StopReason   string    `json:"stopReason"`
-	ErrorMessage string    `json:"errorMessage"`
-	Usage        *usage    `json:"usage"`
-	Content      []content `json:"content"`
+	Role         string          `json:"role"`
+	StopReason   string          `json:"stopReason"`
+	ErrorMessage string          `json:"errorMessage"`
+	Error        json.RawMessage `json:"error"`
+	StatusCode   int             `json:"statusCode"`
+	Model        string          `json:"model"`
+	Provider     string          `json:"provider"`
+	Usage        *usage          `json:"usage"`
+	Content      []content       `json:"content"`
 }
 
 type content struct {
@@ -23,12 +29,17 @@ type content struct {
 }
 
 type usage struct {
-	Input      int64 `json:"input"`
-	Output     int64 `json:"output"`
-	CacheRead  int64 `json:"cacheRead"`
-	CacheWrite int64 `json:"cacheWrite"`
-	Cost       struct {
-		Total float64 `json:"total"`
+	Input         *int64 `json:"input"`
+	Output        *int64 `json:"output"`
+	CacheRead     *int64 `json:"cacheRead"`
+	CacheWrite    *int64 `json:"cacheWrite"`
+	Reasoning     *int64 `json:"reasoningTokens"`
+	ContextWindow *int64 `json:"contextWindow"`
+	ContextUsed   *int64 `json:"contextUsedTokens"`
+	Model         string `json:"model"`
+	Provider      string `json:"provider"`
+	Cost          struct {
+		Total *float64 `json:"total"`
 	} `json:"cost"`
 }
 
@@ -54,9 +65,13 @@ type toolEvent struct {
 func (s *session) project(event frame, raw string) {
 	switch event.Type {
 	case "agent_start":
+		if !s.inAgentCycle && s.outcome != pb.RunState_RUN_STATE_UNSPECIFIED {
+			s.stderr.Reset()
+		}
 		s.setBusy(true)
 		s.inAgentCycle = true
 		s.outcome, s.failure = pb.RunState_RUN_STATE_UNSPECIFIED, nil
+		s.statsID, s.statsTurnID, s.wantContextStats = "", "", false
 		if s.turnID == "" {
 			s.turnID = uuid.NewString()
 		}
@@ -75,6 +90,9 @@ func (s *session) project(event frame, raw string) {
 		s.messageOutcome(event.Type, raw)
 	case "tool_execution_start", "tool_execution_update", "tool_execution_end":
 		s.toolProjection(event.Type, raw)
+	case "agent_error", "error":
+		s.outcome = pb.RunState_RUN_STATE_FAILED
+		s.failure = s.rpcFailure(event)
 	case "agent_end":
 		// Older Pi versions end the agent cycle at agent_end. Newer
 		// versions include willRetry and send agent_settled separately.
@@ -82,6 +100,9 @@ func (s *session) project(event frame, raw string) {
 			s.settle(false)
 		}
 	case "agent_settled":
+		if runtimes.DiagnosticText(event.Error) != "" && !event.Aborted {
+			s.outcome, s.failure = pb.RunState_RUN_STATE_FAILED, s.rpcFailure(event)
+		}
 		s.settle(event.Aborted)
 	}
 }
@@ -135,7 +156,7 @@ func (s *session) messageOutcome(kind, raw string) {
 	}
 	if kind == "message_end" {
 		if msg.Role == "assistant" {
-			s.recordUsage(msg.Usage)
+			s.recordUsage(msg.Usage, msg.Model, msg.Provider)
 			s.setOutcome(msg)
 		}
 		return
@@ -151,18 +172,49 @@ func (s *session) messageOutcome(kind, raw string) {
 	}
 }
 
-func (s *session) recordUsage(tokens *usage) {
-	if tokens == nil {
+func (s *session) recordUsage(tokens *usage, model, provider string) {
+	if tokens == nil || (tokens.Input == nil && tokens.Output == nil && tokens.CacheRead == nil && tokens.CacheWrite == nil &&
+		tokens.Reasoning == nil && tokens.Cost.Total == nil && tokens.ContextUsed == nil && tokens.ContextWindow == nil) {
 		return
 	}
-	if s.usage == nil {
-		s.usage = &pb.UsageMetrics{}
+	if model == "" {
+		model = tokens.Model
 	}
-	s.usage.InputTokens += tokens.Input
-	s.usage.OutputTokens += tokens.Output
-	s.usage.CacheReadTokens += tokens.CacheRead
-	s.usage.CacheWriteTokens += tokens.CacheWrite
-	s.usage.EstimatedCostUsd += tokens.Cost.Total
+	if model == "" {
+		model = s.model.ID
+	}
+	if provider == "" {
+		provider = tokens.Provider
+	}
+	if provider == "" {
+		provider = s.model.Provider
+	}
+	if s.usage == nil {
+		s.usage = &pb.UsageMetrics{
+			Source: pb.UsageSource_USAGE_SOURCE_RUNTIME_REPORTED, Scope: pb.UsageScope_USAGE_SCOPE_CUMULATIVE,
+			Complete: true, ModelId: model, ProviderId: provider,
+		}
+	} else {
+		// A cumulative snapshot can span multiple models or providers.
+		if model != "" && s.usage.ModelId != model {
+			s.usage.ModelId = ""
+		}
+		if provider != "" && s.usage.ProviderId != provider {
+			s.usage.ProviderId = ""
+		}
+	}
+	s.usage.InputTokens += runtimes.Value(tokens.Input)
+	s.usage.OutputTokens += runtimes.Value(tokens.Output)
+	s.usage.CacheReadTokens += runtimes.Value(tokens.CacheRead)
+	s.usage.CacheWriteTokens += runtimes.Value(tokens.CacheWrite)
+	s.usage.ReasoningTokens += runtimes.Value(tokens.Reasoning)
+	s.usage.EstimatedCostUsd += runtimes.Value(tokens.Cost.Total)
+	s.usage.ContextUsedTokens = runtimes.Value(tokens.ContextUsed)
+	s.wantContextStats = tokens.ContextUsed == nil
+	s.usage.ContextWindowTokens = runtimes.Value(tokens.ContextWindow)
+	if tokens.ContextWindow == nil && model == s.model.ID && provider == s.model.Provider {
+		s.usage.ContextWindowTokens = s.model.ContextWindow
+	}
 	s.emitControl(&pb.ControlEvent{Kind: pb.ControlEventKind_CONTROL_EVENT_KIND_USAGE_REPORTED, Usage: proto.CloneOf(s.usage)})
 }
 
@@ -170,7 +222,8 @@ func (s *session) setOutcome(msg assistantMessage) {
 	switch msg.StopReason {
 	case "error":
 		s.outcome = pb.RunState_RUN_STATE_FAILED
-		s.failure = &pb.FailureDetail{Code: pb.FailureCode_FAILURE_CODE_INTERNAL, Message: msg.ErrorMessage}
+		failure := runtimes.UpstreamFailure(spi.UpstreamFailureInput{Message: msg.ErrorMessage, HTTPStatus: msg.StatusCode}, msg.Error)
+		s.failure = s.diagnostics.Failure(runtimes.WithUpstreamDetails(failure, s.failure))
 	case "aborted":
 		s.outcome = pb.RunState_RUN_STATE_CANCELLED
 		s.failure = &pb.FailureDetail{Code: pb.FailureCode_FAILURE_CODE_CANCELLED, Message: "Pi turn aborted"}
@@ -184,12 +237,17 @@ func (s *session) settle(aborted bool) {
 		s.setOutcome(assistantMessage{StopReason: "aborted"})
 	}
 	if s.inAgentCycle || s.turnID != "" {
+		if s.outcome == pb.RunState_RUN_STATE_FAILED {
+			stderrFailure := s.diagnostics.Failure(s.stderr.Failure(pb.FailureCode_FAILURE_CODE_INTERNAL))
+			s.failure = runtimes.WithUpstreamDetails(s.failure, stderrFailure)
+		}
 		if s.outcome == pb.RunState_RUN_STATE_UNSPECIFIED {
 			s.outcome = pb.RunState_RUN_STATE_SUCCEEDED
 		}
 		s.emitControl(&pb.ControlEvent{
 			Kind: pb.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED, RunState: s.outcome, Failure: proto.CloneOf(s.failure),
 		})
+		s.requestContextStats()
 		s.inAgentCycle = false
 		s.turnID = ""
 	}
@@ -256,6 +314,11 @@ func (s *session) finish() {
 	switch {
 	case s.processFailure != nil:
 		outcome, failure = pb.RunState_RUN_STATE_FAILED, s.processFailure
+		if runtimes.UpstreamObserved(s.failure) {
+			failure = s.failure
+		} else if upstream := s.stderr.Failure(failure.Code); upstream != nil {
+			failure = s.diagnostics.Failure(upstream)
+		}
 	case s.busy:
 		outcome = pb.RunState_RUN_STATE_CANCELLED
 		failure = &pb.FailureDetail{Code: pb.FailureCode_FAILURE_CODE_CANCELLED, Message: "Pi session closed during a turn"}
@@ -267,4 +330,47 @@ func (s *session) finish() {
 		Kind: pb.ControlEventKind_CONTROL_EVENT_KIND_RUN_TERMINAL, RunState: outcome,
 		CleanupState: s.cleanup, Failure: failure, Usage: proto.CloneOf(s.usage),
 	})
+}
+
+// Pi's session stats optionally expose the current context estimate. Keep the
+// counters derived from this attachment's messages, since session stats can also
+// include history loaded when resuming. A stats reply never gates turn delivery.
+func (s *session) requestContextStats() {
+	if !s.wantContextStats || s.usage == nil || s.outcome != pb.RunState_RUN_STATE_SUCCEEDED {
+		return
+	}
+	req := request{ID: uuid.NewString(), Type: "get_session_stats"}
+	select {
+	case s.writes <- req:
+		s.statsID, s.statsTurnID = req.ID, s.turnID
+	default:
+	}
+	s.wantContextStats = false
+}
+
+func (s *session) recordContextStats(event frame) {
+	turnID := s.statsTurnID
+	s.statsID, s.statsTurnID = "", ""
+	var stats struct {
+		ContextUsage *struct {
+			Used   *int64 `json:"tokens"`
+			Window *int64 `json:"contextWindow"`
+		} `json:"contextUsage"`
+	}
+	if !event.Success || s.usage == nil || s.turnID != "" || json.Unmarshal(event.Data, &stats) != nil || stats.ContextUsage == nil {
+		return
+	}
+	context := stats.ContextUsage
+	if context.Used == nil && context.Window == nil {
+		return
+	}
+	if context.Window != nil {
+		s.usage.ContextWindowTokens = *context.Window
+	}
+	if context.Used != nil {
+		s.usage.ContextUsedTokens = *context.Used
+	}
+	rec := s.control(&pb.ControlEvent{Kind: pb.ControlEventKind_CONTROL_EVENT_KIND_USAGE_REPORTED, Usage: proto.CloneOf(s.usage)})
+	rec.TurnId = turnID
+	s.emit(rec)
 }

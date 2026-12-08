@@ -166,5 +166,17 @@
     "message": "agentd.v1.RestoreWorkspaceSnapshotRequest",
     "binary": "restore_workspace_snapshot_request.binpb",
     "json": "restore_workspace_snapshot_request.json"
+  },
+  {
+    "name": "run_spec_gateway_v17",
+    "message": "agentd.v1.RunSpec",
+    "binary": "run_spec_gateway_v17.binpb",
+    "json": "run_spec_gateway_v17.json"
+  },
+  {
+    "name": "record_envelope_usage_failure_v17",
+    "message": "agentd.v1.RecordEnvelope",
+    "binary": "record_envelope_usage_failure_v17.binpb",
+    "json": "record_envelope_usage_failure_v17.json"
   }
 ]

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"sync"
 
+	"agentd.dev/agentd/internal/runtimes"
+	"agentd.dev/agentd/internal/spi"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 	acpsdk "github.com/coder/acp-go-sdk"
 	"google.golang.org/protobuf/proto"
@@ -30,23 +32,28 @@ type acpSession struct {
 	finished       chan struct{}
 	wake           chan struct{}
 
-	mu              sync.Mutex
-	instructions    string
-	nativeID        acpsdk.SessionId
-	caps            *agentdv1.RuntimeCapabilities
-	closing         bool
-	force           bool
-	cleanup         agentdv1.CleanupState
-	runState        agentdv1.RunState
-	failure         *agentdv1.FailureDetail
-	active          *promptTurn
-	transition      bool
-	action          chan struct{}
-	queue           []promptInput
-	interactions    map[string]*pendingInteraction
-	children        map[acpsdk.SessionId]childSession
-	tools           map[toolKey]toolState
-	notificationEnd <-chan struct{}
+	mu                  sync.Mutex
+	instructions        string
+	nativeID            acpsdk.SessionId
+	caps                *agentdv1.RuntimeCapabilities
+	closing             bool
+	force               bool
+	cleanup             agentdv1.CleanupState
+	runState            agentdv1.RunState
+	failure             *agentdv1.FailureDetail
+	active              *promptTurn
+	transition          bool
+	action              chan struct{}
+	queue               []promptInput
+	interactions        map[string]*pendingInteraction
+	children            map[acpsdk.SessionId]childSession
+	tools               map[toolKey]toolState
+	notificationEnd     <-chan struct{}
+	prompted            bool
+	diagnostics         runtimes.DiagnosticScrubber
+	stderr              *runtimes.StderrTail
+	modelID, providerID string
+	usage               *agentdv1.UsageMetrics
 
 	lifecycle sync.WaitGroup
 	process   sync.WaitGroup
@@ -99,6 +106,10 @@ func (s *acpSession) startNextLocked() {
 }
 
 func (s *acpSession) startLocked(input promptInput) {
+	if s.prompted {
+		s.stderr.Reset()
+	}
+	s.prompted = true
 	s.active = &promptTurn{
 		promptInput:  input,
 		sent:         make(chan struct{}),
@@ -161,13 +172,17 @@ func (s *acpSession) runPrompt(ctx context.Context, nativeID acpsdk.SessionId, t
 		s.failure = &agentdv1.FailureDetail{Code: agentdv1.FailureCode_FAILURE_CODE_CANCELLED, Message: "ACP prompt cancelled"}
 	case err != nil:
 		s.runState = agentdv1.RunState_RUN_STATE_FAILED
-		s.failure = &agentdv1.FailureDetail{Code: agentdv1.FailureCode_FAILURE_CODE_INTERNAL, Message: safeRPCError(err).Error()}
+		s.failure = s.promptFailure(err)
+	}
+	if resp.Usage != nil {
+		s.reportPromptUsageLocked(resp.Usage)
 	}
 	s.controlLocked(&agentdv1.ControlEvent{
-		Kind:    agentdv1.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED,
-		InputId: turn.id,
-		Failure: proto.CloneOf(s.failure),
-		Message: string(resp.StopReason),
+		Kind:     agentdv1.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED,
+		InputId:  turn.id,
+		RunState: s.runState,
+		Failure:  proto.CloneOf(s.failure),
+		Message:  string(resp.StopReason),
 	})
 	turn.cancelInteractions()
 	s.active = nil
@@ -188,4 +203,25 @@ func disconnected(done <-chan struct{}) bool {
 	default:
 		return false
 	}
+}
+
+func (s *acpSession) promptFailure(err error) *agentdv1.FailureDetail {
+	fallback := agentdv1.FailureCode_FAILURE_CODE_INTERNAL
+	var requestErr *acpsdk.RequestError
+	if errors.As(err, &requestErr) {
+		input := spi.UpstreamFailureInput{Message: requestErr.Message, FallbackCode: fallback}
+		switch {
+		case requestErr.Code == -32000: // ACP Authentication required
+			input.ErrorType = "authentication_error"
+		case requestErr.Code >= 400 && requestErr.Code <= 599:
+			input.HTTPStatus = requestErr.Code
+		}
+		if failure := runtimes.UpstreamFailure(input, requestErr.Data); runtimes.UpstreamObserved(failure) {
+			return s.diagnostics.Failure(failure)
+		}
+	}
+	if failure := s.stderr.Failure(fallback); failure != nil {
+		return s.diagnostics.Failure(failure)
+	}
+	return &agentdv1.FailureDetail{Code: fallback, Message: s.diagnostics.Text(safeRPCError(err).Error())}
 }

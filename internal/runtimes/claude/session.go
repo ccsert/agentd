@@ -15,9 +15,11 @@ import (
 	"time"
 
 	"agentd.dev/agentd/internal/procgroup"
+	"agentd.dev/agentd/internal/runtimes"
 	"agentd.dev/agentd/internal/spi"
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
 	"github.com/google/uuid"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -46,7 +48,9 @@ type session struct {
 
 	streamID, sessionID, runID string
 	resuming, hostMode         bool
-	diagnosticSecrets          *strings.Replacer
+	diagnostics                runtimes.DiagnosticScrubber
+	stderr                     runtimes.StderrTail
+	modelID, providerID        string
 
 	// mu protects protocol ordering, state and all stdin writes.
 	mu           sync.Mutex
@@ -118,12 +122,13 @@ func startSession(ctx context.Context, cmd *exec.Cmd, spec *pb.RunSpec, config s
 		streamID: uuid.NewString(), sessionID: spec.GetSessionId(), runID: spec.GetRunId(),
 		resuming: spec.GetNativeSessionHandle() != "", nativeID: nativeID,
 		hostMode: spec.GetUserQuestionsMode() == "host", interactions: make(map[string]pendingInteraction),
-		diagnosticSecrets: diagnosticSecrets(spec),
+		diagnostics: runtimes.NewDiagnosticScrubber(spec),
+		modelID:     spec.GetModel(), providerID: spec.GetModelProvider().GetProviderId(),
 	}
 	out, errOut := &drainablePipe{File: stdout}, &drainablePipe{File: stderr}
 	waited := make(chan error, 1)
 	read := make(chan error, 1)
-	diagnostics := make(chan stderrResult, 1)
+	diagnostics := make(chan error, 1)
 	s.wg.Go(func() { waited <- cmd.Wait() })
 	s.wg.Go(func() {
 		defer stdout.Close()
@@ -131,7 +136,8 @@ func startSession(ctx context.Context, cmd *exec.Cmd, spec *pb.RunSpec, config s
 	})
 	s.wg.Go(func() {
 		defer stderr.Close()
-		diagnostics <- stderrTail(errOut)
+		_, err := io.Copy(&s.stderr, errOut)
+		diagnostics <- err
 	})
 	s.wg.Go(func() { s.supervise(out, errOut, waited, read, diagnostics, config) })
 
@@ -202,7 +208,7 @@ func (p *drainablePipe) Read(buf []byte) (int, error) {
 	return p.File.Read(buf)
 }
 
-func (s *session) supervise(stdout, stderr *drainablePipe, waited, read <-chan error, diagnostics <-chan stderrResult, config string) {
+func (s *session) supervise(stdout, stderr *drainablePipe, waited, read <-chan error, diagnostics <-chan error, config string) {
 	defer close(s.done)
 	var waitErr, readErr error
 	var exited, drained, requested bool
@@ -244,9 +250,9 @@ func (s *session) supervise(stdout, stderr *drainablePipe, waited, read <-chan e
 	if !drained {
 		readErr = <-read
 	}
-	diagnostic := <-diagnostics
+	stderrErr := <-diagnostics
 	if s.cleanup == pb.CleanupState_CLEANUP_STATE_CONFIRMED &&
-		(errors.Is(readErr, os.ErrDeadlineExceeded) || errors.Is(diagnostic.err, os.ErrDeadlineExceeded)) {
+		(errors.Is(readErr, os.ErrDeadlineExceeded) || errors.Is(stderrErr, os.ErrDeadlineExceeded)) {
 		s.cleanup = pb.CleanupState_CLEANUP_STATE_UNKNOWN
 	}
 	if config != "" {
@@ -267,10 +273,11 @@ func (s *session) supervise(stdout, stderr *drainablePipe, waited, read <-chan e
 		state = pb.RunState_RUN_STATE_CANCELLED
 		failure = &pb.FailureDetail{Code: pb.FailureCode_FAILURE_CODE_CANCELLED, Message: "Claude session closed during a turn"}
 	case exitedBeforeTermination && waitErr != nil || !requested && (waitErr != nil || readErr != nil || s.active != nil):
-		evidence := strings.TrimSpace(diagnostic.tail)
+		evidence := strings.TrimSpace(s.stderr.Text())
 		failure = s.failure(evidence, pb.FailureCode_FAILURE_CODE_PROCESS_CRASHED)
-		if s.lastFailure != nil && failure.Code == pb.FailureCode_FAILURE_CODE_PROCESS_CRASHED {
-			failure = s.lastFailure
+		failure = runtimes.WithUpstreamDetails(failure, s.lastFailure)
+		if s.lastFailure != nil && failure.Code == pb.FailureCode_FAILURE_CODE_PROCESS_CRASHED && !runtimes.UpstreamObserved(failure) {
+			failure = proto.CloneOf(s.lastFailure)
 		}
 		if failure.Code == pb.FailureCode_FAILURE_CODE_PROCESS_CRASHED {
 			switch {
@@ -290,27 +297,6 @@ func (s *session) supervise(stdout, stderr *drainablePipe, waited, read <-chan e
 	s.terminal(&pb.ControlEvent{Kind: pb.ControlEventKind_CONTROL_EVENT_KIND_SESSION_CLOSED, CleanupState: s.cleanup})
 	s.finished = true
 	close(s.events)
-}
-
-type stderrResult struct {
-	tail string
-	err  error
-}
-
-func stderrTail(r io.Reader) stderrResult {
-	const limit = 8192
-	buf := make([]byte, 4096)
-	tail := make([]byte, 0, limit)
-	for {
-		n, err := r.Read(buf)
-		if overflow := len(tail) + n - limit; overflow > 0 {
-			tail = tail[:copy(tail, tail[overflow:])]
-		}
-		tail = append(tail, buf[:n]...)
-		if err != nil {
-			return stderrResult{tail: strings.ToValidUTF8(string(tail), "\uFFFD"), err: err}
-		}
-	}
 }
 
 // isStopping requires mu.
@@ -399,7 +385,7 @@ func (s *session) emit(rec *pb.RecordEnvelope) {
 
 func (s *session) control(parent string, event *pb.ControlEvent) {
 	rec := s.envelope(parent)
-	rec.Payload = &pb.RecordEnvelope_ControlEvent{ControlEvent: event}
+	rec.Payload = &pb.RecordEnvelope_ControlEvent{ControlEvent: proto.CloneOf(event)}
 	s.emit(rec)
 }
 

@@ -2,6 +2,7 @@ package codex
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -19,11 +20,9 @@ type turnState struct {
 }
 
 type turnInfo struct {
-	ID     string `json:"id"`
-	Status string `json:"status"`
-	Error  *struct {
-		Message string `json:"message"`
-	} `json:"error"`
+	ID     string          `json:"id"`
+	Status string          `json:"status"`
+	Error  json.RawMessage `json:"error"`
 }
 
 type turnInput struct {
@@ -313,14 +312,14 @@ func (s *session) ack(input delivery, turnID string, status agentdv1.DeliverySta
 	}
 	return &agentdv1.CommandResult{
 		CommandId: input.commandID, RunId: s.runID, Accepted: accepted(status), DeliveryStatus: status,
-		Failure: deliveryFailure(status, err), ProcessedAt: timestamppb.Now(),
+		Failure: s.diagnostics.Failure(deliveryFailure(status, err)), ProcessedAt: timestamppb.Now(),
 	}
 }
 
 func (s *session) ackLocked(input delivery, turnID string, status agentdv1.DeliveryStatus, err error) {
 	s.emitLocked(recordLocation{turnID: turnID}, &agentdv1.ControlEvent{
 		Kind: agentdv1.ControlEventKind_CONTROL_EVENT_KIND_DELIVERY_ACK, CommandId: input.commandID, InputId: input.inputID,
-		Sender: input.sender, DeliveryStatus: status, Failure: deliveryFailure(status, err),
+		Sender: input.sender, DeliveryStatus: status, Failure: s.diagnostics.Failure(deliveryFailure(status, err)),
 	})
 }
 
@@ -350,6 +349,12 @@ func deliveryFailure(status agentdv1.DeliveryStatus, err error) *agentdv1.Failur
 	message := fmt.Sprintf("codex delivery: %s", status)
 	if err != nil {
 		message = err.Error()
+	}
+	if code == agentdv1.FailureCode_FAILURE_CODE_INTERNAL {
+		var rejected *rpcError
+		if errors.As(err, &rejected) {
+			return classifyCodexError(rejected.Message, rejected.Code, code, rejected.Data)
+		}
 	}
 	return &agentdv1.FailureDetail{Code: code, Message: message}
 }
