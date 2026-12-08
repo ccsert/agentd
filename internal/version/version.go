@@ -2,6 +2,6 @@ package version
 
 // Version and Commit are injected via -ldflags during release builds.
 var (
-	Version = "0.9.0"
+	Version = "0.10.0"
 	Commit  = "none"
 )
