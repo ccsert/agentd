@@ -15,6 +15,7 @@ type OpenRequest struct {
 	Spec            *agentdv1.RunSpec
 	ResolvedWorkdir string
 	Host            HostRuntime
+	Skills          *MaterializedSkills
 }
 
 // HostRuntime is the narrow capability surface exposed by the micro-kernel to

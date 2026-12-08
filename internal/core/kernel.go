@@ -28,7 +28,8 @@ type Kernel struct {
 	store            spi.Store
 	bus              spi.EventBus
 	hooks            []spi.RecordHook
-	lifecycleHooks   []spi.LifecycleHook
+	lifecycleHooks    []spi.LifecycleHook
+	allowedSkillRoots []string
 
 	mu               sync.RWMutex
 	globalSecrets    map[string]struct{}
@@ -300,10 +301,22 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 		return nil, scrubAgentOpenError(redactor, err)
 	}
 
+	skills, err := k.materializeSkills(spec.GetSkills())
+	ownsSkills := skills != nil
+	defer func() {
+		if ownsSkills {
+			_ = skills.Cleanup()
+		}
+	}()
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrWorkspacePrecondition, scrubAgentOpenError(redactor, err))
+	}
+
 	sess, err := drv.OpenSession(ctx, spi.OpenRequest{
 		Spec:            spec,
 		ResolvedWorkdir: prepared.Path,
 		Host:            &sessionHost{redactor: redactor, bus: k.bus},
+		Skills:          skills,
 	})
 	if err != nil {
 		return nil, scrubAgentOpenError(redactor, err)
@@ -360,11 +373,12 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 	}
 
 	ar := &activeRun{
-		scopeToken: scopeToken, broker: broker,
+		scopeToken: scopeToken, broker: broker, skills: skills,
 		runID: record.RunID, sessionID: record.SessionID, runtimeID: record.RuntimeID,
 		streamID: streamID, leaseEpoch: leaseEpoch, origin: meta.Origin, record: record,
 		session: sess, workspace: provider, prepared: prepared, hookContext: runHookContext(spec, meta.Origin), redactor: redactor, stop: make(chan struct{}), done: make(chan struct{}),
 	}
+	ownsSkills = false
 	ar.hookContext.StreamId = streamID
 	if duration := spec.GetMaxDurationSeconds(); duration > 0 {
 		ar.deadline = now.Add(time.Duration(duration) * time.Second)

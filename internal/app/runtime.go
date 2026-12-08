@@ -160,6 +160,13 @@ func Compose(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Appl
 	tel.Attach(bus)
 	kernel := core.NewKernel(application.Runtimes, application.Workspace, st, bus, tel.RecordHook()).
 		WithAgentBroker(mcpbroker.NewAgentBrokerFactory())
+	if len(cfg.AllowedWorkspaceRoot) > 0 {
+		skillRoots := append([]string(nil), cfg.AllowedWorkspaceRoot...)
+		if cfg.SkillsDir != "" {
+			skillRoots = append(skillRoots, cfg.SkillsDir)
+		}
+		kernel.WithAllowedSkillRoots(skillRoots...)
+	}
 	application.Kernel = kernel
 	supervisor := newPluginSupervisor(application)
 	application.PluginSupervisor = supervisor

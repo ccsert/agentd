@@ -251,6 +251,7 @@ drain:
 		broker.Revoke()
 	}
 	report := outcome.report(ar)
+	defer func() { _ = ar.skills.Cleanup() }()
 	defer cleanupWorkspace(bg, ar.workspace, ar.sessionID, ar.prepared, report.GetTerminalState())
 	terminal, err := k.persistTerminal(bg, ar.record, report, seq, ar.stopReason().fenced, ar)
 	ar.finishErr = err

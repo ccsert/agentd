@@ -173,3 +173,20 @@ func capabilityBundleForCache(bundle *pb.CapabilityBundle) *pb.CapabilityBundle 
 	}
 	return cached
 }
+
+func (k *Kernel) WithAllowedSkillRoots(roots ...string) *Kernel {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.allowedSkillRoots = append([]string(nil), roots...)
+	return k
+}
+
+func (k *Kernel) materializeSkills(skills []*pb.SkillSpec) (*spi.MaterializedSkills, error) {
+	if len(skills) == 0 {
+		return nil, nil
+	}
+	k.mu.RLock()
+	roots := append([]string(nil), k.allowedSkillRoots...)
+	k.mu.RUnlock()
+	return spi.MaterializeSkills(skills, roots)
+}
