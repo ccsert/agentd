@@ -203,6 +203,18 @@ RecordEnvelope {
 - **本机 Run 受控结束与空闲收口（`daemon.proto`）**：
   - `DaemonService` 新增 `CancelRun(CancelRunRequest)`（严格拒绝 Scoped Run Token），支持 `force_kill` 与 `complete_if_idle`（空闲收口时沿用最近一轮结果，成功轮次以 `RUN_STATE_SUCCEEDED` 正常结束并触发 `WORKTREE_CLEANUP_POLICY_ON_SUCCESS`）。
 
+### 2.6 `v0.15.0` 托管临时目录台账、工作区快照回退与第三方存储注入契约（完全向后兼容）
+- **托管目录与临时目录盘点（`common.proto` + `daemon.proto`）**：
+  - 新增 `ManagedArtifactKind`（`WORKTREE` / `SHADOW_REPO` / `SKILL_PROJECTION` / `RUNTIME_CONFIG` / `STAGING` / `SNAPSHOT`）、`ManagedArtifactStatus`（`ACTIVE` / `RETAINED` / `ARCHIVED` / `CLEANED` / `ORPHAN`）与 `ManagedArtifact`。
+  - `DaemonService.ListManagedArtifacts`（严格拒绝 Scoped Run Token）返回 SQLite 托管台账与磁盘实测体积/孤儿扫描结果，便于运维与编排层精准掌握磁盘占用并配合 `RunGC` 无死角清理（含自定义 `worktree_path` 与 `scratch_dir` 孤儿）。
+- **工作区清理前快照与回退恢复（`common.proto` + `daemon.proto`）**：
+  - 新增 `WorkspaceSnapshotRef` 与 `ArtifactTransferTarget`（`upload_url`、`download_url`、`headers`、`expected_sha256`、`logical_uri`、`max_bytes`）。
+  - `WorkspaceSpec` 追加 `snapshot_before_cleanup`、`restore_snapshot_id`、`restore_transfer` 与 `storage_driver`；`CleanupRunWorkspaceRequest` 追加 `snapshot_before_cleanup`、`snapshot_transfer` 与 `storage_driver`，响应追加 `snapshot`。
+  - `DaemonService` 新增 `CreateWorkspaceSnapshot`、`RestoreWorkspaceSnapshot`、`ListWorkspaceSnapshots`、`ExportWorkspaceSnapshot`（Server-Streaming，兼容 HTTP/1.1 与 HTTP/2）与 `ImportWorkspaceSnapshot`（支持单次或顺序分块上传，兼容本地 Unix Socket/Named Pipe 与 gRPC），全部严格拒绝 Scoped Run Token。
+- **平台/编排层存储注入与安全护栏（`PolicyGuardrails`）**：
+  - `PolicyGuardrails` 追加 `allowed_artifact_hosts`（默认空，fail-closed 防 SSRF）、`default_snapshot_before_cleanup`、`max_snapshot_bytes` 与 `default_storage_driver`。
+  - 预签名 URL 查询签名与自定义认证头强制经 `core.Redactor` 脱敏，绝不写入 SQLite WAL 或日志；下载恢复强制校验 `expected_sha256` 并拒绝未授权跳转。
+
 ---
 
 ## 3. 诚实能力声明与 `Deliver` 投递原语

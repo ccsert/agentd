@@ -143,3 +143,13 @@ spec:
    - `ModelProviderConfig.api_key` 支持 `{{agentd:secret:<alias>}}` 占位符，由 `agentd-hook-secret-vault` 在 `BeforeStartRun` 阶段按授权解析并注册具名脱敏。
 3. **标准 Skill 包目录外投影（`SkillSpec`）**：
    - 合并后的 `SkillSpec` 统一投影至工作区之外的每 Run 临时目录（校验无符号链接与路径穿越，零 `.git` 脏文件），会话结束自动清理；支持原生 `--skill` 的驱动（如 `pi`）直接传递路径，其余驱动通过结构化 `SystemInstructions` 索引暴露 `SKILL.md` 路径与摘要。
+
+### 9. `v0.15.0` Profile 私有临时根、存储 SPI 与工作区快照扩展规范
+1. **Profile 私有临时根目录（`scratch_dir`）与崩溃清扫**：
+   - 所有短命临时目录（Skill 投影 `tmp/skills/`、驱动隔离配置 `tmp/runtime-cfg/`、Diff 索引与安装暂存 `tmp/staging/`）统一收口至 Profile 私有 `scratch_dir`（默认 `<data_dir>/tmp`，可配置到 tmpfs / NFS / 容器卷），不再散落系统全局 `/tmp`（Unix Socket 目录除外，保留短路径规避 103 字节限制）。
+   - 守护进程启动对账时自动清扫上次崩溃残留的 `runtime-cfg`、`skills` 与 `staging` 目录，严防临时凭据文件长期滞留磁盘。
+2. **极薄存储扩展点（`spi.ArtifactStore` + `localfs`）**：
+   - `internal/spi` 新增纯接口 `ArtifactStore`（`Name`/`Put`/`Get`/`Delete`/`List`）与动态注册表 `ArtifactStoreRegistry`，严禁在核心层硬编码具体存储实现或引入云厂商 SDK。
+   - 内核仅内置零依赖 `internal/storage/localfs`（原子落盘 + SHA-256 校验 + 路径越界防护），默认落盘 `<data_dir>/artifacts`，挂载 NFS / SMB / K8s PVC / 容器卷后直接复用；平台/编排层对接 S3 / OSS / MinIO 通过一次性预签名 URL 推拉或流式 Export/Import RPC 注入，边缘机零长期云密钥落盘，未来亦可平滑扩展外部存储插件。
+3. **可选工作区快照能力（`spi.WorkspaceSnapshottable`）**：
+   - `WorkspaceProvider` 可选实现 `ExportSnapshot` / `RestoreSnapshot`；`gitworktree` 基于临时 `GIT_INDEX_FILE` + `git bundle` 生成轻量化 `.tar.gz` 快照（打包提交历史与未提交/未跟踪改动，自动遵守 `.gitignore`，支持普通与 Shadow Git Worktree），清理前一键存档、随时跨目录或跨机无损回退。
