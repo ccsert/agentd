@@ -38,6 +38,7 @@
 | **`v0.16.0`** | **Runtime P0 Semantic Parity & Remote Security/GC Hardening** | **已完成** | 补齐 Pi 多轮保活与持久化会话目录、Codex `-c` 覆写与会话列举、Claude 空闲关闭/MCP 权限 fail-closed、ACP/Cursor 严检与 YAML `envAllowlist`/`supportsResume`、插件 `Close` 排空与可执行脚本位保留；修复 `isolated_only` 边界、Profile 出网白名单硬上限、孤儿快照/还原目录 GC 对账与 Docker/插件清理重试 |
 | **`v0.17.0`** | **Generic Central Gateway Compatibility & Remote Execution Reliability** | **已完成** | 保持 100% 网关与 VCS 无关：新增通用 `BUDGET_EXCEEDED`/`WORKSPACE_BUSY` 失败码与上游元数据、锁定端点短期 `api_key` 注入、通用目录写互斥租约、异步可取消远端认领队列与失败回执、私仓凭据 SPI 与自定义 CA、全驱动通用 HTTP 失败分类与诚实用量语义、修复 OTel 累计 token 重复计数、黄金 Wire 夹具 #29–#30 与 Chaos Gate 14 |
 | **`v0.18.0`** | **Long-Running Reliability, Live Runtime Readiness & Orchestrator P1 Primitives** | **已完成** | 落地工具/交互感知停滞看门狗与交互请求级 TTL、全驱动细粒度 `RuntimeAuthState`/`ProbedAt`/可选 `RuntimeQuotaWindow` 与并行 `ProbeAll`、`TunnelClient.heartbeat()` 非阻塞缓存实时就绪快照、远端多文件 Skill 包（`.tar.gz`/`.zip` + 内联多文件）内容寻址缓存与 `applied_skills` 回执、清理前结构化 `diff_stats` 与可选 `output_schema_json` 验收、四类结构化崩溃恢复交接 `RecoveryHandoff`、Git 裸仓与 Skill 缓存盘点/GC、`agentd daemon status/logs` + 轮转日志、黄金 Wire 夹具 #31–#34 与 Chaos Gate 15 |
+| **`v0.18.1`** | **Live Gateway Compatibility & Zero-Plaintext Provider Config Hardening** | **已完成** | 补全通用上游错误分类对 `401:/402:/429:` 裸状态前缀与 `extra_fields` 的解析、修复 Claude `401` 重试循环自动快速失败收敛与 `402` 冗余 `success` 前缀、修复 `agentd run --close-after-turn` 首轮失败后跳过关闭会话、将 Pi 与 OpenCode 临时配置中的 `api_key` 及自定义请求头全面改为子进程环境变量引用（零明文落盘），并补充跨 CLI Token 口径运维说明 |
 | **`v1.0.0`** | **GA 协议稳定版** | **锁定待确认** | `agentd.v1` 协议长期向后兼容承诺与生产级长期回归矩阵（**在人工明确确认前，版本号永久锁定在 Pre-1.0 `0.x.y`**） |
 
 ---
@@ -211,3 +212,11 @@
 - [x] **微内核停滞看门狗、交互 TTL、远端 Skill 缓存同步、Diff 统计、Schema 验收与恢复交接 (`internal/core`)**：落地工具与交互感知停滞看门狗（活跃工具调用按配置切换或暂停、等待审批暂停）与交互请求级 TTL（WAL 写入截止时间，超时自动拒绝或中止）；实现 `.tar.gz`/`.zip` 远端 Skill 包防 SSRF / 防 ZipSlip / SHA-256 校验与内容寻址缓存同步、清理前结构化脱敏 `diff_stats`、纯 Go `output_schema_json` 校验与四类结构化崩溃恢复交接 `RecoveryHandoff`。
 - [x] **全驱动细粒度认证状态、心跳实时就绪快照与裸仓 TTL/GC (`internal/runtimes/*` + `internal/transport/tunnel_*` + `internal/workspaces/gitworktree`)**：全部 5 个内置驱动与插件规范上报 `RuntimeAuthState`/`ProbeError`/`ProbedAt`（Codex 兼容解析 `account/read` 可选配额窗口，Cursor 如实上报 `NOT_PROBED`）；`TunnelClient.heartbeat()` 通过非阻塞后台缓存周期上报 `HeartbeatRequest.runtimes`；`gitworktree` 实现裸仓缓存盘点与 TTL/GC（严格保护仍有关联工作树的裸仓）。
 - [x] **Daemon 运维 CLI、跨语言黄金 Wire 夹具 #31–#34、运维手册与 Chaos Gate 15 (`internal/cli` + `testdata/wire` + `sdk/*` + `docs/operations.md` + `internal/chaos`)**：新增 `agentd daemon status` / `logs`（含 Profile 私有 10 MiB 轮转日志）、`run`/`status`/`gc`/`runtime list` 视图增强；扩充 Go / TS / Java 三语言共享黄金夹具至 34 组；更新运维手册第 14 节并落地 Chaos Gate 15 全链路混沌验收。
+
+---
+
+## 二十、`v0.18.1` 交付清单（已全部完成）
+
+- [x] **通用上游 HTTP 失败分类与 Pi 驱动补全 (`internal/spi/failure.go` + `internal/runtimes/diagnostics.go` + `internal/runtimes/pi/records.go`)**：识别 `401:`/`402:`/`429:`/`5xx:` 裸状态前缀（防端口/时间戳/行号误判），解析 `extra_fields.{error_type,request_id,status_code,retry_after}` 与通用凭证失效/限流信号，并保留 Pi 原始错误文本使 `401`/`402`/`429` 完整产出结构化 `FailureDetail`。
+- [x] **Claude Code `401` 认证重试死循环快速失败收敛与 `402` 证据清理 (`internal/runtimes/claude/{protocol,session,delivery}.go`)**：在连续两次不可重试 `401 / authentication_error` 且无进展后有界结束当前轮次并回收子进程（不误杀 `429`/`503` 重试恢复与多轮会话），移除 `is_error=true` 帧上的冗余 `success` 前缀。
+- [x] **CLI `--close-after-turn` 失败自动关闭与 Pi / OpenCode 零明文凭据配置 (`internal/cli/{run,watch}.go` + `internal/runtimes/{pi,acp}/provider.go` + `docs/operations.md`)**：首轮成功或失败后均关闭 keep-alive 会话并保留原始错误；Pi（`${AGENTD_PI_API_KEY}` / `${AGENTD_PI_HEADER_<N>}`）与 OpenCode（`{env:AGENTD_OPENCODE_API_KEY}` / `{env:AGENTD_OPENCODE_HEADER_<N>}` + JSON/花括号安全转义）全面改为子进程环境引用凭据，零明文密钥写入临时配置文件；在运维手册 14.6 节补充跨 CLI Token 统计口径与网关权威计费说明。
