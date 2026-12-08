@@ -16,6 +16,7 @@ enum ProtocolFamily {
   PROTOCOL_FAMILY_CLAUDE = 3;
   PROTOCOL_FAMILY_PLUGIN = 4;
   PROTOCOL_FAMILY_PI = 5;
+  PROTOCOL_FAMILY_CURSOR = 6;
 }
 
 enum ProbeLevel {
@@ -160,6 +161,9 @@ message RuntimeCapabilities {
   bool supports_mcp_stdio = 8;
   AttributionTier attribution_tier = 9;
   map<string, string> refused_options = 10;
+  bool supports_fork = 11;
+  bool supports_session_list = 12;
+  bool supports_image_input = 13;
 }
 
 message ModelDescriptor {
@@ -236,6 +240,7 @@ message RunSpec {
   CollaborationMode collaboration_mode = 19;
   LocalSyncMode local_sync_mode = 20;
   repeated InputPart input_parts = 21;
+  bool fork_session = 22;
 }
 
 message DeliverInputCommand {
@@ -382,4 +387,13 @@ message RunSummary {
   google.protobuf.Timestamp completed_at = 18;
   map<string, string> correlation_ref = 19;
   map<string, string> metadata = 20;
+}
+
+message RuntimeSessionInfo {
+  string runtime_id = 1;
+  string native_session_handle = 2;
+  string title = 3;
+  string workdir = 4;
+  google.protobuf.Timestamp updated_at = 5;
+  map<string, string> metadata = 6;
 }

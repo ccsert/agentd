@@ -294,6 +294,154 @@ func (d compactTestDriver) OpenSession(context.Context, spi.OpenRequest) (spi.Ru
 	return d.session, nil
 }
 
+func TestDaemonSessionRPCs(t *testing.T) {
+	_, kernel, _ := hybridFixture(t)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		if err := kernel.Shutdown(ctx); err != nil {
+			t.Error(err)
+		}
+	})
+	driver := sessionRPCTestDriver{opened: make(chan *pb.RunSpec, 2)}
+	kernel.Runtimes().MustRegister(driver)
+	kernel.Runtimes().MustRegister(compactTestDriver{})
+	server := httptest.NewServer(NewDaemonServer(config.Config{}, "machine", kernel).Handler())
+	defer server.Close()
+	client := agentdv1connect.NewDaemonServiceClient(server.Client(), server.URL)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	for _, tc := range []struct {
+		runtime string
+		code    connect.Code
+	}{
+		{"", connect.CodeInvalidArgument},
+		{"missing", connect.CodeFailedPrecondition},
+		{"compact-test", connect.CodeUnimplemented},
+	} {
+		_, err := client.ListRuntimeSessions(ctx, connect.NewRequest(&pb.ListRuntimeSessionsRequest{RuntimeId: tc.runtime}))
+		if connect.CodeOf(err) != tc.code {
+			t.Fatalf("list runtime %q: got %v, want %v", tc.runtime, err, tc.code)
+		}
+	}
+	list := func(cursor string) *pb.ListRuntimeSessionsResponse {
+		t.Helper()
+		result, err := client.ListRuntimeSessions(ctx, connect.NewRequest(&pb.ListRuntimeSessionsRequest{
+			RuntimeId: driver.ID(), Workdir: "project", Limit: 1, Cursor: cursor,
+		}))
+		if err != nil || len(result.Msg.GetSessions()) != 1 {
+			t.Fatalf("list page %q: %v, %v", cursor, result, err)
+		}
+		return result.Msg
+	}
+	first := list("")
+	if session := first.GetSessions()[0]; session.GetRuntimeId() != driver.ID() ||
+		session.GetNativeSessionHandle() != "native-first" || session.GetWorkdir() != "project" || first.GetNextCursor() != "middle" {
+		t.Fatalf("unexpected first page: %v", first)
+	}
+	next := list(first.GetNextCursor())
+	if next.GetSessions()[0].GetNativeSessionHandle() != "native-second" || next.GetNextCursor() != "" {
+		t.Fatalf("unexpected next page: %v", next)
+	}
+
+	source, err := client.StartRun(ctx, connect.NewRequest(&pb.StartRunRequest{Spec: &pb.RunSpec{
+		RuntimeId: driver.ID(), RunId: "source", Model: "source-model",
+	}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-driver.opened
+	fork := func(id string, spec *pb.RunSpec) (*connect.Response[pb.ForkRunResponse], error) {
+		return client.ForkRun(ctx, connect.NewRequest(&pb.ForkRunRequest{SourceRunId: id, OverrideSpec: spec}))
+	}
+	for _, tc := range []struct {
+		id   string
+		spec *pb.RunSpec
+		code connect.Code
+	}{
+		{"", nil, connect.CodeInvalidArgument},
+		{"missing", nil, connect.CodeNotFound},
+		{"source", &pb.RunSpec{RunId: "source"}, connect.CodeInvalidArgument},
+		{"source", &pb.RunSpec{RuntimeId: "compact-test"}, connect.CodeFailedPrecondition},
+	} {
+		if _, err := fork(tc.id, tc.spec); connect.CodeOf(err) != tc.code {
+			t.Fatalf("fork %q (%v): got %v, want %v", tc.id, tc.spec, err, tc.code)
+		}
+	}
+	override := &pb.RunSpec{RunId: "new-run", Prompt: "fork input"}
+	forked, err := fork("source", override)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if msg := forked.Msg; msg.GetRunId() != "new-run" || msg.GetSessionId() == "" ||
+		msg.GetSessionId() == source.Msg.GetSessionId() || msg.GetStreamId() != "new-run-stream" ||
+		msg.GetState() != pb.RunState_RUN_STATE_RUNNING || msg.GetSourceNativeSessionHandle() != "source-native" {
+		t.Fatalf("unexpected fork receipt: %v", msg)
+	}
+	select {
+	case spec := <-driver.opened:
+		if !spec.GetForkSession() || spec.GetNativeSessionHandle() != "source-native" ||
+			spec.GetPrompt() != override.GetPrompt() || spec.GetModel() != "source-model" || spec.GetWorkspace() != nil {
+			t.Fatalf("unexpected fork spec: %v", spec)
+		}
+	default:
+		t.Fatal("fork did not open a session")
+	}
+	if _, err := fork("source", override); connect.CodeOf(err) != connect.CodeAlreadyExists {
+		t.Fatalf("duplicate fork ID: %v", err)
+	}
+	if err := kernel.ApplyCapabilityBundle(ctx, &pb.CapabilityBundle{
+		Policy: &pb.PolicyGuardrails{DeniedRuntimes: []string{driver.ID()}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fork("source", nil); connect.CodeOf(err) != connect.CodePermissionDenied {
+		t.Fatalf("fork denied by policy: %v", err)
+	}
+}
+
+type sessionRPCTestDriver struct {
+	compactTestDriver
+	opened chan *pb.RunSpec
+}
+
+func (sessionRPCTestDriver) ID() string { return "session-test" }
+
+func (d sessionRPCTestDriver) Probe(context.Context, pb.ProbeLevel) (*pb.RuntimeDescriptor, error) {
+	return &pb.RuntimeDescriptor{RuntimeId: d.ID(), Installed: true,
+		Capabilities: &pb.RuntimeCapabilities{SupportsFork: true, SupportsSessionList: true}}, nil
+}
+
+func (d sessionRPCTestDriver) OpenSession(_ context.Context, req spi.OpenRequest) (spi.RuntimeSession, error) {
+	d.opened <- req.Spec
+	return &sessionRPCTestRun{
+		compactTestRun: compactTestRun{events: make(chan *pb.RecordEnvelope)},
+		runID:          req.Spec.GetRunId(),
+	}, nil
+}
+
+func (sessionRPCTestDriver) ListSessions(_ context.Context, workdir string, limit int, cursor string) ([]*pb.RuntimeSessionInfo, string, error) {
+	if workdir != "project" || limit != 1 {
+		return nil, "", errors.New("unexpected list arguments")
+	}
+	if cursor == "" {
+		return []*pb.RuntimeSessionInfo{{NativeSessionHandle: "native-first", Workdir: workdir}}, "middle", nil
+	}
+	if cursor == "middle" {
+		return []*pb.RuntimeSessionInfo{{NativeSessionHandle: "native-second", Workdir: workdir}}, "", nil
+	}
+	return nil, "", errors.New("unexpected cursor")
+}
+
+type sessionRPCTestRun struct {
+	compactTestRun
+	runID string
+}
+
+func (s *sessionRPCTestRun) StreamID() string            { return s.runID + "-stream" }
+func (s *sessionRPCTestRun) NativeSessionHandle() string { return s.runID + "-native" }
+
 type compactTestRun struct {
 	events chan *pb.RecordEnvelope
 }

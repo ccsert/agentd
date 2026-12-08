@@ -33,6 +33,8 @@ const (
 	DaemonService_SetRunCollaboration_FullMethodName      = "/agentd.v1.DaemonService/SetRunCollaboration"
 	DaemonService_GetEffectiveCapabilities_FullMethodName = "/agentd.v1.DaemonService/GetEffectiveCapabilities"
 	DaemonService_CompactRun_FullMethodName               = "/agentd.v1.DaemonService/CompactRun"
+	DaemonService_ListRuntimeSessions_FullMethodName      = "/agentd.v1.DaemonService/ListRuntimeSessions"
+	DaemonService_ForkRun_FullMethodName                  = "/agentd.v1.DaemonService/ForkRun"
 )
 
 // DaemonServiceClient is the client API for DaemonService service.
@@ -56,6 +58,8 @@ type DaemonServiceClient interface {
 	SetRunCollaboration(ctx context.Context, in *SetRunCollaborationRequest, opts ...grpc.CallOption) (*SetRunCollaborationResponse, error)
 	GetEffectiveCapabilities(ctx context.Context, in *GetEffectiveCapabilitiesRequest, opts ...grpc.CallOption) (*GetEffectiveCapabilitiesResponse, error)
 	CompactRun(ctx context.Context, in *CompactRunRequest, opts ...grpc.CallOption) (*CompactRunResponse, error)
+	ListRuntimeSessions(ctx context.Context, in *ListRuntimeSessionsRequest, opts ...grpc.CallOption) (*ListRuntimeSessionsResponse, error)
+	ForkRun(ctx context.Context, in *ForkRunRequest, opts ...grpc.CallOption) (*ForkRunResponse, error)
 }
 
 type daemonServiceClient struct {
@@ -224,6 +228,26 @@ func (c *daemonServiceClient) CompactRun(ctx context.Context, in *CompactRunRequ
 	return out, nil
 }
 
+func (c *daemonServiceClient) ListRuntimeSessions(ctx context.Context, in *ListRuntimeSessionsRequest, opts ...grpc.CallOption) (*ListRuntimeSessionsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListRuntimeSessionsResponse)
+	err := c.cc.Invoke(ctx, DaemonService_ListRuntimeSessions_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *daemonServiceClient) ForkRun(ctx context.Context, in *ForkRunRequest, opts ...grpc.CallOption) (*ForkRunResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ForkRunResponse)
+	err := c.cc.Invoke(ctx, DaemonService_ForkRun_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // DaemonServiceServer is the server API for DaemonService service.
 // All implementations must embed UnimplementedDaemonServiceServer
 // for forward compatibility.
@@ -245,6 +269,8 @@ type DaemonServiceServer interface {
 	SetRunCollaboration(context.Context, *SetRunCollaborationRequest) (*SetRunCollaborationResponse, error)
 	GetEffectiveCapabilities(context.Context, *GetEffectiveCapabilitiesRequest) (*GetEffectiveCapabilitiesResponse, error)
 	CompactRun(context.Context, *CompactRunRequest) (*CompactRunResponse, error)
+	ListRuntimeSessions(context.Context, *ListRuntimeSessionsRequest) (*ListRuntimeSessionsResponse, error)
+	ForkRun(context.Context, *ForkRunRequest) (*ForkRunResponse, error)
 	mustEmbedUnimplementedDaemonServiceServer()
 }
 
@@ -296,6 +322,12 @@ func (UnimplementedDaemonServiceServer) GetEffectiveCapabilities(context.Context
 }
 func (UnimplementedDaemonServiceServer) CompactRun(context.Context, *CompactRunRequest) (*CompactRunResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CompactRun not implemented")
+}
+func (UnimplementedDaemonServiceServer) ListRuntimeSessions(context.Context, *ListRuntimeSessionsRequest) (*ListRuntimeSessionsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListRuntimeSessions not implemented")
+}
+func (UnimplementedDaemonServiceServer) ForkRun(context.Context, *ForkRunRequest) (*ForkRunResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ForkRun not implemented")
 }
 func (UnimplementedDaemonServiceServer) mustEmbedUnimplementedDaemonServiceServer() {}
 func (UnimplementedDaemonServiceServer) testEmbeddedByValue()                       {}
@@ -556,6 +588,42 @@ func _DaemonService_CompactRun_Handler(srv interface{}, ctx context.Context, dec
 	return interceptor(ctx, in, info, handler)
 }
 
+func _DaemonService_ListRuntimeSessions_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListRuntimeSessionsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DaemonServiceServer).ListRuntimeSessions(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DaemonService_ListRuntimeSessions_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DaemonServiceServer).ListRuntimeSessions(ctx, req.(*ListRuntimeSessionsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _DaemonService_ForkRun_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ForkRunRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DaemonServiceServer).ForkRun(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DaemonService_ForkRun_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DaemonServiceServer).ForkRun(ctx, req.(*ForkRunRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // DaemonService_ServiceDesc is the grpc.ServiceDesc for DaemonService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -610,6 +678,14 @@ var DaemonService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "CompactRun",
 			Handler:    _DaemonService_CompactRun_Handler,
+		},
+		{
+			MethodName: "ListRuntimeSessions",
+			Handler:    _DaemonService_ListRuntimeSessions_Handler,
+		},
+		{
+			MethodName: "ForkRun",
+			Handler:    _DaemonService_ForkRun_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

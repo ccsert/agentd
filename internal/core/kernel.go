@@ -153,6 +153,11 @@ func (k *Kernel) StartRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoc
 	if err != nil && !errors.Is(err, spi.ErrRunNotFound) {
 		return nil, err
 	}
+	// A local fork must create a new run, even if a supplied ID collides
+	// with an existing local run eligible for the usual StartRun replay.
+	if err == nil && leaseEpoch == 0 && spec.GetForkSession() {
+		return nil, ErrForkRunIDInUse
+	}
 	if err == nil && previous.LeaseEpoch >= leaseEpoch {
 		if previous.LeaseEpoch != leaseEpoch {
 			return nil, errors.New("run lease has been superseded")
@@ -188,9 +193,8 @@ func (k *Kernel) StartRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoc
 func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch int64, previousStream string, policy HybridPolicy, guard *agentdv1.PolicyGuardrails) (*agentdv1.StartRunResponse, error) {
 	drv, ok := k.runtimes.Get(spec.GetRuntimeId())
 	if !ok {
-		return nil, fmt.Errorf("runtime %q is not registered", spec.GetRuntimeId())
+		return nil, fmt.Errorf("%w: %q", ErrRuntimeNotRegistered, spec.GetRuntimeId())
 	}
-
 	var prepared spi.PreparedWorkspace
 	var provider spi.WorkspaceProvider
 	if spec.GetWorkspace() != nil {

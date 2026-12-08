@@ -101,6 +101,11 @@ func (k *Kernel) mergeRunCapabilities(ctx context.Context, spec *agentdv1.RunSpe
 	if err := applyRunPolicy(spec, origin, policy, guard); err != nil {
 		return err
 	}
+	if spec.GetForkSession() {
+		if err := k.checkForkCapability(ctx, spec); err != nil {
+			return err
+		}
+	}
 	if limit := guard.GetMaxDurationSeconds(); limit > 0 && spec.GetMaxDurationSeconds() == 0 {
 		spec.MaxDurationSeconds = limit
 	}

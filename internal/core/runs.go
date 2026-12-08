@@ -32,6 +32,10 @@ func (k *Kernel) GetRunSummary(ctx context.Context, runID string) (*agentdv1.Run
 	if err != nil {
 		return nil, err
 	}
+	return k.getRunSummary(ctx, rec)
+}
+
+func (k *Kernel) getRunSummary(ctx context.Context, rec spi.RunRecord) (*agentdv1.RunSummary, error) {
 	meta, _, err := k.runHybridMeta(ctx, rec)
 	if err != nil {
 		return nil, err

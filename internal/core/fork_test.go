@@ -1,0 +1,288 @@
+package core_test
+
+import (
+	"context"
+	"errors"
+	"maps"
+	"path/filepath"
+	"testing"
+
+	"agentd.dev/agentd/internal/core"
+	"agentd.dev/agentd/internal/spi"
+	pb "agentd.dev/agentd/sdk/go/agentd/v1"
+	"google.golang.org/protobuf/proto"
+)
+
+type sessionListDriver struct {
+	spi.RuntimeDriver
+	page func(string, int, string) ([]*pb.RuntimeSessionInfo, string, error)
+}
+
+func (d sessionListDriver) ListSessions(_ context.Context, workdir string, limit int, cursor string) ([]*pb.RuntimeSessionInfo, string, error) {
+	return d.page(workdir, limit, cursor)
+}
+
+func TestListRuntimeSessions(t *testing.T) {
+	ctx := t.Context()
+	runtimes := spi.NewRuntimeRegistry()
+	runtimes.MustRegister(&fakeDriver{})
+	k := core.NewKernel(runtimes, nil, nil, nil)
+
+	if _, err := k.ListRuntimeSessions(ctx, nil); !errors.Is(err, core.ErrInvalidSessionRequest) {
+		t.Fatalf("missing runtime: %v", err)
+	}
+	if _, err := k.ListRuntimeSessions(ctx, &pb.ListRuntimeSessionsRequest{RuntimeId: "unknown"}); !errors.Is(err, core.ErrRuntimeNotRegistered) {
+		t.Fatalf("unknown runtime: %v", err)
+	}
+	if _, err := k.ListRuntimeSessions(ctx, &pb.ListRuntimeSessionsRequest{RuntimeId: "fake"}); err == nil {
+		t.Fatal("expected unsupported listing")
+	} else {
+		requireUnsupportedSessionOption(t, err)
+	}
+
+	runtimes = spi.NewRuntimeRegistry()
+	k = core.NewKernel(runtimes, nil, nil, nil)
+	workdir := t.TempDir()
+	first := &pb.RuntimeSessionInfo{NativeSessionHandle: "one", Title: "first session", Workdir: workdir}
+	second := &pb.RuntimeSessionInfo{RuntimeId: "fake", NativeSessionHandle: "two", Metadata: map[string]string{"key": "value"}}
+	driverErr := errors.New("session index unavailable")
+	runtimes.MustRegister(sessionListDriver{
+		RuntimeDriver: &fakeDriver{},
+		page: func(path string, limit int, cursor string) ([]*pb.RuntimeSessionInfo, string, error) {
+			if path != workdir {
+				t.Fatalf("workdir = %q, want %q", path, workdir)
+			}
+			switch cursor {
+			case "":
+				if limit != 50 {
+					t.Fatalf("default limit = %d, want 50", limit)
+				}
+				return []*pb.RuntimeSessionInfo{first, nil}, "opaque+next=", nil
+			case "opaque+next=":
+				if limit != 256 {
+					t.Fatalf("maximum limit = %d, want 256", limit)
+				}
+				return []*pb.RuntimeSessionInfo{second}, "", nil
+			default:
+				if limit != 7 {
+					t.Fatalf("explicit limit = %d, want 7", limit)
+				}
+				return nil, "", driverErr
+			}
+		},
+	})
+	req := &pb.ListRuntimeSessionsRequest{RuntimeId: "fake", Workdir: workdir}
+	page, err := k.ListRuntimeSessions(ctx, req)
+	if err != nil || len(page.GetSessions()) != 1 || page.GetNextCursor() != "opaque+next=" {
+		t.Fatalf("first page: %v, %v", page, err)
+	}
+	want := proto.CloneOf(first)
+	want.RuntimeId = "fake"
+	if !proto.Equal(page.GetSessions()[0], want) || first.GetRuntimeId() != "" {
+		t.Fatalf("runtime ID normalization: reply=%v driver=%v", page.GetSessions()[0], first)
+	}
+	req.Cursor, req.Limit = page.GetNextCursor(), 1000
+	page, err = k.ListRuntimeSessions(ctx, req)
+	if err != nil || len(page.GetSessions()) != 1 || page.GetNextCursor() != "" || !proto.Equal(page.GetSessions()[0], second) {
+		t.Fatalf("second page: %v, %v", page, err)
+	}
+	req.Cursor, req.Limit = "driver-error", 7
+	if _, err := k.ListRuntimeSessions(ctx, req); !errors.Is(err, driverErr) {
+		t.Fatalf("driver error: %v", err)
+	}
+}
+
+type forkTestDriver struct {
+	hybridDriver
+	supportsFork bool
+}
+
+func (d *forkTestDriver) Probe(_ context.Context, level pb.ProbeLevel) (*pb.RuntimeDescriptor, error) {
+	return &pb.RuntimeDescriptor{
+		RuntimeId: d.ID(), Installed: true,
+		Capabilities: &pb.RuntimeCapabilities{SupportsFork: d.supportsFork && level == pb.ProbeLevel_PROBE_LEVEL_LOCAL},
+	}, nil
+}
+
+func TestForkRunInheritsSourceAndAppliesOverrides(t *testing.T) {
+	ctx := t.Context()
+	driver := &forkTestDriver{supportsFork: true}
+	var opened []*pb.RunSpec
+	driver.open = func(req spi.OpenRequest, _ *hybridSession) {
+		opened = append(opened, proto.CloneOf(req.Spec))
+	}
+	store := openRecoveryStore(t, filepath.Join(t.TempDir(), "fork.db"))
+	k := newHybridKernel(t, store, nil, driver)
+	source, err := k.StartRun(ctx, &pb.RunSpec{
+		RuntimeId: "fake", Model: "source-model",
+		Workspace:      &pb.WorkspaceSpec{Mode: dir, LocalPath: "/original/path", EnvVars: map[string]string{"ONLY_SOURCE": "source"}},
+		CorrelationRef: map[string]string{"keep": "link", "replace": "old"},
+		Metadata:       map[string]string{"keep": "label", "replace": "old"},
+	}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const secret = "private-fork-credential"
+	if err := k.ApplyCapabilityBundle(ctx, &pb.CapabilityBundle{
+		InstructionLayers: []*pb.InstructionLayer{{Content: "bundle instructions"}},
+		EnvDefaults:       map[string]string{"FOR_FORK": "configured"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	override := &pb.RunSpec{
+		SessionId: source.GetSessionId(), NativeSessionHandle: "ignored",
+		CorrelationRef: map[string]string{"replace": "new"},
+		Metadata:       map[string]string{"replace": "new", "sensitive": secret},
+		RunCredentials: map[string]string{"token": secret},
+	}
+	snapshot := proto.CloneOf(override)
+	fork, err := k.ForkRun(ctx, source.GetRunId(), override)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fork.GetRunId() == "" || fork.GetRunId() == source.GetRunId() ||
+		fork.GetSessionId() == "" || fork.GetSessionId() == source.GetSessionId() ||
+		fork.GetStreamId() == "" || fork.GetStreamId() == source.GetStreamId() ||
+		fork.GetState() != running || fork.GetSourceNativeSessionHandle() != "native-start" {
+		t.Fatalf("fork identity: source=%v, fork=%v", source, fork)
+	}
+	spec := opened[1]
+	if spec.GetRuntimeId() != "fake" || spec.GetModel() != "source-model" ||
+		spec.GetNativeSessionHandle() != "native-start" || !spec.GetForkSession() ||
+		spec.GetRunId() != fork.GetRunId() || spec.GetSessionId() != fork.GetSessionId() ||
+		spec.GetSystemInstructions() != "bundle instructions" {
+		t.Fatalf("fork did not inherit source and pass through startup: %v", spec)
+	}
+	record, err := store.GetRun(ctx, source.GetRunId())
+	if err != nil {
+		t.Fatal(err)
+	}
+	workspace := &pb.WorkspaceSpec{Mode: dir, LocalPath: record.Workdir, EnvVars: map[string]string{"FOR_FORK": "configured"}}
+	if !proto.Equal(spec.GetWorkspace(), workspace) {
+		t.Fatalf("inherited workspace = %v, want %v", spec.GetWorkspace(), workspace)
+	}
+	got, err := k.GetRunSummary(ctx, fork.GetRunId())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !maps.Equal(got.GetCorrelationRef(), map[string]string{"keep": "link", "replace": "new"}) ||
+		got.GetMetadata()["keep"] != "label" || got.GetMetadata()["replace"] != "new" ||
+		got.GetMetadata()["forked_from_run_id"] != source.GetRunId() || got.GetMetadata()["sensitive"] == secret {
+		t.Fatal("fork labels were not merged and redacted")
+	}
+	original, err := k.GetRunSummary(ctx, source.GetRunId())
+	if err != nil || original.GetMetadata()["replace"] != "old" || original.GetMetadata()["forked_from_run_id"] != "" ||
+		!proto.Equal(override, snapshot) {
+		t.Fatal("fork mutated its source or override")
+	}
+
+	custom := &pb.RunSpec{RunId: "custom-run", SessionId: "custom-session", Model: "custom-model",
+		Metadata:  map[string]string{"forked_from_run_id": "caller-label"},
+		Workspace: &pb.WorkspaceSpec{Mode: dir, LocalPath: "/explicit/path"},
+	}
+	explicit, err := k.ForkRun(ctx, source.GetRunId(), custom)
+	if err != nil || explicit.GetRunId() != custom.GetRunId() || explicit.GetSessionId() != custom.GetSessionId() {
+		t.Fatalf("explicit fork IDs: %v, %v", explicit, err)
+	}
+	if got := opened[2]; got.GetModel() != custom.GetModel() || got.GetWorkspace().GetLocalPath() != "/explicit/path" ||
+		got.GetMetadata()["forked_from_run_id"] != "caller-label" {
+		t.Fatalf("fork did not keep explicit overrides: %v", got)
+	}
+	if _, err := k.ForkRun(ctx, source.GetRunId(), custom); !errors.Is(err, core.ErrForkRunIDInUse) || len(opened) != 3 {
+		t.Fatalf("duplicate fork run ID was not rejected: %v", err)
+	}
+}
+
+func TestForkRunInheritsWorktreeAnchors(t *testing.T) {
+	ctx := t.Context()
+	driver := &forkTestDriver{supportsFork: true}
+	var forkWorkspace *pb.WorkspaceSpec
+	driver.open = func(req spi.OpenRequest, _ *hybridSession) {
+		if req.Spec.GetForkSession() {
+			forkWorkspace = proto.CloneOf(req.Spec.GetWorkspace())
+		}
+	}
+	store := openRecoveryStore(t, filepath.Join(t.TempDir(), "fork.db"))
+	k := newHybridKernel(t, store, nil, driver)
+	const git = pb.WorkspaceMode_WORKSPACE_MODE_GIT_WORKTREE
+	k.Workspaces().MustRegister(hybridWorkspace{mode: git})
+	source, err := k.StartRun(ctx, &pb.RunSpec{RuntimeId: "fake", Workspace: &pb.WorkspaceSpec{
+		Mode: git, RepoUrl: "https://user:password@host.example/repo?token=private", BaseRef: "main", CheckoutBranch: "source-branch",
+	}}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := k.ForkRun(ctx, source.GetRunId(), nil); err != nil {
+		t.Fatal(err)
+	}
+	want := &pb.WorkspaceSpec{Mode: git, RepoUrl: "https://host.example/repo", BaseRef: "main"}
+	if !proto.Equal(forkWorkspace, want) {
+		t.Fatalf("fork worktree = %v, want %v", forkWorkspace, want)
+	}
+}
+
+func TestForkRunRejectsInvalidRequestsAndAppliesPolicy(t *testing.T) {
+	ctx := t.Context()
+	driver := &forkTestDriver{}
+	var opens int
+	driver.open = func(spi.OpenRequest, *hybridSession) { opens++ }
+	store := openRecoveryStore(t, filepath.Join(t.TempDir(), "fork.db"))
+	k := newHybridKernel(t, store, nil, driver)
+	source, err := k.StartRun(ctx, &pb.RunSpec{RuntimeId: "fake", Model: "source-model"}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.UpsertRun(ctx, spi.RunRecord{RunID: "no-handle", RuntimeID: "fake"}); err != nil {
+		t.Fatal(err)
+	}
+	unsupported := pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION
+	rejected := pb.FailureCode_FAILURE_CODE_POLICY_REJECTED
+	for _, tc := range []struct {
+		name, id string
+		spec     *pb.RunSpec
+		failure  pb.FailureCode
+		err      error
+	}{
+		{name: "empty source", id: " ", err: core.ErrInvalidSessionRequest},
+		{name: "unknown source", id: "unknown", err: spi.ErrRunNotFound},
+		{name: "missing handle", id: "no-handle", failure: unsupported},
+		{name: "same run ID", id: source.GetRunId(), spec: &pb.RunSpec{RunId: source.GetRunId()}, err: core.ErrInvalidSessionRequest},
+		{name: "different runtime", id: source.GetRunId(), spec: &pb.RunSpec{RuntimeId: "other"}, failure: unsupported},
+		{name: "unsupported runtime", id: source.GetRunId(), failure: unsupported},
+		{name: "denied inherited model", id: source.GetRunId(), failure: rejected},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.failure == rejected {
+				driver.supportsFork = true
+				if err := k.ApplyCapabilityBundle(ctx, &pb.CapabilityBundle{
+					Policy: &pb.PolicyGuardrails{AllowedModels: []string{"allowed-model"}},
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			_, err := k.ForkRun(ctx, tc.id, tc.spec)
+			switch {
+			case tc.err != nil:
+				if !errors.Is(err, tc.err) {
+					t.Fatalf("fork error = %v, want %v", err, tc.err)
+				}
+			case tc.failure == unsupported:
+				requireUnsupportedSessionOption(t, err)
+			case tc.failure == rejected:
+				requirePolicyRejected(t, err)
+			}
+			if opens != 1 {
+				t.Fatalf("rejected fork opened a runtime, calls = %d", opens)
+			}
+		})
+	}
+}
+
+func requireUnsupportedSessionOption(t *testing.T, err error) {
+	t.Helper()
+	var policy *core.PolicyError
+	if !errors.As(err, &policy) || policy.Code != pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION {
+		t.Fatalf("expected unsupported option, got %v", err)
+	}
+}

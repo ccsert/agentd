@@ -181,6 +181,31 @@ message CompactRunResponse {
   CommandResult result = 1;
 }
 
+message ListRuntimeSessionsRequest {
+  string runtime_id = 1;
+  string workdir = 2;
+  int32 limit = 3;
+  string cursor = 4;
+}
+
+message ListRuntimeSessionsResponse {
+  repeated RuntimeSessionInfo sessions = 1;
+  string next_cursor = 2;
+}
+
+message ForkRunRequest {
+  string source_run_id = 1;
+  RunSpec override_spec = 2;
+}
+
+message ForkRunResponse {
+  string run_id = 1;
+  string session_id = 2;
+  string stream_id = 3;
+  RunState state = 4;
+  string source_native_session_handle = 5;
+}
+
 // DaemonService is served locally over UDS / loopback by agentd for direct
 // CLI, local SDK, IDE, and zero-control-plane workflows.
 service DaemonService {
@@ -198,4 +223,6 @@ service DaemonService {
   rpc SetRunCollaboration(SetRunCollaborationRequest) returns (SetRunCollaborationResponse);
   rpc GetEffectiveCapabilities(GetEffectiveCapabilitiesRequest) returns (GetEffectiveCapabilitiesResponse);
   rpc CompactRun(CompactRunRequest) returns (CompactRunResponse);
+  rpc ListRuntimeSessions(ListRuntimeSessionsRequest) returns (ListRuntimeSessionsResponse);
+  rpc ForkRun(ForkRunRequest) returns (ForkRunResponse);
 }

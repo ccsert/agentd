@@ -55,6 +55,12 @@ type RuntimeDriver interface {
 	OpenSession(ctx context.Context, req OpenRequest) (RuntimeSession, error)
 }
 
+// SessionLister is optionally implemented by RuntimeDrivers that can list
+// existing native sessions stored by the underlying CLI.
+type SessionLister interface {
+	ListSessions(ctx context.Context, workdir string, limit int, cursor string) ([]*agentdv1.RuntimeSessionInfo, string, error)
+}
+
 // RuntimeRegistry is the dynamic runtime dispatch table owned by the micro-kernel.
 type RuntimeRegistry struct {
 	mu      sync.RWMutex

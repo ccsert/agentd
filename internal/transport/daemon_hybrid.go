@@ -66,6 +66,49 @@ func (s *DaemonServer) CompactRun(ctx context.Context, req *connect.Request[agen
 	return connect.NewResponse(&agentdv1.CompactRunResponse{Result: res}), nil
 }
 
+func (s *DaemonServer) ListRuntimeSessions(ctx context.Context, req *connect.Request[agentdv1.ListRuntimeSessionsRequest]) (*connect.Response[agentdv1.ListRuntimeSessionsResponse], error) {
+	page, err := s.kernel.ListRuntimeSessions(ctx, req.Msg)
+	if err != nil {
+		var policy *core.PolicyError
+		switch {
+		case errors.Is(err, core.ErrInvalidSessionRequest):
+			return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		case errors.Is(err, core.ErrRuntimeNotRegistered):
+			return nil, connect.NewError(connect.CodeFailedPrecondition, err)
+		case errors.As(err, &policy) && policy.Code == agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION:
+			return nil, connect.NewError(connect.CodeUnimplemented, policy)
+		default:
+			return nil, err
+		}
+	}
+	return connect.NewResponse(page), nil
+}
+
+func (s *DaemonServer) ForkRun(ctx context.Context, req *connect.Request[agentdv1.ForkRunRequest]) (*connect.Response[agentdv1.ForkRunResponse], error) {
+	fork, err := s.kernel.ForkRun(ctx, req.Msg.GetSourceRunId(), req.Msg.GetOverrideSpec())
+	if err != nil {
+		var policy *core.PolicyError
+		switch {
+		case errors.Is(err, core.ErrInvalidSessionRequest):
+			return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		case errors.Is(err, spi.ErrRunNotFound):
+			return nil, connect.NewError(connect.CodeNotFound, err)
+		case errors.Is(err, core.ErrForkRunIDInUse):
+			return nil, connect.NewError(connect.CodeAlreadyExists, err)
+		case errors.Is(err, core.ErrRuntimeNotRegistered):
+			return nil, connect.NewError(connect.CodeFailedPrecondition, err)
+		case errors.As(err, &policy):
+			if policy.Code == agentdv1.FailureCode_FAILURE_CODE_POLICY_REJECTED {
+				return nil, connect.NewError(connect.CodePermissionDenied, policy)
+			}
+			return nil, connect.NewError(connect.CodeFailedPrecondition, policy)
+		default:
+			return nil, err
+		}
+	}
+	return connect.NewResponse(fork), nil
+}
+
 type daemonEvents struct {
 	once      sync.Once
 	wired     atomic.Bool
