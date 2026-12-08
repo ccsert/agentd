@@ -105,6 +105,7 @@ type RunHybridMetum struct {
 	UpdatedAt             string `json:"updated_at"`
 	WorkspaceGroup        string `json:"workspace_group"`
 	AgentVisibility       string `json:"agent_visibility"`
+	RunExtrasProto        []byte `json:"run_extras_proto"`
 }
 
 type TerminalOutbox struct {

@@ -91,6 +91,18 @@ type WorkspaceInspector interface {
 	Inspect(ctx context.Context, path string) (*agentdv1.WorkspaceSummary, error)
 }
 
+// WorkspaceRepoCacheLister is optionally implemented by WorkspaceProviders that
+// maintain local repository caches visible to managed artifact inventory.
+type WorkspaceRepoCacheLister interface {
+	ListRepoCaches(ctx context.Context) ([]ManagedArtifactRecord, error)
+}
+
+// WorkspaceRepoCachePruner is optionally implemented by WorkspaceProviders that
+// support TTL-based reclamation of unreferenced local repository caches.
+type WorkspaceRepoCachePruner interface {
+	PruneRepoCaches(ctx context.Context, olderThan time.Duration, dryRun bool) (pruned, freedBytes int64, warnings []string, err error)
+}
+
 // WorkspaceRegistry resolves a WorkspaceSpec dynamically to a registered provider
 // without hardcoding workspace branches in internal/core.
 type WorkspaceRegistry struct {

@@ -36,3 +36,14 @@ func (c Config) EffectiveDefaultStorageDriver() string {
 	}
 	return c.DefaultStorageDriver
 }
+
+// EffectiveLogFilePath returns the profile's rotating daemon log file path.
+func (c Config) EffectiveLogFilePath() string {
+	if c.LogFile != "" {
+		return c.LogFile
+	}
+	if c.DataDir == "" {
+		return ""
+	}
+	return filepath.Join(c.DataDir, "logs", "agentd.log")
+}

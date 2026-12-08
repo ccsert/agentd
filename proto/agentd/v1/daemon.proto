@@ -117,6 +117,9 @@ message GetRunResponse {
   string model = 14;
   WorkspaceSummary workspace_summary = 15;
   string resolved_workdir = 16;
+  repeated SkillReceipt applied_skills = 17;
+  StructuredOutputResult structured_output = 18;
+  RecoveryHandoff recovery_handoff = 19;
 }
 
 message CleanupRunWorkspaceRequest {
@@ -351,6 +354,8 @@ message RunGCResponse {
   int64 pruned_worktrees = 3;
   int64 freed_bytes = 4;
   repeated string warnings = 5;
+  int64 pruned_repo_caches = 6;
+  int64 pruned_skill_caches = 7;
 }
 
 message ListPluginsRequest {}

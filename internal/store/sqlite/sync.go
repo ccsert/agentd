@@ -109,7 +109,19 @@ func (s *Store) FinishRun(ctx context.Context, rec spi.RunRecord, terminal *agen
 					if ws.GetWorkspaceRef() != "" {
 						meta.WorkspaceSummary.WorkspaceRef = ws.GetWorkspaceRef()
 					}
+					if ws.GetDiffStats() != nil {
+						meta.WorkspaceSummary.DiffStats = ws.GetDiffStats()
+					}
 				}
+			}
+			if len(metadata[0].AppliedSkills) > 0 {
+				meta.AppliedSkills = metadata[0].AppliedSkills
+			}
+			if metadata[0].StructuredOutput != nil {
+				meta.StructuredOutput = metadata[0].StructuredOutput
+			}
+			if metadata[0].RecoveryHandoff != nil {
+				meta.RecoveryHandoff = metadata[0].RecoveryHandoff
 			}
 			if err := upsertRunHybridMeta(ctx, q, meta); err != nil {
 				return err

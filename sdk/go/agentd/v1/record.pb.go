@@ -222,6 +222,9 @@ type InteractionRequest struct {
 	Options          []string               `protobuf:"bytes,4,rep,name=options,proto3" json:"options,omitempty"`
 	AllowMultiSelect bool                   `protobuf:"varint,5,opt,name=allow_multi_select,json=allowMultiSelect,proto3" json:"allow_multi_select,omitempty"`
 	AllowFreeText    bool                   `protobuf:"varint,6,opt,name=allow_free_text,json=allowFreeText,proto3" json:"allow_free_text,omitempty"`
+	TimeoutSeconds   int32                  `protobuf:"varint,7,opt,name=timeout_seconds,json=timeoutSeconds,proto3" json:"timeout_seconds,omitempty"`
+	ExpiresAt        *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
+	TimeoutAction    string                 `protobuf:"bytes,9,opt,name=timeout_action,json=timeoutAction,proto3" json:"timeout_action,omitempty"` // "deny" (default) or "abort_run"
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -296,6 +299,27 @@ func (x *InteractionRequest) GetAllowFreeText() bool {
 		return x.AllowFreeText
 	}
 	return false
+}
+
+func (x *InteractionRequest) GetTimeoutSeconds() int32 {
+	if x != nil {
+		return x.TimeoutSeconds
+	}
+	return 0
+}
+
+func (x *InteractionRequest) GetExpiresAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ExpiresAt
+	}
+	return nil
+}
+
+func (x *InteractionRequest) GetTimeoutAction() string {
+	if x != nil {
+		return x.TimeoutAction
+	}
+	return ""
 }
 
 type ControlEvent struct {
@@ -822,7 +846,7 @@ var File_agentd_v1_record_proto protoreflect.FileDescriptor
 
 const file_agentd_v1_record_proto_rawDesc = "" +
 	"\n" +
-	"\x16agentd/v1/record.proto\x12\tagentd.v1\x1a\x16agentd/v1/common.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xcf\x01\n" +
+	"\x16agentd/v1/record.proto\x12\tagentd.v1\x1a\x16agentd/v1/common.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xda\x02\n" +
 	"\x12InteractionRequest\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x12\n" +
@@ -830,7 +854,11 @@ const file_agentd_v1_record_proto_rawDesc = "" +
 	"\x06prompt\x18\x03 \x01(\tR\x06prompt\x12\x18\n" +
 	"\aoptions\x18\x04 \x03(\tR\aoptions\x12,\n" +
 	"\x12allow_multi_select\x18\x05 \x01(\bR\x10allowMultiSelect\x12&\n" +
-	"\x0fallow_free_text\x18\x06 \x01(\bR\rallowFreeText\"\xdc\x04\n" +
+	"\x0fallow_free_text\x18\x06 \x01(\bR\rallowFreeText\x12'\n" +
+	"\x0ftimeout_seconds\x18\a \x01(\x05R\x0etimeoutSeconds\x129\n" +
+	"\n" +
+	"expires_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\x12%\n" +
+	"\x0etimeout_action\x18\t \x01(\tR\rtimeoutAction\"\xdc\x04\n" +
 	"\fControlEvent\x12/\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x1b.agentd.v1.ControlEventKindR\x04kind\x12\x19\n" +
 	"\binput_id\x18\x02 \x01(\tR\ainputId\x12\x1d\n" +
@@ -947,40 +975,41 @@ var file_agentd_v1_record_proto_goTypes = []any{
 	(*NativeFrame)(nil),           // 6: agentd.v1.NativeFrame
 	(*RecordEnvelope)(nil),        // 7: agentd.v1.RecordEnvelope
 	nil,                           // 8: agentd.v1.SemanticEvent.AttributesEntry
-	(DeliveryStatus)(0),           // 9: agentd.v1.DeliveryStatus
-	(RunState)(0),                 // 10: agentd.v1.RunState
-	(CleanupState)(0),             // 11: agentd.v1.CleanupState
-	(*RuntimeCapabilities)(nil),   // 12: agentd.v1.RuntimeCapabilities
-	(*UsageMetrics)(nil),          // 13: agentd.v1.UsageMetrics
-	(*FailureDetail)(nil),         // 14: agentd.v1.FailureDetail
-	(*ActorRef)(nil),              // 15: agentd.v1.ActorRef
-	(ProtocolFamily)(0),           // 16: agentd.v1.ProtocolFamily
-	(*timestamppb.Timestamp)(nil), // 17: google.protobuf.Timestamp
+	(*timestamppb.Timestamp)(nil), // 9: google.protobuf.Timestamp
+	(DeliveryStatus)(0),           // 10: agentd.v1.DeliveryStatus
+	(RunState)(0),                 // 11: agentd.v1.RunState
+	(CleanupState)(0),             // 12: agentd.v1.CleanupState
+	(*RuntimeCapabilities)(nil),   // 13: agentd.v1.RuntimeCapabilities
+	(*UsageMetrics)(nil),          // 14: agentd.v1.UsageMetrics
+	(*FailureDetail)(nil),         // 15: agentd.v1.FailureDetail
+	(*ActorRef)(nil),              // 16: agentd.v1.ActorRef
+	(ProtocolFamily)(0),           // 17: agentd.v1.ProtocolFamily
 }
 var file_agentd_v1_record_proto_depIdxs = []int32{
-	0,  // 0: agentd.v1.ControlEvent.kind:type_name -> agentd.v1.ControlEventKind
-	9,  // 1: agentd.v1.ControlEvent.delivery_status:type_name -> agentd.v1.DeliveryStatus
-	10, // 2: agentd.v1.ControlEvent.run_state:type_name -> agentd.v1.RunState
-	11, // 3: agentd.v1.ControlEvent.cleanup_state:type_name -> agentd.v1.CleanupState
-	12, // 4: agentd.v1.ControlEvent.capabilities:type_name -> agentd.v1.RuntimeCapabilities
-	13, // 5: agentd.v1.ControlEvent.usage:type_name -> agentd.v1.UsageMetrics
-	3,  // 6: agentd.v1.ControlEvent.interaction:type_name -> agentd.v1.InteractionRequest
-	14, // 7: agentd.v1.ControlEvent.failure:type_name -> agentd.v1.FailureDetail
-	15, // 8: agentd.v1.ControlEvent.sender:type_name -> agentd.v1.ActorRef
-	1,  // 9: agentd.v1.SemanticEvent.kind:type_name -> agentd.v1.SemanticEventKind
-	15, // 10: agentd.v1.SemanticEvent.sender:type_name -> agentd.v1.ActorRef
-	8,  // 11: agentd.v1.SemanticEvent.attributes:type_name -> agentd.v1.SemanticEvent.AttributesEntry
-	16, // 12: agentd.v1.NativeFrame.protocol_family:type_name -> agentd.v1.ProtocolFamily
-	2,  // 13: agentd.v1.NativeFrame.direction:type_name -> agentd.v1.FrameDirection
-	17, // 14: agentd.v1.RecordEnvelope.observed_at:type_name -> google.protobuf.Timestamp
-	4,  // 15: agentd.v1.RecordEnvelope.control_event:type_name -> agentd.v1.ControlEvent
-	5,  // 16: agentd.v1.RecordEnvelope.semantic_event:type_name -> agentd.v1.SemanticEvent
-	6,  // 17: agentd.v1.RecordEnvelope.native_frame:type_name -> agentd.v1.NativeFrame
-	18, // [18:18] is the sub-list for method output_type
-	18, // [18:18] is the sub-list for method input_type
-	18, // [18:18] is the sub-list for extension type_name
-	18, // [18:18] is the sub-list for extension extendee
-	0,  // [0:18] is the sub-list for field type_name
+	9,  // 0: agentd.v1.InteractionRequest.expires_at:type_name -> google.protobuf.Timestamp
+	0,  // 1: agentd.v1.ControlEvent.kind:type_name -> agentd.v1.ControlEventKind
+	10, // 2: agentd.v1.ControlEvent.delivery_status:type_name -> agentd.v1.DeliveryStatus
+	11, // 3: agentd.v1.ControlEvent.run_state:type_name -> agentd.v1.RunState
+	12, // 4: agentd.v1.ControlEvent.cleanup_state:type_name -> agentd.v1.CleanupState
+	13, // 5: agentd.v1.ControlEvent.capabilities:type_name -> agentd.v1.RuntimeCapabilities
+	14, // 6: agentd.v1.ControlEvent.usage:type_name -> agentd.v1.UsageMetrics
+	3,  // 7: agentd.v1.ControlEvent.interaction:type_name -> agentd.v1.InteractionRequest
+	15, // 8: agentd.v1.ControlEvent.failure:type_name -> agentd.v1.FailureDetail
+	16, // 9: agentd.v1.ControlEvent.sender:type_name -> agentd.v1.ActorRef
+	1,  // 10: agentd.v1.SemanticEvent.kind:type_name -> agentd.v1.SemanticEventKind
+	16, // 11: agentd.v1.SemanticEvent.sender:type_name -> agentd.v1.ActorRef
+	8,  // 12: agentd.v1.SemanticEvent.attributes:type_name -> agentd.v1.SemanticEvent.AttributesEntry
+	17, // 13: agentd.v1.NativeFrame.protocol_family:type_name -> agentd.v1.ProtocolFamily
+	2,  // 14: agentd.v1.NativeFrame.direction:type_name -> agentd.v1.FrameDirection
+	9,  // 15: agentd.v1.RecordEnvelope.observed_at:type_name -> google.protobuf.Timestamp
+	4,  // 16: agentd.v1.RecordEnvelope.control_event:type_name -> agentd.v1.ControlEvent
+	5,  // 17: agentd.v1.RecordEnvelope.semantic_event:type_name -> agentd.v1.SemanticEvent
+	6,  // 18: agentd.v1.RecordEnvelope.native_frame:type_name -> agentd.v1.NativeFrame
+	19, // [19:19] is the sub-list for method output_type
+	19, // [19:19] is the sub-list for method input_type
+	19, // [19:19] is the sub-list for extension type_name
+	19, // [19:19] is the sub-list for extension extendee
+	0,  // [0:19] is the sub-list for field type_name
 }
 
 func init() { file_agentd_v1_record_proto_init() }

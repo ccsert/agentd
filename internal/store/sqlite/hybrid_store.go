@@ -63,6 +63,17 @@ func upsertRunHybridMeta(ctx context.Context, q *sqlcgen.Queries, meta spi.RunHy
 			return fmt.Errorf("marshal workspace summary: %w", err)
 		}
 	}
+	var extras []byte
+	if len(meta.AppliedSkills) > 0 || meta.StructuredOutput != nil || meta.RecoveryHandoff != nil {
+		extras, err = proto.Marshal(&agentdv1.RunSummary{
+			AppliedSkills:    meta.AppliedSkills,
+			StructuredOutput: meta.StructuredOutput,
+			RecoveryHandoff:  meta.RecoveryHandoff,
+		})
+		if err != nil {
+			return fmt.Errorf("marshal run extras: %w", err)
+		}
+	}
 	return q.UpsertRunHybridMeta(ctx, sqlcgen.UpsertRunHybridMetaParams{
 		RunID: meta.RunID, WorkspaceGroup: meta.WorkspaceGroup, AgentVisibility: visibilityValue,
 		Origin:                origin,
@@ -74,6 +85,7 @@ func upsertRunHybridMeta(ctx context.Context, q *sqlcgen.Queries, meta spi.RunHy
 		MetadataJson:          marshalRunLabels(meta.Metadata),
 		FinalSummary:          meta.FinalSummary,
 		UpdatedAt:             time.Now().UTC().Format(time.RFC3339Nano),
+		RunExtrasProto:        extras,
 	})
 }
 
@@ -201,7 +213,7 @@ func (s *Store) ListRuns(ctx context.Context, filter spi.RunListFilter) ([]*agen
 	for _, row := range rows {
 		meta, err := decodeRunHybridMeta(sqlcgen.RunHybridMetum{
 			WorkspaceGroup: row.WorkspaceGroup, AgentVisibility: row.AgentVisibility, RunID: row.Run.RunID, Origin: row.Origin, CollaborationMode: row.CollaborationMode,
-			LocalSyncMode: row.LocalSyncMode, Model: row.Model, WorkspaceSummaryProto: row.WorkspaceSummaryProto,
+			LocalSyncMode: row.LocalSyncMode, Model: row.Model, WorkspaceSummaryProto: row.WorkspaceSummaryProto, RunExtrasProto: row.RunExtrasProto,
 			CorrelationRefJson: row.CorrelationRefJson, MetadataJson: row.MetadataJson, UpdatedAt: row.HybridUpdatedAt,
 		})
 		if err != nil {
@@ -230,6 +242,15 @@ func decodeRunHybridMeta(row sqlcgen.RunHybridMetum) (spi.RunHybridMeta, error) 
 			return spi.RunHybridMeta{}, fmt.Errorf("unmarshal workspace summary: %w", err)
 		}
 	}
+	if row.RunExtrasProto != nil {
+		extras := &agentdv1.RunSummary{}
+		if err := proto.Unmarshal(row.RunExtrasProto, extras); err != nil {
+			return spi.RunHybridMeta{}, fmt.Errorf("unmarshal run extras: %w", err)
+		}
+		meta.AppliedSkills = extras.GetAppliedSkills()
+		meta.StructuredOutput = extras.GetStructuredOutput()
+		meta.RecoveryHandoff = extras.GetRecoveryHandoff()
+	}
 	if err := json.Unmarshal([]byte(row.CorrelationRefJson), &meta.CorrelationRef); err != nil {
 		return spi.RunHybridMeta{}, fmt.Errorf("unmarshal run correlation ref: %w", err)
 	}
@@ -255,6 +276,7 @@ func summarizeRun(rec spi.RunRecord, meta spi.RunHybridMeta, latestSeq uint64) *
 		StartedAt: timestamppb.New(rec.StartedAt), UpdatedAt: timestamppb.New(updatedAt), LatestSeq: latestSeq,
 		Origin: meta.Origin, CollaborationMode: meta.CollaborationMode, LocalSyncMode: meta.LocalSyncMode,
 		WorkspaceGroup: meta.WorkspaceGroup, AgentVisibility: meta.AgentVisibility, Model: meta.Model, WorkspaceSummary: meta.WorkspaceSummary, CorrelationRef: meta.CorrelationRef, Metadata: meta.Metadata,
+		AppliedSkills: meta.AppliedSkills, StructuredOutput: meta.StructuredOutput, RecoveryHandoff: meta.RecoveryHandoff,
 	}
 	if rec.CompletedAt != nil {
 		summary.CompletedAt = timestamppb.New(*rec.CompletedAt)

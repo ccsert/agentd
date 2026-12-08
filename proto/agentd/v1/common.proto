@@ -103,6 +103,9 @@ enum FailureCode {
   FAILURE_CODE_HOOK_REJECTED = 16;
   FAILURE_CODE_BUDGET_EXCEEDED = 17;
   FAILURE_CODE_WORKSPACE_BUSY = 18;
+  FAILURE_CODE_IDLE_TIMEOUT = 19;
+  FAILURE_CODE_INTERACTION_TIMEOUT = 20;
+  FAILURE_CODE_OUTPUT_SCHEMA_INVALID = 21;
 }
 
 enum TrustTier {
@@ -146,6 +149,8 @@ enum ManagedArtifactKind {
   MANAGED_ARTIFACT_KIND_RUNTIME_CONFIG = 4;
   MANAGED_ARTIFACT_KIND_STAGING = 5;
   MANAGED_ARTIFACT_KIND_SNAPSHOT = 6;
+  MANAGED_ARTIFACT_KIND_SKILL_CACHE = 7;
+  MANAGED_ARTIFACT_KIND_REPO_CACHE = 8;
 }
 
 enum ManagedArtifactStatus {
@@ -266,6 +271,24 @@ message ModelDescriptor {
   int64 context_window = 4;
 }
 
+enum RuntimeAuthState {
+  RUNTIME_AUTH_STATE_UNSPECIFIED = 0;
+  RUNTIME_AUTH_STATE_NOT_PROBED = 1;
+  RUNTIME_AUTH_STATE_AUTHENTICATED = 2;
+  RUNTIME_AUTH_STATE_UNAUTHENTICATED = 3;
+  RUNTIME_AUTH_STATE_PROBE_FAILED = 4;
+}
+
+message RuntimeQuotaWindow {
+  string window_id = 1;
+  string label = 2;
+  double used_percent = 3;
+  int64 remaining = 4;
+  int64 limit = 5;
+  string unit = 6;
+  google.protobuf.Timestamp resets_at = 7;
+}
+
 message RuntimeDescriptor {
   string runtime_id = 1;
   string display_name = 2;
@@ -278,6 +301,10 @@ message RuntimeDescriptor {
   RuntimeCapabilities capabilities = 9;
   repeated ModelDescriptor models = 10;
   string source = 11; // "builtin", "manifest", "plugin"
+  RuntimeAuthState auth_state = 12;
+  string probe_error = 13;
+  google.protobuf.Timestamp probed_at = 14;
+  repeated RuntimeQuotaWindow quota_windows = 15;
 }
 
 message MachineDescriptor {
@@ -330,6 +357,21 @@ message ModelProviderConfig {
   bool allow_ephemeral_api_key = 9;
 }
 
+message SkillFile {
+  string path = 1;
+  bytes content = 2;
+  bool executable = 3;
+}
+
+message SkillReceipt {
+  string name = 1;
+  string version = 2;
+  string sha256 = 3;
+  string source_kind = 4;
+  int32 file_count = 5;
+  int64 total_bytes = 6;
+}
+
 message SkillSpec {
   string name = 1;
   string description = 2;
@@ -337,6 +379,9 @@ message SkillSpec {
   string content = 4;
   bool locked = 5;
   repeated string target_runtimes = 6;
+  string version = 7;
+  ArtifactTransferTarget bundle_transfer = 8;
+  repeated SkillFile files = 9;
 }
 
 message RunSpec {
@@ -366,6 +411,11 @@ message RunSpec {
   AgentVisibility agent_visibility = 24;
   ModelProviderConfig model_provider = 25;
   repeated SkillSpec skills = 26;
+  int32 idle_timeout_seconds = 27;
+  int32 tool_idle_timeout_seconds = 28;
+  int32 interaction_timeout_seconds = 29;
+  string output_schema_json = 30;
+  bool strict_output_schema = 31;
 }
 
 message DeliverInputCommand {
@@ -472,6 +522,51 @@ enum LocalSyncMode {
   LOCAL_SYNC_MODE_FULL_REDACTED = 3;
 }
 
+message WorkspaceDiffFile {
+  string path = 1;
+  string status = 2;
+  int32 additions = 3;
+  int32 deletions = 4;
+}
+
+message WorkspaceDiffStats {
+  int32 files_changed = 1;
+  int32 additions = 2;
+  int32 deletions = 3;
+  bool dirty = 4;
+  repeated WorkspaceDiffFile files = 5;
+  bool truncated = 6;
+}
+
+message StructuredOutputResult {
+  bool validated = 1;
+  bool valid = 2;
+  string json_payload = 3;
+  string validation_error = 4;
+}
+
+enum RecoveryClassification {
+  RECOVERY_CLASSIFICATION_UNSPECIFIED = 0;
+  RECOVERY_CLASSIFICATION_CLEAN_RETRYABLE = 1;
+  RECOVERY_CLASSIFICATION_RESUMABLE_SESSION = 2;
+  RECOVERY_CLASSIFICATION_DIRTY_WORKSPACE = 3;
+  RECOVERY_CLASSIFICATION_SIDE_EFFECTS_UNKNOWN = 4;
+}
+
+message RecoveryHandoff {
+  RecoveryClassification classification = 1;
+  RunState previous_state = 2;
+  bool has_native_session_handle = 3;
+  bool workspace_exists = 4;
+  bool workspace_dirty = 5;
+  int32 files_changed = 6;
+  int32 tool_calls_started = 7;
+  int32 tool_calls_completed = 8;
+  bool pending_interaction = 9;
+  uint64 last_seq = 10;
+  string recommendation = 11;
+}
+
 message WorkspaceSummary {
   WorkspaceMode mode = 1;
   string repo_url = 2;
@@ -484,6 +579,7 @@ message WorkspaceSummary {
   string base_sha = 9;
   bool managed_worktree = 10;
   WorktreeCleanupPolicy cleanup_policy = 11;
+  WorkspaceDiffStats diff_stats = 12;
 }
 
 message InstructionLayer {
@@ -509,6 +605,11 @@ message PolicyGuardrails {
   bool default_snapshot_before_cleanup = 12;
   int64 max_snapshot_bytes = 13;
   string default_storage_driver = 14;
+  int32 default_idle_timeout_seconds = 15;
+  int32 max_idle_timeout_seconds = 16;
+  int32 default_tool_idle_timeout_seconds = 17;
+  int32 default_interaction_timeout_seconds = 18;
+  int32 max_interaction_timeout_seconds = 19;
 }
 
 message CapabilityBundle {
@@ -546,6 +647,9 @@ message RunSummary {
   map<string, string> metadata = 20;
   string workspace_group = 21;
   AgentVisibility agent_visibility = 22;
+  repeated SkillReceipt applied_skills = 23;
+  StructuredOutputResult structured_output = 24;
+  RecoveryHandoff recovery_handoff = 25;
 }
 
 message RuntimeSessionInfo {

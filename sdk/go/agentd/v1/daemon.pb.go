@@ -1011,23 +1011,26 @@ func (x *GetRunRequest) GetRunId() string {
 }
 
 type GetRunResponse struct {
-	state               protoimpl.MessageState `protogen:"open.v1"`
-	RunId               string                 `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
-	SessionId           string                 `protobuf:"bytes,2,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
-	RuntimeId           string                 `protobuf:"bytes,3,opt,name=runtime_id,json=runtimeId,proto3" json:"runtime_id,omitempty"`
-	StreamId            string                 `protobuf:"bytes,4,opt,name=stream_id,json=streamId,proto3" json:"stream_id,omitempty"`
-	State               RunState               `protobuf:"varint,5,opt,name=state,proto3,enum=agentd.v1.RunState" json:"state,omitempty"`
-	CleanupState        CleanupState           `protobuf:"varint,6,opt,name=cleanup_state,json=cleanupState,proto3,enum=agentd.v1.CleanupState" json:"cleanup_state,omitempty"`
-	NativeSessionHandle string                 `protobuf:"bytes,7,opt,name=native_session_handle,json=nativeSessionHandle,proto3" json:"native_session_handle,omitempty"`
-	LatestSeq           uint64                 `protobuf:"varint,8,opt,name=latest_seq,json=latestSeq,proto3" json:"latest_seq,omitempty"`
-	Usage               *UsageMetrics          `protobuf:"bytes,9,opt,name=usage,proto3" json:"usage,omitempty"`
-	Failure             *FailureDetail         `protobuf:"bytes,10,opt,name=failure,proto3" json:"failure,omitempty"`
-	Origin              RunOrigin              `protobuf:"varint,11,opt,name=origin,proto3,enum=agentd.v1.RunOrigin" json:"origin,omitempty"`
-	CollaborationMode   CollaborationMode      `protobuf:"varint,12,opt,name=collaboration_mode,json=collaborationMode,proto3,enum=agentd.v1.CollaborationMode" json:"collaboration_mode,omitempty"`
-	LocalSyncMode       LocalSyncMode          `protobuf:"varint,13,opt,name=local_sync_mode,json=localSyncMode,proto3,enum=agentd.v1.LocalSyncMode" json:"local_sync_mode,omitempty"`
-	Model               string                 `protobuf:"bytes,14,opt,name=model,proto3" json:"model,omitempty"`
-	WorkspaceSummary    *WorkspaceSummary      `protobuf:"bytes,15,opt,name=workspace_summary,json=workspaceSummary,proto3" json:"workspace_summary,omitempty"`
-	ResolvedWorkdir     string                 `protobuf:"bytes,16,opt,name=resolved_workdir,json=resolvedWorkdir,proto3" json:"resolved_workdir,omitempty"`
+	state               protoimpl.MessageState  `protogen:"open.v1"`
+	RunId               string                  `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	SessionId           string                  `protobuf:"bytes,2,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	RuntimeId           string                  `protobuf:"bytes,3,opt,name=runtime_id,json=runtimeId,proto3" json:"runtime_id,omitempty"`
+	StreamId            string                  `protobuf:"bytes,4,opt,name=stream_id,json=streamId,proto3" json:"stream_id,omitempty"`
+	State               RunState                `protobuf:"varint,5,opt,name=state,proto3,enum=agentd.v1.RunState" json:"state,omitempty"`
+	CleanupState        CleanupState            `protobuf:"varint,6,opt,name=cleanup_state,json=cleanupState,proto3,enum=agentd.v1.CleanupState" json:"cleanup_state,omitempty"`
+	NativeSessionHandle string                  `protobuf:"bytes,7,opt,name=native_session_handle,json=nativeSessionHandle,proto3" json:"native_session_handle,omitempty"`
+	LatestSeq           uint64                  `protobuf:"varint,8,opt,name=latest_seq,json=latestSeq,proto3" json:"latest_seq,omitempty"`
+	Usage               *UsageMetrics           `protobuf:"bytes,9,opt,name=usage,proto3" json:"usage,omitempty"`
+	Failure             *FailureDetail          `protobuf:"bytes,10,opt,name=failure,proto3" json:"failure,omitempty"`
+	Origin              RunOrigin               `protobuf:"varint,11,opt,name=origin,proto3,enum=agentd.v1.RunOrigin" json:"origin,omitempty"`
+	CollaborationMode   CollaborationMode       `protobuf:"varint,12,opt,name=collaboration_mode,json=collaborationMode,proto3,enum=agentd.v1.CollaborationMode" json:"collaboration_mode,omitempty"`
+	LocalSyncMode       LocalSyncMode           `protobuf:"varint,13,opt,name=local_sync_mode,json=localSyncMode,proto3,enum=agentd.v1.LocalSyncMode" json:"local_sync_mode,omitempty"`
+	Model               string                  `protobuf:"bytes,14,opt,name=model,proto3" json:"model,omitempty"`
+	WorkspaceSummary    *WorkspaceSummary       `protobuf:"bytes,15,opt,name=workspace_summary,json=workspaceSummary,proto3" json:"workspace_summary,omitempty"`
+	ResolvedWorkdir     string                  `protobuf:"bytes,16,opt,name=resolved_workdir,json=resolvedWorkdir,proto3" json:"resolved_workdir,omitempty"`
+	AppliedSkills       []*SkillReceipt         `protobuf:"bytes,17,rep,name=applied_skills,json=appliedSkills,proto3" json:"applied_skills,omitempty"`
+	StructuredOutput    *StructuredOutputResult `protobuf:"bytes,18,opt,name=structured_output,json=structuredOutput,proto3" json:"structured_output,omitempty"`
+	RecoveryHandoff     *RecoveryHandoff        `protobuf:"bytes,19,opt,name=recovery_handoff,json=recoveryHandoff,proto3" json:"recovery_handoff,omitempty"`
 	unknownFields       protoimpl.UnknownFields
 	sizeCache           protoimpl.SizeCache
 }
@@ -1172,6 +1175,27 @@ func (x *GetRunResponse) GetResolvedWorkdir() string {
 		return x.ResolvedWorkdir
 	}
 	return ""
+}
+
+func (x *GetRunResponse) GetAppliedSkills() []*SkillReceipt {
+	if x != nil {
+		return x.AppliedSkills
+	}
+	return nil
+}
+
+func (x *GetRunResponse) GetStructuredOutput() *StructuredOutputResult {
+	if x != nil {
+		return x.StructuredOutput
+	}
+	return nil
+}
+
+func (x *GetRunResponse) GetRecoveryHandoff() *RecoveryHandoff {
+	if x != nil {
+		return x.RecoveryHandoff
+	}
+	return nil
 }
 
 type CleanupRunWorkspaceRequest struct {
@@ -3261,14 +3285,16 @@ func (x *RunGCRequest) GetPruneWorktrees() bool {
 }
 
 type RunGCResponse struct {
-	state           protoimpl.MessageState `protogen:"open.v1"`
-	DeletedRuns     int64                  `protobuf:"varint,1,opt,name=deleted_runs,json=deletedRuns,proto3" json:"deleted_runs,omitempty"`
-	DeletedRecords  int64                  `protobuf:"varint,2,opt,name=deleted_records,json=deletedRecords,proto3" json:"deleted_records,omitempty"`
-	PrunedWorktrees int64                  `protobuf:"varint,3,opt,name=pruned_worktrees,json=prunedWorktrees,proto3" json:"pruned_worktrees,omitempty"`
-	FreedBytes      int64                  `protobuf:"varint,4,opt,name=freed_bytes,json=freedBytes,proto3" json:"freed_bytes,omitempty"`
-	Warnings        []string               `protobuf:"bytes,5,rep,name=warnings,proto3" json:"warnings,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	DeletedRuns       int64                  `protobuf:"varint,1,opt,name=deleted_runs,json=deletedRuns,proto3" json:"deleted_runs,omitempty"`
+	DeletedRecords    int64                  `protobuf:"varint,2,opt,name=deleted_records,json=deletedRecords,proto3" json:"deleted_records,omitempty"`
+	PrunedWorktrees   int64                  `protobuf:"varint,3,opt,name=pruned_worktrees,json=prunedWorktrees,proto3" json:"pruned_worktrees,omitempty"`
+	FreedBytes        int64                  `protobuf:"varint,4,opt,name=freed_bytes,json=freedBytes,proto3" json:"freed_bytes,omitempty"`
+	Warnings          []string               `protobuf:"bytes,5,rep,name=warnings,proto3" json:"warnings,omitempty"`
+	PrunedRepoCaches  int64                  `protobuf:"varint,6,opt,name=pruned_repo_caches,json=prunedRepoCaches,proto3" json:"pruned_repo_caches,omitempty"`
+	PrunedSkillCaches int64                  `protobuf:"varint,7,opt,name=pruned_skill_caches,json=prunedSkillCaches,proto3" json:"pruned_skill_caches,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *RunGCResponse) Reset() {
@@ -3334,6 +3360,20 @@ func (x *RunGCResponse) GetWarnings() []string {
 		return x.Warnings
 	}
 	return nil
+}
+
+func (x *RunGCResponse) GetPrunedRepoCaches() int64 {
+	if x != nil {
+		return x.PrunedRepoCaches
+	}
+	return 0
+}
+
+func (x *RunGCResponse) GetPrunedSkillCaches() int64 {
+	if x != nil {
+		return x.PrunedSkillCaches
+	}
+	return 0
 }
 
 type ListPluginsRequest struct {
@@ -4416,7 +4456,7 @@ const file_agentd_v1_daemon_proto_rawDesc = "" +
 	"\x19AnswerInteractionResponse\x120\n" +
 	"\x06result\x18\x01 \x01(\v2\x18.agentd.v1.CommandResultR\x06result\"&\n" +
 	"\rGetRunRequest\x12\x15\n" +
-	"\x06run_id\x18\x01 \x01(\tR\x05runId\"\xe9\x05\n" +
+	"\x06run_id\x18\x01 \x01(\tR\x05runId\"\xc0\a\n" +
 	"\x0eGetRunResponse\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x1d\n" +
 	"\n" +
@@ -4437,7 +4477,10 @@ const file_agentd_v1_daemon_proto_rawDesc = "" +
 	"\x0flocal_sync_mode\x18\r \x01(\x0e2\x18.agentd.v1.LocalSyncModeR\rlocalSyncMode\x12\x14\n" +
 	"\x05model\x18\x0e \x01(\tR\x05model\x12H\n" +
 	"\x11workspace_summary\x18\x0f \x01(\v2\x1b.agentd.v1.WorkspaceSummaryR\x10workspaceSummary\x12)\n" +
-	"\x10resolved_workdir\x18\x10 \x01(\tR\x0fresolvedWorkdir\"\x9d\x02\n" +
+	"\x10resolved_workdir\x18\x10 \x01(\tR\x0fresolvedWorkdir\x12>\n" +
+	"\x0eapplied_skills\x18\x11 \x03(\v2\x17.agentd.v1.SkillReceiptR\rappliedSkills\x12N\n" +
+	"\x11structured_output\x18\x12 \x01(\v2!.agentd.v1.StructuredOutputResultR\x10structuredOutput\x12E\n" +
+	"\x10recovery_handoff\x18\x13 \x01(\v2\x1a.agentd.v1.RecoveryHandoffR\x0frecoveryHandoff\"\x9d\x02\n" +
 	"\x1aCleanupRunWorkspaceRequest\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12#\n" +
 	"\rdelete_branch\x18\x02 \x01(\bR\fdeleteBranch\x12\x14\n" +
@@ -4608,14 +4651,16 @@ const file_agentd_v1_daemon_proto_rawDesc = "" +
 	"\fRunGCRequest\x12,\n" +
 	"\x12older_than_seconds\x18\x01 \x01(\x03R\x10olderThanSeconds\x12\x17\n" +
 	"\adry_run\x18\x02 \x01(\bR\x06dryRun\x12'\n" +
-	"\x0fprune_worktrees\x18\x03 \x01(\bR\x0epruneWorktrees\"\xc3\x01\n" +
+	"\x0fprune_worktrees\x18\x03 \x01(\bR\x0epruneWorktrees\"\xa1\x02\n" +
 	"\rRunGCResponse\x12!\n" +
 	"\fdeleted_runs\x18\x01 \x01(\x03R\vdeletedRuns\x12'\n" +
 	"\x0fdeleted_records\x18\x02 \x01(\x03R\x0edeletedRecords\x12)\n" +
 	"\x10pruned_worktrees\x18\x03 \x01(\x03R\x0fprunedWorktrees\x12\x1f\n" +
 	"\vfreed_bytes\x18\x04 \x01(\x03R\n" +
 	"freedBytes\x12\x1a\n" +
-	"\bwarnings\x18\x05 \x03(\tR\bwarnings\"\x14\n" +
+	"\bwarnings\x18\x05 \x03(\tR\bwarnings\x12,\n" +
+	"\x12pruned_repo_caches\x18\x06 \x01(\x03R\x10prunedRepoCaches\x12.\n" +
+	"\x13pruned_skill_caches\x18\a \x01(\x03R\x11prunedSkillCaches\"\x14\n" +
 	"\x12ListPluginsRequest\"O\n" +
 	"\x13ListPluginsResponse\x128\n" +
 	"\aplugins\x18\x01 \x03(\v2\x1e.agentd.v1.PluginRuntimeStatusR\aplugins\"m\n" +
@@ -4842,16 +4887,19 @@ var file_agentd_v1_daemon_proto_goTypes = []any{
 	(CollaborationMode)(0),                   // 82: agentd.v1.CollaborationMode
 	(LocalSyncMode)(0),                       // 83: agentd.v1.LocalSyncMode
 	(*WorkspaceSummary)(nil),                 // 84: agentd.v1.WorkspaceSummary
-	(*ArtifactTransferTarget)(nil),           // 85: agentd.v1.ArtifactTransferTarget
-	(*WorkspaceSnapshotRef)(nil),             // 86: agentd.v1.WorkspaceSnapshotRef
-	(*RecordEnvelope)(nil),                   // 87: agentd.v1.RecordEnvelope
-	(*RunSummary)(nil),                       // 88: agentd.v1.RunSummary
-	(*CapabilityBundle)(nil),                 // 89: agentd.v1.CapabilityBundle
-	(*RuntimeSessionInfo)(nil),               // 90: agentd.v1.RuntimeSessionInfo
-	(*PluginRuntimeStatus)(nil),              // 91: agentd.v1.PluginRuntimeStatus
-	(ManagedArtifactKind)(0),                 // 92: agentd.v1.ManagedArtifactKind
-	(ManagedArtifactStatus)(0),               // 93: agentd.v1.ManagedArtifactStatus
-	(*ManagedArtifact)(nil),                  // 94: agentd.v1.ManagedArtifact
+	(*SkillReceipt)(nil),                     // 85: agentd.v1.SkillReceipt
+	(*StructuredOutputResult)(nil),           // 86: agentd.v1.StructuredOutputResult
+	(*RecoveryHandoff)(nil),                  // 87: agentd.v1.RecoveryHandoff
+	(*ArtifactTransferTarget)(nil),           // 88: agentd.v1.ArtifactTransferTarget
+	(*WorkspaceSnapshotRef)(nil),             // 89: agentd.v1.WorkspaceSnapshotRef
+	(*RecordEnvelope)(nil),                   // 90: agentd.v1.RecordEnvelope
+	(*RunSummary)(nil),                       // 91: agentd.v1.RunSummary
+	(*CapabilityBundle)(nil),                 // 92: agentd.v1.CapabilityBundle
+	(*RuntimeSessionInfo)(nil),               // 93: agentd.v1.RuntimeSessionInfo
+	(*PluginRuntimeStatus)(nil),              // 94: agentd.v1.PluginRuntimeStatus
+	(ManagedArtifactKind)(0),                 // 95: agentd.v1.ManagedArtifactKind
+	(ManagedArtifactStatus)(0),               // 96: agentd.v1.ManagedArtifactStatus
+	(*ManagedArtifact)(nil),                  // 97: agentd.v1.ManagedArtifact
 }
 var file_agentd_v1_daemon_proto_depIdxs = []int32{
 	68, // 0: agentd.v1.GetStatusResponse.machine:type_name -> agentd.v1.MachineDescriptor
@@ -4877,114 +4925,117 @@ var file_agentd_v1_daemon_proto_depIdxs = []int32{
 	82, // 20: agentd.v1.GetRunResponse.collaboration_mode:type_name -> agentd.v1.CollaborationMode
 	83, // 21: agentd.v1.GetRunResponse.local_sync_mode:type_name -> agentd.v1.LocalSyncMode
 	84, // 22: agentd.v1.GetRunResponse.workspace_summary:type_name -> agentd.v1.WorkspaceSummary
-	85, // 23: agentd.v1.CleanupRunWorkspaceRequest.snapshot_transfer:type_name -> agentd.v1.ArtifactTransferTarget
-	86, // 24: agentd.v1.CleanupRunWorkspaceResponse.snapshot:type_name -> agentd.v1.WorkspaceSnapshotRef
-	87, // 25: agentd.v1.SubscribeEventsResponse.record:type_name -> agentd.v1.RecordEnvelope
-	81, // 26: agentd.v1.ListRunsRequest.origin:type_name -> agentd.v1.RunOrigin
-	73, // 27: agentd.v1.ListRunsRequest.states:type_name -> agentd.v1.RunState
-	88, // 28: agentd.v1.ListRunsResponse.runs:type_name -> agentd.v1.RunSummary
-	82, // 29: agentd.v1.SetRunCollaborationRequest.collaboration_mode:type_name -> agentd.v1.CollaborationMode
-	88, // 30: agentd.v1.SetRunCollaborationResponse.run:type_name -> agentd.v1.RunSummary
-	89, // 31: agentd.v1.GetEffectiveCapabilitiesResponse.active_bundle:type_name -> agentd.v1.CapabilityBundle
-	83, // 32: agentd.v1.GetEffectiveCapabilitiesResponse.effective_local_sync_mode:type_name -> agentd.v1.LocalSyncMode
-	0,  // 33: agentd.v1.DaemonEvent.kind:type_name -> agentd.v1.DaemonEventKind
-	69, // 34: agentd.v1.DaemonEvent.occurred_at:type_name -> google.protobuf.Timestamp
-	88, // 35: agentd.v1.DaemonEvent.run:type_name -> agentd.v1.RunSummary
-	29, // 36: agentd.v1.WatchDaemonEventsResponse.event:type_name -> agentd.v1.DaemonEvent
-	76, // 37: agentd.v1.CompactRunResponse.result:type_name -> agentd.v1.CommandResult
-	90, // 38: agentd.v1.ListRuntimeSessionsResponse.sessions:type_name -> agentd.v1.RuntimeSessionInfo
-	72, // 39: agentd.v1.ForkRunRequest.override_spec:type_name -> agentd.v1.RunSpec
-	73, // 40: agentd.v1.ForkRunResponse.state:type_name -> agentd.v1.RunState
-	38, // 41: agentd.v1.GetRunDiffResponse.files:type_name -> agentd.v1.ChangedFile
-	41, // 42: agentd.v1.CheckMergeWorkspacesResponse.conflicts:type_name -> agentd.v1.MergeConflictDetail
-	73, // 43: agentd.v1.SiblingRunInfo.state:type_name -> agentd.v1.RunState
-	82, // 44: agentd.v1.SiblingRunInfo.collaboration_mode:type_name -> agentd.v1.CollaborationMode
-	69, // 45: agentd.v1.SiblingRunInfo.started_at:type_name -> google.protobuf.Timestamp
-	69, // 46: agentd.v1.SiblingRunInfo.updated_at:type_name -> google.protobuf.Timestamp
-	69, // 47: agentd.v1.SiblingRunInfo.completed_at:type_name -> google.protobuf.Timestamp
-	67, // 48: agentd.v1.SiblingRunInfo.metadata:type_name -> agentd.v1.SiblingRunInfo.MetadataEntry
-	44, // 49: agentd.v1.ListSiblingRunsResponse.siblings:type_name -> agentd.v1.SiblingRunInfo
-	41, // 50: agentd.v1.ApplyWorkspaceMergeResponse.conflicts:type_name -> agentd.v1.MergeConflictDetail
-	91, // 51: agentd.v1.ListPluginsResponse.plugins:type_name -> agentd.v1.PluginRuntimeStatus
-	91, // 52: agentd.v1.ReloadPluginsResponse.plugins:type_name -> agentd.v1.PluginRuntimeStatus
-	92, // 53: agentd.v1.ListManagedArtifactsRequest.kind:type_name -> agentd.v1.ManagedArtifactKind
-	93, // 54: agentd.v1.ListManagedArtifactsRequest.status:type_name -> agentd.v1.ManagedArtifactStatus
-	94, // 55: agentd.v1.ListManagedArtifactsResponse.artifacts:type_name -> agentd.v1.ManagedArtifact
-	85, // 56: agentd.v1.CreateWorkspaceSnapshotRequest.transfer:type_name -> agentd.v1.ArtifactTransferTarget
-	86, // 57: agentd.v1.CreateWorkspaceSnapshotResponse.snapshot:type_name -> agentd.v1.WorkspaceSnapshotRef
-	85, // 58: agentd.v1.RestoreWorkspaceSnapshotRequest.transfer:type_name -> agentd.v1.ArtifactTransferTarget
-	84, // 59: agentd.v1.RestoreWorkspaceSnapshotResponse.workspace_summary:type_name -> agentd.v1.WorkspaceSummary
-	86, // 60: agentd.v1.RestoreWorkspaceSnapshotResponse.snapshot:type_name -> agentd.v1.WorkspaceSnapshotRef
-	86, // 61: agentd.v1.ListWorkspaceSnapshotsResponse.snapshots:type_name -> agentd.v1.WorkspaceSnapshotRef
-	86, // 62: agentd.v1.ExportWorkspaceSnapshotResponse.snapshot:type_name -> agentd.v1.WorkspaceSnapshotRef
-	86, // 63: agentd.v1.ImportWorkspaceSnapshotResponse.snapshot:type_name -> agentd.v1.WorkspaceSnapshotRef
-	51, // 64: agentd.v1.DaemonService.ListPlugins:input_type -> agentd.v1.ListPluginsRequest
-	53, // 65: agentd.v1.DaemonService.ReloadPlugins:input_type -> agentd.v1.ReloadPluginsRequest
-	47, // 66: agentd.v1.DaemonService.ApplyWorkspaceMerge:input_type -> agentd.v1.ApplyWorkspaceMergeRequest
-	49, // 67: agentd.v1.DaemonService.RunGC:input_type -> agentd.v1.RunGCRequest
-	1,  // 68: agentd.v1.DaemonService.GetStatus:input_type -> agentd.v1.GetStatusRequest
-	3,  // 69: agentd.v1.DaemonService.ProbeRuntimes:input_type -> agentd.v1.ProbeRuntimesRequest
-	5,  // 70: agentd.v1.DaemonService.StartRun:input_type -> agentd.v1.StartRunRequest
-	7,  // 71: agentd.v1.DaemonService.DeliverInput:input_type -> agentd.v1.DeliverInputRequest
-	9,  // 72: agentd.v1.DaemonService.AbortRun:input_type -> agentd.v1.AbortRunRequest
-	11, // 73: agentd.v1.DaemonService.CancelRun:input_type -> agentd.v1.CancelRunRequest
-	13, // 74: agentd.v1.DaemonService.WithdrawInput:input_type -> agentd.v1.WithdrawInputRequest
-	15, // 75: agentd.v1.DaemonService.AnswerInteraction:input_type -> agentd.v1.AnswerInteractionRequest
-	17, // 76: agentd.v1.DaemonService.GetRun:input_type -> agentd.v1.GetRunRequest
-	19, // 77: agentd.v1.DaemonService.CleanupRunWorkspace:input_type -> agentd.v1.CleanupRunWorkspaceRequest
-	21, // 78: agentd.v1.DaemonService.SubscribeEvents:input_type -> agentd.v1.SubscribeEventsRequest
-	23, // 79: agentd.v1.DaemonService.ListRuns:input_type -> agentd.v1.ListRunsRequest
-	30, // 80: agentd.v1.DaemonService.WatchDaemonEvents:input_type -> agentd.v1.WatchDaemonEventsRequest
-	25, // 81: agentd.v1.DaemonService.SetRunCollaboration:input_type -> agentd.v1.SetRunCollaborationRequest
-	27, // 82: agentd.v1.DaemonService.GetEffectiveCapabilities:input_type -> agentd.v1.GetEffectiveCapabilitiesRequest
-	32, // 83: agentd.v1.DaemonService.CompactRun:input_type -> agentd.v1.CompactRunRequest
-	34, // 84: agentd.v1.DaemonService.ListRuntimeSessions:input_type -> agentd.v1.ListRuntimeSessionsRequest
-	36, // 85: agentd.v1.DaemonService.ForkRun:input_type -> agentd.v1.ForkRunRequest
-	39, // 86: agentd.v1.DaemonService.GetRunDiff:input_type -> agentd.v1.GetRunDiffRequest
-	42, // 87: agentd.v1.DaemonService.CheckMergeWorkspaces:input_type -> agentd.v1.CheckMergeWorkspacesRequest
-	45, // 88: agentd.v1.DaemonService.ListSiblingRuns:input_type -> agentd.v1.ListSiblingRunsRequest
-	55, // 89: agentd.v1.DaemonService.ListManagedArtifacts:input_type -> agentd.v1.ListManagedArtifactsRequest
-	57, // 90: agentd.v1.DaemonService.CreateWorkspaceSnapshot:input_type -> agentd.v1.CreateWorkspaceSnapshotRequest
-	59, // 91: agentd.v1.DaemonService.RestoreWorkspaceSnapshot:input_type -> agentd.v1.RestoreWorkspaceSnapshotRequest
-	61, // 92: agentd.v1.DaemonService.ListWorkspaceSnapshots:input_type -> agentd.v1.ListWorkspaceSnapshotsRequest
-	63, // 93: agentd.v1.DaemonService.ExportWorkspaceSnapshot:input_type -> agentd.v1.ExportWorkspaceSnapshotRequest
-	65, // 94: agentd.v1.DaemonService.ImportWorkspaceSnapshot:input_type -> agentd.v1.ImportWorkspaceSnapshotRequest
-	52, // 95: agentd.v1.DaemonService.ListPlugins:output_type -> agentd.v1.ListPluginsResponse
-	54, // 96: agentd.v1.DaemonService.ReloadPlugins:output_type -> agentd.v1.ReloadPluginsResponse
-	48, // 97: agentd.v1.DaemonService.ApplyWorkspaceMerge:output_type -> agentd.v1.ApplyWorkspaceMergeResponse
-	50, // 98: agentd.v1.DaemonService.RunGC:output_type -> agentd.v1.RunGCResponse
-	2,  // 99: agentd.v1.DaemonService.GetStatus:output_type -> agentd.v1.GetStatusResponse
-	4,  // 100: agentd.v1.DaemonService.ProbeRuntimes:output_type -> agentd.v1.ProbeRuntimesResponse
-	6,  // 101: agentd.v1.DaemonService.StartRun:output_type -> agentd.v1.StartRunResponse
-	8,  // 102: agentd.v1.DaemonService.DeliverInput:output_type -> agentd.v1.DeliverInputResponse
-	10, // 103: agentd.v1.DaemonService.AbortRun:output_type -> agentd.v1.AbortRunResponse
-	12, // 104: agentd.v1.DaemonService.CancelRun:output_type -> agentd.v1.CancelRunResponse
-	14, // 105: agentd.v1.DaemonService.WithdrawInput:output_type -> agentd.v1.WithdrawInputResponse
-	16, // 106: agentd.v1.DaemonService.AnswerInteraction:output_type -> agentd.v1.AnswerInteractionResponse
-	18, // 107: agentd.v1.DaemonService.GetRun:output_type -> agentd.v1.GetRunResponse
-	20, // 108: agentd.v1.DaemonService.CleanupRunWorkspace:output_type -> agentd.v1.CleanupRunWorkspaceResponse
-	22, // 109: agentd.v1.DaemonService.SubscribeEvents:output_type -> agentd.v1.SubscribeEventsResponse
-	24, // 110: agentd.v1.DaemonService.ListRuns:output_type -> agentd.v1.ListRunsResponse
-	31, // 111: agentd.v1.DaemonService.WatchDaemonEvents:output_type -> agentd.v1.WatchDaemonEventsResponse
-	26, // 112: agentd.v1.DaemonService.SetRunCollaboration:output_type -> agentd.v1.SetRunCollaborationResponse
-	28, // 113: agentd.v1.DaemonService.GetEffectiveCapabilities:output_type -> agentd.v1.GetEffectiveCapabilitiesResponse
-	33, // 114: agentd.v1.DaemonService.CompactRun:output_type -> agentd.v1.CompactRunResponse
-	35, // 115: agentd.v1.DaemonService.ListRuntimeSessions:output_type -> agentd.v1.ListRuntimeSessionsResponse
-	37, // 116: agentd.v1.DaemonService.ForkRun:output_type -> agentd.v1.ForkRunResponse
-	40, // 117: agentd.v1.DaemonService.GetRunDiff:output_type -> agentd.v1.GetRunDiffResponse
-	43, // 118: agentd.v1.DaemonService.CheckMergeWorkspaces:output_type -> agentd.v1.CheckMergeWorkspacesResponse
-	46, // 119: agentd.v1.DaemonService.ListSiblingRuns:output_type -> agentd.v1.ListSiblingRunsResponse
-	56, // 120: agentd.v1.DaemonService.ListManagedArtifacts:output_type -> agentd.v1.ListManagedArtifactsResponse
-	58, // 121: agentd.v1.DaemonService.CreateWorkspaceSnapshot:output_type -> agentd.v1.CreateWorkspaceSnapshotResponse
-	60, // 122: agentd.v1.DaemonService.RestoreWorkspaceSnapshot:output_type -> agentd.v1.RestoreWorkspaceSnapshotResponse
-	62, // 123: agentd.v1.DaemonService.ListWorkspaceSnapshots:output_type -> agentd.v1.ListWorkspaceSnapshotsResponse
-	64, // 124: agentd.v1.DaemonService.ExportWorkspaceSnapshot:output_type -> agentd.v1.ExportWorkspaceSnapshotResponse
-	66, // 125: agentd.v1.DaemonService.ImportWorkspaceSnapshot:output_type -> agentd.v1.ImportWorkspaceSnapshotResponse
-	95, // [95:126] is the sub-list for method output_type
-	64, // [64:95] is the sub-list for method input_type
-	64, // [64:64] is the sub-list for extension type_name
-	64, // [64:64] is the sub-list for extension extendee
-	0,  // [0:64] is the sub-list for field type_name
+	85, // 23: agentd.v1.GetRunResponse.applied_skills:type_name -> agentd.v1.SkillReceipt
+	86, // 24: agentd.v1.GetRunResponse.structured_output:type_name -> agentd.v1.StructuredOutputResult
+	87, // 25: agentd.v1.GetRunResponse.recovery_handoff:type_name -> agentd.v1.RecoveryHandoff
+	88, // 26: agentd.v1.CleanupRunWorkspaceRequest.snapshot_transfer:type_name -> agentd.v1.ArtifactTransferTarget
+	89, // 27: agentd.v1.CleanupRunWorkspaceResponse.snapshot:type_name -> agentd.v1.WorkspaceSnapshotRef
+	90, // 28: agentd.v1.SubscribeEventsResponse.record:type_name -> agentd.v1.RecordEnvelope
+	81, // 29: agentd.v1.ListRunsRequest.origin:type_name -> agentd.v1.RunOrigin
+	73, // 30: agentd.v1.ListRunsRequest.states:type_name -> agentd.v1.RunState
+	91, // 31: agentd.v1.ListRunsResponse.runs:type_name -> agentd.v1.RunSummary
+	82, // 32: agentd.v1.SetRunCollaborationRequest.collaboration_mode:type_name -> agentd.v1.CollaborationMode
+	91, // 33: agentd.v1.SetRunCollaborationResponse.run:type_name -> agentd.v1.RunSummary
+	92, // 34: agentd.v1.GetEffectiveCapabilitiesResponse.active_bundle:type_name -> agentd.v1.CapabilityBundle
+	83, // 35: agentd.v1.GetEffectiveCapabilitiesResponse.effective_local_sync_mode:type_name -> agentd.v1.LocalSyncMode
+	0,  // 36: agentd.v1.DaemonEvent.kind:type_name -> agentd.v1.DaemonEventKind
+	69, // 37: agentd.v1.DaemonEvent.occurred_at:type_name -> google.protobuf.Timestamp
+	91, // 38: agentd.v1.DaemonEvent.run:type_name -> agentd.v1.RunSummary
+	29, // 39: agentd.v1.WatchDaemonEventsResponse.event:type_name -> agentd.v1.DaemonEvent
+	76, // 40: agentd.v1.CompactRunResponse.result:type_name -> agentd.v1.CommandResult
+	93, // 41: agentd.v1.ListRuntimeSessionsResponse.sessions:type_name -> agentd.v1.RuntimeSessionInfo
+	72, // 42: agentd.v1.ForkRunRequest.override_spec:type_name -> agentd.v1.RunSpec
+	73, // 43: agentd.v1.ForkRunResponse.state:type_name -> agentd.v1.RunState
+	38, // 44: agentd.v1.GetRunDiffResponse.files:type_name -> agentd.v1.ChangedFile
+	41, // 45: agentd.v1.CheckMergeWorkspacesResponse.conflicts:type_name -> agentd.v1.MergeConflictDetail
+	73, // 46: agentd.v1.SiblingRunInfo.state:type_name -> agentd.v1.RunState
+	82, // 47: agentd.v1.SiblingRunInfo.collaboration_mode:type_name -> agentd.v1.CollaborationMode
+	69, // 48: agentd.v1.SiblingRunInfo.started_at:type_name -> google.protobuf.Timestamp
+	69, // 49: agentd.v1.SiblingRunInfo.updated_at:type_name -> google.protobuf.Timestamp
+	69, // 50: agentd.v1.SiblingRunInfo.completed_at:type_name -> google.protobuf.Timestamp
+	67, // 51: agentd.v1.SiblingRunInfo.metadata:type_name -> agentd.v1.SiblingRunInfo.MetadataEntry
+	44, // 52: agentd.v1.ListSiblingRunsResponse.siblings:type_name -> agentd.v1.SiblingRunInfo
+	41, // 53: agentd.v1.ApplyWorkspaceMergeResponse.conflicts:type_name -> agentd.v1.MergeConflictDetail
+	94, // 54: agentd.v1.ListPluginsResponse.plugins:type_name -> agentd.v1.PluginRuntimeStatus
+	94, // 55: agentd.v1.ReloadPluginsResponse.plugins:type_name -> agentd.v1.PluginRuntimeStatus
+	95, // 56: agentd.v1.ListManagedArtifactsRequest.kind:type_name -> agentd.v1.ManagedArtifactKind
+	96, // 57: agentd.v1.ListManagedArtifactsRequest.status:type_name -> agentd.v1.ManagedArtifactStatus
+	97, // 58: agentd.v1.ListManagedArtifactsResponse.artifacts:type_name -> agentd.v1.ManagedArtifact
+	88, // 59: agentd.v1.CreateWorkspaceSnapshotRequest.transfer:type_name -> agentd.v1.ArtifactTransferTarget
+	89, // 60: agentd.v1.CreateWorkspaceSnapshotResponse.snapshot:type_name -> agentd.v1.WorkspaceSnapshotRef
+	88, // 61: agentd.v1.RestoreWorkspaceSnapshotRequest.transfer:type_name -> agentd.v1.ArtifactTransferTarget
+	84, // 62: agentd.v1.RestoreWorkspaceSnapshotResponse.workspace_summary:type_name -> agentd.v1.WorkspaceSummary
+	89, // 63: agentd.v1.RestoreWorkspaceSnapshotResponse.snapshot:type_name -> agentd.v1.WorkspaceSnapshotRef
+	89, // 64: agentd.v1.ListWorkspaceSnapshotsResponse.snapshots:type_name -> agentd.v1.WorkspaceSnapshotRef
+	89, // 65: agentd.v1.ExportWorkspaceSnapshotResponse.snapshot:type_name -> agentd.v1.WorkspaceSnapshotRef
+	89, // 66: agentd.v1.ImportWorkspaceSnapshotResponse.snapshot:type_name -> agentd.v1.WorkspaceSnapshotRef
+	51, // 67: agentd.v1.DaemonService.ListPlugins:input_type -> agentd.v1.ListPluginsRequest
+	53, // 68: agentd.v1.DaemonService.ReloadPlugins:input_type -> agentd.v1.ReloadPluginsRequest
+	47, // 69: agentd.v1.DaemonService.ApplyWorkspaceMerge:input_type -> agentd.v1.ApplyWorkspaceMergeRequest
+	49, // 70: agentd.v1.DaemonService.RunGC:input_type -> agentd.v1.RunGCRequest
+	1,  // 71: agentd.v1.DaemonService.GetStatus:input_type -> agentd.v1.GetStatusRequest
+	3,  // 72: agentd.v1.DaemonService.ProbeRuntimes:input_type -> agentd.v1.ProbeRuntimesRequest
+	5,  // 73: agentd.v1.DaemonService.StartRun:input_type -> agentd.v1.StartRunRequest
+	7,  // 74: agentd.v1.DaemonService.DeliverInput:input_type -> agentd.v1.DeliverInputRequest
+	9,  // 75: agentd.v1.DaemonService.AbortRun:input_type -> agentd.v1.AbortRunRequest
+	11, // 76: agentd.v1.DaemonService.CancelRun:input_type -> agentd.v1.CancelRunRequest
+	13, // 77: agentd.v1.DaemonService.WithdrawInput:input_type -> agentd.v1.WithdrawInputRequest
+	15, // 78: agentd.v1.DaemonService.AnswerInteraction:input_type -> agentd.v1.AnswerInteractionRequest
+	17, // 79: agentd.v1.DaemonService.GetRun:input_type -> agentd.v1.GetRunRequest
+	19, // 80: agentd.v1.DaemonService.CleanupRunWorkspace:input_type -> agentd.v1.CleanupRunWorkspaceRequest
+	21, // 81: agentd.v1.DaemonService.SubscribeEvents:input_type -> agentd.v1.SubscribeEventsRequest
+	23, // 82: agentd.v1.DaemonService.ListRuns:input_type -> agentd.v1.ListRunsRequest
+	30, // 83: agentd.v1.DaemonService.WatchDaemonEvents:input_type -> agentd.v1.WatchDaemonEventsRequest
+	25, // 84: agentd.v1.DaemonService.SetRunCollaboration:input_type -> agentd.v1.SetRunCollaborationRequest
+	27, // 85: agentd.v1.DaemonService.GetEffectiveCapabilities:input_type -> agentd.v1.GetEffectiveCapabilitiesRequest
+	32, // 86: agentd.v1.DaemonService.CompactRun:input_type -> agentd.v1.CompactRunRequest
+	34, // 87: agentd.v1.DaemonService.ListRuntimeSessions:input_type -> agentd.v1.ListRuntimeSessionsRequest
+	36, // 88: agentd.v1.DaemonService.ForkRun:input_type -> agentd.v1.ForkRunRequest
+	39, // 89: agentd.v1.DaemonService.GetRunDiff:input_type -> agentd.v1.GetRunDiffRequest
+	42, // 90: agentd.v1.DaemonService.CheckMergeWorkspaces:input_type -> agentd.v1.CheckMergeWorkspacesRequest
+	45, // 91: agentd.v1.DaemonService.ListSiblingRuns:input_type -> agentd.v1.ListSiblingRunsRequest
+	55, // 92: agentd.v1.DaemonService.ListManagedArtifacts:input_type -> agentd.v1.ListManagedArtifactsRequest
+	57, // 93: agentd.v1.DaemonService.CreateWorkspaceSnapshot:input_type -> agentd.v1.CreateWorkspaceSnapshotRequest
+	59, // 94: agentd.v1.DaemonService.RestoreWorkspaceSnapshot:input_type -> agentd.v1.RestoreWorkspaceSnapshotRequest
+	61, // 95: agentd.v1.DaemonService.ListWorkspaceSnapshots:input_type -> agentd.v1.ListWorkspaceSnapshotsRequest
+	63, // 96: agentd.v1.DaemonService.ExportWorkspaceSnapshot:input_type -> agentd.v1.ExportWorkspaceSnapshotRequest
+	65, // 97: agentd.v1.DaemonService.ImportWorkspaceSnapshot:input_type -> agentd.v1.ImportWorkspaceSnapshotRequest
+	52, // 98: agentd.v1.DaemonService.ListPlugins:output_type -> agentd.v1.ListPluginsResponse
+	54, // 99: agentd.v1.DaemonService.ReloadPlugins:output_type -> agentd.v1.ReloadPluginsResponse
+	48, // 100: agentd.v1.DaemonService.ApplyWorkspaceMerge:output_type -> agentd.v1.ApplyWorkspaceMergeResponse
+	50, // 101: agentd.v1.DaemonService.RunGC:output_type -> agentd.v1.RunGCResponse
+	2,  // 102: agentd.v1.DaemonService.GetStatus:output_type -> agentd.v1.GetStatusResponse
+	4,  // 103: agentd.v1.DaemonService.ProbeRuntimes:output_type -> agentd.v1.ProbeRuntimesResponse
+	6,  // 104: agentd.v1.DaemonService.StartRun:output_type -> agentd.v1.StartRunResponse
+	8,  // 105: agentd.v1.DaemonService.DeliverInput:output_type -> agentd.v1.DeliverInputResponse
+	10, // 106: agentd.v1.DaemonService.AbortRun:output_type -> agentd.v1.AbortRunResponse
+	12, // 107: agentd.v1.DaemonService.CancelRun:output_type -> agentd.v1.CancelRunResponse
+	14, // 108: agentd.v1.DaemonService.WithdrawInput:output_type -> agentd.v1.WithdrawInputResponse
+	16, // 109: agentd.v1.DaemonService.AnswerInteraction:output_type -> agentd.v1.AnswerInteractionResponse
+	18, // 110: agentd.v1.DaemonService.GetRun:output_type -> agentd.v1.GetRunResponse
+	20, // 111: agentd.v1.DaemonService.CleanupRunWorkspace:output_type -> agentd.v1.CleanupRunWorkspaceResponse
+	22, // 112: agentd.v1.DaemonService.SubscribeEvents:output_type -> agentd.v1.SubscribeEventsResponse
+	24, // 113: agentd.v1.DaemonService.ListRuns:output_type -> agentd.v1.ListRunsResponse
+	31, // 114: agentd.v1.DaemonService.WatchDaemonEvents:output_type -> agentd.v1.WatchDaemonEventsResponse
+	26, // 115: agentd.v1.DaemonService.SetRunCollaboration:output_type -> agentd.v1.SetRunCollaborationResponse
+	28, // 116: agentd.v1.DaemonService.GetEffectiveCapabilities:output_type -> agentd.v1.GetEffectiveCapabilitiesResponse
+	33, // 117: agentd.v1.DaemonService.CompactRun:output_type -> agentd.v1.CompactRunResponse
+	35, // 118: agentd.v1.DaemonService.ListRuntimeSessions:output_type -> agentd.v1.ListRuntimeSessionsResponse
+	37, // 119: agentd.v1.DaemonService.ForkRun:output_type -> agentd.v1.ForkRunResponse
+	40, // 120: agentd.v1.DaemonService.GetRunDiff:output_type -> agentd.v1.GetRunDiffResponse
+	43, // 121: agentd.v1.DaemonService.CheckMergeWorkspaces:output_type -> agentd.v1.CheckMergeWorkspacesResponse
+	46, // 122: agentd.v1.DaemonService.ListSiblingRuns:output_type -> agentd.v1.ListSiblingRunsResponse
+	56, // 123: agentd.v1.DaemonService.ListManagedArtifacts:output_type -> agentd.v1.ListManagedArtifactsResponse
+	58, // 124: agentd.v1.DaemonService.CreateWorkspaceSnapshot:output_type -> agentd.v1.CreateWorkspaceSnapshotResponse
+	60, // 125: agentd.v1.DaemonService.RestoreWorkspaceSnapshot:output_type -> agentd.v1.RestoreWorkspaceSnapshotResponse
+	62, // 126: agentd.v1.DaemonService.ListWorkspaceSnapshots:output_type -> agentd.v1.ListWorkspaceSnapshotsResponse
+	64, // 127: agentd.v1.DaemonService.ExportWorkspaceSnapshot:output_type -> agentd.v1.ExportWorkspaceSnapshotResponse
+	66, // 128: agentd.v1.DaemonService.ImportWorkspaceSnapshot:output_type -> agentd.v1.ImportWorkspaceSnapshotResponse
+	98, // [98:129] is the sub-list for method output_type
+	67, // [67:98] is the sub-list for method input_type
+	67, // [67:67] is the sub-list for extension type_name
+	67, // [67:67] is the sub-list for extension extendee
+	0,  // [0:67] is the sub-list for field type_name
 }
 
 func init() { file_agentd_v1_daemon_proto_init() }

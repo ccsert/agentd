@@ -514,6 +514,9 @@ const (
 	FailureCode_FAILURE_CODE_HOOK_REJECTED          FailureCode = 16
 	FailureCode_FAILURE_CODE_BUDGET_EXCEEDED        FailureCode = 17
 	FailureCode_FAILURE_CODE_WORKSPACE_BUSY         FailureCode = 18
+	FailureCode_FAILURE_CODE_IDLE_TIMEOUT           FailureCode = 19
+	FailureCode_FAILURE_CODE_INTERACTION_TIMEOUT    FailureCode = 20
+	FailureCode_FAILURE_CODE_OUTPUT_SCHEMA_INVALID  FailureCode = 21
 )
 
 // Enum value maps for FailureCode.
@@ -538,6 +541,9 @@ var (
 		16: "FAILURE_CODE_HOOK_REJECTED",
 		17: "FAILURE_CODE_BUDGET_EXCEEDED",
 		18: "FAILURE_CODE_WORKSPACE_BUSY",
+		19: "FAILURE_CODE_IDLE_TIMEOUT",
+		20: "FAILURE_CODE_INTERACTION_TIMEOUT",
+		21: "FAILURE_CODE_OUTPUT_SCHEMA_INVALID",
 	}
 	FailureCode_value = map[string]int32{
 		"FAILURE_CODE_UNSPECIFIED":            0,
@@ -559,6 +565,9 @@ var (
 		"FAILURE_CODE_HOOK_REJECTED":          16,
 		"FAILURE_CODE_BUDGET_EXCEEDED":        17,
 		"FAILURE_CODE_WORKSPACE_BUSY":         18,
+		"FAILURE_CODE_IDLE_TIMEOUT":           19,
+		"FAILURE_CODE_INTERACTION_TIMEOUT":    20,
+		"FAILURE_CODE_OUTPUT_SCHEMA_INVALID":  21,
 	}
 )
 
@@ -700,6 +709,8 @@ const (
 	ManagedArtifactKind_MANAGED_ARTIFACT_KIND_RUNTIME_CONFIG   ManagedArtifactKind = 4
 	ManagedArtifactKind_MANAGED_ARTIFACT_KIND_STAGING          ManagedArtifactKind = 5
 	ManagedArtifactKind_MANAGED_ARTIFACT_KIND_SNAPSHOT         ManagedArtifactKind = 6
+	ManagedArtifactKind_MANAGED_ARTIFACT_KIND_SKILL_CACHE      ManagedArtifactKind = 7
+	ManagedArtifactKind_MANAGED_ARTIFACT_KIND_REPO_CACHE       ManagedArtifactKind = 8
 )
 
 // Enum value maps for ManagedArtifactKind.
@@ -712,6 +723,8 @@ var (
 		4: "MANAGED_ARTIFACT_KIND_RUNTIME_CONFIG",
 		5: "MANAGED_ARTIFACT_KIND_STAGING",
 		6: "MANAGED_ARTIFACT_KIND_SNAPSHOT",
+		7: "MANAGED_ARTIFACT_KIND_SKILL_CACHE",
+		8: "MANAGED_ARTIFACT_KIND_REPO_CACHE",
 	}
 	ManagedArtifactKind_value = map[string]int32{
 		"MANAGED_ARTIFACT_KIND_UNSPECIFIED":      0,
@@ -721,6 +734,8 @@ var (
 		"MANAGED_ARTIFACT_KIND_RUNTIME_CONFIG":   4,
 		"MANAGED_ARTIFACT_KIND_STAGING":          5,
 		"MANAGED_ARTIFACT_KIND_SNAPSHOT":         6,
+		"MANAGED_ARTIFACT_KIND_SKILL_CACHE":      7,
+		"MANAGED_ARTIFACT_KIND_REPO_CACHE":       8,
 	}
 )
 
@@ -809,6 +824,61 @@ func (ManagedArtifactStatus) EnumDescriptor() ([]byte, []int) {
 	return file_agentd_v1_common_proto_rawDescGZIP(), []int{12}
 }
 
+type RuntimeAuthState int32
+
+const (
+	RuntimeAuthState_RUNTIME_AUTH_STATE_UNSPECIFIED     RuntimeAuthState = 0
+	RuntimeAuthState_RUNTIME_AUTH_STATE_NOT_PROBED      RuntimeAuthState = 1
+	RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED   RuntimeAuthState = 2
+	RuntimeAuthState_RUNTIME_AUTH_STATE_UNAUTHENTICATED RuntimeAuthState = 3
+	RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED    RuntimeAuthState = 4
+)
+
+// Enum value maps for RuntimeAuthState.
+var (
+	RuntimeAuthState_name = map[int32]string{
+		0: "RUNTIME_AUTH_STATE_UNSPECIFIED",
+		1: "RUNTIME_AUTH_STATE_NOT_PROBED",
+		2: "RUNTIME_AUTH_STATE_AUTHENTICATED",
+		3: "RUNTIME_AUTH_STATE_UNAUTHENTICATED",
+		4: "RUNTIME_AUTH_STATE_PROBE_FAILED",
+	}
+	RuntimeAuthState_value = map[string]int32{
+		"RUNTIME_AUTH_STATE_UNSPECIFIED":     0,
+		"RUNTIME_AUTH_STATE_NOT_PROBED":      1,
+		"RUNTIME_AUTH_STATE_AUTHENTICATED":   2,
+		"RUNTIME_AUTH_STATE_UNAUTHENTICATED": 3,
+		"RUNTIME_AUTH_STATE_PROBE_FAILED":    4,
+	}
+)
+
+func (x RuntimeAuthState) Enum() *RuntimeAuthState {
+	p := new(RuntimeAuthState)
+	*p = x
+	return p
+}
+
+func (x RuntimeAuthState) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (RuntimeAuthState) Descriptor() protoreflect.EnumDescriptor {
+	return file_agentd_v1_common_proto_enumTypes[13].Descriptor()
+}
+
+func (RuntimeAuthState) Type() protoreflect.EnumType {
+	return &file_agentd_v1_common_proto_enumTypes[13]
+}
+
+func (x RuntimeAuthState) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use RuntimeAuthState.Descriptor instead.
+func (RuntimeAuthState) EnumDescriptor() ([]byte, []int) {
+	return file_agentd_v1_common_proto_rawDescGZIP(), []int{13}
+}
+
 type ModelWireAPI int32
 
 const (
@@ -845,11 +915,11 @@ func (x ModelWireAPI) String() string {
 }
 
 func (ModelWireAPI) Descriptor() protoreflect.EnumDescriptor {
-	return file_agentd_v1_common_proto_enumTypes[13].Descriptor()
+	return file_agentd_v1_common_proto_enumTypes[14].Descriptor()
 }
 
 func (ModelWireAPI) Type() protoreflect.EnumType {
-	return &file_agentd_v1_common_proto_enumTypes[13]
+	return &file_agentd_v1_common_proto_enumTypes[14]
 }
 
 func (x ModelWireAPI) Number() protoreflect.EnumNumber {
@@ -858,7 +928,7 @@ func (x ModelWireAPI) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ModelWireAPI.Descriptor instead.
 func (ModelWireAPI) EnumDescriptor() ([]byte, []int) {
-	return file_agentd_v1_common_proto_rawDescGZIP(), []int{13}
+	return file_agentd_v1_common_proto_rawDescGZIP(), []int{14}
 }
 
 type UsageSource int32
@@ -894,11 +964,11 @@ func (x UsageSource) String() string {
 }
 
 func (UsageSource) Descriptor() protoreflect.EnumDescriptor {
-	return file_agentd_v1_common_proto_enumTypes[14].Descriptor()
+	return file_agentd_v1_common_proto_enumTypes[15].Descriptor()
 }
 
 func (UsageSource) Type() protoreflect.EnumType {
-	return &file_agentd_v1_common_proto_enumTypes[14]
+	return &file_agentd_v1_common_proto_enumTypes[15]
 }
 
 func (x UsageSource) Number() protoreflect.EnumNumber {
@@ -907,7 +977,7 @@ func (x UsageSource) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use UsageSource.Descriptor instead.
 func (UsageSource) EnumDescriptor() ([]byte, []int) {
-	return file_agentd_v1_common_proto_rawDescGZIP(), []int{14}
+	return file_agentd_v1_common_proto_rawDescGZIP(), []int{15}
 }
 
 type UsageScope int32
@@ -943,11 +1013,11 @@ func (x UsageScope) String() string {
 }
 
 func (UsageScope) Descriptor() protoreflect.EnumDescriptor {
-	return file_agentd_v1_common_proto_enumTypes[15].Descriptor()
+	return file_agentd_v1_common_proto_enumTypes[16].Descriptor()
 }
 
 func (UsageScope) Type() protoreflect.EnumType {
-	return &file_agentd_v1_common_proto_enumTypes[15]
+	return &file_agentd_v1_common_proto_enumTypes[16]
 }
 
 func (x UsageScope) Number() protoreflect.EnumNumber {
@@ -956,7 +1026,7 @@ func (x UsageScope) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use UsageScope.Descriptor instead.
 func (UsageScope) EnumDescriptor() ([]byte, []int) {
-	return file_agentd_v1_common_proto_rawDescGZIP(), []int{15}
+	return file_agentd_v1_common_proto_rawDescGZIP(), []int{16}
 }
 
 type RunOrigin int32
@@ -992,11 +1062,11 @@ func (x RunOrigin) String() string {
 }
 
 func (RunOrigin) Descriptor() protoreflect.EnumDescriptor {
-	return file_agentd_v1_common_proto_enumTypes[16].Descriptor()
+	return file_agentd_v1_common_proto_enumTypes[17].Descriptor()
 }
 
 func (RunOrigin) Type() protoreflect.EnumType {
-	return &file_agentd_v1_common_proto_enumTypes[16]
+	return &file_agentd_v1_common_proto_enumTypes[17]
 }
 
 func (x RunOrigin) Number() protoreflect.EnumNumber {
@@ -1005,7 +1075,7 @@ func (x RunOrigin) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use RunOrigin.Descriptor instead.
 func (RunOrigin) EnumDescriptor() ([]byte, []int) {
-	return file_agentd_v1_common_proto_rawDescGZIP(), []int{16}
+	return file_agentd_v1_common_proto_rawDescGZIP(), []int{17}
 }
 
 type CollaborationMode int32
@@ -1041,11 +1111,11 @@ func (x CollaborationMode) String() string {
 }
 
 func (CollaborationMode) Descriptor() protoreflect.EnumDescriptor {
-	return file_agentd_v1_common_proto_enumTypes[17].Descriptor()
+	return file_agentd_v1_common_proto_enumTypes[18].Descriptor()
 }
 
 func (CollaborationMode) Type() protoreflect.EnumType {
-	return &file_agentd_v1_common_proto_enumTypes[17]
+	return &file_agentd_v1_common_proto_enumTypes[18]
 }
 
 func (x CollaborationMode) Number() protoreflect.EnumNumber {
@@ -1054,7 +1124,7 @@ func (x CollaborationMode) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use CollaborationMode.Descriptor instead.
 func (CollaborationMode) EnumDescriptor() ([]byte, []int) {
-	return file_agentd_v1_common_proto_rawDescGZIP(), []int{17}
+	return file_agentd_v1_common_proto_rawDescGZIP(), []int{18}
 }
 
 type LocalSyncMode int32
@@ -1093,11 +1163,11 @@ func (x LocalSyncMode) String() string {
 }
 
 func (LocalSyncMode) Descriptor() protoreflect.EnumDescriptor {
-	return file_agentd_v1_common_proto_enumTypes[18].Descriptor()
+	return file_agentd_v1_common_proto_enumTypes[19].Descriptor()
 }
 
 func (LocalSyncMode) Type() protoreflect.EnumType {
-	return &file_agentd_v1_common_proto_enumTypes[18]
+	return &file_agentd_v1_common_proto_enumTypes[19]
 }
 
 func (x LocalSyncMode) Number() protoreflect.EnumNumber {
@@ -1106,7 +1176,62 @@ func (x LocalSyncMode) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use LocalSyncMode.Descriptor instead.
 func (LocalSyncMode) EnumDescriptor() ([]byte, []int) {
-	return file_agentd_v1_common_proto_rawDescGZIP(), []int{18}
+	return file_agentd_v1_common_proto_rawDescGZIP(), []int{19}
+}
+
+type RecoveryClassification int32
+
+const (
+	RecoveryClassification_RECOVERY_CLASSIFICATION_UNSPECIFIED          RecoveryClassification = 0
+	RecoveryClassification_RECOVERY_CLASSIFICATION_CLEAN_RETRYABLE      RecoveryClassification = 1
+	RecoveryClassification_RECOVERY_CLASSIFICATION_RESUMABLE_SESSION    RecoveryClassification = 2
+	RecoveryClassification_RECOVERY_CLASSIFICATION_DIRTY_WORKSPACE      RecoveryClassification = 3
+	RecoveryClassification_RECOVERY_CLASSIFICATION_SIDE_EFFECTS_UNKNOWN RecoveryClassification = 4
+)
+
+// Enum value maps for RecoveryClassification.
+var (
+	RecoveryClassification_name = map[int32]string{
+		0: "RECOVERY_CLASSIFICATION_UNSPECIFIED",
+		1: "RECOVERY_CLASSIFICATION_CLEAN_RETRYABLE",
+		2: "RECOVERY_CLASSIFICATION_RESUMABLE_SESSION",
+		3: "RECOVERY_CLASSIFICATION_DIRTY_WORKSPACE",
+		4: "RECOVERY_CLASSIFICATION_SIDE_EFFECTS_UNKNOWN",
+	}
+	RecoveryClassification_value = map[string]int32{
+		"RECOVERY_CLASSIFICATION_UNSPECIFIED":          0,
+		"RECOVERY_CLASSIFICATION_CLEAN_RETRYABLE":      1,
+		"RECOVERY_CLASSIFICATION_RESUMABLE_SESSION":    2,
+		"RECOVERY_CLASSIFICATION_DIRTY_WORKSPACE":      3,
+		"RECOVERY_CLASSIFICATION_SIDE_EFFECTS_UNKNOWN": 4,
+	}
+)
+
+func (x RecoveryClassification) Enum() *RecoveryClassification {
+	p := new(RecoveryClassification)
+	*p = x
+	return p
+}
+
+func (x RecoveryClassification) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (RecoveryClassification) Descriptor() protoreflect.EnumDescriptor {
+	return file_agentd_v1_common_proto_enumTypes[20].Descriptor()
+}
+
+func (RecoveryClassification) Type() protoreflect.EnumType {
+	return &file_agentd_v1_common_proto_enumTypes[20]
+}
+
+func (x RecoveryClassification) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use RecoveryClassification.Descriptor instead.
+func (RecoveryClassification) EnumDescriptor() ([]byte, []int) {
+	return file_agentd_v1_common_proto_rawDescGZIP(), []int{20}
 }
 
 type AgentVisibility int32
@@ -1145,11 +1270,11 @@ func (x AgentVisibility) String() string {
 }
 
 func (AgentVisibility) Descriptor() protoreflect.EnumDescriptor {
-	return file_agentd_v1_common_proto_enumTypes[19].Descriptor()
+	return file_agentd_v1_common_proto_enumTypes[21].Descriptor()
 }
 
 func (AgentVisibility) Type() protoreflect.EnumType {
-	return &file_agentd_v1_common_proto_enumTypes[19]
+	return &file_agentd_v1_common_proto_enumTypes[21]
 }
 
 func (x AgentVisibility) Number() protoreflect.EnumNumber {
@@ -1158,7 +1283,7 @@ func (x AgentVisibility) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use AgentVisibility.Descriptor instead.
 func (AgentVisibility) EnumDescriptor() ([]byte, []int) {
-	return file_agentd_v1_common_proto_rawDescGZIP(), []int{19}
+	return file_agentd_v1_common_proto_rawDescGZIP(), []int{21}
 }
 
 type PluginKind int32
@@ -1203,11 +1328,11 @@ func (x PluginKind) String() string {
 }
 
 func (PluginKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_agentd_v1_common_proto_enumTypes[20].Descriptor()
+	return file_agentd_v1_common_proto_enumTypes[22].Descriptor()
 }
 
 func (PluginKind) Type() protoreflect.EnumType {
-	return &file_agentd_v1_common_proto_enumTypes[20]
+	return &file_agentd_v1_common_proto_enumTypes[22]
 }
 
 func (x PluginKind) Number() protoreflect.EnumNumber {
@@ -1216,7 +1341,7 @@ func (x PluginKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use PluginKind.Descriptor instead.
 func (PluginKind) EnumDescriptor() ([]byte, []int) {
-	return file_agentd_v1_common_proto_rawDescGZIP(), []int{20}
+	return file_agentd_v1_common_proto_rawDescGZIP(), []int{22}
 }
 
 type PluginOptionType int32
@@ -1258,11 +1383,11 @@ func (x PluginOptionType) String() string {
 }
 
 func (PluginOptionType) Descriptor() protoreflect.EnumDescriptor {
-	return file_agentd_v1_common_proto_enumTypes[21].Descriptor()
+	return file_agentd_v1_common_proto_enumTypes[23].Descriptor()
 }
 
 func (PluginOptionType) Type() protoreflect.EnumType {
-	return &file_agentd_v1_common_proto_enumTypes[21]
+	return &file_agentd_v1_common_proto_enumTypes[23]
 }
 
 func (x PluginOptionType) Number() protoreflect.EnumNumber {
@@ -1271,7 +1396,7 @@ func (x PluginOptionType) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use PluginOptionType.Descriptor instead.
 func (PluginOptionType) EnumDescriptor() ([]byte, []int) {
-	return file_agentd_v1_common_proto_rawDescGZIP(), []int{21}
+	return file_agentd_v1_common_proto_rawDescGZIP(), []int{23}
 }
 
 type PluginLifecycleState int32
@@ -1316,11 +1441,11 @@ func (x PluginLifecycleState) String() string {
 }
 
 func (PluginLifecycleState) Descriptor() protoreflect.EnumDescriptor {
-	return file_agentd_v1_common_proto_enumTypes[22].Descriptor()
+	return file_agentd_v1_common_proto_enumTypes[24].Descriptor()
 }
 
 func (PluginLifecycleState) Type() protoreflect.EnumType {
-	return &file_agentd_v1_common_proto_enumTypes[22]
+	return &file_agentd_v1_common_proto_enumTypes[24]
 }
 
 func (x PluginLifecycleState) Number() protoreflect.EnumNumber {
@@ -1329,7 +1454,7 @@ func (x PluginLifecycleState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use PluginLifecycleState.Descriptor instead.
 func (PluginLifecycleState) EnumDescriptor() ([]byte, []int) {
-	return file_agentd_v1_common_proto_rawDescGZIP(), []int{22}
+	return file_agentd_v1_common_proto_rawDescGZIP(), []int{24}
 }
 
 type FailureDetail struct {
@@ -2465,6 +2590,98 @@ func (x *ModelDescriptor) GetContextWindow() int64 {
 	return 0
 }
 
+type RuntimeQuotaWindow struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	WindowId      string                 `protobuf:"bytes,1,opt,name=window_id,json=windowId,proto3" json:"window_id,omitempty"`
+	Label         string                 `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
+	UsedPercent   float64                `protobuf:"fixed64,3,opt,name=used_percent,json=usedPercent,proto3" json:"used_percent,omitempty"`
+	Remaining     int64                  `protobuf:"varint,4,opt,name=remaining,proto3" json:"remaining,omitempty"`
+	Limit         int64                  `protobuf:"varint,5,opt,name=limit,proto3" json:"limit,omitempty"`
+	Unit          string                 `protobuf:"bytes,6,opt,name=unit,proto3" json:"unit,omitempty"`
+	ResetsAt      *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=resets_at,json=resetsAt,proto3" json:"resets_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RuntimeQuotaWindow) Reset() {
+	*x = RuntimeQuotaWindow{}
+	mi := &file_agentd_v1_common_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RuntimeQuotaWindow) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RuntimeQuotaWindow) ProtoMessage() {}
+
+func (x *RuntimeQuotaWindow) ProtoReflect() protoreflect.Message {
+	mi := &file_agentd_v1_common_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RuntimeQuotaWindow.ProtoReflect.Descriptor instead.
+func (*RuntimeQuotaWindow) Descriptor() ([]byte, []int) {
+	return file_agentd_v1_common_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *RuntimeQuotaWindow) GetWindowId() string {
+	if x != nil {
+		return x.WindowId
+	}
+	return ""
+}
+
+func (x *RuntimeQuotaWindow) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+func (x *RuntimeQuotaWindow) GetUsedPercent() float64 {
+	if x != nil {
+		return x.UsedPercent
+	}
+	return 0
+}
+
+func (x *RuntimeQuotaWindow) GetRemaining() int64 {
+	if x != nil {
+		return x.Remaining
+	}
+	return 0
+}
+
+func (x *RuntimeQuotaWindow) GetLimit() int64 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+func (x *RuntimeQuotaWindow) GetUnit() string {
+	if x != nil {
+		return x.Unit
+	}
+	return ""
+}
+
+func (x *RuntimeQuotaWindow) GetResetsAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ResetsAt
+	}
+	return nil
+}
+
 type RuntimeDescriptor struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	RuntimeId      string                 `protobuf:"bytes,1,opt,name=runtime_id,json=runtimeId,proto3" json:"runtime_id,omitempty"`
@@ -2478,13 +2695,17 @@ type RuntimeDescriptor struct {
 	Capabilities   *RuntimeCapabilities   `protobuf:"bytes,9,opt,name=capabilities,proto3" json:"capabilities,omitempty"`
 	Models         []*ModelDescriptor     `protobuf:"bytes,10,rep,name=models,proto3" json:"models,omitempty"`
 	Source         string                 `protobuf:"bytes,11,opt,name=source,proto3" json:"source,omitempty"` // "builtin", "manifest", "plugin"
+	AuthState      RuntimeAuthState       `protobuf:"varint,12,opt,name=auth_state,json=authState,proto3,enum=agentd.v1.RuntimeAuthState" json:"auth_state,omitempty"`
+	ProbeError     string                 `protobuf:"bytes,13,opt,name=probe_error,json=probeError,proto3" json:"probe_error,omitempty"`
+	ProbedAt       *timestamppb.Timestamp `protobuf:"bytes,14,opt,name=probed_at,json=probedAt,proto3" json:"probed_at,omitempty"`
+	QuotaWindows   []*RuntimeQuotaWindow  `protobuf:"bytes,15,rep,name=quota_windows,json=quotaWindows,proto3" json:"quota_windows,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
 
 func (x *RuntimeDescriptor) Reset() {
 	*x = RuntimeDescriptor{}
-	mi := &file_agentd_v1_common_proto_msgTypes[9]
+	mi := &file_agentd_v1_common_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2496,7 +2717,7 @@ func (x *RuntimeDescriptor) String() string {
 func (*RuntimeDescriptor) ProtoMessage() {}
 
 func (x *RuntimeDescriptor) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_common_proto_msgTypes[9]
+	mi := &file_agentd_v1_common_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2509,7 +2730,7 @@ func (x *RuntimeDescriptor) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RuntimeDescriptor.ProtoReflect.Descriptor instead.
 func (*RuntimeDescriptor) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_common_proto_rawDescGZIP(), []int{9}
+	return file_agentd_v1_common_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *RuntimeDescriptor) GetRuntimeId() string {
@@ -2589,6 +2810,34 @@ func (x *RuntimeDescriptor) GetSource() string {
 	return ""
 }
 
+func (x *RuntimeDescriptor) GetAuthState() RuntimeAuthState {
+	if x != nil {
+		return x.AuthState
+	}
+	return RuntimeAuthState_RUNTIME_AUTH_STATE_UNSPECIFIED
+}
+
+func (x *RuntimeDescriptor) GetProbeError() string {
+	if x != nil {
+		return x.ProbeError
+	}
+	return ""
+}
+
+func (x *RuntimeDescriptor) GetProbedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ProbedAt
+	}
+	return nil
+}
+
+func (x *RuntimeDescriptor) GetQuotaWindows() []*RuntimeQuotaWindow {
+	if x != nil {
+		return x.QuotaWindows
+	}
+	return nil
+}
+
 type MachineDescriptor struct {
 	state             protoimpl.MessageState `protogen:"open.v1"`
 	MachineId         string                 `protobuf:"bytes,1,opt,name=machine_id,json=machineId,proto3" json:"machine_id,omitempty"`
@@ -2607,7 +2856,7 @@ type MachineDescriptor struct {
 
 func (x *MachineDescriptor) Reset() {
 	*x = MachineDescriptor{}
-	mi := &file_agentd_v1_common_proto_msgTypes[10]
+	mi := &file_agentd_v1_common_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2619,7 +2868,7 @@ func (x *MachineDescriptor) String() string {
 func (*MachineDescriptor) ProtoMessage() {}
 
 func (x *MachineDescriptor) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_common_proto_msgTypes[10]
+	mi := &file_agentd_v1_common_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2632,7 +2881,7 @@ func (x *MachineDescriptor) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MachineDescriptor.ProtoReflect.Descriptor instead.
 func (*MachineDescriptor) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_common_proto_rawDescGZIP(), []int{10}
+	return file_agentd_v1_common_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *MachineDescriptor) GetMachineId() string {
@@ -2716,7 +2965,7 @@ type LeaseRef struct {
 
 func (x *LeaseRef) Reset() {
 	*x = LeaseRef{}
-	mi := &file_agentd_v1_common_proto_msgTypes[11]
+	mi := &file_agentd_v1_common_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2728,7 +2977,7 @@ func (x *LeaseRef) String() string {
 func (*LeaseRef) ProtoMessage() {}
 
 func (x *LeaseRef) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_common_proto_msgTypes[11]
+	mi := &file_agentd_v1_common_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2741,7 +2990,7 @@ func (x *LeaseRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeaseRef.ProtoReflect.Descriptor instead.
 func (*LeaseRef) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_common_proto_rawDescGZIP(), []int{11}
+	return file_agentd_v1_common_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *LeaseRef) GetRunId() string {
@@ -2782,7 +3031,7 @@ type InputPart struct {
 
 func (x *InputPart) Reset() {
 	*x = InputPart{}
-	mi := &file_agentd_v1_common_proto_msgTypes[12]
+	mi := &file_agentd_v1_common_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2794,7 +3043,7 @@ func (x *InputPart) String() string {
 func (*InputPart) ProtoMessage() {}
 
 func (x *InputPart) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_common_proto_msgTypes[12]
+	mi := &file_agentd_v1_common_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2807,7 +3056,7 @@ func (x *InputPart) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InputPart.ProtoReflect.Descriptor instead.
 func (*InputPart) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_common_proto_rawDescGZIP(), []int{12}
+	return file_agentd_v1_common_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *InputPart) GetKind() string {
@@ -2890,7 +3139,7 @@ type ModelProviderConfig struct {
 
 func (x *ModelProviderConfig) Reset() {
 	*x = ModelProviderConfig{}
-	mi := &file_agentd_v1_common_proto_msgTypes[13]
+	mi := &file_agentd_v1_common_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2902,7 +3151,7 @@ func (x *ModelProviderConfig) String() string {
 func (*ModelProviderConfig) ProtoMessage() {}
 
 func (x *ModelProviderConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_common_proto_msgTypes[13]
+	mi := &file_agentd_v1_common_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2915,7 +3164,7 @@ func (x *ModelProviderConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ModelProviderConfig.ProtoReflect.Descriptor instead.
 func (*ModelProviderConfig) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_common_proto_rawDescGZIP(), []int{13}
+	return file_agentd_v1_common_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ModelProviderConfig) GetProviderId() string {
@@ -2981,21 +3230,168 @@ func (x *ModelProviderConfig) GetAllowEphemeralApiKey() bool {
 	return false
 }
 
+type SkillFile struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Path          string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	Content       []byte                 `protobuf:"bytes,2,opt,name=content,proto3" json:"content,omitempty"`
+	Executable    bool                   `protobuf:"varint,3,opt,name=executable,proto3" json:"executable,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SkillFile) Reset() {
+	*x = SkillFile{}
+	mi := &file_agentd_v1_common_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SkillFile) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SkillFile) ProtoMessage() {}
+
+func (x *SkillFile) ProtoReflect() protoreflect.Message {
+	mi := &file_agentd_v1_common_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SkillFile.ProtoReflect.Descriptor instead.
+func (*SkillFile) Descriptor() ([]byte, []int) {
+	return file_agentd_v1_common_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *SkillFile) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *SkillFile) GetContent() []byte {
+	if x != nil {
+		return x.Content
+	}
+	return nil
+}
+
+func (x *SkillFile) GetExecutable() bool {
+	if x != nil {
+		return x.Executable
+	}
+	return false
+}
+
+type SkillReceipt struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Version       string                 `protobuf:"bytes,2,opt,name=version,proto3" json:"version,omitempty"`
+	Sha256        string                 `protobuf:"bytes,3,opt,name=sha256,proto3" json:"sha256,omitempty"`
+	SourceKind    string                 `protobuf:"bytes,4,opt,name=source_kind,json=sourceKind,proto3" json:"source_kind,omitempty"`
+	FileCount     int32                  `protobuf:"varint,5,opt,name=file_count,json=fileCount,proto3" json:"file_count,omitempty"`
+	TotalBytes    int64                  `protobuf:"varint,6,opt,name=total_bytes,json=totalBytes,proto3" json:"total_bytes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SkillReceipt) Reset() {
+	*x = SkillReceipt{}
+	mi := &file_agentd_v1_common_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SkillReceipt) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SkillReceipt) ProtoMessage() {}
+
+func (x *SkillReceipt) ProtoReflect() protoreflect.Message {
+	mi := &file_agentd_v1_common_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SkillReceipt.ProtoReflect.Descriptor instead.
+func (*SkillReceipt) Descriptor() ([]byte, []int) {
+	return file_agentd_v1_common_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *SkillReceipt) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *SkillReceipt) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
+func (x *SkillReceipt) GetSha256() string {
+	if x != nil {
+		return x.Sha256
+	}
+	return ""
+}
+
+func (x *SkillReceipt) GetSourceKind() string {
+	if x != nil {
+		return x.SourceKind
+	}
+	return ""
+}
+
+func (x *SkillReceipt) GetFileCount() int32 {
+	if x != nil {
+		return x.FileCount
+	}
+	return 0
+}
+
+func (x *SkillReceipt) GetTotalBytes() int64 {
+	if x != nil {
+		return x.TotalBytes
+	}
+	return 0
+}
+
 type SkillSpec struct {
-	state          protoimpl.MessageState `protogen:"open.v1"`
-	Name           string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Description    string                 `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
-	SourceDir      string                 `protobuf:"bytes,3,opt,name=source_dir,json=sourceDir,proto3" json:"source_dir,omitempty"`
-	Content        string                 `protobuf:"bytes,4,opt,name=content,proto3" json:"content,omitempty"`
-	Locked         bool                   `protobuf:"varint,5,opt,name=locked,proto3" json:"locked,omitempty"`
-	TargetRuntimes []string               `protobuf:"bytes,6,rep,name=target_runtimes,json=targetRuntimes,proto3" json:"target_runtimes,omitempty"`
+	state          protoimpl.MessageState  `protogen:"open.v1"`
+	Name           string                  `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Description    string                  `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
+	SourceDir      string                  `protobuf:"bytes,3,opt,name=source_dir,json=sourceDir,proto3" json:"source_dir,omitempty"`
+	Content        string                  `protobuf:"bytes,4,opt,name=content,proto3" json:"content,omitempty"`
+	Locked         bool                    `protobuf:"varint,5,opt,name=locked,proto3" json:"locked,omitempty"`
+	TargetRuntimes []string                `protobuf:"bytes,6,rep,name=target_runtimes,json=targetRuntimes,proto3" json:"target_runtimes,omitempty"`
+	Version        string                  `protobuf:"bytes,7,opt,name=version,proto3" json:"version,omitempty"`
+	BundleTransfer *ArtifactTransferTarget `protobuf:"bytes,8,opt,name=bundle_transfer,json=bundleTransfer,proto3" json:"bundle_transfer,omitempty"`
+	Files          []*SkillFile            `protobuf:"bytes,9,rep,name=files,proto3" json:"files,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
 
 func (x *SkillSpec) Reset() {
 	*x = SkillSpec{}
-	mi := &file_agentd_v1_common_proto_msgTypes[14]
+	mi := &file_agentd_v1_common_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3007,7 +3403,7 @@ func (x *SkillSpec) String() string {
 func (*SkillSpec) ProtoMessage() {}
 
 func (x *SkillSpec) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_common_proto_msgTypes[14]
+	mi := &file_agentd_v1_common_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3020,7 +3416,7 @@ func (x *SkillSpec) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SkillSpec.ProtoReflect.Descriptor instead.
 func (*SkillSpec) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_common_proto_rawDescGZIP(), []int{14}
+	return file_agentd_v1_common_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *SkillSpec) GetName() string {
@@ -3065,41 +3461,67 @@ func (x *SkillSpec) GetTargetRuntimes() []string {
 	return nil
 }
 
+func (x *SkillSpec) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
+func (x *SkillSpec) GetBundleTransfer() *ArtifactTransferTarget {
+	if x != nil {
+		return x.BundleTransfer
+	}
+	return nil
+}
+
+func (x *SkillSpec) GetFiles() []*SkillFile {
+	if x != nil {
+		return x.Files
+	}
+	return nil
+}
+
 type RunSpec struct {
-	state                 protoimpl.MessageState `protogen:"open.v1"`
-	RunId                 string                 `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
-	SessionId             string                 `protobuf:"bytes,2,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
-	RuntimeId             string                 `protobuf:"bytes,3,opt,name=runtime_id,json=runtimeId,proto3" json:"runtime_id,omitempty"`
-	Model                 string                 `protobuf:"bytes,4,opt,name=model,proto3" json:"model,omitempty"`
-	ReasoningEffort       string                 `protobuf:"bytes,5,opt,name=reasoning_effort,json=reasoningEffort,proto3" json:"reasoning_effort,omitempty"`
-	Prompt                string                 `protobuf:"bytes,6,opt,name=prompt,proto3" json:"prompt,omitempty"`
-	InputId               string                 `protobuf:"bytes,7,opt,name=input_id,json=inputId,proto3" json:"input_id,omitempty"`
-	NativeSessionHandle   string                 `protobuf:"bytes,8,opt,name=native_session_handle,json=nativeSessionHandle,proto3" json:"native_session_handle,omitempty"`
-	Workspace             *WorkspaceSpec         `protobuf:"bytes,9,opt,name=workspace,proto3" json:"workspace,omitempty"`
-	McpServers            []*McpServerSpec       `protobuf:"bytes,10,rep,name=mcp_servers,json=mcpServers,proto3" json:"mcp_servers,omitempty"`
-	SystemInstructions    string                 `protobuf:"bytes,11,opt,name=system_instructions,json=systemInstructions,proto3" json:"system_instructions,omitempty"`
-	CorrelationRef        map[string]string      `protobuf:"bytes,12,rep,name=correlation_ref,json=correlationRef,proto3" json:"correlation_ref,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	Metadata              map[string]string      `protobuf:"bytes,13,rep,name=metadata,proto3" json:"metadata,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	Sender                *ActorRef              `protobuf:"bytes,14,opt,name=sender,proto3" json:"sender,omitempty"`
-	RunCredentials        map[string]string      `protobuf:"bytes,15,rep,name=run_credentials,json=runCredentials,proto3" json:"run_credentials,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	MaxDurationSeconds    int32                  `protobuf:"varint,16,opt,name=max_duration_seconds,json=maxDurationSeconds,proto3" json:"max_duration_seconds,omitempty"`
-	UserConfigurationMode string                 `protobuf:"bytes,17,opt,name=user_configuration_mode,json=userConfigurationMode,proto3" json:"user_configuration_mode,omitempty"` // "include" or "exclude"
-	UserQuestionsMode     string                 `protobuf:"bytes,18,opt,name=user_questions_mode,json=userQuestionsMode,proto3" json:"user_questions_mode,omitempty"`             // "unattended" or "host"
-	CollaborationMode     CollaborationMode      `protobuf:"varint,19,opt,name=collaboration_mode,json=collaborationMode,proto3,enum=agentd.v1.CollaborationMode" json:"collaboration_mode,omitempty"`
-	LocalSyncMode         LocalSyncMode          `protobuf:"varint,20,opt,name=local_sync_mode,json=localSyncMode,proto3,enum=agentd.v1.LocalSyncMode" json:"local_sync_mode,omitempty"`
-	InputParts            []*InputPart           `protobuf:"bytes,21,rep,name=input_parts,json=inputParts,proto3" json:"input_parts,omitempty"`
-	ForkSession           bool                   `protobuf:"varint,22,opt,name=fork_session,json=forkSession,proto3" json:"fork_session,omitempty"`
-	WorkspaceGroup        string                 `protobuf:"bytes,23,opt,name=workspace_group,json=workspaceGroup,proto3" json:"workspace_group,omitempty"`
-	AgentVisibility       AgentVisibility        `protobuf:"varint,24,opt,name=agent_visibility,json=agentVisibility,proto3,enum=agentd.v1.AgentVisibility" json:"agent_visibility,omitempty"`
-	ModelProvider         *ModelProviderConfig   `protobuf:"bytes,25,opt,name=model_provider,json=modelProvider,proto3" json:"model_provider,omitempty"`
-	Skills                []*SkillSpec           `protobuf:"bytes,26,rep,name=skills,proto3" json:"skills,omitempty"`
-	unknownFields         protoimpl.UnknownFields
-	sizeCache             protoimpl.SizeCache
+	state                     protoimpl.MessageState `protogen:"open.v1"`
+	RunId                     string                 `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	SessionId                 string                 `protobuf:"bytes,2,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	RuntimeId                 string                 `protobuf:"bytes,3,opt,name=runtime_id,json=runtimeId,proto3" json:"runtime_id,omitempty"`
+	Model                     string                 `protobuf:"bytes,4,opt,name=model,proto3" json:"model,omitempty"`
+	ReasoningEffort           string                 `protobuf:"bytes,5,opt,name=reasoning_effort,json=reasoningEffort,proto3" json:"reasoning_effort,omitempty"`
+	Prompt                    string                 `protobuf:"bytes,6,opt,name=prompt,proto3" json:"prompt,omitempty"`
+	InputId                   string                 `protobuf:"bytes,7,opt,name=input_id,json=inputId,proto3" json:"input_id,omitempty"`
+	NativeSessionHandle       string                 `protobuf:"bytes,8,opt,name=native_session_handle,json=nativeSessionHandle,proto3" json:"native_session_handle,omitempty"`
+	Workspace                 *WorkspaceSpec         `protobuf:"bytes,9,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	McpServers                []*McpServerSpec       `protobuf:"bytes,10,rep,name=mcp_servers,json=mcpServers,proto3" json:"mcp_servers,omitempty"`
+	SystemInstructions        string                 `protobuf:"bytes,11,opt,name=system_instructions,json=systemInstructions,proto3" json:"system_instructions,omitempty"`
+	CorrelationRef            map[string]string      `protobuf:"bytes,12,rep,name=correlation_ref,json=correlationRef,proto3" json:"correlation_ref,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Metadata                  map[string]string      `protobuf:"bytes,13,rep,name=metadata,proto3" json:"metadata,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Sender                    *ActorRef              `protobuf:"bytes,14,opt,name=sender,proto3" json:"sender,omitempty"`
+	RunCredentials            map[string]string      `protobuf:"bytes,15,rep,name=run_credentials,json=runCredentials,proto3" json:"run_credentials,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	MaxDurationSeconds        int32                  `protobuf:"varint,16,opt,name=max_duration_seconds,json=maxDurationSeconds,proto3" json:"max_duration_seconds,omitempty"`
+	UserConfigurationMode     string                 `protobuf:"bytes,17,opt,name=user_configuration_mode,json=userConfigurationMode,proto3" json:"user_configuration_mode,omitempty"` // "include" or "exclude"
+	UserQuestionsMode         string                 `protobuf:"bytes,18,opt,name=user_questions_mode,json=userQuestionsMode,proto3" json:"user_questions_mode,omitempty"`             // "unattended" or "host"
+	CollaborationMode         CollaborationMode      `protobuf:"varint,19,opt,name=collaboration_mode,json=collaborationMode,proto3,enum=agentd.v1.CollaborationMode" json:"collaboration_mode,omitempty"`
+	LocalSyncMode             LocalSyncMode          `protobuf:"varint,20,opt,name=local_sync_mode,json=localSyncMode,proto3,enum=agentd.v1.LocalSyncMode" json:"local_sync_mode,omitempty"`
+	InputParts                []*InputPart           `protobuf:"bytes,21,rep,name=input_parts,json=inputParts,proto3" json:"input_parts,omitempty"`
+	ForkSession               bool                   `protobuf:"varint,22,opt,name=fork_session,json=forkSession,proto3" json:"fork_session,omitempty"`
+	WorkspaceGroup            string                 `protobuf:"bytes,23,opt,name=workspace_group,json=workspaceGroup,proto3" json:"workspace_group,omitempty"`
+	AgentVisibility           AgentVisibility        `protobuf:"varint,24,opt,name=agent_visibility,json=agentVisibility,proto3,enum=agentd.v1.AgentVisibility" json:"agent_visibility,omitempty"`
+	ModelProvider             *ModelProviderConfig   `protobuf:"bytes,25,opt,name=model_provider,json=modelProvider,proto3" json:"model_provider,omitempty"`
+	Skills                    []*SkillSpec           `protobuf:"bytes,26,rep,name=skills,proto3" json:"skills,omitempty"`
+	IdleTimeoutSeconds        int32                  `protobuf:"varint,27,opt,name=idle_timeout_seconds,json=idleTimeoutSeconds,proto3" json:"idle_timeout_seconds,omitempty"`
+	ToolIdleTimeoutSeconds    int32                  `protobuf:"varint,28,opt,name=tool_idle_timeout_seconds,json=toolIdleTimeoutSeconds,proto3" json:"tool_idle_timeout_seconds,omitempty"`
+	InteractionTimeoutSeconds int32                  `protobuf:"varint,29,opt,name=interaction_timeout_seconds,json=interactionTimeoutSeconds,proto3" json:"interaction_timeout_seconds,omitempty"`
+	OutputSchemaJson          string                 `protobuf:"bytes,30,opt,name=output_schema_json,json=outputSchemaJson,proto3" json:"output_schema_json,omitempty"`
+	StrictOutputSchema        bool                   `protobuf:"varint,31,opt,name=strict_output_schema,json=strictOutputSchema,proto3" json:"strict_output_schema,omitempty"`
+	unknownFields             protoimpl.UnknownFields
+	sizeCache                 protoimpl.SizeCache
 }
 
 func (x *RunSpec) Reset() {
 	*x = RunSpec{}
-	mi := &file_agentd_v1_common_proto_msgTypes[15]
+	mi := &file_agentd_v1_common_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3111,7 +3533,7 @@ func (x *RunSpec) String() string {
 func (*RunSpec) ProtoMessage() {}
 
 func (x *RunSpec) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_common_proto_msgTypes[15]
+	mi := &file_agentd_v1_common_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3124,7 +3546,7 @@ func (x *RunSpec) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunSpec.ProtoReflect.Descriptor instead.
 func (*RunSpec) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_common_proto_rawDescGZIP(), []int{15}
+	return file_agentd_v1_common_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *RunSpec) GetRunId() string {
@@ -3309,6 +3731,41 @@ func (x *RunSpec) GetSkills() []*SkillSpec {
 	return nil
 }
 
+func (x *RunSpec) GetIdleTimeoutSeconds() int32 {
+	if x != nil {
+		return x.IdleTimeoutSeconds
+	}
+	return 0
+}
+
+func (x *RunSpec) GetToolIdleTimeoutSeconds() int32 {
+	if x != nil {
+		return x.ToolIdleTimeoutSeconds
+	}
+	return 0
+}
+
+func (x *RunSpec) GetInteractionTimeoutSeconds() int32 {
+	if x != nil {
+		return x.InteractionTimeoutSeconds
+	}
+	return 0
+}
+
+func (x *RunSpec) GetOutputSchemaJson() string {
+	if x != nil {
+		return x.OutputSchemaJson
+	}
+	return ""
+}
+
+func (x *RunSpec) GetStrictOutputSchema() bool {
+	if x != nil {
+		return x.StrictOutputSchema
+	}
+	return false
+}
+
 type DeliverInputCommand struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	InputId       string                 `protobuf:"bytes,1,opt,name=input_id,json=inputId,proto3" json:"input_id,omitempty"`
@@ -3321,7 +3778,7 @@ type DeliverInputCommand struct {
 
 func (x *DeliverInputCommand) Reset() {
 	*x = DeliverInputCommand{}
-	mi := &file_agentd_v1_common_proto_msgTypes[16]
+	mi := &file_agentd_v1_common_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3333,7 +3790,7 @@ func (x *DeliverInputCommand) String() string {
 func (*DeliverInputCommand) ProtoMessage() {}
 
 func (x *DeliverInputCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_common_proto_msgTypes[16]
+	mi := &file_agentd_v1_common_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3346,7 +3803,7 @@ func (x *DeliverInputCommand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeliverInputCommand.ProtoReflect.Descriptor instead.
 func (*DeliverInputCommand) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_common_proto_rawDescGZIP(), []int{16}
+	return file_agentd_v1_common_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *DeliverInputCommand) GetInputId() string {
@@ -3386,7 +3843,7 @@ type AbortCommand struct {
 
 func (x *AbortCommand) Reset() {
 	*x = AbortCommand{}
-	mi := &file_agentd_v1_common_proto_msgTypes[17]
+	mi := &file_agentd_v1_common_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3398,7 +3855,7 @@ func (x *AbortCommand) String() string {
 func (*AbortCommand) ProtoMessage() {}
 
 func (x *AbortCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_common_proto_msgTypes[17]
+	mi := &file_agentd_v1_common_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3411,7 +3868,7 @@ func (x *AbortCommand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AbortCommand.ProtoReflect.Descriptor instead.
 func (*AbortCommand) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_common_proto_rawDescGZIP(), []int{17}
+	return file_agentd_v1_common_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *AbortCommand) GetReason() string {
@@ -3430,7 +3887,7 @@ type WithdrawCommand struct {
 
 func (x *WithdrawCommand) Reset() {
 	*x = WithdrawCommand{}
-	mi := &file_agentd_v1_common_proto_msgTypes[18]
+	mi := &file_agentd_v1_common_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3442,7 +3899,7 @@ func (x *WithdrawCommand) String() string {
 func (*WithdrawCommand) ProtoMessage() {}
 
 func (x *WithdrawCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_common_proto_msgTypes[18]
+	mi := &file_agentd_v1_common_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3455,7 +3912,7 @@ func (x *WithdrawCommand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WithdrawCommand.ProtoReflect.Descriptor instead.
 func (*WithdrawCommand) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_common_proto_rawDescGZIP(), []int{18}
+	return file_agentd_v1_common_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *WithdrawCommand) GetInputId() string {
@@ -3477,7 +3934,7 @@ type AnswerInteractionCommand struct {
 
 func (x *AnswerInteractionCommand) Reset() {
 	*x = AnswerInteractionCommand{}
-	mi := &file_agentd_v1_common_proto_msgTypes[19]
+	mi := &file_agentd_v1_common_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3489,7 +3946,7 @@ func (x *AnswerInteractionCommand) String() string {
 func (*AnswerInteractionCommand) ProtoMessage() {}
 
 func (x *AnswerInteractionCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_common_proto_msgTypes[19]
+	mi := &file_agentd_v1_common_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3502,7 +3959,7 @@ func (x *AnswerInteractionCommand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AnswerInteractionCommand.ProtoReflect.Descriptor instead.
 func (*AnswerInteractionCommand) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_common_proto_rawDescGZIP(), []int{19}
+	return file_agentd_v1_common_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *AnswerInteractionCommand) GetRequestId() string {
@@ -3543,7 +4000,7 @@ type CancelRunCommand struct {
 
 func (x *CancelRunCommand) Reset() {
 	*x = CancelRunCommand{}
-	mi := &file_agentd_v1_common_proto_msgTypes[20]
+	mi := &file_agentd_v1_common_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3555,7 +4012,7 @@ func (x *CancelRunCommand) String() string {
 func (*CancelRunCommand) ProtoMessage() {}
 
 func (x *CancelRunCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_common_proto_msgTypes[20]
+	mi := &file_agentd_v1_common_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3568,7 +4025,7 @@ func (x *CancelRunCommand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelRunCommand.ProtoReflect.Descriptor instead.
 func (*CancelRunCommand) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_common_proto_rawDescGZIP(), []int{20}
+	return file_agentd_v1_common_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *CancelRunCommand) GetReason() string {
@@ -3594,7 +4051,7 @@ type CompactCommand struct {
 
 func (x *CompactCommand) Reset() {
 	*x = CompactCommand{}
-	mi := &file_agentd_v1_common_proto_msgTypes[21]
+	mi := &file_agentd_v1_common_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3606,7 +4063,7 @@ func (x *CompactCommand) String() string {
 func (*CompactCommand) ProtoMessage() {}
 
 func (x *CompactCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_common_proto_msgTypes[21]
+	mi := &file_agentd_v1_common_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3619,7 +4076,7 @@ func (x *CompactCommand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CompactCommand.ProtoReflect.Descriptor instead.
 func (*CompactCommand) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_common_proto_rawDescGZIP(), []int{21}
+	return file_agentd_v1_common_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *CompactCommand) GetInstructions() string {
@@ -3651,7 +4108,7 @@ type CommandEnvelope struct {
 
 func (x *CommandEnvelope) Reset() {
 	*x = CommandEnvelope{}
-	mi := &file_agentd_v1_common_proto_msgTypes[22]
+	mi := &file_agentd_v1_common_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3663,7 +4120,7 @@ func (x *CommandEnvelope) String() string {
 func (*CommandEnvelope) ProtoMessage() {}
 
 func (x *CommandEnvelope) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_common_proto_msgTypes[22]
+	mi := &file_agentd_v1_common_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3676,7 +4133,7 @@ func (x *CommandEnvelope) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommandEnvelope.ProtoReflect.Descriptor instead.
 func (*CommandEnvelope) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_common_proto_rawDescGZIP(), []int{22}
+	return file_agentd_v1_common_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *CommandEnvelope) GetCommandId() string {
@@ -3829,7 +4286,7 @@ type CommandResult struct {
 
 func (x *CommandResult) Reset() {
 	*x = CommandResult{}
-	mi := &file_agentd_v1_common_proto_msgTypes[23]
+	mi := &file_agentd_v1_common_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3841,7 +4298,7 @@ func (x *CommandResult) String() string {
 func (*CommandResult) ProtoMessage() {}
 
 func (x *CommandResult) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_common_proto_msgTypes[23]
+	mi := &file_agentd_v1_common_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3854,7 +4311,7 @@ func (x *CommandResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommandResult.ProtoReflect.Descriptor instead.
 func (*CommandResult) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_common_proto_rawDescGZIP(), []int{23}
+	return file_agentd_v1_common_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *CommandResult) GetCommandId() string {
@@ -3921,7 +4378,7 @@ type UsageMetrics struct {
 
 func (x *UsageMetrics) Reset() {
 	*x = UsageMetrics{}
-	mi := &file_agentd_v1_common_proto_msgTypes[24]
+	mi := &file_agentd_v1_common_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3933,7 +4390,7 @@ func (x *UsageMetrics) String() string {
 func (*UsageMetrics) ProtoMessage() {}
 
 func (x *UsageMetrics) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_common_proto_msgTypes[24]
+	mi := &file_agentd_v1_common_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3946,7 +4403,7 @@ func (x *UsageMetrics) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UsageMetrics.ProtoReflect.Descriptor instead.
 func (*UsageMetrics) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_common_proto_rawDescGZIP(), []int{24}
+	return file_agentd_v1_common_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *UsageMetrics) GetInputTokens() int64 {
@@ -4047,6 +4504,350 @@ func (x *UsageMetrics) GetContextUsedTokens() int64 {
 	return 0
 }
 
+type WorkspaceDiffFile struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Path          string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	Status        string                 `protobuf:"bytes,2,opt,name=status,proto3" json:"status,omitempty"`
+	Additions     int32                  `protobuf:"varint,3,opt,name=additions,proto3" json:"additions,omitempty"`
+	Deletions     int32                  `protobuf:"varint,4,opt,name=deletions,proto3" json:"deletions,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WorkspaceDiffFile) Reset() {
+	*x = WorkspaceDiffFile{}
+	mi := &file_agentd_v1_common_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WorkspaceDiffFile) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WorkspaceDiffFile) ProtoMessage() {}
+
+func (x *WorkspaceDiffFile) ProtoReflect() protoreflect.Message {
+	mi := &file_agentd_v1_common_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WorkspaceDiffFile.ProtoReflect.Descriptor instead.
+func (*WorkspaceDiffFile) Descriptor() ([]byte, []int) {
+	return file_agentd_v1_common_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *WorkspaceDiffFile) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *WorkspaceDiffFile) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *WorkspaceDiffFile) GetAdditions() int32 {
+	if x != nil {
+		return x.Additions
+	}
+	return 0
+}
+
+func (x *WorkspaceDiffFile) GetDeletions() int32 {
+	if x != nil {
+		return x.Deletions
+	}
+	return 0
+}
+
+type WorkspaceDiffStats struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	FilesChanged  int32                  `protobuf:"varint,1,opt,name=files_changed,json=filesChanged,proto3" json:"files_changed,omitempty"`
+	Additions     int32                  `protobuf:"varint,2,opt,name=additions,proto3" json:"additions,omitempty"`
+	Deletions     int32                  `protobuf:"varint,3,opt,name=deletions,proto3" json:"deletions,omitempty"`
+	Dirty         bool                   `protobuf:"varint,4,opt,name=dirty,proto3" json:"dirty,omitempty"`
+	Files         []*WorkspaceDiffFile   `protobuf:"bytes,5,rep,name=files,proto3" json:"files,omitempty"`
+	Truncated     bool                   `protobuf:"varint,6,opt,name=truncated,proto3" json:"truncated,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WorkspaceDiffStats) Reset() {
+	*x = WorkspaceDiffStats{}
+	mi := &file_agentd_v1_common_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WorkspaceDiffStats) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WorkspaceDiffStats) ProtoMessage() {}
+
+func (x *WorkspaceDiffStats) ProtoReflect() protoreflect.Message {
+	mi := &file_agentd_v1_common_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WorkspaceDiffStats.ProtoReflect.Descriptor instead.
+func (*WorkspaceDiffStats) Descriptor() ([]byte, []int) {
+	return file_agentd_v1_common_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *WorkspaceDiffStats) GetFilesChanged() int32 {
+	if x != nil {
+		return x.FilesChanged
+	}
+	return 0
+}
+
+func (x *WorkspaceDiffStats) GetAdditions() int32 {
+	if x != nil {
+		return x.Additions
+	}
+	return 0
+}
+
+func (x *WorkspaceDiffStats) GetDeletions() int32 {
+	if x != nil {
+		return x.Deletions
+	}
+	return 0
+}
+
+func (x *WorkspaceDiffStats) GetDirty() bool {
+	if x != nil {
+		return x.Dirty
+	}
+	return false
+}
+
+func (x *WorkspaceDiffStats) GetFiles() []*WorkspaceDiffFile {
+	if x != nil {
+		return x.Files
+	}
+	return nil
+}
+
+func (x *WorkspaceDiffStats) GetTruncated() bool {
+	if x != nil {
+		return x.Truncated
+	}
+	return false
+}
+
+type StructuredOutputResult struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	Validated       bool                   `protobuf:"varint,1,opt,name=validated,proto3" json:"validated,omitempty"`
+	Valid           bool                   `protobuf:"varint,2,opt,name=valid,proto3" json:"valid,omitempty"`
+	JsonPayload     string                 `protobuf:"bytes,3,opt,name=json_payload,json=jsonPayload,proto3" json:"json_payload,omitempty"`
+	ValidationError string                 `protobuf:"bytes,4,opt,name=validation_error,json=validationError,proto3" json:"validation_error,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *StructuredOutputResult) Reset() {
+	*x = StructuredOutputResult{}
+	mi := &file_agentd_v1_common_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StructuredOutputResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StructuredOutputResult) ProtoMessage() {}
+
+func (x *StructuredOutputResult) ProtoReflect() protoreflect.Message {
+	mi := &file_agentd_v1_common_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StructuredOutputResult.ProtoReflect.Descriptor instead.
+func (*StructuredOutputResult) Descriptor() ([]byte, []int) {
+	return file_agentd_v1_common_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *StructuredOutputResult) GetValidated() bool {
+	if x != nil {
+		return x.Validated
+	}
+	return false
+}
+
+func (x *StructuredOutputResult) GetValid() bool {
+	if x != nil {
+		return x.Valid
+	}
+	return false
+}
+
+func (x *StructuredOutputResult) GetJsonPayload() string {
+	if x != nil {
+		return x.JsonPayload
+	}
+	return ""
+}
+
+func (x *StructuredOutputResult) GetValidationError() string {
+	if x != nil {
+		return x.ValidationError
+	}
+	return ""
+}
+
+type RecoveryHandoff struct {
+	state                  protoimpl.MessageState `protogen:"open.v1"`
+	Classification         RecoveryClassification `protobuf:"varint,1,opt,name=classification,proto3,enum=agentd.v1.RecoveryClassification" json:"classification,omitempty"`
+	PreviousState          RunState               `protobuf:"varint,2,opt,name=previous_state,json=previousState,proto3,enum=agentd.v1.RunState" json:"previous_state,omitempty"`
+	HasNativeSessionHandle bool                   `protobuf:"varint,3,opt,name=has_native_session_handle,json=hasNativeSessionHandle,proto3" json:"has_native_session_handle,omitempty"`
+	WorkspaceExists        bool                   `protobuf:"varint,4,opt,name=workspace_exists,json=workspaceExists,proto3" json:"workspace_exists,omitempty"`
+	WorkspaceDirty         bool                   `protobuf:"varint,5,opt,name=workspace_dirty,json=workspaceDirty,proto3" json:"workspace_dirty,omitempty"`
+	FilesChanged           int32                  `protobuf:"varint,6,opt,name=files_changed,json=filesChanged,proto3" json:"files_changed,omitempty"`
+	ToolCallsStarted       int32                  `protobuf:"varint,7,opt,name=tool_calls_started,json=toolCallsStarted,proto3" json:"tool_calls_started,omitempty"`
+	ToolCallsCompleted     int32                  `protobuf:"varint,8,opt,name=tool_calls_completed,json=toolCallsCompleted,proto3" json:"tool_calls_completed,omitempty"`
+	PendingInteraction     bool                   `protobuf:"varint,9,opt,name=pending_interaction,json=pendingInteraction,proto3" json:"pending_interaction,omitempty"`
+	LastSeq                uint64                 `protobuf:"varint,10,opt,name=last_seq,json=lastSeq,proto3" json:"last_seq,omitempty"`
+	Recommendation         string                 `protobuf:"bytes,11,opt,name=recommendation,proto3" json:"recommendation,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
+}
+
+func (x *RecoveryHandoff) Reset() {
+	*x = RecoveryHandoff{}
+	mi := &file_agentd_v1_common_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RecoveryHandoff) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RecoveryHandoff) ProtoMessage() {}
+
+func (x *RecoveryHandoff) ProtoReflect() protoreflect.Message {
+	mi := &file_agentd_v1_common_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RecoveryHandoff.ProtoReflect.Descriptor instead.
+func (*RecoveryHandoff) Descriptor() ([]byte, []int) {
+	return file_agentd_v1_common_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *RecoveryHandoff) GetClassification() RecoveryClassification {
+	if x != nil {
+		return x.Classification
+	}
+	return RecoveryClassification_RECOVERY_CLASSIFICATION_UNSPECIFIED
+}
+
+func (x *RecoveryHandoff) GetPreviousState() RunState {
+	if x != nil {
+		return x.PreviousState
+	}
+	return RunState_RUN_STATE_UNSPECIFIED
+}
+
+func (x *RecoveryHandoff) GetHasNativeSessionHandle() bool {
+	if x != nil {
+		return x.HasNativeSessionHandle
+	}
+	return false
+}
+
+func (x *RecoveryHandoff) GetWorkspaceExists() bool {
+	if x != nil {
+		return x.WorkspaceExists
+	}
+	return false
+}
+
+func (x *RecoveryHandoff) GetWorkspaceDirty() bool {
+	if x != nil {
+		return x.WorkspaceDirty
+	}
+	return false
+}
+
+func (x *RecoveryHandoff) GetFilesChanged() int32 {
+	if x != nil {
+		return x.FilesChanged
+	}
+	return 0
+}
+
+func (x *RecoveryHandoff) GetToolCallsStarted() int32 {
+	if x != nil {
+		return x.ToolCallsStarted
+	}
+	return 0
+}
+
+func (x *RecoveryHandoff) GetToolCallsCompleted() int32 {
+	if x != nil {
+		return x.ToolCallsCompleted
+	}
+	return 0
+}
+
+func (x *RecoveryHandoff) GetPendingInteraction() bool {
+	if x != nil {
+		return x.PendingInteraction
+	}
+	return false
+}
+
+func (x *RecoveryHandoff) GetLastSeq() uint64 {
+	if x != nil {
+		return x.LastSeq
+	}
+	return 0
+}
+
+func (x *RecoveryHandoff) GetRecommendation() string {
+	if x != nil {
+		return x.Recommendation
+	}
+	return ""
+}
+
 type WorkspaceSummary struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
 	Mode            WorkspaceMode          `protobuf:"varint,1,opt,name=mode,proto3,enum=agentd.v1.WorkspaceMode" json:"mode,omitempty"`
@@ -4060,13 +4861,14 @@ type WorkspaceSummary struct {
 	BaseSha         string                 `protobuf:"bytes,9,opt,name=base_sha,json=baseSha,proto3" json:"base_sha,omitempty"`
 	ManagedWorktree bool                   `protobuf:"varint,10,opt,name=managed_worktree,json=managedWorktree,proto3" json:"managed_worktree,omitempty"`
 	CleanupPolicy   WorktreeCleanupPolicy  `protobuf:"varint,11,opt,name=cleanup_policy,json=cleanupPolicy,proto3,enum=agentd.v1.WorktreeCleanupPolicy" json:"cleanup_policy,omitempty"`
+	DiffStats       *WorkspaceDiffStats    `protobuf:"bytes,12,opt,name=diff_stats,json=diffStats,proto3" json:"diff_stats,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
 
 func (x *WorkspaceSummary) Reset() {
 	*x = WorkspaceSummary{}
-	mi := &file_agentd_v1_common_proto_msgTypes[25]
+	mi := &file_agentd_v1_common_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4078,7 +4880,7 @@ func (x *WorkspaceSummary) String() string {
 func (*WorkspaceSummary) ProtoMessage() {}
 
 func (x *WorkspaceSummary) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_common_proto_msgTypes[25]
+	mi := &file_agentd_v1_common_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4091,7 +4893,7 @@ func (x *WorkspaceSummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkspaceSummary.ProtoReflect.Descriptor instead.
 func (*WorkspaceSummary) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_common_proto_rawDescGZIP(), []int{25}
+	return file_agentd_v1_common_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *WorkspaceSummary) GetMode() WorkspaceMode {
@@ -4171,6 +4973,13 @@ func (x *WorkspaceSummary) GetCleanupPolicy() WorktreeCleanupPolicy {
 	return WorktreeCleanupPolicy_WORKTREE_CLEANUP_POLICY_UNSPECIFIED
 }
 
+func (x *WorkspaceSummary) GetDiffStats() *WorkspaceDiffStats {
+	if x != nil {
+		return x.DiffStats
+	}
+	return nil
+}
+
 type InstructionLayer struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -4184,7 +4993,7 @@ type InstructionLayer struct {
 
 func (x *InstructionLayer) Reset() {
 	*x = InstructionLayer{}
-	mi := &file_agentd_v1_common_proto_msgTypes[26]
+	mi := &file_agentd_v1_common_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4196,7 +5005,7 @@ func (x *InstructionLayer) String() string {
 func (*InstructionLayer) ProtoMessage() {}
 
 func (x *InstructionLayer) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_common_proto_msgTypes[26]
+	mi := &file_agentd_v1_common_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4209,7 +5018,7 @@ func (x *InstructionLayer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InstructionLayer.ProtoReflect.Descriptor instead.
 func (*InstructionLayer) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_common_proto_rawDescGZIP(), []int{26}
+	return file_agentd_v1_common_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *InstructionLayer) GetId() string {
@@ -4248,28 +5057,33 @@ func (x *InstructionLayer) GetLocked() bool {
 }
 
 type PolicyGuardrails struct {
-	state                          protoimpl.MessageState `protogen:"open.v1"`
-	AllowedRuntimes                []string               `protobuf:"bytes,1,rep,name=allowed_runtimes,json=allowedRuntimes,proto3" json:"allowed_runtimes,omitempty"`
-	DeniedRuntimes                 []string               `protobuf:"bytes,2,rep,name=denied_runtimes,json=deniedRuntimes,proto3" json:"denied_runtimes,omitempty"`
-	AllowedModels                  []string               `protobuf:"bytes,3,rep,name=allowed_models,json=allowedModels,proto3" json:"allowed_models,omitempty"`
-	AllowedWorkspaceModes          []WorkspaceMode        `protobuf:"varint,4,rep,packed,name=allowed_workspace_modes,json=allowedWorkspaceModes,proto3,enum=agentd.v1.WorkspaceMode" json:"allowed_workspace_modes,omitempty"`
-	RequireIsolatedRemoteWorkspace bool                   `protobuf:"varint,5,opt,name=require_isolated_remote_workspace,json=requireIsolatedRemoteWorkspace,proto3" json:"require_isolated_remote_workspace,omitempty"`
-	MaxDurationSeconds             int32                  `protobuf:"varint,6,opt,name=max_duration_seconds,json=maxDurationSeconds,proto3" json:"max_duration_seconds,omitempty"`
-	MinLocalSyncMode               LocalSyncMode          `protobuf:"varint,7,opt,name=min_local_sync_mode,json=minLocalSyncMode,proto3,enum=agentd.v1.LocalSyncMode" json:"min_local_sync_mode,omitempty"`
-	MaxLocalSyncMode               LocalSyncMode          `protobuf:"varint,8,opt,name=max_local_sync_mode,json=maxLocalSyncMode,proto3,enum=agentd.v1.LocalSyncMode" json:"max_local_sync_mode,omitempty"`
-	AllowSharedLocalCollaboration  bool                   `protobuf:"varint,9,opt,name=allow_shared_local_collaboration,json=allowSharedLocalCollaboration,proto3" json:"allow_shared_local_collaboration,omitempty"`
-	MaxAgentVisibility             AgentVisibility        `protobuf:"varint,10,opt,name=max_agent_visibility,json=maxAgentVisibility,proto3,enum=agentd.v1.AgentVisibility" json:"max_agent_visibility,omitempty"`
-	AllowedArtifactHosts           []string               `protobuf:"bytes,11,rep,name=allowed_artifact_hosts,json=allowedArtifactHosts,proto3" json:"allowed_artifact_hosts,omitempty"`
-	DefaultSnapshotBeforeCleanup   bool                   `protobuf:"varint,12,opt,name=default_snapshot_before_cleanup,json=defaultSnapshotBeforeCleanup,proto3" json:"default_snapshot_before_cleanup,omitempty"`
-	MaxSnapshotBytes               int64                  `protobuf:"varint,13,opt,name=max_snapshot_bytes,json=maxSnapshotBytes,proto3" json:"max_snapshot_bytes,omitempty"`
-	DefaultStorageDriver           string                 `protobuf:"bytes,14,opt,name=default_storage_driver,json=defaultStorageDriver,proto3" json:"default_storage_driver,omitempty"`
-	unknownFields                  protoimpl.UnknownFields
-	sizeCache                      protoimpl.SizeCache
+	state                            protoimpl.MessageState `protogen:"open.v1"`
+	AllowedRuntimes                  []string               `protobuf:"bytes,1,rep,name=allowed_runtimes,json=allowedRuntimes,proto3" json:"allowed_runtimes,omitempty"`
+	DeniedRuntimes                   []string               `protobuf:"bytes,2,rep,name=denied_runtimes,json=deniedRuntimes,proto3" json:"denied_runtimes,omitempty"`
+	AllowedModels                    []string               `protobuf:"bytes,3,rep,name=allowed_models,json=allowedModels,proto3" json:"allowed_models,omitempty"`
+	AllowedWorkspaceModes            []WorkspaceMode        `protobuf:"varint,4,rep,packed,name=allowed_workspace_modes,json=allowedWorkspaceModes,proto3,enum=agentd.v1.WorkspaceMode" json:"allowed_workspace_modes,omitempty"`
+	RequireIsolatedRemoteWorkspace   bool                   `protobuf:"varint,5,opt,name=require_isolated_remote_workspace,json=requireIsolatedRemoteWorkspace,proto3" json:"require_isolated_remote_workspace,omitempty"`
+	MaxDurationSeconds               int32                  `protobuf:"varint,6,opt,name=max_duration_seconds,json=maxDurationSeconds,proto3" json:"max_duration_seconds,omitempty"`
+	MinLocalSyncMode                 LocalSyncMode          `protobuf:"varint,7,opt,name=min_local_sync_mode,json=minLocalSyncMode,proto3,enum=agentd.v1.LocalSyncMode" json:"min_local_sync_mode,omitempty"`
+	MaxLocalSyncMode                 LocalSyncMode          `protobuf:"varint,8,opt,name=max_local_sync_mode,json=maxLocalSyncMode,proto3,enum=agentd.v1.LocalSyncMode" json:"max_local_sync_mode,omitempty"`
+	AllowSharedLocalCollaboration    bool                   `protobuf:"varint,9,opt,name=allow_shared_local_collaboration,json=allowSharedLocalCollaboration,proto3" json:"allow_shared_local_collaboration,omitempty"`
+	MaxAgentVisibility               AgentVisibility        `protobuf:"varint,10,opt,name=max_agent_visibility,json=maxAgentVisibility,proto3,enum=agentd.v1.AgentVisibility" json:"max_agent_visibility,omitempty"`
+	AllowedArtifactHosts             []string               `protobuf:"bytes,11,rep,name=allowed_artifact_hosts,json=allowedArtifactHosts,proto3" json:"allowed_artifact_hosts,omitempty"`
+	DefaultSnapshotBeforeCleanup     bool                   `protobuf:"varint,12,opt,name=default_snapshot_before_cleanup,json=defaultSnapshotBeforeCleanup,proto3" json:"default_snapshot_before_cleanup,omitempty"`
+	MaxSnapshotBytes                 int64                  `protobuf:"varint,13,opt,name=max_snapshot_bytes,json=maxSnapshotBytes,proto3" json:"max_snapshot_bytes,omitempty"`
+	DefaultStorageDriver             string                 `protobuf:"bytes,14,opt,name=default_storage_driver,json=defaultStorageDriver,proto3" json:"default_storage_driver,omitempty"`
+	DefaultIdleTimeoutSeconds        int32                  `protobuf:"varint,15,opt,name=default_idle_timeout_seconds,json=defaultIdleTimeoutSeconds,proto3" json:"default_idle_timeout_seconds,omitempty"`
+	MaxIdleTimeoutSeconds            int32                  `protobuf:"varint,16,opt,name=max_idle_timeout_seconds,json=maxIdleTimeoutSeconds,proto3" json:"max_idle_timeout_seconds,omitempty"`
+	DefaultToolIdleTimeoutSeconds    int32                  `protobuf:"varint,17,opt,name=default_tool_idle_timeout_seconds,json=defaultToolIdleTimeoutSeconds,proto3" json:"default_tool_idle_timeout_seconds,omitempty"`
+	DefaultInteractionTimeoutSeconds int32                  `protobuf:"varint,18,opt,name=default_interaction_timeout_seconds,json=defaultInteractionTimeoutSeconds,proto3" json:"default_interaction_timeout_seconds,omitempty"`
+	MaxInteractionTimeoutSeconds     int32                  `protobuf:"varint,19,opt,name=max_interaction_timeout_seconds,json=maxInteractionTimeoutSeconds,proto3" json:"max_interaction_timeout_seconds,omitempty"`
+	unknownFields                    protoimpl.UnknownFields
+	sizeCache                        protoimpl.SizeCache
 }
 
 func (x *PolicyGuardrails) Reset() {
 	*x = PolicyGuardrails{}
-	mi := &file_agentd_v1_common_proto_msgTypes[27]
+	mi := &file_agentd_v1_common_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4281,7 +5095,7 @@ func (x *PolicyGuardrails) String() string {
 func (*PolicyGuardrails) ProtoMessage() {}
 
 func (x *PolicyGuardrails) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_common_proto_msgTypes[27]
+	mi := &file_agentd_v1_common_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4294,7 +5108,7 @@ func (x *PolicyGuardrails) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PolicyGuardrails.ProtoReflect.Descriptor instead.
 func (*PolicyGuardrails) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_common_proto_rawDescGZIP(), []int{27}
+	return file_agentd_v1_common_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *PolicyGuardrails) GetAllowedRuntimes() []string {
@@ -4395,6 +5209,41 @@ func (x *PolicyGuardrails) GetDefaultStorageDriver() string {
 	return ""
 }
 
+func (x *PolicyGuardrails) GetDefaultIdleTimeoutSeconds() int32 {
+	if x != nil {
+		return x.DefaultIdleTimeoutSeconds
+	}
+	return 0
+}
+
+func (x *PolicyGuardrails) GetMaxIdleTimeoutSeconds() int32 {
+	if x != nil {
+		return x.MaxIdleTimeoutSeconds
+	}
+	return 0
+}
+
+func (x *PolicyGuardrails) GetDefaultToolIdleTimeoutSeconds() int32 {
+	if x != nil {
+		return x.DefaultToolIdleTimeoutSeconds
+	}
+	return 0
+}
+
+func (x *PolicyGuardrails) GetDefaultInteractionTimeoutSeconds() int32 {
+	if x != nil {
+		return x.DefaultInteractionTimeoutSeconds
+	}
+	return 0
+}
+
+func (x *PolicyGuardrails) GetMaxInteractionTimeoutSeconds() int32 {
+	if x != nil {
+		return x.MaxInteractionTimeoutSeconds
+	}
+	return 0
+}
+
 type CapabilityBundle struct {
 	state             protoimpl.MessageState `protogen:"open.v1"`
 	BundleVersion     string                 `protobuf:"bytes,1,opt,name=bundle_version,json=bundleVersion,proto3" json:"bundle_version,omitempty"`
@@ -4412,7 +5261,7 @@ type CapabilityBundle struct {
 
 func (x *CapabilityBundle) Reset() {
 	*x = CapabilityBundle{}
-	mi := &file_agentd_v1_common_proto_msgTypes[28]
+	mi := &file_agentd_v1_common_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4424,7 +5273,7 @@ func (x *CapabilityBundle) String() string {
 func (*CapabilityBundle) ProtoMessage() {}
 
 func (x *CapabilityBundle) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_common_proto_msgTypes[28]
+	mi := &file_agentd_v1_common_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4437,7 +5286,7 @@ func (x *CapabilityBundle) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CapabilityBundle.ProtoReflect.Descriptor instead.
 func (*CapabilityBundle) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_common_proto_rawDescGZIP(), []int{28}
+	return file_agentd_v1_common_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *CapabilityBundle) GetBundleVersion() string {
@@ -4504,36 +5353,39 @@ func (x *CapabilityBundle) GetSkills() []*SkillSpec {
 }
 
 type RunSummary struct {
-	state               protoimpl.MessageState `protogen:"open.v1"`
-	RunId               string                 `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
-	SessionId           string                 `protobuf:"bytes,2,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
-	RuntimeId           string                 `protobuf:"bytes,3,opt,name=runtime_id,json=runtimeId,proto3" json:"runtime_id,omitempty"`
-	StreamId            string                 `protobuf:"bytes,4,opt,name=stream_id,json=streamId,proto3" json:"stream_id,omitempty"`
-	Model               string                 `protobuf:"bytes,5,opt,name=model,proto3" json:"model,omitempty"`
-	Origin              RunOrigin              `protobuf:"varint,6,opt,name=origin,proto3,enum=agentd.v1.RunOrigin" json:"origin,omitempty"`
-	CollaborationMode   CollaborationMode      `protobuf:"varint,7,opt,name=collaboration_mode,json=collaborationMode,proto3,enum=agentd.v1.CollaborationMode" json:"collaboration_mode,omitempty"`
-	LocalSyncMode       LocalSyncMode          `protobuf:"varint,8,opt,name=local_sync_mode,json=localSyncMode,proto3,enum=agentd.v1.LocalSyncMode" json:"local_sync_mode,omitempty"`
-	State               RunState               `protobuf:"varint,9,opt,name=state,proto3,enum=agentd.v1.RunState" json:"state,omitempty"`
-	CleanupState        CleanupState           `protobuf:"varint,10,opt,name=cleanup_state,json=cleanupState,proto3,enum=agentd.v1.CleanupState" json:"cleanup_state,omitempty"`
-	NativeSessionHandle string                 `protobuf:"bytes,11,opt,name=native_session_handle,json=nativeSessionHandle,proto3" json:"native_session_handle,omitempty"`
-	LatestSeq           uint64                 `protobuf:"varint,12,opt,name=latest_seq,json=latestSeq,proto3" json:"latest_seq,omitempty"`
-	WorkspaceSummary    *WorkspaceSummary      `protobuf:"bytes,13,opt,name=workspace_summary,json=workspaceSummary,proto3" json:"workspace_summary,omitempty"`
-	Usage               *UsageMetrics          `protobuf:"bytes,14,opt,name=usage,proto3" json:"usage,omitempty"`
-	Failure             *FailureDetail         `protobuf:"bytes,15,opt,name=failure,proto3" json:"failure,omitempty"`
-	StartedAt           *timestamppb.Timestamp `protobuf:"bytes,16,opt,name=started_at,json=startedAt,proto3" json:"started_at,omitempty"`
-	UpdatedAt           *timestamppb.Timestamp `protobuf:"bytes,17,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
-	CompletedAt         *timestamppb.Timestamp `protobuf:"bytes,18,opt,name=completed_at,json=completedAt,proto3" json:"completed_at,omitempty"`
-	CorrelationRef      map[string]string      `protobuf:"bytes,19,rep,name=correlation_ref,json=correlationRef,proto3" json:"correlation_ref,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	Metadata            map[string]string      `protobuf:"bytes,20,rep,name=metadata,proto3" json:"metadata,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	WorkspaceGroup      string                 `protobuf:"bytes,21,opt,name=workspace_group,json=workspaceGroup,proto3" json:"workspace_group,omitempty"`
-	AgentVisibility     AgentVisibility        `protobuf:"varint,22,opt,name=agent_visibility,json=agentVisibility,proto3,enum=agentd.v1.AgentVisibility" json:"agent_visibility,omitempty"`
+	state               protoimpl.MessageState  `protogen:"open.v1"`
+	RunId               string                  `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	SessionId           string                  `protobuf:"bytes,2,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	RuntimeId           string                  `protobuf:"bytes,3,opt,name=runtime_id,json=runtimeId,proto3" json:"runtime_id,omitempty"`
+	StreamId            string                  `protobuf:"bytes,4,opt,name=stream_id,json=streamId,proto3" json:"stream_id,omitempty"`
+	Model               string                  `protobuf:"bytes,5,opt,name=model,proto3" json:"model,omitempty"`
+	Origin              RunOrigin               `protobuf:"varint,6,opt,name=origin,proto3,enum=agentd.v1.RunOrigin" json:"origin,omitempty"`
+	CollaborationMode   CollaborationMode       `protobuf:"varint,7,opt,name=collaboration_mode,json=collaborationMode,proto3,enum=agentd.v1.CollaborationMode" json:"collaboration_mode,omitempty"`
+	LocalSyncMode       LocalSyncMode           `protobuf:"varint,8,opt,name=local_sync_mode,json=localSyncMode,proto3,enum=agentd.v1.LocalSyncMode" json:"local_sync_mode,omitempty"`
+	State               RunState                `protobuf:"varint,9,opt,name=state,proto3,enum=agentd.v1.RunState" json:"state,omitempty"`
+	CleanupState        CleanupState            `protobuf:"varint,10,opt,name=cleanup_state,json=cleanupState,proto3,enum=agentd.v1.CleanupState" json:"cleanup_state,omitempty"`
+	NativeSessionHandle string                  `protobuf:"bytes,11,opt,name=native_session_handle,json=nativeSessionHandle,proto3" json:"native_session_handle,omitempty"`
+	LatestSeq           uint64                  `protobuf:"varint,12,opt,name=latest_seq,json=latestSeq,proto3" json:"latest_seq,omitempty"`
+	WorkspaceSummary    *WorkspaceSummary       `protobuf:"bytes,13,opt,name=workspace_summary,json=workspaceSummary,proto3" json:"workspace_summary,omitempty"`
+	Usage               *UsageMetrics           `protobuf:"bytes,14,opt,name=usage,proto3" json:"usage,omitempty"`
+	Failure             *FailureDetail          `protobuf:"bytes,15,opt,name=failure,proto3" json:"failure,omitempty"`
+	StartedAt           *timestamppb.Timestamp  `protobuf:"bytes,16,opt,name=started_at,json=startedAt,proto3" json:"started_at,omitempty"`
+	UpdatedAt           *timestamppb.Timestamp  `protobuf:"bytes,17,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	CompletedAt         *timestamppb.Timestamp  `protobuf:"bytes,18,opt,name=completed_at,json=completedAt,proto3" json:"completed_at,omitempty"`
+	CorrelationRef      map[string]string       `protobuf:"bytes,19,rep,name=correlation_ref,json=correlationRef,proto3" json:"correlation_ref,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Metadata            map[string]string       `protobuf:"bytes,20,rep,name=metadata,proto3" json:"metadata,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	WorkspaceGroup      string                  `protobuf:"bytes,21,opt,name=workspace_group,json=workspaceGroup,proto3" json:"workspace_group,omitempty"`
+	AgentVisibility     AgentVisibility         `protobuf:"varint,22,opt,name=agent_visibility,json=agentVisibility,proto3,enum=agentd.v1.AgentVisibility" json:"agent_visibility,omitempty"`
+	AppliedSkills       []*SkillReceipt         `protobuf:"bytes,23,rep,name=applied_skills,json=appliedSkills,proto3" json:"applied_skills,omitempty"`
+	StructuredOutput    *StructuredOutputResult `protobuf:"bytes,24,opt,name=structured_output,json=structuredOutput,proto3" json:"structured_output,omitempty"`
+	RecoveryHandoff     *RecoveryHandoff        `protobuf:"bytes,25,opt,name=recovery_handoff,json=recoveryHandoff,proto3" json:"recovery_handoff,omitempty"`
 	unknownFields       protoimpl.UnknownFields
 	sizeCache           protoimpl.SizeCache
 }
 
 func (x *RunSummary) Reset() {
 	*x = RunSummary{}
-	mi := &file_agentd_v1_common_proto_msgTypes[29]
+	mi := &file_agentd_v1_common_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4545,7 +5397,7 @@ func (x *RunSummary) String() string {
 func (*RunSummary) ProtoMessage() {}
 
 func (x *RunSummary) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_common_proto_msgTypes[29]
+	mi := &file_agentd_v1_common_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4558,7 +5410,7 @@ func (x *RunSummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunSummary.ProtoReflect.Descriptor instead.
 func (*RunSummary) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_common_proto_rawDescGZIP(), []int{29}
+	return file_agentd_v1_common_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *RunSummary) GetRunId() string {
@@ -4715,6 +5567,27 @@ func (x *RunSummary) GetAgentVisibility() AgentVisibility {
 	return AgentVisibility_AGENT_VISIBILITY_UNSPECIFIED
 }
 
+func (x *RunSummary) GetAppliedSkills() []*SkillReceipt {
+	if x != nil {
+		return x.AppliedSkills
+	}
+	return nil
+}
+
+func (x *RunSummary) GetStructuredOutput() *StructuredOutputResult {
+	if x != nil {
+		return x.StructuredOutput
+	}
+	return nil
+}
+
+func (x *RunSummary) GetRecoveryHandoff() *RecoveryHandoff {
+	if x != nil {
+		return x.RecoveryHandoff
+	}
+	return nil
+}
+
 type RuntimeSessionInfo struct {
 	state               protoimpl.MessageState `protogen:"open.v1"`
 	RuntimeId           string                 `protobuf:"bytes,1,opt,name=runtime_id,json=runtimeId,proto3" json:"runtime_id,omitempty"`
@@ -4729,7 +5602,7 @@ type RuntimeSessionInfo struct {
 
 func (x *RuntimeSessionInfo) Reset() {
 	*x = RuntimeSessionInfo{}
-	mi := &file_agentd_v1_common_proto_msgTypes[30]
+	mi := &file_agentd_v1_common_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4741,7 +5614,7 @@ func (x *RuntimeSessionInfo) String() string {
 func (*RuntimeSessionInfo) ProtoMessage() {}
 
 func (x *RuntimeSessionInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_common_proto_msgTypes[30]
+	mi := &file_agentd_v1_common_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4754,7 +5627,7 @@ func (x *RuntimeSessionInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RuntimeSessionInfo.ProtoReflect.Descriptor instead.
 func (*RuntimeSessionInfo) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_common_proto_rawDescGZIP(), []int{30}
+	return file_agentd_v1_common_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *RuntimeSessionInfo) GetRuntimeId() string {
@@ -4814,7 +5687,7 @@ type PluginOptionSchema struct {
 
 func (x *PluginOptionSchema) Reset() {
 	*x = PluginOptionSchema{}
-	mi := &file_agentd_v1_common_proto_msgTypes[31]
+	mi := &file_agentd_v1_common_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4826,7 +5699,7 @@ func (x *PluginOptionSchema) String() string {
 func (*PluginOptionSchema) ProtoMessage() {}
 
 func (x *PluginOptionSchema) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_common_proto_msgTypes[31]
+	mi := &file_agentd_v1_common_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4839,7 +5712,7 @@ func (x *PluginOptionSchema) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PluginOptionSchema.ProtoReflect.Descriptor instead.
 func (*PluginOptionSchema) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_common_proto_rawDescGZIP(), []int{31}
+	return file_agentd_v1_common_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *PluginOptionSchema) GetKey() string {
@@ -4906,7 +5779,7 @@ type PluginOptionState struct {
 
 func (x *PluginOptionState) Reset() {
 	*x = PluginOptionState{}
-	mi := &file_agentd_v1_common_proto_msgTypes[32]
+	mi := &file_agentd_v1_common_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4918,7 +5791,7 @@ func (x *PluginOptionState) String() string {
 func (*PluginOptionState) ProtoMessage() {}
 
 func (x *PluginOptionState) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_common_proto_msgTypes[32]
+	mi := &file_agentd_v1_common_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4931,7 +5804,7 @@ func (x *PluginOptionState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PluginOptionState.ProtoReflect.Descriptor instead.
 func (*PluginOptionState) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_common_proto_rawDescGZIP(), []int{32}
+	return file_agentd_v1_common_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *PluginOptionState) GetKey() string {
@@ -5001,7 +5874,7 @@ type PluginRuntimeStatus struct {
 
 func (x *PluginRuntimeStatus) Reset() {
 	*x = PluginRuntimeStatus{}
-	mi := &file_agentd_v1_common_proto_msgTypes[33]
+	mi := &file_agentd_v1_common_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5013,7 +5886,7 @@ func (x *PluginRuntimeStatus) String() string {
 func (*PluginRuntimeStatus) ProtoMessage() {}
 
 func (x *PluginRuntimeStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_common_proto_msgTypes[33]
+	mi := &file_agentd_v1_common_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5026,7 +5899,7 @@ func (x *PluginRuntimeStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PluginRuntimeStatus.ProtoReflect.Descriptor instead.
 func (*PluginRuntimeStatus) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_common_proto_rawDescGZIP(), []int{33}
+	return file_agentd_v1_common_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *PluginRuntimeStatus) GetName() string {
@@ -5310,7 +6183,15 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12!\n" +
 	"\fdisplay_name\x18\x02 \x01(\tR\vdisplayName\x12+\n" +
 	"\x11reasoning_efforts\x18\x03 \x03(\tR\x10reasoningEfforts\x12%\n" +
-	"\x0econtext_window\x18\x04 \x01(\x03R\rcontextWindow\"\xd5\x03\n" +
+	"\x0econtext_window\x18\x04 \x01(\x03R\rcontextWindow\"\xeb\x01\n" +
+	"\x12RuntimeQuotaWindow\x12\x1b\n" +
+	"\twindow_id\x18\x01 \x01(\tR\bwindowId\x12\x14\n" +
+	"\x05label\x18\x02 \x01(\tR\x05label\x12!\n" +
+	"\fused_percent\x18\x03 \x01(\x01R\vusedPercent\x12\x1c\n" +
+	"\tremaining\x18\x04 \x01(\x03R\tremaining\x12\x14\n" +
+	"\x05limit\x18\x05 \x01(\x03R\x05limit\x12\x12\n" +
+	"\x04unit\x18\x06 \x01(\tR\x04unit\x127\n" +
+	"\tresets_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\bresetsAt\"\xaf\x05\n" +
 	"\x11RuntimeDescriptor\x12\x1d\n" +
 	"\n" +
 	"runtime_id\x18\x01 \x01(\tR\truntimeId\x12!\n" +
@@ -5324,7 +6205,13 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\fcapabilities\x18\t \x01(\v2\x1e.agentd.v1.RuntimeCapabilitiesR\fcapabilities\x122\n" +
 	"\x06models\x18\n" +
 	" \x03(\v2\x1a.agentd.v1.ModelDescriptorR\x06models\x12\x16\n" +
-	"\x06source\x18\v \x01(\tR\x06source\"\xd8\x03\n" +
+	"\x06source\x18\v \x01(\tR\x06source\x12:\n" +
+	"\n" +
+	"auth_state\x18\f \x01(\x0e2\x1b.agentd.v1.RuntimeAuthStateR\tauthState\x12\x1f\n" +
+	"\vprobe_error\x18\r \x01(\tR\n" +
+	"probeError\x127\n" +
+	"\tprobed_at\x18\x0e \x01(\v2\x1a.google.protobuf.TimestampR\bprobedAt\x12B\n" +
+	"\rquota_windows\x18\x0f \x03(\v2\x1d.agentd.v1.RuntimeQuotaWindowR\fquotaWindows\"\xd8\x03\n" +
 	"\x11MachineDescriptor\x12\x1d\n" +
 	"\n" +
 	"machine_id\x18\x01 \x01(\tR\tmachineId\x12!\n" +
@@ -5373,7 +6260,23 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\x17allow_ephemeral_api_key\x18\t \x01(\bR\x14allowEphemeralApiKey\x1a:\n" +
 	"\fHeadersEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xbb\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"Y\n" +
+	"\tSkillFile\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12\x18\n" +
+	"\acontent\x18\x02 \x01(\fR\acontent\x12\x1e\n" +
+	"\n" +
+	"executable\x18\x03 \x01(\bR\n" +
+	"executable\"\xb5\x01\n" +
+	"\fSkillReceipt\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
+	"\aversion\x18\x02 \x01(\tR\aversion\x12\x16\n" +
+	"\x06sha256\x18\x03 \x01(\tR\x06sha256\x12\x1f\n" +
+	"\vsource_kind\x18\x04 \x01(\tR\n" +
+	"sourceKind\x12\x1d\n" +
+	"\n" +
+	"file_count\x18\x05 \x01(\x05R\tfileCount\x12\x1f\n" +
+	"\vtotal_bytes\x18\x06 \x01(\x03R\n" +
+	"totalBytes\"\xcd\x02\n" +
 	"\tSkillSpec\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
 	"\vdescription\x18\x02 \x01(\tR\vdescription\x12\x1d\n" +
@@ -5381,7 +6284,10 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"source_dir\x18\x03 \x01(\tR\tsourceDir\x12\x18\n" +
 	"\acontent\x18\x04 \x01(\tR\acontent\x12\x16\n" +
 	"\x06locked\x18\x05 \x01(\bR\x06locked\x12'\n" +
-	"\x0ftarget_runtimes\x18\x06 \x03(\tR\x0etargetRuntimes\"\xe2\v\n" +
+	"\x0ftarget_runtimes\x18\x06 \x03(\tR\x0etargetRuntimes\x12\x18\n" +
+	"\aversion\x18\a \x01(\tR\aversion\x12J\n" +
+	"\x0fbundle_transfer\x18\b \x01(\v2!.agentd.v1.ArtifactTransferTargetR\x0ebundleTransfer\x12*\n" +
+	"\x05files\x18\t \x03(\v2\x14.agentd.v1.SkillFileR\x05files\"\xef\r\n" +
 	"\aRunSpec\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x1d\n" +
 	"\n" +
@@ -5413,7 +6319,12 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\x0fworkspace_group\x18\x17 \x01(\tR\x0eworkspaceGroup\x12E\n" +
 	"\x10agent_visibility\x18\x18 \x01(\x0e2\x1a.agentd.v1.AgentVisibilityR\x0fagentVisibility\x12E\n" +
 	"\x0emodel_provider\x18\x19 \x01(\v2\x1e.agentd.v1.ModelProviderConfigR\rmodelProvider\x12,\n" +
-	"\x06skills\x18\x1a \x03(\v2\x14.agentd.v1.SkillSpecR\x06skills\x1aA\n" +
+	"\x06skills\x18\x1a \x03(\v2\x14.agentd.v1.SkillSpecR\x06skills\x120\n" +
+	"\x14idle_timeout_seconds\x18\x1b \x01(\x05R\x12idleTimeoutSeconds\x129\n" +
+	"\x19tool_idle_timeout_seconds\x18\x1c \x01(\x05R\x16toolIdleTimeoutSeconds\x12>\n" +
+	"\x1binteraction_timeout_seconds\x18\x1d \x01(\x05R\x19interactionTimeoutSeconds\x12,\n" +
+	"\x12output_schema_json\x18\x1e \x01(\tR\x10outputSchemaJson\x120\n" +
+	"\x14strict_output_schema\x18\x1f \x01(\bR\x12strictOutputSchema\x1aA\n" +
 	"\x13CorrelationRefEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a;\n" +
@@ -5486,7 +6397,37 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"providerId\x12)\n" +
 	"\x10reasoning_tokens\x18\f \x01(\x03R\x0freasoningTokens\x122\n" +
 	"\x15context_window_tokens\x18\r \x01(\x03R\x13contextWindowTokens\x12.\n" +
-	"\x13context_used_tokens\x18\x0e \x01(\x03R\x11contextUsedTokens\"\xa5\x03\n" +
+	"\x13context_used_tokens\x18\x0e \x01(\x03R\x11contextUsedTokens\"{\n" +
+	"\x11WorkspaceDiffFile\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12\x16\n" +
+	"\x06status\x18\x02 \x01(\tR\x06status\x12\x1c\n" +
+	"\tadditions\x18\x03 \x01(\x05R\tadditions\x12\x1c\n" +
+	"\tdeletions\x18\x04 \x01(\x05R\tdeletions\"\xdd\x01\n" +
+	"\x12WorkspaceDiffStats\x12#\n" +
+	"\rfiles_changed\x18\x01 \x01(\x05R\ffilesChanged\x12\x1c\n" +
+	"\tadditions\x18\x02 \x01(\x05R\tadditions\x12\x1c\n" +
+	"\tdeletions\x18\x03 \x01(\x05R\tdeletions\x12\x14\n" +
+	"\x05dirty\x18\x04 \x01(\bR\x05dirty\x122\n" +
+	"\x05files\x18\x05 \x03(\v2\x1c.agentd.v1.WorkspaceDiffFileR\x05files\x12\x1c\n" +
+	"\ttruncated\x18\x06 \x01(\bR\ttruncated\"\x9a\x01\n" +
+	"\x16StructuredOutputResult\x12\x1c\n" +
+	"\tvalidated\x18\x01 \x01(\bR\tvalidated\x12\x14\n" +
+	"\x05valid\x18\x02 \x01(\bR\x05valid\x12!\n" +
+	"\fjson_payload\x18\x03 \x01(\tR\vjsonPayload\x12)\n" +
+	"\x10validation_error\x18\x04 \x01(\tR\x0fvalidationError\"\xa0\x04\n" +
+	"\x0fRecoveryHandoff\x12I\n" +
+	"\x0eclassification\x18\x01 \x01(\x0e2!.agentd.v1.RecoveryClassificationR\x0eclassification\x12:\n" +
+	"\x0eprevious_state\x18\x02 \x01(\x0e2\x13.agentd.v1.RunStateR\rpreviousState\x129\n" +
+	"\x19has_native_session_handle\x18\x03 \x01(\bR\x16hasNativeSessionHandle\x12)\n" +
+	"\x10workspace_exists\x18\x04 \x01(\bR\x0fworkspaceExists\x12'\n" +
+	"\x0fworkspace_dirty\x18\x05 \x01(\bR\x0eworkspaceDirty\x12#\n" +
+	"\rfiles_changed\x18\x06 \x01(\x05R\ffilesChanged\x12,\n" +
+	"\x12tool_calls_started\x18\a \x01(\x05R\x10toolCallsStarted\x120\n" +
+	"\x14tool_calls_completed\x18\b \x01(\x05R\x12toolCallsCompleted\x12/\n" +
+	"\x13pending_interaction\x18\t \x01(\bR\x12pendingInteraction\x12\x19\n" +
+	"\blast_seq\x18\n" +
+	" \x01(\x04R\alastSeq\x12&\n" +
+	"\x0erecommendation\x18\v \x01(\tR\x0erecommendation\"\xe3\x03\n" +
 	"\x10WorkspaceSummary\x12,\n" +
 	"\x04mode\x18\x01 \x01(\x0e2\x18.agentd.v1.WorkspaceModeR\x04mode\x12\x19\n" +
 	"\brepo_url\x18\x02 \x01(\tR\arepoUrl\x12\x19\n" +
@@ -5500,13 +6441,15 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\bbase_sha\x18\t \x01(\tR\abaseSha\x12)\n" +
 	"\x10managed_worktree\x18\n" +
 	" \x01(\bR\x0fmanagedWorktree\x12G\n" +
-	"\x0ecleanup_policy\x18\v \x01(\x0e2 .agentd.v1.WorktreeCleanupPolicyR\rcleanupPolicy\"\x86\x01\n" +
+	"\x0ecleanup_policy\x18\v \x01(\x0e2 .agentd.v1.WorktreeCleanupPolicyR\rcleanupPolicy\x12<\n" +
+	"\n" +
+	"diff_stats\x18\f \x01(\v2\x1d.agentd.v1.WorkspaceDiffStatsR\tdiffStats\"\x86\x01\n" +
 	"\x10InstructionLayer\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05scope\x18\x02 \x01(\tR\x05scope\x12\x1a\n" +
 	"\bpriority\x18\x03 \x01(\x05R\bpriority\x12\x18\n" +
 	"\acontent\x18\x04 \x01(\tR\acontent\x12\x16\n" +
-	"\x06locked\x18\x05 \x01(\bR\x06locked\"\xe6\x06\n" +
+	"\x06locked\x18\x05 \x01(\bR\x06locked\"\xc0\t\n" +
 	"\x10PolicyGuardrails\x12)\n" +
 	"\x10allowed_runtimes\x18\x01 \x03(\tR\x0fallowedRuntimes\x12'\n" +
 	"\x0fdenied_runtimes\x18\x02 \x03(\tR\x0edeniedRuntimes\x12%\n" +
@@ -5522,7 +6465,12 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\x16allowed_artifact_hosts\x18\v \x03(\tR\x14allowedArtifactHosts\x12E\n" +
 	"\x1fdefault_snapshot_before_cleanup\x18\f \x01(\bR\x1cdefaultSnapshotBeforeCleanup\x12,\n" +
 	"\x12max_snapshot_bytes\x18\r \x01(\x03R\x10maxSnapshotBytes\x124\n" +
-	"\x16default_storage_driver\x18\x0e \x01(\tR\x14defaultStorageDriver\"\xbc\x05\n" +
+	"\x16default_storage_driver\x18\x0e \x01(\tR\x14defaultStorageDriver\x12?\n" +
+	"\x1cdefault_idle_timeout_seconds\x18\x0f \x01(\x05R\x19defaultIdleTimeoutSeconds\x127\n" +
+	"\x18max_idle_timeout_seconds\x18\x10 \x01(\x05R\x15maxIdleTimeoutSeconds\x12H\n" +
+	"!default_tool_idle_timeout_seconds\x18\x11 \x01(\x05R\x1ddefaultToolIdleTimeoutSeconds\x12M\n" +
+	"#default_interaction_timeout_seconds\x18\x12 \x01(\x05R defaultInteractionTimeoutSeconds\x12E\n" +
+	"\x1fmax_interaction_timeout_seconds\x18\x13 \x01(\x05R\x1cmaxInteractionTimeoutSeconds\"\xbc\x05\n" +
 	"\x10CapabilityBundle\x12%\n" +
 	"\x0ebundle_version\x18\x01 \x01(\tR\rbundleVersion\x129\n" +
 	"\n" +
@@ -5540,7 +6488,7 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a;\n" +
 	"\rMetadataEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xf4\t\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xcb\v\n" +
 	"\n" +
 	"RunSummary\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x1d\n" +
@@ -5570,7 +6518,10 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\x0fcorrelation_ref\x18\x13 \x03(\v2).agentd.v1.RunSummary.CorrelationRefEntryR\x0ecorrelationRef\x12?\n" +
 	"\bmetadata\x18\x14 \x03(\v2#.agentd.v1.RunSummary.MetadataEntryR\bmetadata\x12'\n" +
 	"\x0fworkspace_group\x18\x15 \x01(\tR\x0eworkspaceGroup\x12E\n" +
-	"\x10agent_visibility\x18\x16 \x01(\x0e2\x1a.agentd.v1.AgentVisibilityR\x0fagentVisibility\x1aA\n" +
+	"\x10agent_visibility\x18\x16 \x01(\x0e2\x1a.agentd.v1.AgentVisibilityR\x0fagentVisibility\x12>\n" +
+	"\x0eapplied_skills\x18\x17 \x03(\v2\x17.agentd.v1.SkillReceiptR\rappliedSkills\x12N\n" +
+	"\x11structured_output\x18\x18 \x01(\v2!.agentd.v1.StructuredOutputResultR\x10structuredOutput\x12E\n" +
+	"\x10recovery_handoff\x18\x19 \x01(\v2\x1a.agentd.v1.RecoveryHandoffR\x0frecoveryHandoff\x1aA\n" +
 	"\x13CorrelationRefEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a;\n" +
@@ -5687,7 +6638,7 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\x1bWORKSPACE_MODE_GIT_WORKTREE\x10\x01\x12\x1c\n" +
 	"\x18WORKSPACE_MODE_LOCAL_DIR\x10\x02\x12\x19\n" +
 	"\x15WORKSPACE_MODE_DOCKER\x10\x03\x12\x19\n" +
-	"\x15WORKSPACE_MODE_PLUGIN\x10\x04*\xfe\x04\n" +
+	"\x15WORKSPACE_MODE_PLUGIN\x10\x04*\xeb\x05\n" +
 	"\vFailureCode\x12\x1c\n" +
 	"\x18FAILURE_CODE_UNSPECIFIED\x10\x00\x12&\n" +
 	"\"FAILURE_CODE_RUNTIME_NOT_INSTALLED\x10\x01\x12#\n" +
@@ -5708,7 +6659,10 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\x1cFAILURE_CODE_POLICY_REJECTED\x10\x0f\x12\x1e\n" +
 	"\x1aFAILURE_CODE_HOOK_REJECTED\x10\x10\x12 \n" +
 	"\x1cFAILURE_CODE_BUDGET_EXCEEDED\x10\x11\x12\x1f\n" +
-	"\x1bFAILURE_CODE_WORKSPACE_BUSY\x10\x12*`\n" +
+	"\x1bFAILURE_CODE_WORKSPACE_BUSY\x10\x12\x12\x1d\n" +
+	"\x19FAILURE_CODE_IDLE_TIMEOUT\x10\x13\x12$\n" +
+	" FAILURE_CODE_INTERACTION_TIMEOUT\x10\x14\x12&\n" +
+	"\"FAILURE_CODE_OUTPUT_SCHEMA_INVALID\x10\x15*`\n" +
 	"\tTrustTier\x12\x1a\n" +
 	"\x16TRUST_TIER_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13TRUST_TIER_PERSONAL\x10\x01\x12\x1e\n" +
@@ -5717,7 +6671,7 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"#WORKTREE_CLEANUP_POLICY_UNSPECIFIED\x10\x00\x12 \n" +
 	"\x1cWORKTREE_CLEANUP_POLICY_KEEP\x10\x01\x12&\n" +
 	"\"WORKTREE_CLEANUP_POLICY_ON_SUCCESS\x10\x02\x12\"\n" +
-	"\x1eWORKTREE_CLEANUP_POLICY_ALWAYS\x10\x03*\xa4\x02\n" +
+	"\x1eWORKTREE_CLEANUP_POLICY_ALWAYS\x10\x03*\xf1\x02\n" +
 	"\x13ManagedArtifactKind\x12%\n" +
 	"!MANAGED_ARTIFACT_KIND_UNSPECIFIED\x10\x00\x12\"\n" +
 	"\x1eMANAGED_ARTIFACT_KIND_WORKTREE\x10\x01\x12%\n" +
@@ -5725,14 +6679,22 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"&MANAGED_ARTIFACT_KIND_SKILL_PROJECTION\x10\x03\x12(\n" +
 	"$MANAGED_ARTIFACT_KIND_RUNTIME_CONFIG\x10\x04\x12!\n" +
 	"\x1dMANAGED_ARTIFACT_KIND_STAGING\x10\x05\x12\"\n" +
-	"\x1eMANAGED_ARTIFACT_KIND_SNAPSHOT\x10\x06*\xf9\x01\n" +
+	"\x1eMANAGED_ARTIFACT_KIND_SNAPSHOT\x10\x06\x12%\n" +
+	"!MANAGED_ARTIFACT_KIND_SKILL_CACHE\x10\a\x12$\n" +
+	" MANAGED_ARTIFACT_KIND_REPO_CACHE\x10\b*\xf9\x01\n" +
 	"\x15ManagedArtifactStatus\x12'\n" +
 	"#MANAGED_ARTIFACT_STATUS_UNSPECIFIED\x10\x00\x12\"\n" +
 	"\x1eMANAGED_ARTIFACT_STATUS_ACTIVE\x10\x01\x12$\n" +
 	" MANAGED_ARTIFACT_STATUS_RETAINED\x10\x02\x12$\n" +
 	" MANAGED_ARTIFACT_STATUS_ARCHIVED\x10\x03\x12#\n" +
 	"\x1fMANAGED_ARTIFACT_STATUS_CLEANED\x10\x04\x12\"\n" +
-	"\x1eMANAGED_ARTIFACT_STATUS_ORPHAN\x10\x05*\x9a\x01\n" +
+	"\x1eMANAGED_ARTIFACT_STATUS_ORPHAN\x10\x05*\xcc\x01\n" +
+	"\x10RuntimeAuthState\x12\"\n" +
+	"\x1eRUNTIME_AUTH_STATE_UNSPECIFIED\x10\x00\x12!\n" +
+	"\x1dRUNTIME_AUTH_STATE_NOT_PROBED\x10\x01\x12$\n" +
+	" RUNTIME_AUTH_STATE_AUTHENTICATED\x10\x02\x12&\n" +
+	"\"RUNTIME_AUTH_STATE_UNAUTHENTICATED\x10\x03\x12#\n" +
+	"\x1fRUNTIME_AUTH_STATE_PROBE_FAILED\x10\x04*\x9a\x01\n" +
 	"\fModelWireAPI\x12\x1e\n" +
 	"\x1aMODEL_WIRE_API_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x1aMODEL_WIRE_API_OPENAI_CHAT\x10\x01\x12#\n" +
@@ -5759,7 +6721,13 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\x1bLOCAL_SYNC_MODE_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13LOCAL_SYNC_MODE_OFF\x10\x01\x12\"\n" +
 	"\x1eLOCAL_SYNC_MODE_METADATA_USAGE\x10\x02\x12!\n" +
-	"\x1dLOCAL_SYNC_MODE_FULL_REDACTED\x10\x03*\xa0\x01\n" +
+	"\x1dLOCAL_SYNC_MODE_FULL_REDACTED\x10\x03*\xfc\x01\n" +
+	"\x16RecoveryClassification\x12'\n" +
+	"#RECOVERY_CLASSIFICATION_UNSPECIFIED\x10\x00\x12+\n" +
+	"'RECOVERY_CLASSIFICATION_CLEAN_RETRYABLE\x10\x01\x12-\n" +
+	")RECOVERY_CLASSIFICATION_RESUMABLE_SESSION\x10\x02\x12+\n" +
+	"'RECOVERY_CLASSIFICATION_DIRTY_WORKSPACE\x10\x03\x120\n" +
+	",RECOVERY_CLASSIFICATION_SIDE_EFFECTS_UNKNOWN\x10\x04*\xa0\x01\n" +
 	"\x0fAgentVisibility\x12 \n" +
 	"\x1cAGENT_VISIBILITY_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14AGENT_VISIBILITY_OFF\x10\x01\x12&\n" +
@@ -5800,8 +6768,8 @@ func file_agentd_v1_common_proto_rawDescGZIP() []byte {
 	return file_agentd_v1_common_proto_rawDescData
 }
 
-var file_agentd_v1_common_proto_enumTypes = make([]protoimpl.EnumInfo, 23)
-var file_agentd_v1_common_proto_msgTypes = make([]protoimpl.MessageInfo, 52)
+var file_agentd_v1_common_proto_enumTypes = make([]protoimpl.EnumInfo, 25)
+var file_agentd_v1_common_proto_msgTypes = make([]protoimpl.MessageInfo, 59)
 var file_agentd_v1_common_proto_goTypes = []any{
 	(ProtocolFamily)(0),              // 0: agentd.v1.ProtocolFamily
 	(ProbeLevel)(0),                  // 1: agentd.v1.ProbeLevel
@@ -5816,169 +6784,191 @@ var file_agentd_v1_common_proto_goTypes = []any{
 	(WorktreeCleanupPolicy)(0),       // 10: agentd.v1.WorktreeCleanupPolicy
 	(ManagedArtifactKind)(0),         // 11: agentd.v1.ManagedArtifactKind
 	(ManagedArtifactStatus)(0),       // 12: agentd.v1.ManagedArtifactStatus
-	(ModelWireAPI)(0),                // 13: agentd.v1.ModelWireAPI
-	(UsageSource)(0),                 // 14: agentd.v1.UsageSource
-	(UsageScope)(0),                  // 15: agentd.v1.UsageScope
-	(RunOrigin)(0),                   // 16: agentd.v1.RunOrigin
-	(CollaborationMode)(0),           // 17: agentd.v1.CollaborationMode
-	(LocalSyncMode)(0),               // 18: agentd.v1.LocalSyncMode
-	(AgentVisibility)(0),             // 19: agentd.v1.AgentVisibility
-	(PluginKind)(0),                  // 20: agentd.v1.PluginKind
-	(PluginOptionType)(0),            // 21: agentd.v1.PluginOptionType
-	(PluginLifecycleState)(0),        // 22: agentd.v1.PluginLifecycleState
-	(*FailureDetail)(nil),            // 23: agentd.v1.FailureDetail
-	(*ActorRef)(nil),                 // 24: agentd.v1.ActorRef
-	(*ManagedArtifact)(nil),          // 25: agentd.v1.ManagedArtifact
-	(*ArtifactTransferTarget)(nil),   // 26: agentd.v1.ArtifactTransferTarget
-	(*WorkspaceSnapshotRef)(nil),     // 27: agentd.v1.WorkspaceSnapshotRef
-	(*WorkspaceSpec)(nil),            // 28: agentd.v1.WorkspaceSpec
-	(*McpServerSpec)(nil),            // 29: agentd.v1.McpServerSpec
-	(*RuntimeCapabilities)(nil),      // 30: agentd.v1.RuntimeCapabilities
-	(*ModelDescriptor)(nil),          // 31: agentd.v1.ModelDescriptor
-	(*RuntimeDescriptor)(nil),        // 32: agentd.v1.RuntimeDescriptor
-	(*MachineDescriptor)(nil),        // 33: agentd.v1.MachineDescriptor
-	(*LeaseRef)(nil),                 // 34: agentd.v1.LeaseRef
-	(*InputPart)(nil),                // 35: agentd.v1.InputPart
-	(*ModelProviderConfig)(nil),      // 36: agentd.v1.ModelProviderConfig
-	(*SkillSpec)(nil),                // 37: agentd.v1.SkillSpec
-	(*RunSpec)(nil),                  // 38: agentd.v1.RunSpec
-	(*DeliverInputCommand)(nil),      // 39: agentd.v1.DeliverInputCommand
-	(*AbortCommand)(nil),             // 40: agentd.v1.AbortCommand
-	(*WithdrawCommand)(nil),          // 41: agentd.v1.WithdrawCommand
-	(*AnswerInteractionCommand)(nil), // 42: agentd.v1.AnswerInteractionCommand
-	(*CancelRunCommand)(nil),         // 43: agentd.v1.CancelRunCommand
-	(*CompactCommand)(nil),           // 44: agentd.v1.CompactCommand
-	(*CommandEnvelope)(nil),          // 45: agentd.v1.CommandEnvelope
-	(*CommandResult)(nil),            // 46: agentd.v1.CommandResult
-	(*UsageMetrics)(nil),             // 47: agentd.v1.UsageMetrics
-	(*WorkspaceSummary)(nil),         // 48: agentd.v1.WorkspaceSummary
-	(*InstructionLayer)(nil),         // 49: agentd.v1.InstructionLayer
-	(*PolicyGuardrails)(nil),         // 50: agentd.v1.PolicyGuardrails
-	(*CapabilityBundle)(nil),         // 51: agentd.v1.CapabilityBundle
-	(*RunSummary)(nil),               // 52: agentd.v1.RunSummary
-	(*RuntimeSessionInfo)(nil),       // 53: agentd.v1.RuntimeSessionInfo
-	(*PluginOptionSchema)(nil),       // 54: agentd.v1.PluginOptionSchema
-	(*PluginOptionState)(nil),        // 55: agentd.v1.PluginOptionState
-	(*PluginRuntimeStatus)(nil),      // 56: agentd.v1.PluginRuntimeStatus
-	nil,                              // 57: agentd.v1.FailureDetail.DetailsEntry
-	nil,                              // 58: agentd.v1.ActorRef.MetadataEntry
-	nil,                              // 59: agentd.v1.ManagedArtifact.MetadataEntry
-	nil,                              // 60: agentd.v1.ArtifactTransferTarget.HeadersEntry
-	nil,                              // 61: agentd.v1.WorkspaceSpec.EnvVarsEntry
-	nil,                              // 62: agentd.v1.WorkspaceSpec.PluginOptionsEntry
-	nil,                              // 63: agentd.v1.McpServerSpec.EnvEntry
-	nil,                              // 64: agentd.v1.RuntimeCapabilities.RefusedOptionsEntry
-	nil,                              // 65: agentd.v1.MachineDescriptor.LabelsEntry
-	nil,                              // 66: agentd.v1.ModelProviderConfig.HeadersEntry
-	nil,                              // 67: agentd.v1.RunSpec.CorrelationRefEntry
-	nil,                              // 68: agentd.v1.RunSpec.MetadataEntry
-	nil,                              // 69: agentd.v1.RunSpec.RunCredentialsEntry
-	nil,                              // 70: agentd.v1.CapabilityBundle.EnvDefaultsEntry
-	nil,                              // 71: agentd.v1.CapabilityBundle.MetadataEntry
-	nil,                              // 72: agentd.v1.RunSummary.CorrelationRefEntry
-	nil,                              // 73: agentd.v1.RunSummary.MetadataEntry
-	nil,                              // 74: agentd.v1.RuntimeSessionInfo.MetadataEntry
-	(*timestamppb.Timestamp)(nil),    // 75: google.protobuf.Timestamp
+	(RuntimeAuthState)(0),            // 13: agentd.v1.RuntimeAuthState
+	(ModelWireAPI)(0),                // 14: agentd.v1.ModelWireAPI
+	(UsageSource)(0),                 // 15: agentd.v1.UsageSource
+	(UsageScope)(0),                  // 16: agentd.v1.UsageScope
+	(RunOrigin)(0),                   // 17: agentd.v1.RunOrigin
+	(CollaborationMode)(0),           // 18: agentd.v1.CollaborationMode
+	(LocalSyncMode)(0),               // 19: agentd.v1.LocalSyncMode
+	(RecoveryClassification)(0),      // 20: agentd.v1.RecoveryClassification
+	(AgentVisibility)(0),             // 21: agentd.v1.AgentVisibility
+	(PluginKind)(0),                  // 22: agentd.v1.PluginKind
+	(PluginOptionType)(0),            // 23: agentd.v1.PluginOptionType
+	(PluginLifecycleState)(0),        // 24: agentd.v1.PluginLifecycleState
+	(*FailureDetail)(nil),            // 25: agentd.v1.FailureDetail
+	(*ActorRef)(nil),                 // 26: agentd.v1.ActorRef
+	(*ManagedArtifact)(nil),          // 27: agentd.v1.ManagedArtifact
+	(*ArtifactTransferTarget)(nil),   // 28: agentd.v1.ArtifactTransferTarget
+	(*WorkspaceSnapshotRef)(nil),     // 29: agentd.v1.WorkspaceSnapshotRef
+	(*WorkspaceSpec)(nil),            // 30: agentd.v1.WorkspaceSpec
+	(*McpServerSpec)(nil),            // 31: agentd.v1.McpServerSpec
+	(*RuntimeCapabilities)(nil),      // 32: agentd.v1.RuntimeCapabilities
+	(*ModelDescriptor)(nil),          // 33: agentd.v1.ModelDescriptor
+	(*RuntimeQuotaWindow)(nil),       // 34: agentd.v1.RuntimeQuotaWindow
+	(*RuntimeDescriptor)(nil),        // 35: agentd.v1.RuntimeDescriptor
+	(*MachineDescriptor)(nil),        // 36: agentd.v1.MachineDescriptor
+	(*LeaseRef)(nil),                 // 37: agentd.v1.LeaseRef
+	(*InputPart)(nil),                // 38: agentd.v1.InputPart
+	(*ModelProviderConfig)(nil),      // 39: agentd.v1.ModelProviderConfig
+	(*SkillFile)(nil),                // 40: agentd.v1.SkillFile
+	(*SkillReceipt)(nil),             // 41: agentd.v1.SkillReceipt
+	(*SkillSpec)(nil),                // 42: agentd.v1.SkillSpec
+	(*RunSpec)(nil),                  // 43: agentd.v1.RunSpec
+	(*DeliverInputCommand)(nil),      // 44: agentd.v1.DeliverInputCommand
+	(*AbortCommand)(nil),             // 45: agentd.v1.AbortCommand
+	(*WithdrawCommand)(nil),          // 46: agentd.v1.WithdrawCommand
+	(*AnswerInteractionCommand)(nil), // 47: agentd.v1.AnswerInteractionCommand
+	(*CancelRunCommand)(nil),         // 48: agentd.v1.CancelRunCommand
+	(*CompactCommand)(nil),           // 49: agentd.v1.CompactCommand
+	(*CommandEnvelope)(nil),          // 50: agentd.v1.CommandEnvelope
+	(*CommandResult)(nil),            // 51: agentd.v1.CommandResult
+	(*UsageMetrics)(nil),             // 52: agentd.v1.UsageMetrics
+	(*WorkspaceDiffFile)(nil),        // 53: agentd.v1.WorkspaceDiffFile
+	(*WorkspaceDiffStats)(nil),       // 54: agentd.v1.WorkspaceDiffStats
+	(*StructuredOutputResult)(nil),   // 55: agentd.v1.StructuredOutputResult
+	(*RecoveryHandoff)(nil),          // 56: agentd.v1.RecoveryHandoff
+	(*WorkspaceSummary)(nil),         // 57: agentd.v1.WorkspaceSummary
+	(*InstructionLayer)(nil),         // 58: agentd.v1.InstructionLayer
+	(*PolicyGuardrails)(nil),         // 59: agentd.v1.PolicyGuardrails
+	(*CapabilityBundle)(nil),         // 60: agentd.v1.CapabilityBundle
+	(*RunSummary)(nil),               // 61: agentd.v1.RunSummary
+	(*RuntimeSessionInfo)(nil),       // 62: agentd.v1.RuntimeSessionInfo
+	(*PluginOptionSchema)(nil),       // 63: agentd.v1.PluginOptionSchema
+	(*PluginOptionState)(nil),        // 64: agentd.v1.PluginOptionState
+	(*PluginRuntimeStatus)(nil),      // 65: agentd.v1.PluginRuntimeStatus
+	nil,                              // 66: agentd.v1.FailureDetail.DetailsEntry
+	nil,                              // 67: agentd.v1.ActorRef.MetadataEntry
+	nil,                              // 68: agentd.v1.ManagedArtifact.MetadataEntry
+	nil,                              // 69: agentd.v1.ArtifactTransferTarget.HeadersEntry
+	nil,                              // 70: agentd.v1.WorkspaceSpec.EnvVarsEntry
+	nil,                              // 71: agentd.v1.WorkspaceSpec.PluginOptionsEntry
+	nil,                              // 72: agentd.v1.McpServerSpec.EnvEntry
+	nil,                              // 73: agentd.v1.RuntimeCapabilities.RefusedOptionsEntry
+	nil,                              // 74: agentd.v1.MachineDescriptor.LabelsEntry
+	nil,                              // 75: agentd.v1.ModelProviderConfig.HeadersEntry
+	nil,                              // 76: agentd.v1.RunSpec.CorrelationRefEntry
+	nil,                              // 77: agentd.v1.RunSpec.MetadataEntry
+	nil,                              // 78: agentd.v1.RunSpec.RunCredentialsEntry
+	nil,                              // 79: agentd.v1.CapabilityBundle.EnvDefaultsEntry
+	nil,                              // 80: agentd.v1.CapabilityBundle.MetadataEntry
+	nil,                              // 81: agentd.v1.RunSummary.CorrelationRefEntry
+	nil,                              // 82: agentd.v1.RunSummary.MetadataEntry
+	nil,                              // 83: agentd.v1.RuntimeSessionInfo.MetadataEntry
+	(*timestamppb.Timestamp)(nil),    // 84: google.protobuf.Timestamp
 }
 var file_agentd_v1_common_proto_depIdxs = []int32{
-	8,  // 0: agentd.v1.FailureDetail.code:type_name -> agentd.v1.FailureCode
-	57, // 1: agentd.v1.FailureDetail.details:type_name -> agentd.v1.FailureDetail.DetailsEntry
-	58, // 2: agentd.v1.ActorRef.metadata:type_name -> agentd.v1.ActorRef.MetadataEntry
-	11, // 3: agentd.v1.ManagedArtifact.kind:type_name -> agentd.v1.ManagedArtifactKind
-	12, // 4: agentd.v1.ManagedArtifact.status:type_name -> agentd.v1.ManagedArtifactStatus
-	75, // 5: agentd.v1.ManagedArtifact.created_at:type_name -> google.protobuf.Timestamp
-	75, // 6: agentd.v1.ManagedArtifact.updated_at:type_name -> google.protobuf.Timestamp
-	75, // 7: agentd.v1.ManagedArtifact.cleaned_at:type_name -> google.protobuf.Timestamp
-	59, // 8: agentd.v1.ManagedArtifact.metadata:type_name -> agentd.v1.ManagedArtifact.MetadataEntry
-	60, // 9: agentd.v1.ArtifactTransferTarget.headers:type_name -> agentd.v1.ArtifactTransferTarget.HeadersEntry
-	75, // 10: agentd.v1.WorkspaceSnapshotRef.created_at:type_name -> google.protobuf.Timestamp
-	75, // 11: agentd.v1.WorkspaceSnapshotRef.expires_at:type_name -> google.protobuf.Timestamp
-	7,  // 12: agentd.v1.WorkspaceSpec.mode:type_name -> agentd.v1.WorkspaceMode
-	61, // 13: agentd.v1.WorkspaceSpec.env_vars:type_name -> agentd.v1.WorkspaceSpec.EnvVarsEntry
-	62, // 14: agentd.v1.WorkspaceSpec.plugin_options:type_name -> agentd.v1.WorkspaceSpec.PluginOptionsEntry
-	10, // 15: agentd.v1.WorkspaceSpec.cleanup_policy:type_name -> agentd.v1.WorktreeCleanupPolicy
-	26, // 16: agentd.v1.WorkspaceSpec.restore_transfer:type_name -> agentd.v1.ArtifactTransferTarget
-	63, // 17: agentd.v1.McpServerSpec.env:type_name -> agentd.v1.McpServerSpec.EnvEntry
-	2,  // 18: agentd.v1.RuntimeCapabilities.attribution_tier:type_name -> agentd.v1.AttributionTier
-	64, // 19: agentd.v1.RuntimeCapabilities.refused_options:type_name -> agentd.v1.RuntimeCapabilities.RefusedOptionsEntry
-	0,  // 20: agentd.v1.RuntimeDescriptor.protocol_family:type_name -> agentd.v1.ProtocolFamily
-	30, // 21: agentd.v1.RuntimeDescriptor.capabilities:type_name -> agentd.v1.RuntimeCapabilities
-	31, // 22: agentd.v1.RuntimeDescriptor.models:type_name -> agentd.v1.ModelDescriptor
-	9,  // 23: agentd.v1.MachineDescriptor.trust_tier:type_name -> agentd.v1.TrustTier
-	65, // 24: agentd.v1.MachineDescriptor.labels:type_name -> agentd.v1.MachineDescriptor.LabelsEntry
-	32, // 25: agentd.v1.MachineDescriptor.runtimes:type_name -> agentd.v1.RuntimeDescriptor
-	75, // 26: agentd.v1.LeaseRef.expires_at:type_name -> google.protobuf.Timestamp
-	13, // 27: agentd.v1.ModelProviderConfig.wire_api:type_name -> agentd.v1.ModelWireAPI
-	66, // 28: agentd.v1.ModelProviderConfig.headers:type_name -> agentd.v1.ModelProviderConfig.HeadersEntry
-	28, // 29: agentd.v1.RunSpec.workspace:type_name -> agentd.v1.WorkspaceSpec
-	29, // 30: agentd.v1.RunSpec.mcp_servers:type_name -> agentd.v1.McpServerSpec
-	67, // 31: agentd.v1.RunSpec.correlation_ref:type_name -> agentd.v1.RunSpec.CorrelationRefEntry
-	68, // 32: agentd.v1.RunSpec.metadata:type_name -> agentd.v1.RunSpec.MetadataEntry
-	24, // 33: agentd.v1.RunSpec.sender:type_name -> agentd.v1.ActorRef
-	69, // 34: agentd.v1.RunSpec.run_credentials:type_name -> agentd.v1.RunSpec.RunCredentialsEntry
-	17, // 35: agentd.v1.RunSpec.collaboration_mode:type_name -> agentd.v1.CollaborationMode
-	18, // 36: agentd.v1.RunSpec.local_sync_mode:type_name -> agentd.v1.LocalSyncMode
-	35, // 37: agentd.v1.RunSpec.input_parts:type_name -> agentd.v1.InputPart
-	19, // 38: agentd.v1.RunSpec.agent_visibility:type_name -> agentd.v1.AgentVisibility
-	36, // 39: agentd.v1.RunSpec.model_provider:type_name -> agentd.v1.ModelProviderConfig
-	37, // 40: agentd.v1.RunSpec.skills:type_name -> agentd.v1.SkillSpec
-	3,  // 41: agentd.v1.DeliverInputCommand.mode:type_name -> agentd.v1.DeliveryMode
-	35, // 42: agentd.v1.DeliverInputCommand.parts:type_name -> agentd.v1.InputPart
-	75, // 43: agentd.v1.CommandEnvelope.issued_at:type_name -> google.protobuf.Timestamp
-	24, // 44: agentd.v1.CommandEnvelope.sender:type_name -> agentd.v1.ActorRef
-	39, // 45: agentd.v1.CommandEnvelope.deliver_input:type_name -> agentd.v1.DeliverInputCommand
-	40, // 46: agentd.v1.CommandEnvelope.abort:type_name -> agentd.v1.AbortCommand
-	41, // 47: agentd.v1.CommandEnvelope.withdraw:type_name -> agentd.v1.WithdrawCommand
-	42, // 48: agentd.v1.CommandEnvelope.answer_interaction:type_name -> agentd.v1.AnswerInteractionCommand
-	43, // 49: agentd.v1.CommandEnvelope.cancel_run:type_name -> agentd.v1.CancelRunCommand
-	44, // 50: agentd.v1.CommandEnvelope.compact:type_name -> agentd.v1.CompactCommand
-	4,  // 51: agentd.v1.CommandResult.delivery_status:type_name -> agentd.v1.DeliveryStatus
-	23, // 52: agentd.v1.CommandResult.failure:type_name -> agentd.v1.FailureDetail
-	75, // 53: agentd.v1.CommandResult.processed_at:type_name -> google.protobuf.Timestamp
-	14, // 54: agentd.v1.UsageMetrics.source:type_name -> agentd.v1.UsageSource
-	15, // 55: agentd.v1.UsageMetrics.scope:type_name -> agentd.v1.UsageScope
-	7,  // 56: agentd.v1.WorkspaceSummary.mode:type_name -> agentd.v1.WorkspaceMode
-	10, // 57: agentd.v1.WorkspaceSummary.cleanup_policy:type_name -> agentd.v1.WorktreeCleanupPolicy
-	7,  // 58: agentd.v1.PolicyGuardrails.allowed_workspace_modes:type_name -> agentd.v1.WorkspaceMode
-	18, // 59: agentd.v1.PolicyGuardrails.min_local_sync_mode:type_name -> agentd.v1.LocalSyncMode
-	18, // 60: agentd.v1.PolicyGuardrails.max_local_sync_mode:type_name -> agentd.v1.LocalSyncMode
-	19, // 61: agentd.v1.PolicyGuardrails.max_agent_visibility:type_name -> agentd.v1.AgentVisibility
-	75, // 62: agentd.v1.CapabilityBundle.updated_at:type_name -> google.protobuf.Timestamp
-	29, // 63: agentd.v1.CapabilityBundle.mcp_servers:type_name -> agentd.v1.McpServerSpec
-	49, // 64: agentd.v1.CapabilityBundle.instruction_layers:type_name -> agentd.v1.InstructionLayer
-	50, // 65: agentd.v1.CapabilityBundle.policy:type_name -> agentd.v1.PolicyGuardrails
-	70, // 66: agentd.v1.CapabilityBundle.env_defaults:type_name -> agentd.v1.CapabilityBundle.EnvDefaultsEntry
-	71, // 67: agentd.v1.CapabilityBundle.metadata:type_name -> agentd.v1.CapabilityBundle.MetadataEntry
-	36, // 68: agentd.v1.CapabilityBundle.model_providers:type_name -> agentd.v1.ModelProviderConfig
-	37, // 69: agentd.v1.CapabilityBundle.skills:type_name -> agentd.v1.SkillSpec
-	16, // 70: agentd.v1.RunSummary.origin:type_name -> agentd.v1.RunOrigin
-	17, // 71: agentd.v1.RunSummary.collaboration_mode:type_name -> agentd.v1.CollaborationMode
-	18, // 72: agentd.v1.RunSummary.local_sync_mode:type_name -> agentd.v1.LocalSyncMode
-	5,  // 73: agentd.v1.RunSummary.state:type_name -> agentd.v1.RunState
-	6,  // 74: agentd.v1.RunSummary.cleanup_state:type_name -> agentd.v1.CleanupState
-	48, // 75: agentd.v1.RunSummary.workspace_summary:type_name -> agentd.v1.WorkspaceSummary
-	47, // 76: agentd.v1.RunSummary.usage:type_name -> agentd.v1.UsageMetrics
-	23, // 77: agentd.v1.RunSummary.failure:type_name -> agentd.v1.FailureDetail
-	75, // 78: agentd.v1.RunSummary.started_at:type_name -> google.protobuf.Timestamp
-	75, // 79: agentd.v1.RunSummary.updated_at:type_name -> google.protobuf.Timestamp
-	75, // 80: agentd.v1.RunSummary.completed_at:type_name -> google.protobuf.Timestamp
-	72, // 81: agentd.v1.RunSummary.correlation_ref:type_name -> agentd.v1.RunSummary.CorrelationRefEntry
-	73, // 82: agentd.v1.RunSummary.metadata:type_name -> agentd.v1.RunSummary.MetadataEntry
-	19, // 83: agentd.v1.RunSummary.agent_visibility:type_name -> agentd.v1.AgentVisibility
-	75, // 84: agentd.v1.RuntimeSessionInfo.updated_at:type_name -> google.protobuf.Timestamp
-	74, // 85: agentd.v1.RuntimeSessionInfo.metadata:type_name -> agentd.v1.RuntimeSessionInfo.MetadataEntry
-	21, // 86: agentd.v1.PluginOptionSchema.type:type_name -> agentd.v1.PluginOptionType
-	21, // 87: agentd.v1.PluginOptionState.type:type_name -> agentd.v1.PluginOptionType
-	20, // 88: agentd.v1.PluginRuntimeStatus.kind:type_name -> agentd.v1.PluginKind
-	22, // 89: agentd.v1.PluginRuntimeStatus.state:type_name -> agentd.v1.PluginLifecycleState
-	54, // 90: agentd.v1.PluginRuntimeStatus.option_schemas:type_name -> agentd.v1.PluginOptionSchema
-	55, // 91: agentd.v1.PluginRuntimeStatus.options:type_name -> agentd.v1.PluginOptionState
-	75, // 92: agentd.v1.PluginRuntimeStatus.loaded_at:type_name -> google.protobuf.Timestamp
-	93, // [93:93] is the sub-list for method output_type
-	93, // [93:93] is the sub-list for method input_type
-	93, // [93:93] is the sub-list for extension type_name
-	93, // [93:93] is the sub-list for extension extendee
-	0,  // [0:93] is the sub-list for field type_name
+	8,   // 0: agentd.v1.FailureDetail.code:type_name -> agentd.v1.FailureCode
+	66,  // 1: agentd.v1.FailureDetail.details:type_name -> agentd.v1.FailureDetail.DetailsEntry
+	67,  // 2: agentd.v1.ActorRef.metadata:type_name -> agentd.v1.ActorRef.MetadataEntry
+	11,  // 3: agentd.v1.ManagedArtifact.kind:type_name -> agentd.v1.ManagedArtifactKind
+	12,  // 4: agentd.v1.ManagedArtifact.status:type_name -> agentd.v1.ManagedArtifactStatus
+	84,  // 5: agentd.v1.ManagedArtifact.created_at:type_name -> google.protobuf.Timestamp
+	84,  // 6: agentd.v1.ManagedArtifact.updated_at:type_name -> google.protobuf.Timestamp
+	84,  // 7: agentd.v1.ManagedArtifact.cleaned_at:type_name -> google.protobuf.Timestamp
+	68,  // 8: agentd.v1.ManagedArtifact.metadata:type_name -> agentd.v1.ManagedArtifact.MetadataEntry
+	69,  // 9: agentd.v1.ArtifactTransferTarget.headers:type_name -> agentd.v1.ArtifactTransferTarget.HeadersEntry
+	84,  // 10: agentd.v1.WorkspaceSnapshotRef.created_at:type_name -> google.protobuf.Timestamp
+	84,  // 11: agentd.v1.WorkspaceSnapshotRef.expires_at:type_name -> google.protobuf.Timestamp
+	7,   // 12: agentd.v1.WorkspaceSpec.mode:type_name -> agentd.v1.WorkspaceMode
+	70,  // 13: agentd.v1.WorkspaceSpec.env_vars:type_name -> agentd.v1.WorkspaceSpec.EnvVarsEntry
+	71,  // 14: agentd.v1.WorkspaceSpec.plugin_options:type_name -> agentd.v1.WorkspaceSpec.PluginOptionsEntry
+	10,  // 15: agentd.v1.WorkspaceSpec.cleanup_policy:type_name -> agentd.v1.WorktreeCleanupPolicy
+	28,  // 16: agentd.v1.WorkspaceSpec.restore_transfer:type_name -> agentd.v1.ArtifactTransferTarget
+	72,  // 17: agentd.v1.McpServerSpec.env:type_name -> agentd.v1.McpServerSpec.EnvEntry
+	2,   // 18: agentd.v1.RuntimeCapabilities.attribution_tier:type_name -> agentd.v1.AttributionTier
+	73,  // 19: agentd.v1.RuntimeCapabilities.refused_options:type_name -> agentd.v1.RuntimeCapabilities.RefusedOptionsEntry
+	84,  // 20: agentd.v1.RuntimeQuotaWindow.resets_at:type_name -> google.protobuf.Timestamp
+	0,   // 21: agentd.v1.RuntimeDescriptor.protocol_family:type_name -> agentd.v1.ProtocolFamily
+	32,  // 22: agentd.v1.RuntimeDescriptor.capabilities:type_name -> agentd.v1.RuntimeCapabilities
+	33,  // 23: agentd.v1.RuntimeDescriptor.models:type_name -> agentd.v1.ModelDescriptor
+	13,  // 24: agentd.v1.RuntimeDescriptor.auth_state:type_name -> agentd.v1.RuntimeAuthState
+	84,  // 25: agentd.v1.RuntimeDescriptor.probed_at:type_name -> google.protobuf.Timestamp
+	34,  // 26: agentd.v1.RuntimeDescriptor.quota_windows:type_name -> agentd.v1.RuntimeQuotaWindow
+	9,   // 27: agentd.v1.MachineDescriptor.trust_tier:type_name -> agentd.v1.TrustTier
+	74,  // 28: agentd.v1.MachineDescriptor.labels:type_name -> agentd.v1.MachineDescriptor.LabelsEntry
+	35,  // 29: agentd.v1.MachineDescriptor.runtimes:type_name -> agentd.v1.RuntimeDescriptor
+	84,  // 30: agentd.v1.LeaseRef.expires_at:type_name -> google.protobuf.Timestamp
+	14,  // 31: agentd.v1.ModelProviderConfig.wire_api:type_name -> agentd.v1.ModelWireAPI
+	75,  // 32: agentd.v1.ModelProviderConfig.headers:type_name -> agentd.v1.ModelProviderConfig.HeadersEntry
+	28,  // 33: agentd.v1.SkillSpec.bundle_transfer:type_name -> agentd.v1.ArtifactTransferTarget
+	40,  // 34: agentd.v1.SkillSpec.files:type_name -> agentd.v1.SkillFile
+	30,  // 35: agentd.v1.RunSpec.workspace:type_name -> agentd.v1.WorkspaceSpec
+	31,  // 36: agentd.v1.RunSpec.mcp_servers:type_name -> agentd.v1.McpServerSpec
+	76,  // 37: agentd.v1.RunSpec.correlation_ref:type_name -> agentd.v1.RunSpec.CorrelationRefEntry
+	77,  // 38: agentd.v1.RunSpec.metadata:type_name -> agentd.v1.RunSpec.MetadataEntry
+	26,  // 39: agentd.v1.RunSpec.sender:type_name -> agentd.v1.ActorRef
+	78,  // 40: agentd.v1.RunSpec.run_credentials:type_name -> agentd.v1.RunSpec.RunCredentialsEntry
+	18,  // 41: agentd.v1.RunSpec.collaboration_mode:type_name -> agentd.v1.CollaborationMode
+	19,  // 42: agentd.v1.RunSpec.local_sync_mode:type_name -> agentd.v1.LocalSyncMode
+	38,  // 43: agentd.v1.RunSpec.input_parts:type_name -> agentd.v1.InputPart
+	21,  // 44: agentd.v1.RunSpec.agent_visibility:type_name -> agentd.v1.AgentVisibility
+	39,  // 45: agentd.v1.RunSpec.model_provider:type_name -> agentd.v1.ModelProviderConfig
+	42,  // 46: agentd.v1.RunSpec.skills:type_name -> agentd.v1.SkillSpec
+	3,   // 47: agentd.v1.DeliverInputCommand.mode:type_name -> agentd.v1.DeliveryMode
+	38,  // 48: agentd.v1.DeliverInputCommand.parts:type_name -> agentd.v1.InputPart
+	84,  // 49: agentd.v1.CommandEnvelope.issued_at:type_name -> google.protobuf.Timestamp
+	26,  // 50: agentd.v1.CommandEnvelope.sender:type_name -> agentd.v1.ActorRef
+	44,  // 51: agentd.v1.CommandEnvelope.deliver_input:type_name -> agentd.v1.DeliverInputCommand
+	45,  // 52: agentd.v1.CommandEnvelope.abort:type_name -> agentd.v1.AbortCommand
+	46,  // 53: agentd.v1.CommandEnvelope.withdraw:type_name -> agentd.v1.WithdrawCommand
+	47,  // 54: agentd.v1.CommandEnvelope.answer_interaction:type_name -> agentd.v1.AnswerInteractionCommand
+	48,  // 55: agentd.v1.CommandEnvelope.cancel_run:type_name -> agentd.v1.CancelRunCommand
+	49,  // 56: agentd.v1.CommandEnvelope.compact:type_name -> agentd.v1.CompactCommand
+	4,   // 57: agentd.v1.CommandResult.delivery_status:type_name -> agentd.v1.DeliveryStatus
+	25,  // 58: agentd.v1.CommandResult.failure:type_name -> agentd.v1.FailureDetail
+	84,  // 59: agentd.v1.CommandResult.processed_at:type_name -> google.protobuf.Timestamp
+	15,  // 60: agentd.v1.UsageMetrics.source:type_name -> agentd.v1.UsageSource
+	16,  // 61: agentd.v1.UsageMetrics.scope:type_name -> agentd.v1.UsageScope
+	53,  // 62: agentd.v1.WorkspaceDiffStats.files:type_name -> agentd.v1.WorkspaceDiffFile
+	20,  // 63: agentd.v1.RecoveryHandoff.classification:type_name -> agentd.v1.RecoveryClassification
+	5,   // 64: agentd.v1.RecoveryHandoff.previous_state:type_name -> agentd.v1.RunState
+	7,   // 65: agentd.v1.WorkspaceSummary.mode:type_name -> agentd.v1.WorkspaceMode
+	10,  // 66: agentd.v1.WorkspaceSummary.cleanup_policy:type_name -> agentd.v1.WorktreeCleanupPolicy
+	54,  // 67: agentd.v1.WorkspaceSummary.diff_stats:type_name -> agentd.v1.WorkspaceDiffStats
+	7,   // 68: agentd.v1.PolicyGuardrails.allowed_workspace_modes:type_name -> agentd.v1.WorkspaceMode
+	19,  // 69: agentd.v1.PolicyGuardrails.min_local_sync_mode:type_name -> agentd.v1.LocalSyncMode
+	19,  // 70: agentd.v1.PolicyGuardrails.max_local_sync_mode:type_name -> agentd.v1.LocalSyncMode
+	21,  // 71: agentd.v1.PolicyGuardrails.max_agent_visibility:type_name -> agentd.v1.AgentVisibility
+	84,  // 72: agentd.v1.CapabilityBundle.updated_at:type_name -> google.protobuf.Timestamp
+	31,  // 73: agentd.v1.CapabilityBundle.mcp_servers:type_name -> agentd.v1.McpServerSpec
+	58,  // 74: agentd.v1.CapabilityBundle.instruction_layers:type_name -> agentd.v1.InstructionLayer
+	59,  // 75: agentd.v1.CapabilityBundle.policy:type_name -> agentd.v1.PolicyGuardrails
+	79,  // 76: agentd.v1.CapabilityBundle.env_defaults:type_name -> agentd.v1.CapabilityBundle.EnvDefaultsEntry
+	80,  // 77: agentd.v1.CapabilityBundle.metadata:type_name -> agentd.v1.CapabilityBundle.MetadataEntry
+	39,  // 78: agentd.v1.CapabilityBundle.model_providers:type_name -> agentd.v1.ModelProviderConfig
+	42,  // 79: agentd.v1.CapabilityBundle.skills:type_name -> agentd.v1.SkillSpec
+	17,  // 80: agentd.v1.RunSummary.origin:type_name -> agentd.v1.RunOrigin
+	18,  // 81: agentd.v1.RunSummary.collaboration_mode:type_name -> agentd.v1.CollaborationMode
+	19,  // 82: agentd.v1.RunSummary.local_sync_mode:type_name -> agentd.v1.LocalSyncMode
+	5,   // 83: agentd.v1.RunSummary.state:type_name -> agentd.v1.RunState
+	6,   // 84: agentd.v1.RunSummary.cleanup_state:type_name -> agentd.v1.CleanupState
+	57,  // 85: agentd.v1.RunSummary.workspace_summary:type_name -> agentd.v1.WorkspaceSummary
+	52,  // 86: agentd.v1.RunSummary.usage:type_name -> agentd.v1.UsageMetrics
+	25,  // 87: agentd.v1.RunSummary.failure:type_name -> agentd.v1.FailureDetail
+	84,  // 88: agentd.v1.RunSummary.started_at:type_name -> google.protobuf.Timestamp
+	84,  // 89: agentd.v1.RunSummary.updated_at:type_name -> google.protobuf.Timestamp
+	84,  // 90: agentd.v1.RunSummary.completed_at:type_name -> google.protobuf.Timestamp
+	81,  // 91: agentd.v1.RunSummary.correlation_ref:type_name -> agentd.v1.RunSummary.CorrelationRefEntry
+	82,  // 92: agentd.v1.RunSummary.metadata:type_name -> agentd.v1.RunSummary.MetadataEntry
+	21,  // 93: agentd.v1.RunSummary.agent_visibility:type_name -> agentd.v1.AgentVisibility
+	41,  // 94: agentd.v1.RunSummary.applied_skills:type_name -> agentd.v1.SkillReceipt
+	55,  // 95: agentd.v1.RunSummary.structured_output:type_name -> agentd.v1.StructuredOutputResult
+	56,  // 96: agentd.v1.RunSummary.recovery_handoff:type_name -> agentd.v1.RecoveryHandoff
+	84,  // 97: agentd.v1.RuntimeSessionInfo.updated_at:type_name -> google.protobuf.Timestamp
+	83,  // 98: agentd.v1.RuntimeSessionInfo.metadata:type_name -> agentd.v1.RuntimeSessionInfo.MetadataEntry
+	23,  // 99: agentd.v1.PluginOptionSchema.type:type_name -> agentd.v1.PluginOptionType
+	23,  // 100: agentd.v1.PluginOptionState.type:type_name -> agentd.v1.PluginOptionType
+	22,  // 101: agentd.v1.PluginRuntimeStatus.kind:type_name -> agentd.v1.PluginKind
+	24,  // 102: agentd.v1.PluginRuntimeStatus.state:type_name -> agentd.v1.PluginLifecycleState
+	63,  // 103: agentd.v1.PluginRuntimeStatus.option_schemas:type_name -> agentd.v1.PluginOptionSchema
+	64,  // 104: agentd.v1.PluginRuntimeStatus.options:type_name -> agentd.v1.PluginOptionState
+	84,  // 105: agentd.v1.PluginRuntimeStatus.loaded_at:type_name -> google.protobuf.Timestamp
+	106, // [106:106] is the sub-list for method output_type
+	106, // [106:106] is the sub-list for method input_type
+	106, // [106:106] is the sub-list for extension type_name
+	106, // [106:106] is the sub-list for extension extendee
+	0,   // [0:106] is the sub-list for field type_name
 }
 
 func init() { file_agentd_v1_common_proto_init() }
@@ -5986,7 +6976,7 @@ func file_agentd_v1_common_proto_init() {
 	if File_agentd_v1_common_proto != nil {
 		return
 	}
-	file_agentd_v1_common_proto_msgTypes[22].OneofWrappers = []any{
+	file_agentd_v1_common_proto_msgTypes[25].OneofWrappers = []any{
 		(*CommandEnvelope_DeliverInput)(nil),
 		(*CommandEnvelope_Abort)(nil),
 		(*CommandEnvelope_Withdraw)(nil),
@@ -5999,8 +6989,8 @@ func file_agentd_v1_common_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_agentd_v1_common_proto_rawDesc), len(file_agentd_v1_common_proto_rawDesc)),
-			NumEnums:      23,
-			NumMessages:   52,
+			NumEnums:      25,
+			NumMessages:   59,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

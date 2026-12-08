@@ -41,11 +41,14 @@ type Config struct {
 	HooksDir             string            `koanf:"hooks_dir"`
 	PluginAllowlist      map[string]string `koanf:"plugin_sha256_allowlist"`
 	LogLevel             string            `koanf:"log_level"`
+	LogFile              string            `koanf:"log_file" yaml:"log_file"`
 	Telemetry            TelemetryConfig   `koanf:"telemetry"`
 
-	LocalSyncMode           string `koanf:"local_sync_mode"`
-	RemoteDispatchMode      string `koanf:"remote_dispatch_mode"`
-	MaxRemoteConcurrentRuns int    `koanf:"max_remote_concurrent_runs"` // 0 inherits MaxConcurrentRuns.
+	LocalSyncMode                 string `koanf:"local_sync_mode"`
+	RemoteDispatchMode            string `koanf:"remote_dispatch_mode"`
+	MaxRemoteConcurrentRuns       int    `koanf:"max_remote_concurrent_runs"` // 0 inherits MaxConcurrentRuns.
+	HeartbeatProbeLevel           string `koanf:"heartbeat_probe_level" yaml:"heartbeat_probe_level"`
+	HeartbeatProbeIntervalSeconds int    `koanf:"heartbeat_probe_interval_seconds" yaml:"heartbeat_probe_interval_seconds"`
 }
 
 const (

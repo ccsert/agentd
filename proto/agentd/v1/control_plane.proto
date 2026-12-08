@@ -115,6 +115,10 @@ message CompleteRunRequest {
   string workspace_branch = 10;
   string workspace_head_sha = 11;
   google.protobuf.Timestamp completed_at = 12;
+  repeated SkillReceipt applied_skills = 13;
+  WorkspaceSummary workspace_summary = 14;
+  StructuredOutputResult structured_output = 15;
+  RecoveryHandoff recovery_handoff = 16;
 }
 
 message CompleteRunResponse {

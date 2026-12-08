@@ -63,6 +63,9 @@ type RunHybridMeta struct {
 	CorrelationRef    map[string]string
 	Metadata          map[string]string
 	FinalSummary      string
+	AppliedSkills     []*agentdv1.SkillReceipt
+	StructuredOutput  *agentdv1.StructuredOutputResult
+	RecoveryHandoff   *agentdv1.RecoveryHandoff
 	SyncRevision      int64
 	AckedSyncRevision int64
 	UpdatedAt         time.Time
@@ -101,6 +104,9 @@ type LocalUnackedStream struct {
 type TerminalRunMetadata struct {
 	FinalSummary     string
 	WorkspaceSummary *agentdv1.WorkspaceSummary
+	AppliedSkills    []*agentdv1.SkillReceipt
+	StructuredOutput *agentdv1.StructuredOutputResult
+	RecoveryHandoff  *agentdv1.RecoveryHandoff
 }
 
 type Store interface {

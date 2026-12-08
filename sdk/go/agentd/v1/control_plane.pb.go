@@ -931,19 +931,23 @@ func (x *AckCommandResponse) GetDuplicate() bool {
 }
 
 type CompleteRunRequest struct {
-	state               protoimpl.MessageState `protogen:"open.v1"`
-	MachineId           string                 `protobuf:"bytes,1,opt,name=machine_id,json=machineId,proto3" json:"machine_id,omitempty"`
-	RunId               string                 `protobuf:"bytes,2,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
-	LeaseEpoch          int64                  `protobuf:"varint,3,opt,name=lease_epoch,json=leaseEpoch,proto3" json:"lease_epoch,omitempty"`
-	TerminalState       RunState               `protobuf:"varint,4,opt,name=terminal_state,json=terminalState,proto3,enum=agentd.v1.RunState" json:"terminal_state,omitempty"`
-	CleanupState        CleanupState           `protobuf:"varint,5,opt,name=cleanup_state,json=cleanupState,proto3,enum=agentd.v1.CleanupState" json:"cleanup_state,omitempty"`
-	NativeSessionHandle string                 `protobuf:"bytes,6,opt,name=native_session_handle,json=nativeSessionHandle,proto3" json:"native_session_handle,omitempty"`
-	FinalSummary        string                 `protobuf:"bytes,7,opt,name=final_summary,json=finalSummary,proto3" json:"final_summary,omitempty"`
-	Usage               *UsageMetrics          `protobuf:"bytes,8,opt,name=usage,proto3" json:"usage,omitempty"`
-	Failure             *FailureDetail         `protobuf:"bytes,9,opt,name=failure,proto3" json:"failure,omitempty"`
-	WorkspaceBranch     string                 `protobuf:"bytes,10,opt,name=workspace_branch,json=workspaceBranch,proto3" json:"workspace_branch,omitempty"`
-	WorkspaceHeadSha    string                 `protobuf:"bytes,11,opt,name=workspace_head_sha,json=workspaceHeadSha,proto3" json:"workspace_head_sha,omitempty"`
-	CompletedAt         *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=completed_at,json=completedAt,proto3" json:"completed_at,omitempty"`
+	state               protoimpl.MessageState  `protogen:"open.v1"`
+	MachineId           string                  `protobuf:"bytes,1,opt,name=machine_id,json=machineId,proto3" json:"machine_id,omitempty"`
+	RunId               string                  `protobuf:"bytes,2,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	LeaseEpoch          int64                   `protobuf:"varint,3,opt,name=lease_epoch,json=leaseEpoch,proto3" json:"lease_epoch,omitempty"`
+	TerminalState       RunState                `protobuf:"varint,4,opt,name=terminal_state,json=terminalState,proto3,enum=agentd.v1.RunState" json:"terminal_state,omitempty"`
+	CleanupState        CleanupState            `protobuf:"varint,5,opt,name=cleanup_state,json=cleanupState,proto3,enum=agentd.v1.CleanupState" json:"cleanup_state,omitempty"`
+	NativeSessionHandle string                  `protobuf:"bytes,6,opt,name=native_session_handle,json=nativeSessionHandle,proto3" json:"native_session_handle,omitempty"`
+	FinalSummary        string                  `protobuf:"bytes,7,opt,name=final_summary,json=finalSummary,proto3" json:"final_summary,omitempty"`
+	Usage               *UsageMetrics           `protobuf:"bytes,8,opt,name=usage,proto3" json:"usage,omitempty"`
+	Failure             *FailureDetail          `protobuf:"bytes,9,opt,name=failure,proto3" json:"failure,omitempty"`
+	WorkspaceBranch     string                  `protobuf:"bytes,10,opt,name=workspace_branch,json=workspaceBranch,proto3" json:"workspace_branch,omitempty"`
+	WorkspaceHeadSha    string                  `protobuf:"bytes,11,opt,name=workspace_head_sha,json=workspaceHeadSha,proto3" json:"workspace_head_sha,omitempty"`
+	CompletedAt         *timestamppb.Timestamp  `protobuf:"bytes,12,opt,name=completed_at,json=completedAt,proto3" json:"completed_at,omitempty"`
+	AppliedSkills       []*SkillReceipt         `protobuf:"bytes,13,rep,name=applied_skills,json=appliedSkills,proto3" json:"applied_skills,omitempty"`
+	WorkspaceSummary    *WorkspaceSummary       `protobuf:"bytes,14,opt,name=workspace_summary,json=workspaceSummary,proto3" json:"workspace_summary,omitempty"`
+	StructuredOutput    *StructuredOutputResult `protobuf:"bytes,15,opt,name=structured_output,json=structuredOutput,proto3" json:"structured_output,omitempty"`
+	RecoveryHandoff     *RecoveryHandoff        `protobuf:"bytes,16,opt,name=recovery_handoff,json=recoveryHandoff,proto3" json:"recovery_handoff,omitempty"`
 	unknownFields       protoimpl.UnknownFields
 	sizeCache           protoimpl.SizeCache
 }
@@ -1058,6 +1062,34 @@ func (x *CompleteRunRequest) GetWorkspaceHeadSha() string {
 func (x *CompleteRunRequest) GetCompletedAt() *timestamppb.Timestamp {
 	if x != nil {
 		return x.CompletedAt
+	}
+	return nil
+}
+
+func (x *CompleteRunRequest) GetAppliedSkills() []*SkillReceipt {
+	if x != nil {
+		return x.AppliedSkills
+	}
+	return nil
+}
+
+func (x *CompleteRunRequest) GetWorkspaceSummary() *WorkspaceSummary {
+	if x != nil {
+		return x.WorkspaceSummary
+	}
+	return nil
+}
+
+func (x *CompleteRunRequest) GetStructuredOutput() *StructuredOutputResult {
+	if x != nil {
+		return x.StructuredOutput
+	}
+	return nil
+}
+
+func (x *CompleteRunRequest) GetRecoveryHandoff() *RecoveryHandoff {
+	if x != nil {
+		return x.RecoveryHandoff
 	}
 	return nil
 }
@@ -1777,7 +1809,7 @@ const file_agentd_v1_control_plane_proto_rawDesc = "" +
 	"\x12AckCommandResponse\x12\x1a\n" +
 	"\baccepted\x18\x01 \x01(\bR\baccepted\x12\x16\n" +
 	"\x06fenced\x18\x02 \x01(\bR\x06fenced\x12\x1c\n" +
-	"\tduplicate\x18\x03 \x01(\bR\tduplicate\"\xb9\x04\n" +
+	"\tduplicate\x18\x03 \x01(\bR\tduplicate\"\xda\x06\n" +
 	"\x12CompleteRunRequest\x12\x1d\n" +
 	"\n" +
 	"machine_id\x18\x01 \x01(\tR\tmachineId\x12\x15\n" +
@@ -1793,7 +1825,11 @@ const file_agentd_v1_control_plane_proto_rawDesc = "" +
 	"\x10workspace_branch\x18\n" +
 	" \x01(\tR\x0fworkspaceBranch\x12,\n" +
 	"\x12workspace_head_sha\x18\v \x01(\tR\x10workspaceHeadSha\x12=\n" +
-	"\fcompleted_at\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\vcompletedAt\"I\n" +
+	"\fcompleted_at\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\vcompletedAt\x12>\n" +
+	"\x0eapplied_skills\x18\r \x03(\v2\x17.agentd.v1.SkillReceiptR\rappliedSkills\x12H\n" +
+	"\x11workspace_summary\x18\x0e \x01(\v2\x1b.agentd.v1.WorkspaceSummaryR\x10workspaceSummary\x12N\n" +
+	"\x11structured_output\x18\x0f \x01(\v2!.agentd.v1.StructuredOutputResultR\x10structuredOutput\x12E\n" +
+	"\x10recovery_handoff\x18\x10 \x01(\v2\x1a.agentd.v1.RecoveryHandoffR\x0frecoveryHandoff\"I\n" +
 	"\x13CompleteRunResponse\x12\x1a\n" +
 	"\baccepted\x18\x01 \x01(\bR\baccepted\x12\x16\n" +
 	"\x06fenced\x18\x02 \x01(\bR\x06fenced\"\xbe\x02\n" +
@@ -1910,8 +1946,12 @@ var file_agentd_v1_control_plane_proto_goTypes = []any{
 	(CleanupState)(0),                    // 35: agentd.v1.CleanupState
 	(*UsageMetrics)(nil),                 // 36: agentd.v1.UsageMetrics
 	(*FailureDetail)(nil),                // 37: agentd.v1.FailureDetail
-	(*RunSummary)(nil),                   // 38: agentd.v1.RunSummary
-	(*CapabilityBundle)(nil),             // 39: agentd.v1.CapabilityBundle
+	(*SkillReceipt)(nil),                 // 38: agentd.v1.SkillReceipt
+	(*WorkspaceSummary)(nil),             // 39: agentd.v1.WorkspaceSummary
+	(*StructuredOutputResult)(nil),       // 40: agentd.v1.StructuredOutputResult
+	(*RecoveryHandoff)(nil),              // 41: agentd.v1.RecoveryHandoff
+	(*RunSummary)(nil),                   // 42: agentd.v1.RunSummary
+	(*CapabilityBundle)(nil),             // 43: agentd.v1.CapabilityBundle
 }
 var file_agentd_v1_control_plane_proto_depIdxs = []int32{
 	26, // 0: agentd.v1.RegisterMachineRequest.machine:type_name -> agentd.v1.MachineDescriptor
@@ -1930,47 +1970,51 @@ var file_agentd_v1_control_plane_proto_depIdxs = []int32{
 	36, // 13: agentd.v1.CompleteRunRequest.usage:type_name -> agentd.v1.UsageMetrics
 	37, // 14: agentd.v1.CompleteRunRequest.failure:type_name -> agentd.v1.FailureDetail
 	28, // 15: agentd.v1.CompleteRunRequest.completed_at:type_name -> google.protobuf.Timestamp
-	2,  // 16: agentd.v1.AttachRequest.heartbeat:type_name -> agentd.v1.HeartbeatRequest
-	9,  // 17: agentd.v1.AttachRequest.push_events:type_name -> agentd.v1.PushEventsRequest
-	33, // 18: agentd.v1.AttachRequest.command_result:type_name -> agentd.v1.CommandResult
-	15, // 19: agentd.v1.AttachRequest.complete_run:type_name -> agentd.v1.CompleteRunRequest
-	3,  // 20: agentd.v1.AttachResponse.heartbeat:type_name -> agentd.v1.HeartbeatResponse
-	5,  // 21: agentd.v1.AttachResponse.assign_run:type_name -> agentd.v1.ClaimedRun
-	32, // 22: agentd.v1.AttachResponse.command:type_name -> agentd.v1.CommandEnvelope
-	10, // 23: agentd.v1.AttachResponse.events_ack:type_name -> agentd.v1.PushEventsResponse
-	16, // 24: agentd.v1.AttachResponse.complete_ack:type_name -> agentd.v1.CompleteRunResponse
-	38, // 25: agentd.v1.SyncLocalRunRequest.run:type_name -> agentd.v1.RunSummary
-	31, // 26: agentd.v1.PushLocalEventsRequest.records:type_name -> agentd.v1.RecordEnvelope
-	39, // 27: agentd.v1.SyncCapabilityBundleResponse.bundle:type_name -> agentd.v1.CapabilityBundle
-	0,  // 28: agentd.v1.ControlPlaneService.RegisterMachine:input_type -> agentd.v1.RegisterMachineRequest
-	2,  // 29: agentd.v1.ControlPlaneService.Heartbeat:input_type -> agentd.v1.HeartbeatRequest
-	17, // 30: agentd.v1.ControlPlaneService.Attach:input_type -> agentd.v1.AttachRequest
-	4,  // 31: agentd.v1.ControlPlaneService.ClaimRuns:input_type -> agentd.v1.ClaimRunsRequest
-	7,  // 32: agentd.v1.ControlPlaneService.RenewLease:input_type -> agentd.v1.RenewLeaseRequest
-	9,  // 33: agentd.v1.ControlPlaneService.PushEvents:input_type -> agentd.v1.PushEventsRequest
-	11, // 34: agentd.v1.ControlPlaneService.PollCommands:input_type -> agentd.v1.PollCommandsRequest
-	13, // 35: agentd.v1.ControlPlaneService.AckCommand:input_type -> agentd.v1.AckCommandRequest
-	15, // 36: agentd.v1.ControlPlaneService.CompleteRun:input_type -> agentd.v1.CompleteRunRequest
-	19, // 37: agentd.v1.ControlPlaneService.SyncLocalRun:input_type -> agentd.v1.SyncLocalRunRequest
-	21, // 38: agentd.v1.ControlPlaneService.PushLocalEvents:input_type -> agentd.v1.PushLocalEventsRequest
-	23, // 39: agentd.v1.ControlPlaneService.SyncCapabilityBundle:input_type -> agentd.v1.SyncCapabilityBundleRequest
-	1,  // 40: agentd.v1.ControlPlaneService.RegisterMachine:output_type -> agentd.v1.RegisterMachineResponse
-	3,  // 41: agentd.v1.ControlPlaneService.Heartbeat:output_type -> agentd.v1.HeartbeatResponse
-	18, // 42: agentd.v1.ControlPlaneService.Attach:output_type -> agentd.v1.AttachResponse
-	6,  // 43: agentd.v1.ControlPlaneService.ClaimRuns:output_type -> agentd.v1.ClaimRunsResponse
-	8,  // 44: agentd.v1.ControlPlaneService.RenewLease:output_type -> agentd.v1.RenewLeaseResponse
-	10, // 45: agentd.v1.ControlPlaneService.PushEvents:output_type -> agentd.v1.PushEventsResponse
-	12, // 46: agentd.v1.ControlPlaneService.PollCommands:output_type -> agentd.v1.PollCommandsResponse
-	14, // 47: agentd.v1.ControlPlaneService.AckCommand:output_type -> agentd.v1.AckCommandResponse
-	16, // 48: agentd.v1.ControlPlaneService.CompleteRun:output_type -> agentd.v1.CompleteRunResponse
-	20, // 49: agentd.v1.ControlPlaneService.SyncLocalRun:output_type -> agentd.v1.SyncLocalRunResponse
-	22, // 50: agentd.v1.ControlPlaneService.PushLocalEvents:output_type -> agentd.v1.PushLocalEventsResponse
-	24, // 51: agentd.v1.ControlPlaneService.SyncCapabilityBundle:output_type -> agentd.v1.SyncCapabilityBundleResponse
-	40, // [40:52] is the sub-list for method output_type
-	28, // [28:40] is the sub-list for method input_type
-	28, // [28:28] is the sub-list for extension type_name
-	28, // [28:28] is the sub-list for extension extendee
-	0,  // [0:28] is the sub-list for field type_name
+	38, // 16: agentd.v1.CompleteRunRequest.applied_skills:type_name -> agentd.v1.SkillReceipt
+	39, // 17: agentd.v1.CompleteRunRequest.workspace_summary:type_name -> agentd.v1.WorkspaceSummary
+	40, // 18: agentd.v1.CompleteRunRequest.structured_output:type_name -> agentd.v1.StructuredOutputResult
+	41, // 19: agentd.v1.CompleteRunRequest.recovery_handoff:type_name -> agentd.v1.RecoveryHandoff
+	2,  // 20: agentd.v1.AttachRequest.heartbeat:type_name -> agentd.v1.HeartbeatRequest
+	9,  // 21: agentd.v1.AttachRequest.push_events:type_name -> agentd.v1.PushEventsRequest
+	33, // 22: agentd.v1.AttachRequest.command_result:type_name -> agentd.v1.CommandResult
+	15, // 23: agentd.v1.AttachRequest.complete_run:type_name -> agentd.v1.CompleteRunRequest
+	3,  // 24: agentd.v1.AttachResponse.heartbeat:type_name -> agentd.v1.HeartbeatResponse
+	5,  // 25: agentd.v1.AttachResponse.assign_run:type_name -> agentd.v1.ClaimedRun
+	32, // 26: agentd.v1.AttachResponse.command:type_name -> agentd.v1.CommandEnvelope
+	10, // 27: agentd.v1.AttachResponse.events_ack:type_name -> agentd.v1.PushEventsResponse
+	16, // 28: agentd.v1.AttachResponse.complete_ack:type_name -> agentd.v1.CompleteRunResponse
+	42, // 29: agentd.v1.SyncLocalRunRequest.run:type_name -> agentd.v1.RunSummary
+	31, // 30: agentd.v1.PushLocalEventsRequest.records:type_name -> agentd.v1.RecordEnvelope
+	43, // 31: agentd.v1.SyncCapabilityBundleResponse.bundle:type_name -> agentd.v1.CapabilityBundle
+	0,  // 32: agentd.v1.ControlPlaneService.RegisterMachine:input_type -> agentd.v1.RegisterMachineRequest
+	2,  // 33: agentd.v1.ControlPlaneService.Heartbeat:input_type -> agentd.v1.HeartbeatRequest
+	17, // 34: agentd.v1.ControlPlaneService.Attach:input_type -> agentd.v1.AttachRequest
+	4,  // 35: agentd.v1.ControlPlaneService.ClaimRuns:input_type -> agentd.v1.ClaimRunsRequest
+	7,  // 36: agentd.v1.ControlPlaneService.RenewLease:input_type -> agentd.v1.RenewLeaseRequest
+	9,  // 37: agentd.v1.ControlPlaneService.PushEvents:input_type -> agentd.v1.PushEventsRequest
+	11, // 38: agentd.v1.ControlPlaneService.PollCommands:input_type -> agentd.v1.PollCommandsRequest
+	13, // 39: agentd.v1.ControlPlaneService.AckCommand:input_type -> agentd.v1.AckCommandRequest
+	15, // 40: agentd.v1.ControlPlaneService.CompleteRun:input_type -> agentd.v1.CompleteRunRequest
+	19, // 41: agentd.v1.ControlPlaneService.SyncLocalRun:input_type -> agentd.v1.SyncLocalRunRequest
+	21, // 42: agentd.v1.ControlPlaneService.PushLocalEvents:input_type -> agentd.v1.PushLocalEventsRequest
+	23, // 43: agentd.v1.ControlPlaneService.SyncCapabilityBundle:input_type -> agentd.v1.SyncCapabilityBundleRequest
+	1,  // 44: agentd.v1.ControlPlaneService.RegisterMachine:output_type -> agentd.v1.RegisterMachineResponse
+	3,  // 45: agentd.v1.ControlPlaneService.Heartbeat:output_type -> agentd.v1.HeartbeatResponse
+	18, // 46: agentd.v1.ControlPlaneService.Attach:output_type -> agentd.v1.AttachResponse
+	6,  // 47: agentd.v1.ControlPlaneService.ClaimRuns:output_type -> agentd.v1.ClaimRunsResponse
+	8,  // 48: agentd.v1.ControlPlaneService.RenewLease:output_type -> agentd.v1.RenewLeaseResponse
+	10, // 49: agentd.v1.ControlPlaneService.PushEvents:output_type -> agentd.v1.PushEventsResponse
+	12, // 50: agentd.v1.ControlPlaneService.PollCommands:output_type -> agentd.v1.PollCommandsResponse
+	14, // 51: agentd.v1.ControlPlaneService.AckCommand:output_type -> agentd.v1.AckCommandResponse
+	16, // 52: agentd.v1.ControlPlaneService.CompleteRun:output_type -> agentd.v1.CompleteRunResponse
+	20, // 53: agentd.v1.ControlPlaneService.SyncLocalRun:output_type -> agentd.v1.SyncLocalRunResponse
+	22, // 54: agentd.v1.ControlPlaneService.PushLocalEvents:output_type -> agentd.v1.PushLocalEventsResponse
+	24, // 55: agentd.v1.ControlPlaneService.SyncCapabilityBundle:output_type -> agentd.v1.SyncCapabilityBundleResponse
+	44, // [44:56] is the sub-list for method output_type
+	32, // [32:44] is the sub-list for method input_type
+	32, // [32:32] is the sub-list for extension type_name
+	32, // [32:32] is the sub-list for extension extendee
+	0,  // [0:32] is the sub-list for field type_name
 }
 
 func init() { file_agentd_v1_control_plane_proto_init() }

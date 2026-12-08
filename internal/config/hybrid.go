@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"agentd.dev/agentd/internal/localnet"
 )
@@ -15,6 +16,11 @@ const (
 	RemoteDispatchModeDisabled     string = "disabled"
 	RemoteDispatchModeIsolatedOnly string = "isolated_only"
 	RemoteDispatchModeAllowAll     string = "allow_all"
+
+	HeartbeatProbeLevelNone    string = "none"
+	HeartbeatProbeLevelLocal   string = "local"
+	HeartbeatProbeLevelAccount string = "account"
+	HeartbeatProbeLevelModels  string = "models"
 )
 
 // Validate checks the profile settings.
@@ -39,6 +45,17 @@ func (c Config) Validate() error {
 	}
 	if c.MaxRemoteConcurrentRuns < 0 {
 		return fmt.Errorf("max_remote_concurrent_runs must be non-negative, got %d", c.MaxRemoteConcurrentRuns)
+	}
+	switch level := c.EffectiveHeartbeatProbeLevel(); level {
+	case HeartbeatProbeLevelNone, HeartbeatProbeLevelLocal, HeartbeatProbeLevelAccount, HeartbeatProbeLevelModels:
+	default:
+		return fmt.Errorf("heartbeat_probe_level %q must be none, local, account, or models", level)
+	}
+	if c.HeartbeatProbeIntervalSeconds < 0 {
+		return fmt.Errorf("heartbeat_probe_interval_seconds must be non-negative, got %d", c.HeartbeatProbeIntervalSeconds)
+	}
+	if strings.ContainsRune(c.LogFile, 0) {
+		return fmt.Errorf("log_file contains a null byte")
 	}
 	return validateRepoCABundle(c.RepoCABundlePath)
 }
@@ -79,4 +96,20 @@ func (c Config) EffectiveMaxRemoteConcurrentRuns() int {
 		return c.MaxRemoteConcurrentRuns
 	}
 	return max(c.MaxConcurrentRuns, 1)
+}
+
+// EffectiveHeartbeatProbeLevel defaults to "local" so heartbeats carry installed runtime readiness.
+func (c Config) EffectiveHeartbeatProbeLevel() string {
+	if level := strings.ToLower(strings.TrimSpace(c.HeartbeatProbeLevel)); level != "" {
+		return level
+	}
+	return HeartbeatProbeLevelLocal
+}
+
+// EffectiveHeartbeatProbeInterval defaults to 60s to avoid spawning runtime CLIs on every heartbeat.
+func (c Config) EffectiveHeartbeatProbeInterval() time.Duration {
+	if c.HeartbeatProbeIntervalSeconds > 0 {
+		return time.Duration(c.HeartbeatProbeIntervalSeconds) * time.Second
+	}
+	return 60 * time.Second
 }

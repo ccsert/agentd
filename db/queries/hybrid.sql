@@ -1,8 +1,8 @@
 -- name: UpsertRunHybridMeta :exec
 INSERT INTO run_hybrid_meta (
     run_id, origin, collaboration_mode, local_sync_mode, model, workspace_summary_proto,
-    correlation_ref_json, metadata_json, final_summary, sync_revision, updated_at, workspace_group, agent_visibility
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
+    correlation_ref_json, metadata_json, final_summary, sync_revision, updated_at, workspace_group, agent_visibility, run_extras_proto
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)
 ON CONFLICT(run_id) DO UPDATE SET
     origin = excluded.origin,
     collaboration_mode = excluded.collaboration_mode,
@@ -15,7 +15,8 @@ ON CONFLICT(run_id) DO UPDATE SET
     sync_revision = run_hybrid_meta.sync_revision + 1,
     updated_at = excluded.updated_at,
     workspace_group = excluded.workspace_group,
-    agent_visibility = excluded.agent_visibility;
+    agent_visibility = excluded.agent_visibility,
+    run_extras_proto = excluded.run_extras_proto;
 
 -- name: GetRunHybridMeta :one
 SELECT * FROM run_hybrid_meta WHERE run_id = ?;
@@ -62,6 +63,7 @@ SELECT sqlc.embed(r),
        CAST(COALESCE(h.local_sync_mode, 'off') AS TEXT) AS local_sync_mode,
        CAST(COALESCE(h.model, '') AS TEXT) AS model,
        h.workspace_summary_proto,
+       h.run_extras_proto,
        CAST(COALESCE(h.workspace_group, '') AS TEXT) AS workspace_group,
        CAST(COALESCE(h.agent_visibility, 'off') AS TEXT) AS agent_visibility,
        CAST(COALESCE(h.correlation_ref_json, '{}') AS TEXT) AS correlation_ref_json,

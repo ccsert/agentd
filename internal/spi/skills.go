@@ -15,8 +15,10 @@ import (
 )
 
 const (
-	maxSkillBytes   = 16 << 20
-	maxSkillEntries = 256
+	MaxSkillBytes   = 16 << 20
+	MaxSkillEntries = 256
+	maxSkillBytes   = MaxSkillBytes
+	maxSkillEntries = MaxSkillEntries
 	skillFilename   = "SKILL.md"
 )
 
@@ -31,9 +33,14 @@ func ValidateSkillName(name string) error {
 
 type MaterializedSkill struct {
 	Name        string
+	Version     string
 	Description string
 	Dir         string
 	SkillFile   string
+	SHA256      string
+	SourceKind  string
+	FileCount   int32
+	TotalBytes  int64
 }
 
 type MaterializedSkills struct {
@@ -64,21 +71,39 @@ func (m *MaterializedSkills) PromptSection() string {
 	return out.String()
 }
 
+// SkillMaterializeOptions configures skill projection and kernel-verified remote caches.
+type SkillMaterializeOptions struct {
+	ScratchRoot  string
+	AllowedRoots []string
+	// SourceDirs maps skill name -> kernel-verified local directory (e.g. remote bundle cache).
+	// Entries here bypass AllowedRoots because they were validated and cached by the kernel.
+	SourceDirs map[string]string
+	// SourceKinds maps skill name -> receipt source_kind label ("remote_bundle", "remote_bundle_cached").
+	SourceKinds map[string]string
+}
+
 // MaterializeSkills copies standard skill packages into a private directory
 // outside the worktree. The caller cleans up the directory after the session.
 func MaterializeSkills(skills []*agentdv1.SkillSpec, allowedRoots []string) (*MaterializedSkills, error) {
-	return MaterializeSkillsIn("", skills, allowedRoots)
+	return MaterializeSkillsWithOptions(skills, SkillMaterializeOptions{AllowedRoots: allowedRoots})
 }
 
 // MaterializeSkillsIn projects skills below the profile's private scratch root
 // when configured. An empty scratch root uses the OS temporary directory.
-func MaterializeSkillsIn(scratchRoot string, skills []*agentdv1.SkillSpec, allowedRoots []string) (_ *MaterializedSkills, err error) {
+func MaterializeSkillsIn(scratchRoot string, skills []*agentdv1.SkillSpec, allowedRoots []string) (*MaterializedSkills, error) {
+	return MaterializeSkillsWithOptions(skills, SkillMaterializeOptions{ScratchRoot: scratchRoot, AllowedRoots: allowedRoots})
+}
+
+// MaterializeSkillsWithOptions projects local, inline, multi-file inline, or
+// kernel-cached remote skill packages into an isolated per-run directory and
+// computes deterministic receipts for each materialized skill.
+func MaterializeSkillsWithOptions(skills []*agentdv1.SkillSpec, opts SkillMaterializeOptions) (_ *MaterializedSkills, err error) {
 	if len(skills) == 0 {
 		return nil, nil
 	}
 	var parent string
-	if scratchRoot != "" {
-		parent = filepath.Join(scratchRoot, "skills")
+	if opts.ScratchRoot != "" {
+		parent = filepath.Join(opts.ScratchRoot, "skills")
 		if err := os.MkdirAll(parent, 0o700); err != nil {
 			return nil, fmt.Errorf("create skill projection root: %w", err)
 		}
@@ -113,46 +138,91 @@ func MaterializeSkillsIn(scratchRoot string, skills []*agentdv1.SkillSpec, allow
 		if err := os.Mkdir(dir, 0o700); err != nil {
 			return nil, fmt.Errorf("create directory for skill %q: %w", name, err)
 		}
-		skill := MaterializedSkill{Name: name, Description: spec.GetDescription(), Dir: dir, SkillFile: filepath.Join(dir, skillFilename)}
-		if err := materializeSkill(spec, skill, canonicalRoot, allowedRoots); err != nil {
+		skill := MaterializedSkill{
+			Name:        name,
+			Version:     spec.GetVersion(),
+			Description: spec.GetDescription(),
+			Dir:         dir,
+			SkillFile:   filepath.Join(dir, skillFilename),
+		}
+		sourceKind, err := materializeSkill(spec, skill, canonicalRoot, opts)
+		if err != nil {
 			return nil, fmt.Errorf("materialize skill %q: %w", name, err)
 		}
+		digest, fileCount, totalBytes, err := hashSkillTree(dir)
+		if err != nil {
+			return nil, fmt.Errorf("hash skill %q: %w", name, err)
+		}
+		skill.SHA256 = digest
+		skill.SourceKind = sourceKind
+		skill.FileCount = fileCount
+		skill.TotalBytes = totalBytes
 		result.Skills = append(result.Skills, skill)
 	}
 	return result, nil
 }
 
-func materializeSkill(spec *agentdv1.SkillSpec, skill MaterializedSkill, projectionRoot string, allowedRoots []string) error {
+func materializeSkill(spec *agentdv1.SkillSpec, skill MaterializedSkill, projectionRoot string, opts SkillMaterializeOptions) (string, error) {
 	content := spec.GetContent()
-	remaining := int64(maxSkillBytes - len(content))
+	remaining := int64(MaxSkillBytes - len(content))
 	if remaining < 0 {
-		return errors.New("skill exceeds size limit")
+		return "", errors.New("skill exceeds size limit")
 	}
-	if spec.GetSourceDir() != "" {
-		src, err := canonicalSkillPath(spec.GetSourceDir())
+	entries := 0
+	sourceKind := ""
+
+	overrideDir := opts.SourceDirs[spec.GetName()]
+	sourceDir := spec.GetSourceDir()
+	allowedRoots := opts.AllowedRoots
+	if overrideDir != "" {
+		sourceDir = overrideDir
+		allowedRoots = nil // verified by kernel cache
+		sourceKind = opts.SourceKinds[spec.GetName()]
+		if sourceKind == "" {
+			sourceKind = "remote_bundle"
+		}
+	} else if sourceDir != "" {
+		sourceKind = "local_dir"
+	}
+
+	if sourceDir != "" {
+		src, err := canonicalSkillPath(sourceDir)
 		if err != nil {
-			return fmt.Errorf("resolve source directory: %w", err)
+			return "", fmt.Errorf("resolve source directory: %w", err)
 		}
 		if _, containsProjection := pathWithin(src, projectionRoot); containsProjection {
-			return errors.New("skill source contains the temporary projection directory")
+			return "", errors.New("skill source contains the temporary projection directory")
 		}
 		source, err := openSkillSource(src, allowedRoots)
 		if err != nil {
-			return err
+			return "", err
 		}
 		defer source.Close()
-		if err := copySkillTree(source, skill.Dir, remaining); err != nil {
-			return err
+		if err := copySkillTree(source, skill.Dir, &entries, &remaining); err != nil {
+			return "", err
+		}
+	}
+	if len(spec.GetFiles()) > 0 {
+		if sourceKind == "" {
+			sourceKind = "inline_files"
+		}
+		if err := writeInlineSkillFiles(skill.Dir, spec.GetFiles(), &entries, &remaining); err != nil {
+			return "", err
 		}
 	}
 	if content != "" {
-		return os.WriteFile(skill.SkillFile, []byte(content), 0o600)
+		if sourceKind == "" {
+			sourceKind = "inline"
+		}
+		if err := os.WriteFile(skill.SkillFile, []byte(content), 0o600); err != nil {
+			return "", err
+		}
 	}
 	info, err := os.Stat(skill.SkillFile)
 	if err != nil || !info.Mode().IsRegular() {
-		return errors.New("skill requires a regular SKILL.md file or inline content")
+		return "", errors.New("skill requires a regular SKILL.md file or inline content")
 	}
-	return nil
+	return sourceKind, nil
 }
 
 func canonicalSkillPath(path string) (string, error) {
@@ -195,14 +265,13 @@ func openSkillSource(path string, allowedRoots []string) (*os.Root, error) {
 	return nil, errors.New("skill source is outside the allowed roots")
 }
 
-func copySkillTree(source *os.Root, dst string, remaining int64) error {
-	entries := 0
+func copySkillTree(source *os.Root, dst string, entries *int, remaining *int64) error {
 	return fs.WalkDir(source.FS(), ".", func(name string, entry fs.DirEntry, err error) error {
 		if err != nil || name == "." {
 			return err
 		}
-		entries++
-		if entries > maxSkillEntries {
+		*entries++
+		if *entries > MaxSkillEntries {
 			return errors.New("skill exceeds file and directory limit")
 		}
 		rel, err := filepath.Localize(name)
@@ -220,7 +289,7 @@ func copySkillTree(source *os.Root, dst string, remaining int64) error {
 		if !info.Mode().IsRegular() {
 			return fmt.Errorf("skill entry %q is not a regular file", name)
 		}
-		return copySkillFile(source, rel, target, info, &remaining)
+		return copySkillFile(source, rel, target, info, remaining)
 	})
 }
 

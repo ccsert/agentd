@@ -174,3 +174,43 @@ func TestMaterializeSkillsInProfileScratch(t *testing.T) {
 		t.Fatalf("incomplete skill projection remains: %v, %v", entries, err)
 	}
 }
+
+func TestMaterializeSkillsInlineFilesAndReceipts(t *testing.T) {
+	scratch := t.TempDir()
+	spec := &pb.SkillSpec{
+		Name:    "multi_inline",
+		Version: "1.2.3",
+		Files: []*pb.SkillFile{
+			{Path: "SKILL.md", Content: []byte("# Multi-file skill\n")},
+			{Path: "scripts/lint.sh", Content: []byte("#!/bin/sh\necho ok\n"), Executable: true},
+		},
+	}
+	res, err := MaterializeSkillsIn(scratch, []*pb.SkillSpec{spec}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = res.Cleanup() })
+	receipts := res.Receipts()
+	if len(receipts) != 1 {
+		t.Fatalf("expected 1 receipt, got %d", len(receipts))
+	}
+	rcpt := receipts[0]
+	if rcpt.GetName() != "multi_inline" || rcpt.GetVersion() != "1.2.3" || rcpt.GetSourceKind() != "inline_files" ||
+		rcpt.GetFileCount() != 2 || len(rcpt.GetSha256()) != 64 || rcpt.GetTotalBytes() == 0 {
+		t.Fatalf("unexpected receipt: %+v", rcpt)
+	}
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(filepath.Join(res.Skills[0].Dir, "scripts", "lint.sh"))
+		if err != nil || info.Mode().Perm() != 0o700 {
+			t.Fatalf("expected executable 0700 mode, got %v (%v)", info, err)
+		}
+	}
+	// Reject path traversal in inline files.
+	if _, err := MaterializeSkillsIn(scratch, []*pb.SkillSpec{{
+		Name:    "bad_path",
+		Content: "ok",
+		Files:   []*pb.SkillFile{{Path: "../escape.txt", Content: []byte("nope")}},
+	}}, nil); err == nil {
+		t.Fatal("expected traversal path rejection")
+	}
+}
