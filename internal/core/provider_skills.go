@@ -14,9 +14,12 @@ import (
 const lockedModelProvider = "model provider is locked by platform policy"
 
 var (
-	providerKeyReference    = regexp.MustCompile(`^\{\{agentd:secret:[a-z][a-z0-9_-]{0,63}\}\}$`)
-	providerHeaderReference = regexp.MustCompile(`^(?:(?:Bearer|Basic|Token)\s+)?\{\{agentd:secret:[a-z][a-z0-9_-]{0,63}\}\}$`)
+	providerKeyReference    = regexp.MustCompile(`^` + providerReferencePattern + `$`)
+	providerHeaderReference = regexp.MustCompile(`^(?:(?:Bearer|Basic|Token)\s+)?` + providerReferencePattern + `$`)
+	providerReference       = regexp.MustCompile(providerReferencePattern)
 )
+
+const providerReferencePattern = `\{\{agentd:secret:[a-z][a-z0-9_-]{0,63}\}\}`
 
 func matchesRuntime(targets []string, runtimeID string) bool {
 	return len(targets) == 0 || slices.Contains(targets, runtimeID)
@@ -38,26 +41,73 @@ func platformModelProvider(bundle *pb.CapabilityBundle, runtimeID string) *pb.Mo
 	return fallback
 }
 
-func mergeProviderAndSkills(spec *pb.RunSpec, bundle *pb.CapabilityBundle) error {
+func mergeProviderAndSkills(spec *pb.RunSpec, bundle *pb.CapabilityBundle, r *Redactor) error {
 	platform := platformModelProvider(bundle, spec.GetRuntimeId())
 	override := spec.GetModelProvider()
 	if override == nil || proto.Equal(override, &pb.ModelProviderConfig{}) {
 		spec.ModelProvider = proto.CloneOf(platform)
-	} else if platform.GetLocked() && !proto.Equal(platform, override) {
-		return policyRejected(lockedModelProvider)
+	} else if platform.GetLocked() {
+		if platform.GetAllowEphemeralApiKey() && lockedProviderAcceptsRunKey(platform, override) {
+			spec.ModelProvider = proto.CloneOf(platform)
+			spec.ModelProvider.ApiKey = override.GetApiKey()
+		} else if !proto.Equal(platform, override) {
+			return policyRejected(lockedModelProvider)
+		}
 	}
+	registerModelProviderSecrets(r, spec.GetModelProvider())
 	if spec.GetModel() == "" {
 		spec.Model = spec.GetModelProvider().GetDefaultModel()
 	}
 
 	skills := newSkillSet(spec.GetRuntimeId())
 	if err := skills.add(bundle.GetSkills(), true); err != nil {
-		return err
+		return policyRejected(scrub(r, err.Error()))
 	}
 	if err := skills.add(spec.GetSkills(), false); err != nil {
-		return err
+		return policyRejected(scrub(r, err.Error()))
 	}
 	spec.Skills = skills.items
+	return nil
+}
+
+func lockedProviderAcceptsRunKey(platform, override *pb.ModelProviderConfig) bool {
+	if override.GetApiKey() != "" && proto.Equal(override, &pb.ModelProviderConfig{ApiKey: override.GetApiKey()}) {
+		return true
+	}
+	comparison := proto.CloneOf(override)
+	comparison.ApiKey = platform.GetApiKey()
+	// Proto3 scalar booleans have no presence. False on this override can mean omitted.
+	comparison.Locked = platform.GetLocked()
+	comparison.AllowEphemeralApiKey = platform.GetAllowEphemeralApiKey()
+	return proto.Equal(platform, comparison)
+}
+
+func validateProviderCredentials(provider, platform *pb.ModelProviderConfig) error {
+	const unresolved = "unresolved model provider credential placeholder"
+	const missing = "missing required model provider credential"
+	if providerReference.MatchString(provider.GetApiKey()) {
+		return policyRejected(unresolved)
+	}
+	for _, value := range provider.GetHeaders() {
+		if providerReference.MatchString(value) {
+			return policyRejected(unresolved)
+		}
+	}
+	if !platform.GetLocked() {
+		return nil
+	}
+	missingKey := strings.TrimSpace(provider.GetApiKey()) == ""
+	if missingKey && providerReference.MatchString(platform.GetApiKey()) {
+		return policyRejected(missing)
+	}
+	for key, value := range platform.GetHeaders() {
+		if providerReference.MatchString(value) && strings.TrimSpace(provider.GetHeaders()[key]) == "" {
+			return policyRejected(missing)
+		}
+	}
+	if missingKey && platform.GetAllowEphemeralApiKey() && platform.GetApiKey() == "" {
+		return policyRejected("locked model provider requires an ephemeral api_key")
+	}
 	return nil
 }
 
@@ -103,12 +153,20 @@ func (s *skillSet) add(entries []*pb.SkillSpec, platform bool) error {
 
 func applyHookProviderAndSkills(spec *pb.RunSpec, bundle *pb.CapabilityBundle, patch *pb.RunSpecPatch, r *Redactor) error {
 	if override := patch.GetModelProviderOverride(); override != nil {
-		registerModelProviderSecrets(r, override)
 		platform := platformModelProvider(bundle, spec.GetRuntimeId())
+		override = proto.CloneOf(override)
+		if platform.GetLocked() && platform.GetAllowEphemeralApiKey() {
+			// A hook may echo the masked Run key while resolving a header.
+			current := spec.GetModelProvider().GetApiKey()
+			if masked, changed := r.Scrub(current); changed && override.GetApiKey() == masked {
+				override.ApiKey = current
+			}
+		}
+		registerModelProviderSecrets(r, override)
 		if platform.GetLocked() && !lockedProviderMatchesHookOverride(platform, override) {
 			return policyRejected(lockedModelProvider)
 		}
-		spec.ModelProvider = proto.CloneOf(override)
+		spec.ModelProvider = override
 	}
 	if len(patch.GetExtraSkills()) == 0 {
 		return nil
@@ -135,7 +193,7 @@ func lockedProviderMatchesHookOverride(platform, override *pb.ModelProviderConfi
 	}
 	left := proto.CloneOf(platform)
 	right := proto.CloneOf(override)
-	if providerKeyReference.MatchString(left.GetApiKey()) {
+	if platform.GetAllowEphemeralApiKey() || providerKeyReference.MatchString(left.GetApiKey()) {
 		left.ApiKey = ""
 		right.ApiKey = ""
 	}

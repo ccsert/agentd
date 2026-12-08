@@ -18,8 +18,10 @@ func (k *Kernel) RestoreWorkspaceSnapshot(ctx context.Context, req *pb.RestoreWo
 	defer done()
 	policy, bundle := k.hybridSnapshot()
 	r := k.newRedactor()
+	lease := &workspaceLease{kernel: k, owner: mustUUIDv7()}
+	defer lease.release()
 	prepared, provider, rec, err := k.restoreWorkspace(ctx, req, &pb.WorkspaceSpec{PluginDriver: req.GetWorkspaceDriver()},
-		originLocal, policy, bundle.GetPolicy(), r)
+		nil, lease, originLocal, policy, bundle.GetPolicy(), r)
 	if err != nil {
 		return nil, err
 	}
@@ -32,7 +34,7 @@ func (k *Kernel) RestoreWorkspaceSnapshot(ctx context.Context, req *pb.RestoreWo
 	}, nil
 }
 
-func (k *Kernel) restoreWorkspace(ctx context.Context, req *pb.RestoreWorkspaceSnapshotRequest, spec *pb.WorkspaceSpec, origin pb.RunOrigin, policy HybridPolicy, guard *pb.PolicyGuardrails, r *Redactor) (spi.PreparedWorkspace, spi.WorkspaceProvider, spi.WorkspaceSnapshotRecord, error) {
+func (k *Kernel) restoreWorkspace(ctx context.Context, req *pb.RestoreWorkspaceSnapshotRequest, spec *pb.WorkspaceSpec, provider spi.WorkspaceProvider, lease *workspaceLease, origin pb.RunOrigin, policy HybridPolicy, guard *pb.PolicyGuardrails, r *Redactor) (spi.PreparedWorkspace, spi.WorkspaceProvider, spi.WorkspaceSnapshotRecord, error) {
 	k.storage.snapshotMu.Lock()
 	defer k.storage.snapshotMu.Unlock()
 	var rec spi.WorkspaceSnapshotRecord
@@ -48,16 +50,11 @@ func (k *Kernel) restoreWorkspace(ctx context.Context, req *pb.RestoreWorkspaceS
 			return prepared, nil, rec, err
 		}
 	}
-	if k.workspaces == nil {
-		return prepared, nil, rec, unsupportedSessionOption("workspace registry is unavailable")
-	}
-	driver := spec.GetPluginDriver()
-	if driver == "" && spec.GetMode() == pb.WorkspaceMode_WORKSPACE_MODE_UNSPECIFIED {
-		driver = rec.WorkspaceDriver
-	}
-	provider, err := k.workspaces.Resolve(&pb.WorkspaceSpec{PluginDriver: driver, Mode: spec.GetMode()})
-	if err != nil {
-		return prepared, nil, rec, unsupportedSessionOption("workspace provider is unavailable")
+	if provider == nil {
+		provider, err = k.resolveRestoreProvider(spec, rec.WorkspaceDriver)
+		if err != nil {
+			return prepared, nil, rec, err
+		}
 	}
 	if err := checkWorkspacePolicy(&pb.WorkspaceSpec{Mode: provider.Mode()}, origin, policy, guard, true); err != nil {
 		return prepared, nil, rec, err
@@ -69,6 +66,16 @@ func (k *Kernel) restoreWorkspace(ctx context.Context, req *pb.RestoreWorkspaceS
 	dst, err := k.restoreDestination(req.GetDestinationPath())
 	if err != nil {
 		return prepared, nil, rec, err
+	}
+	destination := proto.CloneOf(spec)
+	destination.Mode, destination.WorktreePath, destination.ReuseExistingWorktree = provider.Mode(), dst, true
+	destination.LocalPath, destination.RepoUrl = "", ""
+	key, err := workspaceWriteKey(ctx, provider, destination, r)
+	if err != nil {
+		return prepared, nil, rec, err
+	}
+	if lease.tryAcquire(key) != nil {
+		return prepared, nil, rec, workspaceBusyError(key)
 	}
 	active, _, truncated, err := k.activeArtifactPaths(ctx)
 	if err != nil {
@@ -111,15 +118,61 @@ func (k *Kernel) restoreWorkspace(ctx context.Context, req *pb.RestoreWorkspaceS
 	return prepared, provider, rec, nil
 }
 
-func (k *Kernel) prepareRunWorkspace(ctx context.Context, spec *pb.RunSpec, origin pb.RunOrigin, policy HybridPolicy, guard *pb.PolicyGuardrails, r *Redactor) (spi.WorkspaceProvider, spi.PreparedWorkspace, error) {
+func (k *Kernel) resolveRestoreProvider(spec *pb.WorkspaceSpec, snapshotDriver string) (spi.WorkspaceProvider, error) {
+	if k.workspaces == nil {
+		return nil, unsupportedSessionOption("workspace registry is unavailable")
+	}
+	driver := spec.GetPluginDriver()
+	if driver == "" && spec.GetMode() == pb.WorkspaceMode_WORKSPACE_MODE_UNSPECIFIED {
+		driver = snapshotDriver
+	}
+	provider, err := k.workspaces.Resolve(&pb.WorkspaceSpec{PluginDriver: driver, Mode: spec.GetMode()})
+	if err != nil {
+		return nil, unsupportedSessionOption("workspace provider is unavailable")
+	}
+	return provider, nil
+}
+
+func hasWorkspaceRestore(ws *pb.WorkspaceSpec) bool {
+	return ws.GetRestoreSnapshotId() != "" || ws.GetRestoreTransfer().GetDownloadUrl() != ""
+}
+
+func (k *Kernel) resolveRunStartWorkspace(ctx context.Context, ws *pb.WorkspaceSpec, origin pb.RunOrigin, policy HybridPolicy, guard *pb.PolicyGuardrails, r *Redactor) (spi.WorkspaceProvider, error) {
+	if hasWorkspaceRestore(ws) {
+		var snapshotDriver string
+		if ws.GetPluginDriver() == "" && ws.GetMode() == pb.WorkspaceMode_WORKSPACE_MODE_UNSPECIFIED && ws.GetRestoreSnapshotId() != "" {
+			rec, err := k.store.GetWorkspaceSnapshot(ctx, ws.GetRestoreSnapshotId())
+			if err != nil {
+				return nil, err
+			}
+			snapshotDriver = rec.WorkspaceDriver
+		}
+		provider, err := k.resolveRestoreProvider(ws, snapshotDriver)
+		if err != nil {
+			return nil, err
+		}
+		return provider, checkWorkspacePolicy(&pb.WorkspaceSpec{Mode: provider.Mode()}, origin, policy, guard, true)
+	}
+	if k.workspaces == nil {
+		return nil, fmt.Errorf("%w: workspace registry is unavailable", ErrWorkspacePrecondition)
+	}
+	provider, err := k.workspaces.Resolve(ws)
+	if err != nil {
+		return nil, fmt.Errorf("%w: resolve workspace provider: %w", ErrWorkspacePrecondition, scrubAgentOpenError(r, err))
+	}
+	ws.Mode = provider.Mode()
+	return provider, checkWorkspacePolicy(ws, origin, policy, guard, true)
+}
+
+func (k *Kernel) prepareRunWorkspace(ctx context.Context, spec *pb.RunSpec, provider spi.WorkspaceProvider, lease *workspaceLease, origin pb.RunOrigin, policy HybridPolicy, guard *pb.PolicyGuardrails, r *Redactor) (spi.PreparedWorkspace, error) {
 	ws := spec.GetWorkspace()
-	if ws.GetRestoreSnapshotId() != "" || ws.GetRestoreTransfer().GetDownloadUrl() != "" {
-		prepared, provider, _, err := k.restoreWorkspace(ctx, &pb.RestoreWorkspaceSnapshotRequest{
+	if hasWorkspaceRestore(ws) {
+		prepared, _, _, err := k.restoreWorkspace(ctx, &pb.RestoreWorkspaceSnapshotRequest{
 			SnapshotId: ws.GetRestoreSnapshotId(), Transfer: ws.GetRestoreTransfer(), DestinationPath: ws.GetWorktreePath(),
 			Branch: ws.GetCheckoutBranch(), DetachHead: ws.GetDetachHead(),
-		}, ws, origin, policy, guard, r)
+		}, ws, provider, lease, origin, policy, guard, r)
 		if err != nil {
-			return nil, spi.PreparedWorkspace{}, err
+			return spi.PreparedWorkspace{}, err
 		}
 		ws.Mode, ws.WorktreePath, ws.ReuseExistingWorktree = provider.Mode(), prepared.Path, true
 		ws.RestoreTransfer = nil
@@ -133,28 +186,20 @@ func (k *Kernel) prepareRunWorkspace(ctx context.Context, spec *pb.RunSpec, orig
 			if trackErr := k.trackWorktree(context.WithoutCancel(ctx), spec.GetRunId(), spec.GetSessionId(), prepared, artifactRetained, workspaceSnapshotPolicy(spec, guard)); trackErr != nil {
 				slog.Warn("could not record retained restore after workspace preparation failed")
 			}
-			return nil, spi.PreparedWorkspace{}, fmt.Errorf("%w: prepare restored workspace: %w", ErrWorkspacePrecondition, scrubAgentOpenError(r, err))
+			return spi.PreparedWorkspace{}, fmt.Errorf("%w: prepare restored workspace: %w", ErrWorkspacePrecondition, scrubAgentOpenError(r, err))
 		}
 		if ws.GetCleanupPolicy() != pb.WorktreeCleanupPolicy_WORKTREE_CLEANUP_POLICY_UNSPECIFIED {
 			prepared.CleanupPolicy = ws.GetCleanupPolicy()
 		}
 		prepared.DeleteBranch = ws.GetDeleteBranchOnCleanup()
-		return provider, prepared, nil
-	}
-	if k.workspaces == nil {
-		return nil, spi.PreparedWorkspace{}, fmt.Errorf("%w: workspace registry is unavailable", ErrWorkspacePrecondition)
-	}
-	provider, err := k.workspaces.Resolve(ws)
-	if err != nil {
-		return nil, spi.PreparedWorkspace{}, fmt.Errorf("%w: resolve workspace provider: %w", ErrWorkspacePrecondition, scrubAgentOpenError(r, err))
-	}
-	ws.Mode = provider.Mode()
-	if err := checkWorkspacePolicy(ws, origin, policy, guard, true); err != nil {
-		return nil, spi.PreparedWorkspace{}, err
+		if confirmed.WriteConflictKey != "" {
+			prepared.WriteConflictKey = confirmed.WriteConflictKey
+		}
+		return prepared, nil
 	}
 	prepared, err := provider.Prepare(ctx, spec.GetSessionId(), ws)
 	if err != nil {
-		return nil, spi.PreparedWorkspace{}, fmt.Errorf("%w: prepare workspace via %s: %w", ErrWorkspacePrecondition, provider.Name(), scrubAgentOpenError(r, err))
+		return spi.PreparedWorkspace{}, fmt.Errorf("%w: prepare workspace via %s: %w", ErrWorkspacePrecondition, provider.Name(), scrubAgentOpenError(r, err))
 	}
 	if prepared.Driver == "" {
 		prepared.Driver = ws.GetPluginDriver()
@@ -162,5 +207,5 @@ func (k *Kernel) prepareRunWorkspace(ctx context.Context, spec *pb.RunSpec, orig
 			prepared.Driver = provider.Name()
 		}
 	}
-	return provider, prepared, nil
+	return prepared, nil
 }

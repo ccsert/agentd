@@ -21,9 +21,11 @@ type HybridPolicy struct {
 type PolicyError struct {
 	Code    agentdv1.FailureCode
 	Message string
+	Err     error
 }
 
 func (e *PolicyError) Error() string { return e.Message }
+func (e *PolicyError) Unwrap() error { return e.Err }
 
 func policyRejected(message string) *PolicyError {
 	return &PolicyError{Code: agentdv1.FailureCode_FAILURE_CODE_POLICY_REJECTED, Message: message}
@@ -112,7 +114,15 @@ func (p HybridPolicy) remoteDispatchMode() string {
 	return p.RemoteDispatchMode
 }
 
-func (k *Kernel) reserveRun(runID string, origin agentdv1.RunOrigin, policy HybridPolicy) error {
+func (k *Kernel) reserveRun(ctx context.Context, runID string, origin agentdv1.RunOrigin, policy HybridPolicy) error {
+	k.admission.Lock()
+	defer k.admission.Unlock()
+	if k.stopping {
+		return ErrKernelStopping
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if policy.MaxConcurrentRuns > 0 && len(k.activeRuns)+len(k.openingRuns) >= policy.MaxConcurrentRuns {

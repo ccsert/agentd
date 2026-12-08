@@ -227,7 +227,6 @@ func (k *Kernel) newRunRedactor(spec *agentdv1.RunSpec) *Redactor {
 	for _, value := range spec.GetRunCredentials() {
 		r.registerKnownSecret(value)
 	}
-	registerModelProviderSecrets(r, spec.GetModelProvider())
 	return r
 }
 

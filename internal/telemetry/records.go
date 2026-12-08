@@ -19,23 +19,38 @@ func (h recordHook) Process(ctx context.Context, env *agentdv1.RecordEnvelope) e
 	if env == nil {
 		return nil
 	}
+	control := env.GetControlEvent()
+	usage := control.GetUsage()
+	usageReport := usage != nil && control.GetKind() == agentdv1.ControlEventKind_CONTROL_EVENT_KIND_USAGE_REPORTED
 	p := h.provider
-	p.mu.RLock()
-	defer p.mu.RUnlock()
+	if usageReport {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+	} else {
+		p.mu.RLock()
+		defer p.mu.RUnlock()
+	}
 	if p.closed {
 		return nil
 	}
 
-	redacted := attribute.Bool("redacted", env.GetRedacted())
-	p.instruments.recordHandled.Add(ctx, 1, metric.WithAttributes(attribute.String("payload_type", payloadType(env)), redacted))
-	control := env.GetControlEvent()
-	if control.GetKind() == agentdv1.ControlEventKind_CONTROL_EVENT_KIND_USAGE_REPORTED {
-		p.instruments.recordUsage(ctx, control.GetUsage())
+	run := p.runs[runKey{runID: env.GetRunId(), streamID: env.GetStreamId()}]
+	// The kernel publishes run.started before pumping records. Ignore usage
+	// from completed attempts so a late replay cannot reset their high water marks.
+	if usageReport && run != nil {
+		if seq := env.GetSeq(); seq > 0 {
+			if seq <= run.lastUsageSeq {
+				return nil
+			}
+			run.lastUsageSeq = seq
+		}
+		p.instruments.recordUsage(ctx, run.usage.observe(usage), run.runtimeID, usage.GetSource())
 	}
 
+	redacted := attribute.Bool("redacted", env.GetRedacted())
+	p.instruments.recordHandled.Add(ctx, 1, metric.WithAttributes(attribute.String("payload_type", payloadType(env)), redacted))
 	name := recordEventName(env)
-	run, active := p.runs[runKey{runID: env.GetRunId(), streamID: env.GetStreamId()}]
-	if !active || name == "" {
+	if run == nil || name == "" {
 		return nil
 	}
 	attrs := []attribute.KeyValue{redacted, attribute.Int64("seq", int64(env.GetSeq()))}

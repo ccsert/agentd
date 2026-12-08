@@ -31,13 +31,16 @@ type Provider struct {
 
 	mu              sync.RWMutex
 	closed          bool
-	runs            map[runKey]runSpan
+	runs            map[runKey]*runSpan
 	activeByRuntime map[string]int64
 }
 
 type runSpan struct {
-	span      trace.Span
-	startedAt time.Time
+	span         trace.Span
+	startedAt    time.Time
+	runtimeID    string
+	lastUsageSeq uint64
+	usage        usageTokens
 }
 
 // Setup creates a profile-scoped provider and enables OTLP/HTTP export when an endpoint is set.
@@ -95,7 +98,7 @@ func SetupWithExporters(ctx context.Context, cfg config.TelemetryConfig, profile
 		tracer:          tracing.Tracer(scope),
 		instruments:     metrics,
 		shutdownDone:    make(chan struct{}),
-		runs:            make(map[runKey]runSpan),
+		runs:            make(map[runKey]*runSpan),
 		activeByRuntime: make(map[string]int64),
 	}, nil
 }

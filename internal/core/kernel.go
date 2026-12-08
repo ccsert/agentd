@@ -13,7 +13,6 @@ import (
 	"agentd.dev/agentd/internal/spi"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // Kernel is the plugin-agnostic, storage-agnostic, transport-agnostic execution
@@ -31,13 +30,15 @@ type Kernel struct {
 	lifecycleHooks    []spi.LifecycleHook
 	allowedSkillRoots []string
 
-	mu               sync.RWMutex
-	globalSecrets    map[string]struct{}
-	startupRedactors map[*Redactor]struct{}
-	activeRuns       map[string]*activeRun
-	openingRuns      map[string]agentdv1.RunOrigin
-	pumps            map[*activeRun]struct{}
-	subscribers      map[string]map[chan struct{}]struct{}
+	mu                    sync.RWMutex
+	globalSecrets         map[string]struct{}
+	startupRedactors      map[*Redactor]struct{}
+	activeRuns            map[string]*activeRun
+	openingRuns           map[string]agentdv1.RunOrigin
+	pumps                 map[*activeRun]struct{}
+	subscribers           map[string]map[chan struct{}]struct{}
+	workspaceLeases       map[string]string
+	workspaceLeaseChanged map[string]chan struct{}
 
 	admission    sync.Mutex
 	startups     map[*context.CancelFunc]struct{}
@@ -84,16 +85,18 @@ func NewKernel(
 		}
 	}
 	return &Kernel{
-		lockSeed:    maphash.MakeSeed(),
-		runtimes:    runtimes,
-		workspaces:  workspaces,
-		store:       st,
-		bus:         bus,
-		hooks:       hooks,
-		activeRuns:  make(map[string]*activeRun),
-		openingRuns: make(map[string]agentdv1.RunOrigin),
-		pumps:       make(map[*activeRun]struct{}),
-		subscribers: make(map[string]map[chan struct{}]struct{}),
+		lockSeed:              maphash.MakeSeed(),
+		runtimes:              runtimes,
+		workspaces:            workspaces,
+		store:                 st,
+		bus:                   bus,
+		hooks:                 hooks,
+		activeRuns:            make(map[string]*activeRun),
+		openingRuns:           make(map[string]agentdv1.RunOrigin),
+		pumps:                 make(map[*activeRun]struct{}),
+		subscribers:           make(map[string]map[chan struct{}]struct{}),
+		workspaceLeases:       make(map[string]string),
+		workspaceLeaseChanged: make(map[string]chan struct{}),
 	}
 }
 
@@ -159,10 +162,10 @@ func (k *Kernel) startRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoc
 	admit := func() error {
 		policy, bundle = k.hybridSnapshot()
 		modelFromProvider := spec.GetModel() == ""
-		if err := mergeProviderAndSkills(spec, bundle); err != nil {
+		redactor = k.newRunRedactor(spec)
+		if err := mergeProviderAndSkills(spec, bundle, redactor); err != nil {
 			return err
 		}
-		redactor = k.newRunRedactor(spec)
 		if err := k.mergeRunCapabilities(ctx, spec, origin, policy, bundle); err != nil {
 			return err
 		}
@@ -174,251 +177,122 @@ func (k *Kernel) startRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoc
 		}
 		return k.checkLocalScopeAuth(spec)
 	}
-	lock := k.runLock(spec.GetRunId())
-	for {
-		lock.Lock()
-		ar := k.activeRun(spec.GetRunId())
-		if ar == nil || leaseEpoch <= ar.leaseEpoch {
-			break
+	lease := &workspaceLease{kernel: k, owner: spec.GetRunId()}
+	var provider spi.WorkspaceProvider
+	var writeKey string
+	var waitCtx context.Context
+	var cancelWait context.CancelFunc
+	defer func() {
+		if cancelWait != nil {
+			cancelWait()
 		}
-		if ar.origin == originLocal {
-			lock.Unlock()
-			return nil, policyRejected("remote dispatch cannot replace a local run")
+	}()
+	waitForWorkspace := func(changed <-chan struct{}) error {
+		if waitCtx == nil {
+			waitCtx, cancelWait = context.WithTimeout(ctx, time.Duration(min(spec.GetWorkspace().GetWriteLockWaitSeconds(), 3600))*time.Second)
+		}
+		select {
+		case <-changed:
+			return nil
+		case <-waitCtx.Done():
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			return workspaceBusyError(writeKey)
+		}
+	}
+
+	lock := k.runLock(spec.GetRunId())
+	tryStart := func() (*agentdv1.StartRunResponse, func() error, error) {
+		lock.Lock()
+		defer lock.Unlock()
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
+		if ar := k.activeRun(spec.GetRunId()); ar != nil && leaseEpoch > ar.leaseEpoch {
+			if ar.origin == originLocal {
+				return nil, nil, policyRejected("remote dispatch cannot replace a local run")
+			}
+			if redactor == nil {
+				if err := admit(); err != nil {
+					return nil, nil, err
+				}
+			}
+			ar.requestStop(runStop{fenced: true, force: true})
+			return nil, func() error { return waitForRun(ctx, ar) }, nil
+		}
+		if key != "" {
+			matches, err := k.store.ReserveRunCreation(ctx, key, fingerprint, spec.GetRunId())
+			if err != nil {
+				return nil, nil, err
+			}
+			if !matches {
+				return nil, nil, ErrIdempotencyConflict
+			}
+		}
+
+		previous, err := k.store.GetRun(ctx, spec.GetRunId())
+		if err != nil && !errors.Is(err, spi.ErrRunNotFound) {
+			return nil, nil, err
+		}
+		// A local fork must create a new run, even when StartRun would replay a local run.
+		if err == nil && leaseEpoch == 0 && spec.GetForkSession() && key == "" {
+			return nil, nil, ErrForkRunIDInUse
+		}
+		if err == nil && previous.LeaseEpoch >= leaseEpoch {
+			if previous.LeaseEpoch != leaseEpoch {
+				return nil, nil, errors.New("run lease has been superseded")
+			}
+			return &agentdv1.StartRunResponse{
+				RunId: previous.RunID, SessionId: previous.SessionID,
+				StreamId: previous.StreamID, State: previous.State,
+			}, nil, nil
+		}
+		if err == nil && previous.LeaseEpoch == 0 {
+			return nil, nil, policyRejected("remote dispatch cannot replace a local run")
 		}
 		if redactor == nil {
 			if err := admit(); err != nil {
-				lock.Unlock()
-				return nil, err
+				return nil, nil, err
 			}
 		}
-		ar.requestStop(runStop{fenced: true, force: true})
-		lock.Unlock()
-		if err := waitForRun(ctx, ar); err != nil {
-			return nil, err
-		}
-	}
-	defer lock.Unlock()
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if key != "" {
-		matches, err := k.store.ReserveRunCreation(ctx, key, fingerprint, spec.GetRunId())
-		if err != nil {
-			return nil, err
-		}
-		if !matches {
-			return nil, ErrIdempotencyConflict
-		}
-	}
-
-	previous, err := k.store.GetRun(ctx, spec.GetRunId())
-	if err != nil && !errors.Is(err, spi.ErrRunNotFound) {
-		return nil, err
-	}
-	// A local fork must create a new run, even if a supplied ID collides
-	// with an existing local run eligible for the usual StartRun replay.
-	if err == nil && leaseEpoch == 0 && spec.GetForkSession() && key == "" {
-		return nil, ErrForkRunIDInUse
-	}
-	if err == nil && previous.LeaseEpoch >= leaseEpoch {
-		if previous.LeaseEpoch != leaseEpoch {
-			return nil, errors.New("run lease has been superseded")
-		}
-		return &agentdv1.StartRunResponse{
-			RunId: previous.RunID, SessionId: previous.SessionID,
-			StreamId: previous.StreamID, State: previous.State,
-		}, nil
-	}
-	if err == nil && previous.LeaseEpoch == 0 {
-		return nil, policyRejected("remote dispatch cannot replace a local run")
-	}
-	if redactor == nil {
-		if err := admit(); err != nil {
-			return nil, err
-		}
-	}
-	if err := k.reserveRun(spec.GetRunId(), origin, policy); err != nil {
-		return nil, err
-	}
-	defer func() {
-		k.mu.Lock()
-		delete(k.openingRuns, spec.GetRunId())
-		k.mu.Unlock()
-	}()
-	if err == nil {
-		if err := k.fenceStoredRun(ctx, previous); err != nil {
-			return nil, err
-		}
-	}
-	return k.openRun(ctx, spec, leaseEpoch, previous.StreamID, policy, bundle.GetPolicy(), redactor, prepareWorkspace)
-}
-
-func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch int64, previousStream string, policy HybridPolicy, guard *agentdv1.PolicyGuardrails, redactor *Redactor, prepareWorkspace bool) (*agentdv1.StartRunResponse, error) {
-	drv, ok := k.runtimes.Get(spec.GetRuntimeId())
-	if !ok {
-		return nil, fmt.Errorf("%w: %q", ErrRuntimeNotRegistered, spec.GetRuntimeId())
-	}
-	var prepared spi.PreparedWorkspace
-	ownsWorkspace := false
-	var provider spi.WorkspaceProvider
-	snapshot := workspaceSnapshotPolicy(spec, guard)
-	if prepareWorkspace {
-		var err error
-		provider, prepared, err = k.prepareRunWorkspace(ctx, spec, originForEpoch(leaseEpoch), policy, guard, redactor)
-		if err != nil {
-			return nil, err
-		}
-		ownsWorkspace = true
-		defer func() {
-			if ownsWorkspace {
-				record := spi.RunRecord{RunID: spec.GetRunId(), SessionID: spec.GetSessionId(), Workdir: prepared.Path}
-				k.cleanupWorkspace(ctx, provider, record, prepared, agentdv1.RunState_RUN_STATE_FAILED, snapshot, redactor)
+		if prepareWorkspace && provider == nil {
+			ws := spec.GetWorkspace()
+			var resolveErr error
+			provider, resolveErr = k.resolveRunStartWorkspace(ctx, ws, origin, policy, bundle.GetPolicy(), redactor)
+			if resolveErr != nil {
+				return nil, nil, resolveErr
 			}
-		}()
-		if err := k.trackWorktree(ctx, spec.GetRunId(), spec.GetSessionId(), prepared, artifactActive, snapshot); err != nil {
-			return nil, fmt.Errorf("record managed workspace: %w", err)
+			writeKey, resolveErr = workspaceWriteKey(ctx, provider, ws, redactor)
+			if resolveErr != nil {
+				return nil, nil, resolveErr
+			}
 		}
-		if err := k.afterWorkspacePrepare(ctx, spec, prepared, originForEpoch(leaseEpoch), redactor); err != nil {
+		if waitCtx != nil && waitCtx.Err() != nil {
+			if err := ctx.Err(); err != nil {
+				return nil, nil, err
+			}
+			return nil, nil, workspaceBusyError(writeKey)
+		}
+		if changed := lease.tryAcquire(writeKey); changed != nil {
+			if spec.GetWorkspace().GetWriteLockWaitSeconds() <= 0 {
+				return nil, nil, workspaceBusyError(writeKey)
+			}
+			return nil, func() error { return waitForWorkspace(changed) }, nil
+		}
+		response, openErr := k.launchRun(ctx, spec, leaseEpoch, previous, err == nil, policy, bundle.GetPolicy(), redactor, provider, lease)
+		return response, nil, openErr
+	}
+	for {
+		response, wait, err := tryStart()
+		if wait == nil {
+			return response, err
+		}
+		// The active writer may need this same lock shard to finish and release.
+		if err := wait(); err != nil {
 			return nil, err
 		}
 	}
-
-	scopeToken, broker, err := k.openAgentScope(ctx, spec, redactor)
-	ownsScope := true
-	defer func() {
-		if ownsScope {
-			k.closeAgentScope(scopeToken, broker)
-		}
-	}()
-	if err != nil {
-		return nil, scrubAgentOpenError(redactor, err)
-	}
-
-	skills, err := k.materializeSkills(spec.GetSkills())
-	ownsSkills := skills != nil
-	defer func() {
-		if ownsSkills {
-			k.cleanupSkills(ctx, skills)
-		}
-	}()
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrWorkspacePrecondition, scrubAgentOpenError(redactor, err))
-	}
-
-	if err := k.trackSkills(ctx, spec, skills); err != nil {
-		return nil, fmt.Errorf("record skill projection: %w", err)
-	}
-
-	sess, err := drv.OpenSession(ctx, spi.OpenRequest{
-		Spec:            spec,
-		ResolvedWorkdir: prepared.Path,
-		Host:            &sessionHost{redactor: redactor, bus: k.bus},
-		Skills:          skills,
-		ScratchDir:      k.scratchDir(),
-		SessionStoreDir: k.sessionStoreDir(),
-	})
-	if err != nil {
-		return nil, scrubAgentOpenError(redactor, err)
-	}
-
-	streamID := sess.StreamID()
-	if streamID == "" || streamID == previousStream {
-		streamID = mustUUIDv7()
-	}
-	now := time.Now().UTC()
-	if err := k.store.CreateEventStream(ctx, streamID, "", spec.GetRunId(), spec.GetSessionId()); err != nil {
-		sess.Close(context.WithoutCancel(ctx), true)
-		return nil, fmt.Errorf("create event stream: %w", err)
-	}
-	record := spi.RunRecord{
-		RunID:               spec.GetRunId(),
-		SessionID:           spec.GetSessionId(),
-		RuntimeID:           spec.GetRuntimeId(),
-		StreamID:            streamID,
-		LeaseEpoch:          leaseEpoch,
-		State:               agentdv1.RunState_RUN_STATE_RUNNING,
-		NativeSessionHandle: sess.NativeSessionHandle(),
-		Workdir:             prepared.Path,
-		StartedAt:           now,
-		UpdatedAt:           now,
-	}
-	if err := k.store.UpsertRun(ctx, record); err != nil {
-		sess.Close(context.WithoutCancel(ctx), true)
-		return nil, fmt.Errorf("persist run: %w", err)
-	}
-	meta := spi.RunHybridMeta{
-		RunID: record.RunID, WorkspaceGroup: spec.GetWorkspaceGroup(), AgentVisibility: spec.GetAgentVisibility(), Origin: originForEpoch(leaseEpoch),
-		CollaborationMode: spec.GetCollaborationMode(), LocalSyncMode: spec.GetLocalSyncMode(),
-		Model:          scrub(redactor, spec.GetModel()),
-		CorrelationRef: scrubLabels(redactor, spec.GetCorrelationRef(), false),
-		Metadata:       scrubLabels(redactor, spec.GetMetadata(), false),
-	}
-	if prepareWorkspace {
-		meta.WorkspaceSummary = workspaceSummary(spec.GetWorkspace(), prepared, redactor)
-	}
-	if err := k.store.UpsertRunHybridMeta(ctx, meta); err != nil {
-		cleanup := sess.Close(context.WithoutCancel(ctx), true)
-		report := &agentdv1.CompleteRunRequest{
-			TerminalState: agentdv1.RunState_RUN_STATE_FAILED, CleanupState: cleanup,
-			NativeSessionHandle: record.NativeSessionHandle, CompletedAt: timestamppb.Now(),
-			Failure: &agentdv1.FailureDetail{
-				Code: agentdv1.FailureCode_FAILURE_CODE_INTERNAL, Message: "failed to persist run hybrid metadata",
-			},
-		}
-		persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer cancel()
-		_, finishErr := k.persistTerminal(persistCtx, record, report, 0, false, nil)
-		return nil, errors.Join(fmt.Errorf("persist run hybrid metadata: %w", err), finishErr)
-	}
-
-	ar := &activeRun{
-		scopeToken: scopeToken, broker: broker, skills: skills,
-		snapshotBeforeCleanup: snapshot,
-		runID:                 record.RunID, sessionID: record.SessionID, runtimeID: record.RuntimeID,
-		streamID: streamID, leaseEpoch: leaseEpoch, origin: meta.Origin, record: record,
-		session: sess, workspace: provider, prepared: prepared, hookContext: runHookContext(spec, meta.Origin), redactor: redactor, stop: make(chan struct{}), done: make(chan struct{}),
-	}
-	ownsSkills = false
-	ar.hookContext.StreamId = streamID
-	if duration := spec.GetMaxDurationSeconds(); duration > 0 {
-		ar.deadline = now.Add(time.Duration(duration) * time.Second)
-	}
-	if input := inputWALRecord(spec.GetInputId(), spec.GetSender(), spec.GetPrompt(), spec.GetInputParts()); input != nil {
-		ar.inputs.expect(input, spec.GetPrompt() == "").accepted = true
-	}
-
-	k.admission.Lock()
-	if k.stopping {
-		ar.requestStop(runStop{abort: true, cancelled: true, reason: "daemon shutting down"})
-	}
-	k.mu.Lock()
-	delete(k.openingRuns, spec.GetRunId())
-	k.activeRuns[spec.GetRunId()] = ar
-	k.pumps[ar] = struct{}{}
-	k.mu.Unlock()
-	k.admission.Unlock()
-
-	if k.bus != nil {
-		k.bus.Publish(ctx, spi.Event{
-			Kind:      spi.EventRunStarted,
-			RunID:     ar.runID,
-			SessionID: ar.sessionID,
-			StreamID:  ar.streamID,
-			RuntimeID: ar.runtimeID,
-			State:     agentdv1.RunState_RUN_STATE_RUNNING,
-		})
-	}
-
-	ownsWorkspace = false
-	ownsScope = false
-	k.wg.Go(func() { k.consumeSession(ar) })
-
-	return &agentdv1.StartRunResponse{
-		RunId:     spec.GetRunId(),
-		SessionId: spec.GetSessionId(),
-		StreamId:  streamID,
-		State:     agentdv1.RunState_RUN_STATE_RUNNING,
-	}, nil
 }
 
 func mustUUIDv7() string {

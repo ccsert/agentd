@@ -146,7 +146,10 @@ func (k *Kernel) beforeStartRun(ctx context.Context, spec *pb.RunSpec, origin pb
 			}
 		}
 	}
-	return ctx.Err()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return validateProviderCredentials(spec.GetModelProvider(), platformModelProvider(bundle, spec.GetRuntimeId()))
 }
 
 func (k *Kernel) afterWorkspacePrepare(ctx context.Context, spec *pb.RunSpec, p spi.PreparedWorkspace, origin pb.RunOrigin, r *Redactor) error {

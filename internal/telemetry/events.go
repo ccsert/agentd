@@ -52,7 +52,7 @@ func (p *Provider) startRun(ctx context.Context, event spi.Event) {
 		attribute.String("agentd.stream_id", event.StreamID),
 		attribute.String("agentd.runtime_id", event.RuntimeID),
 	))
-	p.runs[key] = runSpan{span: span, startedAt: event.OccurredAt}
+	p.runs[key] = &runSpan{span: span, startedAt: event.OccurredAt, runtimeID: event.RuntimeID}
 	p.activeByRuntime[event.RuntimeID]++
 	attrs := runtimeAttributes(event.RuntimeID)
 	p.instruments.runStarted.Add(ctx, 1, attrs)

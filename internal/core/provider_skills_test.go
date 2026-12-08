@@ -264,3 +264,117 @@ func TestModelProviderSensitiveHeaderPlaceholderAndLockedResolution(t *testing.T
 		t.Fatalf("tampering locked provider base_url = %v", err)
 	}
 }
+
+func TestLockedModelProviderEphemeralKey(t *testing.T) {
+	const key = "temporary-run-credential"
+	const headerKey = "resolved-header-credential"
+	platform := &pb.ModelProviderConfig{
+		ProviderId: "provider", WireApi: pb.ModelWireAPI_MODEL_WIRE_API_OPENAI_RESPONSES,
+		BaseUrl: "https://model.example/v1", DefaultModel: "approved", TargetRuntimes: []string{"fake"},
+		Headers: map[string]string{"X-Api-Key": "{{agentd:secret:header}}"}, Locked: true, AllowEphemeralApiKey: true,
+	}
+	k, _ := hybridFixture(t, &hybridDriver{open: func(req spi.OpenRequest, s *hybridSession) {
+		want := proto.CloneOf(platform)
+		want.ApiKey, want.Headers["X-Api-Key"] = key, headerKey
+		if !proto.Equal(req.Spec.GetModelProvider(), want) {
+			t.Error("driver did not receive the locked configuration with both resolved credentials")
+		}
+		s.events <- &pb.RecordEnvelope{Payload: &pb.RecordEnvelope_ControlEvent{ControlEvent: &pb.ControlEvent{
+			Kind: pb.ControlEventKind_CONTROL_EVENT_KIND_RUN_TERMINAL, RunState: pb.RunState_RUN_STATE_FAILED,
+			Failure: &pb.FailureDetail{UpstreamRequestId: key, ErrorType: "upstream:" + key},
+		}}}
+	}}, nil)
+	if err := k.ApplyCapabilityBundle(t.Context(), &pb.CapabilityBundle{ModelProviders: []*pb.ModelProviderConfig{platform}}); err != nil {
+		t.Fatal(err)
+	}
+	k.WithLifecycleHooks(providerStartHook("resolve", 0, func(req *pb.BeforeStartRunRequest) *pb.RunSpecPatch {
+		if strings.Contains(req.String(), key) || req.GetSpec().GetModelProvider().GetApiKey() != "[REDACTED]" {
+			t.Error("hook view did not redact the ephemeral key")
+		}
+		override := proto.CloneOf(req.GetSpec().GetModelProvider())
+		override.Headers["X-Api-Key"] = headerKey
+		return &pb.RunSpecPatch{ModelProviderOverride: override}
+	}))
+
+	full := proto.CloneOf(platform)
+	full.ApiKey, full.Locked, full.AllowEphemeralApiKey = key, false, false
+	for _, override := range []*pb.ModelProviderConfig{{ApiKey: key}, full} {
+		run, err := k.StartRun(t.Context(), &pb.RunSpec{RuntimeId: "fake", ModelProvider: override}, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var terminal *pb.ControlEvent
+		if err := k.Subscribe(t.Context(), run.GetStreamId(), 0, true, func(rec *pb.RecordEnvelope) error {
+			if event := rec.GetControlEvent(); event.GetKind() == pb.ControlEventKind_CONTROL_EVENT_KIND_RUN_TERMINAL {
+				terminal = event
+				if strings.Contains(event.String(), key) {
+					t.Error("ephemeral key leaked in a terminal record")
+				}
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if failure := terminal.GetFailure(); failure.GetUpstreamRequestId() != "[REDACTED]" || failure.GetErrorType() != "upstream:[REDACTED]" {
+			t.Fatalf("structured failure was not redacted: %v", failure)
+		}
+	}
+	for _, mutate := range []func(*pb.ModelProviderConfig){
+		func(p *pb.ModelProviderConfig) { p.ProviderId = "different" },
+		func(p *pb.ModelProviderConfig) { p.WireApi = pb.ModelWireAPI_MODEL_WIRE_API_OPENAI_CHAT },
+		func(p *pb.ModelProviderConfig) { p.BaseUrl = "https://other.example/v1" },
+		func(p *pb.ModelProviderConfig) { p.DefaultModel = "different" },
+		func(p *pb.ModelProviderConfig) { p.Headers["X-Custom"] = "different" },
+		func(p *pb.ModelProviderConfig) { p.TargetRuntimes = nil },
+	} {
+		override := proto.CloneOf(full)
+		mutate(override)
+		_, err := k.StartRun(t.Context(), &pb.RunSpec{RuntimeId: "fake", ModelProvider: override}, 0)
+		requirePolicyRejected(t, err)
+	}
+	platform.AllowEphemeralApiKey = false
+	if err := k.ApplyCapabilityBundle(t.Context(), &pb.CapabilityBundle{ModelProviders: []*pb.ModelProviderConfig{platform}}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := k.StartRun(t.Context(), &pb.RunSpec{RuntimeId: "fake", ModelProvider: &pb.ModelProviderConfig{ApiKey: key}}, 0)
+	requirePolicyRejected(t, err)
+}
+
+func TestModelProviderCredentialValidationAfterHooks(t *testing.T) {
+	const placeholder = "{{agentd:secret:credential}}"
+	for _, tc := range []struct {
+		name     string
+		platform *pb.ModelProviderConfig
+		patch    func(*pb.ModelProviderConfig)
+		message  string
+	}{
+		{"unresolved API key", &pb.ModelProviderConfig{ApiKey: placeholder}, nil, "unresolved model provider credential placeholder"},
+		{"unresolved header", &pb.ModelProviderConfig{Locked: true, Headers: map[string]string{"X-Custom": "Bearer " + placeholder}},
+			nil, "unresolved model provider credential placeholder"},
+		{"missing API key", &pb.ModelProviderConfig{Locked: true, ApiKey: placeholder},
+			func(p *pb.ModelProviderConfig) { p.ApiKey = "" }, "missing required model provider credential"},
+		{"missing header", &pb.ModelProviderConfig{Locked: true, Headers: map[string]string{"X-Custom": "Bearer " + placeholder}},
+			func(p *pb.ModelProviderConfig) { delete(p.Headers, "X-Custom") }, "missing required model provider credential"},
+		{"missing ephemeral key", &pb.ModelProviderConfig{Locked: true, AllowEphemeralApiKey: true},
+			nil, "locked model provider requires an ephemeral api_key"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			k, _ := hybridFixture(t, &hybridDriver{open: func(spi.OpenRequest, *hybridSession) { t.Error("driver started") }}, nil)
+			if err := k.ApplyCapabilityBundle(t.Context(), &pb.CapabilityBundle{ModelProviders: []*pb.ModelProviderConfig{tc.platform}}); err != nil {
+				t.Fatal(err)
+			}
+			if tc.patch != nil {
+				k.WithLifecycleHooks(providerStartHook("empty", 0, func(req *pb.BeforeStartRunRequest) *pb.RunSpecPatch {
+					override := proto.CloneOf(req.GetSpec().GetModelProvider())
+					tc.patch(override)
+					return &pb.RunSpecPatch{ModelProviderOverride: override}
+				}))
+			}
+			_, err := k.StartRun(t.Context(), &pb.RunSpec{RuntimeId: "fake"}, 0)
+			requirePolicyRejected(t, err)
+			if err.Error() != tc.message {
+				t.Fatalf("start returned %q, want %q", err, tc.message)
+			}
+		})
+	}
+}

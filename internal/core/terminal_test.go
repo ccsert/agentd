@@ -1,0 +1,54 @@
+package core
+
+import (
+	"testing"
+
+	pb "agentd.dev/agentd/sdk/go/agentd/v1"
+	"google.golang.org/protobuf/proto"
+)
+
+func TestRunOutcomeMergesUsage(t *testing.T) {
+	var outcome runOutcome
+	observe := func(kind pb.ControlEventKind, usage *pb.UsageMetrics) {
+		t.Helper()
+		before := proto.CloneOf(usage)
+		outcome.observe(&pb.RecordEnvelope{Payload: &pb.RecordEnvelope_ControlEvent{ControlEvent: &pb.ControlEvent{
+			Kind: kind, Usage: usage,
+		}}})
+		if !proto.Equal(before, usage) || outcome.usage == usage {
+			t.Fatal("run outcome mutated or retained the usage input")
+		}
+	}
+	const delta = pb.UsageScope_USAGE_SCOPE_DELTA
+	const cumulative = pb.UsageScope_USAGE_SCOPE_CUMULATIVE
+	const reported = pb.ControlEventKind_CONTROL_EVENT_KIND_USAGE_REPORTED
+	observe(reported, &pb.UsageMetrics{
+		Scope: delta, InputTokens: 100, OutputTokens: 20, CacheReadTokens: 7,
+		CacheWriteTokens: 2, ReasoningTokens: 12, EstimatedCostUsd: 0.25, IncludesChildren: true,
+		Source: pb.UsageSource_USAGE_SOURCE_RUNTIME_REPORTED, ModelId: "old-model", ContextWindowTokens: 4096,
+	})
+	if outcome.usage.GetScope() != cumulative {
+		t.Fatal("a single delta must also yield a cumulative terminal total")
+	}
+	observe(reported, &pb.UsageMetrics{
+		Scope: delta, InputTokens: 30, OutputTokens: 30, CacheReadTokens: 3,
+		CacheWriteTokens: 2, ReasoningTokens: 8, EstimatedCostUsd: 0.5, Complete: true,
+		ModelId: "new-model", ProviderId: "provider-id", ContextUsedTokens: 800,
+	})
+	observe(reported, &pb.UsageMetrics{
+		Scope: cumulative, InputTokens: 160, OutputTokens: 40, CacheReadTokens: 11, ContextUsedTokens: 500,
+		Source: pb.UsageSource_USAGE_SOURCE_GATEWAY_AUTHORITATIVE,
+	})
+	observe(pb.ControlEventKind_CONTROL_EVENT_KIND_RUN_TERMINAL, &pb.UsageMetrics{
+		InputTokens: 120, OutputTokens: 60, CacheWriteTokens: 1, ReasoningTokens: 2, EstimatedCostUsd: 0.125,
+	})
+	want := &pb.UsageMetrics{
+		Scope: cumulative, InputTokens: 160, OutputTokens: 60, CacheReadTokens: 11,
+		CacheWriteTokens: 4, ReasoningTokens: 20, EstimatedCostUsd: 0.75, Complete: true, IncludesChildren: true,
+		Source: pb.UsageSource_USAGE_SOURCE_GATEWAY_AUTHORITATIVE, ModelId: "new-model", ProviderId: "provider-id",
+		ContextWindowTokens: 4096, ContextUsedTokens: 500,
+	}
+	if !proto.Equal(outcome.usage, want) {
+		t.Fatalf("usage = %v, want %v", outcome.usage, want)
+	}
+}

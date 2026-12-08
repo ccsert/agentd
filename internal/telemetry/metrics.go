@@ -20,6 +20,7 @@ type instruments struct {
 	tokenOutput   metric.Int64Counter
 	tokenRead     metric.Int64Counter
 	tokenWrite    metric.Int64Counter
+	tokenReason   metric.Int64Counter
 }
 
 func newInstruments(meter metric.Meter) (instruments, error) {
@@ -36,6 +37,7 @@ func newInstruments(meter metric.Meter) (instruments, error) {
 		{"agentd.tokens.output", &m.tokenOutput},
 		{"agentd.tokens.cache_read", &m.tokenRead},
 		{"agentd.tokens.cache_write", &m.tokenWrite},
+		{"agentd.tokens.reasoning", &m.tokenReason},
 	} {
 		instrument, err := meter.Int64Counter(counter.name)
 		if err != nil {
@@ -59,18 +61,48 @@ func runtimeAttributes(runtimeID string) metric.MeasurementOption {
 	return metric.WithAttributes(attribute.String("runtime_id", runtimeID))
 }
 
-func (m instruments) recordUsage(ctx context.Context, usage *agentdv1.UsageMetrics) {
+type usageTokens struct {
+	input, output, cacheRead, cacheWrite, reasoning int64
+}
+
+func (total *usageTokens) observe(usage *agentdv1.UsageMetrics) usageTokens {
+	isDelta := usage.GetScope() == agentdv1.UsageScope_USAGE_SCOPE_DELTA
+	delta := func(previous *int64, incoming int64) int64 {
+		old := *previous
+		if isDelta {
+			*previous += max(0, incoming)
+			return incoming
+		}
+		*previous = max(old, incoming)
+		return *previous - old
+	}
+	return usageTokens{
+		input:      delta(&total.input, usage.GetInputTokens()),
+		output:     delta(&total.output, usage.GetOutputTokens()),
+		cacheRead:  delta(&total.cacheRead, usage.GetCacheReadTokens()),
+		cacheWrite: delta(&total.cacheWrite, usage.GetCacheWriteTokens()),
+		reasoning:  delta(&total.reasoning, usage.GetReasoningTokens()),
+	}
+}
+
+func (m instruments) recordUsage(ctx context.Context, tokens usageTokens, runtimeID string, source agentdv1.UsageSource) {
+	attrs := []attribute.KeyValue{attribute.String("usage_source", source.String())}
+	if runtimeID != "" {
+		attrs = append(attrs, attribute.String("runtime_id", runtimeID))
+	}
+	options := metric.WithAttributes(attrs...)
 	for _, measurement := range []struct {
 		counter metric.Int64Counter
 		value   int64
 	}{
-		{m.tokenInput, usage.GetInputTokens()},
-		{m.tokenOutput, usage.GetOutputTokens()},
-		{m.tokenRead, usage.GetCacheReadTokens()},
-		{m.tokenWrite, usage.GetCacheWriteTokens()},
+		{m.tokenInput, tokens.input},
+		{m.tokenOutput, tokens.output},
+		{m.tokenRead, tokens.cacheRead},
+		{m.tokenWrite, tokens.cacheWrite},
+		{m.tokenReason, tokens.reasoning},
 	} {
 		if measurement.value > 0 {
-			measurement.counter.Add(ctx, measurement.value)
+			measurement.counter.Add(ctx, measurement.value, options)
 		}
 	}
 }

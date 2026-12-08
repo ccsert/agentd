@@ -31,7 +31,7 @@ func (o *runOutcome) observe(rec *agentdv1.RecordEnvelope) {
 			o.summary = ""
 		}
 		if event.GetUsage() != nil {
-			o.usage = event.GetUsage()
+			o.usage = mergeUsage(o.usage, event.GetUsage())
 		}
 	}
 	if event := rec.GetSemanticEvent(); event.GetKind() == agentdv1.SemanticEventKind_SEMANTIC_EVENT_KIND_ASSISTANT_TEXT_DELTA && len(rec.GetAgentPath()) == 0 {
@@ -45,6 +45,50 @@ func (o *runOutcome) observe(rec *agentdv1.RecordEnvelope) {
 			o.summary = strings.Clone(o.summary[offset:])
 		}
 	}
+}
+
+func mergeUsage(existing, incoming *agentdv1.UsageMetrics) *agentdv1.UsageMetrics {
+	if incoming == nil {
+		return proto.CloneOf(existing)
+	}
+	merged := proto.CloneOf(incoming)
+	if incoming.GetScope() == agentdv1.UsageScope_USAGE_SCOPE_DELTA {
+		merged.InputTokens += existing.GetInputTokens()
+		merged.OutputTokens += existing.GetOutputTokens()
+		merged.CacheReadTokens += existing.GetCacheReadTokens()
+		merged.CacheWriteTokens += existing.GetCacheWriteTokens()
+		merged.ReasoningTokens += existing.GetReasoningTokens()
+		merged.EstimatedCostUsd += existing.GetEstimatedCostUsd()
+		merged.Scope = agentdv1.UsageScope_USAGE_SCOPE_CUMULATIVE
+	} else if existing != nil {
+		merged.InputTokens = max(existing.GetInputTokens(), incoming.GetInputTokens())
+		merged.OutputTokens = max(existing.GetOutputTokens(), incoming.GetOutputTokens())
+		merged.CacheReadTokens = max(existing.GetCacheReadTokens(), incoming.GetCacheReadTokens())
+		merged.CacheWriteTokens = max(existing.GetCacheWriteTokens(), incoming.GetCacheWriteTokens())
+		merged.ReasoningTokens = max(existing.GetReasoningTokens(), incoming.GetReasoningTokens())
+		merged.EstimatedCostUsd = max(existing.GetEstimatedCostUsd(), incoming.GetEstimatedCostUsd())
+		if incoming.GetScope() == agentdv1.UsageScope_USAGE_SCOPE_UNSPECIFIED {
+			merged.Scope = existing.GetScope()
+		}
+	}
+	merged.Complete = existing.GetComplete() || incoming.GetComplete()
+	merged.IncludesChildren = existing.GetIncludesChildren() || incoming.GetIncludesChildren()
+	if merged.GetSource() == agentdv1.UsageSource_USAGE_SOURCE_UNSPECIFIED {
+		merged.Source = existing.GetSource()
+	}
+	if merged.GetModelId() == "" {
+		merged.ModelId = existing.GetModelId()
+	}
+	if merged.GetProviderId() == "" {
+		merged.ProviderId = existing.GetProviderId()
+	}
+	if merged.GetContextWindowTokens() == 0 {
+		merged.ContextWindowTokens = existing.GetContextWindowTokens()
+	}
+	if merged.GetContextUsedTokens() == 0 {
+		merged.ContextUsedTokens = existing.GetContextUsedTokens()
+	}
+	return merged
 }
 
 func (o *runOutcome) report(ar *activeRun) *agentdv1.CompleteRunRequest {

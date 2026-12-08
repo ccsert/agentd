@@ -321,10 +321,10 @@ func (r *Redactor) scrubFailure(failure *agentdv1.FailureDetail) bool {
 	if failure == nil {
 		return false
 	}
-	message, msgChanged := r.Scrub(failure.GetMessage())
-	evidence, evidenceChanged := r.Scrub(failure.GetEvidence())
-	failure.Message, failure.Evidence = message, evidence
-	changed := msgChanged || evidenceChanged
+	var changed bool
+	for _, field := range []*string{&failure.Message, &failure.Evidence, &failure.UpstreamRequestId, &failure.ErrorType} {
+		changed = r.scrubText(field) || changed
+	}
 	return r.scrubRecordLabels(&failure.Details) || changed
 }
 
