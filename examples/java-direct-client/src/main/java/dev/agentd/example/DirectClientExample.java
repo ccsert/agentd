@@ -2,6 +2,7 @@ package dev.agentd.example;
 
 import dev.agentd.sdk.AgentdClients;
 import dev.agentd.v1.AbortRunRequest;
+import dev.agentd.v1.CheckMergeWorkspacesRequest;
 import dev.agentd.v1.CompactRunRequest;
 import dev.agentd.v1.DaemonServiceGrpc.DaemonServiceBlockingStub;
 import dev.agentd.v1.DeliverInputCommand;
@@ -9,9 +10,11 @@ import dev.agentd.v1.DeliverInputRequest;
 import dev.agentd.v1.DeliveryMode;
 import dev.agentd.v1.ForkRunRequest;
 import dev.agentd.v1.GetEffectiveCapabilitiesRequest;
+import dev.agentd.v1.GetRunDiffRequest;
 import dev.agentd.v1.GetStatusRequest;
 import dev.agentd.v1.ListRunsRequest;
 import dev.agentd.v1.ListRuntimeSessionsRequest;
+import dev.agentd.v1.ListSiblingRunsRequest;
 import dev.agentd.v1.ProbeLevel;
 import dev.agentd.v1.ProbeRuntimesRequest;
 import dev.agentd.v1.RunSpec;
@@ -32,21 +35,27 @@ import java.util.concurrent.TimeUnit;
 public final class DirectClientExample {
   private DirectClientExample() {}
 
+  private static String envOr(String name, String fallback) {
+    String value = System.getenv(name);
+    return value == null || value.isBlank() ? fallback : value;
+  }
+
   public static void main(String[] args) throws InterruptedException {
     String action = args.length == 0 ? "" : args[0];
     String id = args.length < 2 ? "" : args[1];
     String content = args.length < 3 ? "" : String.join(" ", Arrays.copyOfRange(args, 2, args.length));
-    if (!List.of("status", "capabilities", "runs", "sessions", "probe", "run", "fork", "steer", "abort", "compact")
+    if (!List.of("status", "capabilities", "runs", "sessions", "probe", "run", "fork", "steer", "abort", "compact", "diff", "merge-check", "siblings")
         .contains(action)
-        || (List.of("sessions", "run", "fork", "steer", "abort", "compact").contains(action) && id.isBlank())
+        || (List.of("sessions", "run", "fork", "steer", "abort", "compact", "diff", "merge-check").contains(action) && id.isBlank())
         || (List.of("run", "steer").contains(action) && content.isBlank())) {
       throw new IllegalArgumentException(
           "usage: status | capabilities | runs [cursor] | sessions <runtime> [cursor] | probe"
               + " | run <runtime> <prompt> | fork <source-run-id> [prompt]"
-              + " | steer <run-id> <message> | abort <run-id> [reason] | compact <run-id> [instructions]");
+              + " | steer <run-id> <message> | abort <run-id> [reason] | compact <run-id> [instructions]"
+              + " | diff <run-id> | merge-check <run-id>... | siblings [run-id] [group]");
     }
 
-    String addr = System.getenv().getOrDefault("AGENTD_ADDR", "127.0.0.1:17420");
+    String addr = envOr("AGENTD_ADDR", envOr("AGENTD_ENDPOINT", "127.0.0.1:17420"));
     URI uri = URI.create(addr.contains("://") ? addr : "http://" + addr);
     if (!"http".equals(uri.getScheme()) || uri.getHost() == null || uri.getPort() < 1) {
       throw new IllegalArgumentException("AGENTD_ADDR must be a plaintext HTTP host:port");
@@ -56,7 +65,7 @@ public final class DirectClientExample {
         .build();
     try {
       DaemonServiceBlockingStub daemon = AgentdClients.blockingDaemon(channel);
-      String token = System.getenv("AGENTD_LOCAL_TOKEN");
+      String token = envOr("AGENTD_LOCAL_TOKEN", System.getenv("AGENTD_RUN_TOKEN"));
       if (token != null && !token.isBlank()) {
         Metadata headers = new Metadata();
         headers.put(Metadata.Key.of("authorization", Metadata.ASCII_STRING_MARSHALLER), "Bearer " + token.trim());
@@ -71,6 +80,14 @@ public final class DirectClientExample {
             .setLimit(20)
             .setCursor(id)
             .build()));
+        case "diff" -> System.out.println(unary.getRunDiff(GetRunDiffRequest.newBuilder()
+            .setRunId(id).setIncludePatch(true).build()));
+        case "merge-check" -> System.out.println(unary.checkMergeWorkspaces(CheckMergeWorkspacesRequest.newBuilder()
+            .addAllRunIds(Arrays.asList(args).subList(1, args.length)).build()));
+        case "siblings" -> System.out.println(unary.listSiblingRuns(ListSiblingRunsRequest.newBuilder()
+            .setRunId(args.length > 1 ? id : envOr("AGENTD_RUN_ID", ""))
+            .setWorkspaceGroup(args.length > 2 ? args[2] : envOr("AGENTD_WORKSPACE_GROUP", ""))
+            .setLimit(20).build()));
         case "sessions" -> System.out.println(unary.listRuntimeSessions(ListRuntimeSessionsRequest.newBuilder()
             .setRuntimeId(id)
             .setLimit(20)

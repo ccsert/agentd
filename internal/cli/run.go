@@ -14,6 +14,9 @@ import (
 )
 
 type runOptions struct {
+	localWorktree, shadowGit                       bool
+	shadowBaseID, workspaceGroup                   string
+	visibility                                     agentdv1.AgentVisibility
 	runtime, prompt, model, effort, system, resume string
 	sessionID, runID, inputID, actor, questions    string
 	workdir, repoURL, baseRef, branch              string
@@ -60,6 +63,7 @@ func (opts runOptions) spec() (*agentdv1.RunSpec, error) {
 		Prompt: opts.prompt, Model: opts.model, ReasoningEffort: opts.effort,
 		SystemInstructions: opts.system, NativeSessionHandle: opts.resume,
 		Sender: cliActor(opts.actor), UserQuestionsMode: opts.questions,
+		WorkspaceGroup: opts.workspaceGroup, AgentVisibility: opts.visibility,
 		CollaborationMode: opts.collaboration, LocalSyncMode: opts.syncMode,
 	}
 	parts, err := fileRefParts(opts.attachments)
@@ -89,6 +93,18 @@ func fileRefParts(paths []string) ([]*agentdv1.InputPart, error) {
 }
 
 func (opts runOptions) workspace() (*agentdv1.WorkspaceSpec, error) {
+	if opts.localWorktree && (opts.repoURL != "" || opts.dockerImage != "" || opts.workspacePlugin != "") {
+		return nil, fmt.Errorf("--local-worktree is mutually exclusive with --repo-url, --docker-image, and --workspace-plugin")
+	}
+	if opts.localWorktree && strings.TrimSpace(opts.workdir) == "" {
+		return nil, fmt.Errorf("--local-worktree requires --workdir")
+	}
+	if opts.shadowGit && !opts.localWorktree {
+		return nil, fmt.Errorf("--shadow-git requires --local-worktree")
+	}
+	if opts.shadowBaseID != "" && !opts.shadowGit {
+		return nil, fmt.Errorf("--shadow-base-id requires --shadow-git")
+	}
 	if (opts.dockerImage != "" && opts.repoURL != "") ||
 		(opts.workspacePlugin != "" && (opts.dockerImage != "" || opts.repoURL != "")) {
 		return nil, fmt.Errorf("--workspace-plugin, --docker-image, and --repo-url are mutually exclusive")
@@ -118,6 +134,8 @@ func (opts runOptions) workspace() (*agentdv1.WorkspaceSpec, error) {
 		}
 	}
 	switch {
+	case opts.localWorktree:
+		return &agentdv1.WorkspaceSpec{Mode: agentdv1.WorkspaceMode_WORKSPACE_MODE_GIT_WORKTREE, LocalPath: path, AllowShadowGit: opts.shadowGit, ShadowBaseId: opts.shadowBaseID}, nil
 	case opts.workspacePlugin != "":
 		options := make(map[string]string, len(opts.workspaceOptions))
 		for _, entry := range opts.workspaceOptions {
@@ -168,7 +186,7 @@ func cliActor(id string) *agentdv1.ActorRef {
 func newRunCmd(flags *globalFlags) *cobra.Command {
 	var opts runOptions
 	var watch bool
-	var collaboration, syncMode string
+	var collaboration, syncMode, visibility string
 	cmd := &cobra.Command{
 		Use:          "run [prompt...]",
 		Short:        "Start a local run and watch its initial turn",
@@ -197,6 +215,20 @@ func newRunCmd(flags *globalFlags) *cobra.Command {
 					return err
 				}
 			}
+			switch visibility {
+			case "":
+				if cmd.Flags().Changed("visibility") {
+					return fmt.Errorf("--visibility requires off, siblings_readonly, or siblings_collaborate")
+				}
+			case "off":
+				run.visibility = agentdv1.AgentVisibility_AGENT_VISIBILITY_OFF
+			case "siblings_readonly":
+				run.visibility = agentdv1.AgentVisibility_AGENT_VISIBILITY_SIBLINGS_READONLY
+			case "siblings_collaborate":
+				run.visibility = agentdv1.AgentVisibility_AGENT_VISIBILITY_SIBLINGS_COLLABORATE
+			default:
+				return fmt.Errorf("invalid --visibility %q (want off, siblings_readonly, or siblings_collaborate)", visibility)
+			}
 			return runDirect(cmd, flags, run, watch)
 		},
 	}
@@ -207,6 +239,11 @@ func newRunCmd(flags *globalFlags) *cobra.Command {
 	f.StringVar(&opts.inputID, "input-id", "", "initial input ID")
 	f.StringVar(&opts.workspacePlugin, "workspace-plugin", "", "external workspace driver name")
 	f.StringArrayVar(&opts.workspaceOptions, "workspace-opt", nil, "external workspace option key=value (repeatable)")
+	f.BoolVar(&opts.localWorktree, "local-worktree", false, "create a Git worktree from --workdir")
+	f.BoolVar(&opts.shadowGit, "shadow-git", false, "allow a shadow Git worktree for a non-Git directory")
+	f.StringVar(&opts.shadowBaseID, "shadow-base-id", "", "shared shadow Git base snapshot ID")
+	f.StringVar(&opts.workspaceGroup, "workspace-group", "", "workspace group for this run")
+	f.StringVar(&visibility, "visibility", "", "agent visibility: off | siblings_readonly | siblings_collaborate")
 	f.StringVar(&opts.repoURL, "repo-url", "", "repository URL for a Git worktree")
 	f.StringVar(&opts.baseRef, "base-ref", "", "Git worktree base ref")
 	f.StringVar(&opts.branch, "branch", "", "Git worktree checkout branch")

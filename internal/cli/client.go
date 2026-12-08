@@ -19,6 +19,9 @@ import (
 
 func (flags *globalFlags) daemonClient() (agentdv1connect.DaemonServiceClient, error) {
 	addr := strings.TrimSpace(flags.addr)
+	if addr == "" {
+		addr = strings.TrimSpace(os.Getenv("AGENTD_ENDPOINT"))
+	}
 	var cfg config.Config
 	resolvedProfile := addr == "" || addr == "auto"
 	if resolvedProfile {
@@ -46,6 +49,9 @@ func (flags *globalFlags) daemonClient() (agentdv1connect.DaemonServiceClient, e
 	token := flags.token
 	if token == "" {
 		token = os.Getenv("AGENTD_LOCAL_TOKEN")
+	}
+	if token == "" {
+		token = os.Getenv("AGENTD_RUN_TOKEN")
 	}
 	if token == "" && endpoint.IsLocal() {
 		if !resolvedProfile {

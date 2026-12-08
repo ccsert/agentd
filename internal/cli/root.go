@@ -37,8 +37,8 @@ func NewRootCmd() *cobra.Command {
 	}
 	root.PersistentFlags().StringVar(&flags.profile, "profile", "default", "isolated profile name")
 	root.PersistentFlags().StringVar(&flags.configPath, "config", "", "optional config.yaml override path")
-	root.PersistentFlags().StringVar(&flags.addr, "addr", "", "daemon endpoint (host:port, HTTP(S), unix://, npipe://, or auto)")
-	root.PersistentFlags().StringVar(&flags.token, "token", "", "daemon Bearer token (defaults to AGENTD_LOCAL_TOKEN or the local profile token)")
+	root.PersistentFlags().StringVar(&flags.addr, "addr", "", "daemon endpoint (host:port, HTTP(S), unix://, npipe://, or auto, defaults to AGENTD_ENDPOINT or profile)")
+	root.PersistentFlags().StringVar(&flags.token, "token", "", "daemon Bearer token (defaults to AGENTD_LOCAL_TOKEN, AGENTD_RUN_TOKEN, or the local profile token)")
 	root.PersistentFlags().BoolVar(&flags.jsonOut, "json", false, "output machine-readable JSON")
 
 	root.AddCommand(
@@ -50,6 +50,9 @@ func NewRootCmd() *cobra.Command {
 		newDoctorCmd(flags),
 		newRunCmd(flags),
 		newRunsCmd(flags),
+		newDiffCmd(flags),
+		newMergeCheckCmd(flags),
+		newSiblingsCmd(flags),
 		newForkCmd(flags),
 		newSessionsCmd(flags),
 		newShareCmd(flags),

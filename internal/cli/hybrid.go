@@ -21,14 +21,14 @@ const (
 )
 
 func newRunsCmd(flags *globalFlags) *cobra.Command {
-	var origin, session, cursor string
+	var origin, session, cursor, group string
 	var states []string
 	var limit int32
 	list := func(cmd *cobra.Command, _ []string) error {
 		if limit <= 0 {
 			return fmt.Errorf("--limit must be greater than zero")
 		}
-		req := &agentdv1.ListRunsRequest{SessionId: session, Limit: limit, Cursor: cursor}
+		req := &agentdv1.ListRunsRequest{SessionId: session, Limit: limit, Cursor: cursor, WorkspaceGroup: group}
 		if cmd.Flags().Changed("origin") {
 			var err error
 			req.Origin, err = parseHybridEnum[agentdv1.RunOrigin]("origin", origin, originPrefix)
@@ -72,6 +72,7 @@ func newRunsCmd(flags *globalFlags) *cobra.Command {
 	f := cmd.PersistentFlags()
 	f.StringVar(&origin, "origin", "", "filter by origin: local | control_plane")
 	f.StringSliceVar(&states, "state", nil, "filter by run state (repeat or comma-separate, e.g. running,succeeded)")
+	f.StringVar(&group, "group", "", "filter by workspace group")
 	f.StringVar(&session, "session", "", "filter by session ID")
 	f.Int32Var(&limit, "limit", 20, "maximum runs per page")
 	f.StringVar(&cursor, "cursor", "", "resume from a previous page's cursor")

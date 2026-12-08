@@ -1,6 +1,6 @@
 # Java direct client
 
-Use a daemon build that includes `ListRuntimeSessions`, `ForkRun`, and `CompactRun`. From the repository root, start it on a loopback TCP address with `bin/agentd daemon run --local --listen 127.0.0.1:17420`. The Java 17 example uses plaintext HTTP/2 gRPC. To require local authentication, add `--local-auth` and set `AGENTD_LOCAL_TOKEN` in the client environment to the token from the profile's `daemon.token` file. Install the SDK from this checkout so Maven resolves the RPCs at the version pinned in the example POM.
+Use an agentd v0.10.0 daemon build. From the repository root, start it on a loopback TCP address with `bin/agentd daemon run --local --listen 127.0.0.1:17420`. The Java 17 example uses plaintext HTTP/2 gRPC. To require local authentication, add `--local-auth` and set `AGENTD_LOCAL_TOKEN` in the client environment to the token from the profile's `daemon.token` file. Install the SDK from this checkout so Maven resolves the RPCs at the version pinned in the example POM.
 
 ```sh
 mvn -f sdk/java/pom.xml -B install -DskipTests
@@ -39,3 +39,15 @@ java -cp "$cp" dev.agentd.example.DirectClientExample abort "$run_id" "Stop the 
 ```
 
 `compact` accepts optional instructions and prints the daemon's receipt. The active runtime must support native compaction.
+
+### Workspace inspection
+
+```sh
+java -cp "$cp" dev.agentd.example.DirectClientExample diff "$run_id"
+java -cp "$cp" dev.agentd.example.DirectClientExample merge-check "$run_id" "$other_run_id"
+java -cp "$cp" dev.agentd.example.DirectClientExample siblings "$run_id" "$workspace_group"
+```
+
+`diff` requests a bounded patch. `merge-check` accepts one or more run IDs and reports merge conflicts without applying changes. `siblings` returns up to 20 peer runs and defaults to `AGENTD_RUN_ID` and `AGENTD_WORKSPACE_GROUP` when the arguments are omitted.
+
+The client uses `AGENTD_ENDPOINT` when `AGENTD_ADDR` is unset and `AGENTD_RUN_TOKEN` when `AGENTD_LOCAL_TOKEN` is unset. Use an endpoint supported by this client's TCP transport.

@@ -16,12 +16,13 @@ function print(value: unknown): void {
 async function main(): Promise<void> {
   const [action, id, ...args] = process.argv.slice(2);
   const content = args.join(" ");
-  const allowed = ["status", "capabilities", "runs", "sessions", "probe", "run", "fork", "steer", "abort", "compact"];
-  if (!allowed.includes(action) || (["sessions", "run", "fork", "steer", "abort", "compact"].includes(action) && !id?.trim())
+  const allowed = ["status", "capabilities", "runs", "sessions", "probe", "run", "fork", "steer", "abort", "compact", "diff", "merge-check", "siblings"];
+  if (!allowed.includes(action) || (["sessions", "run", "fork", "steer", "abort", "compact", "diff", "merge-check"].includes(action) && !id?.trim())
       || (["run", "steer"].includes(action) && !content.trim())) {
     throw new Error("usage: status | capabilities | runs [cursor] | sessions <runtime> [cursor] | probe"
       + " | run <runtime> <prompt> | fork <source-run-id> [prompt]"
-      + " | steer <run-id> <message> | abort <run-id> [reason] | compact <run-id> [instructions]");
+      + " | steer <run-id> <message> | abort <run-id> [reason] | compact <run-id> [instructions]"
+      + " | diff <run-id> | merge-check <run-id>... | siblings [run-id] [group]");
   }
 
   // The SDK emits JavaScript for Node. Its source supplies the types even
@@ -29,9 +30,9 @@ async function main(): Promise<void> {
   const sdkURL = new URL("../../sdk/ts/dist/index.js", import.meta.url);
   const { createDaemonClient, DeliveryMode, ProbeLevel, WorkspaceMode }: typeof SDK =
     await import(sdkURL.href);
-  const addr = process.env.AGENTD_ADDR || "127.0.0.1:17420";
+  const addr = process.env.AGENTD_ADDR || process.env.AGENTD_ENDPOINT || "127.0.0.1:17420";
   const baseUrl = addr.includes("://") ? addr : `http://${addr}`;
-  const token = process.env.AGENTD_LOCAL_TOKEN?.trim();
+  const token = process.env.AGENTD_LOCAL_TOKEN?.trim() || process.env.AGENTD_RUN_TOKEN?.trim();
   const daemon = createDaemonClient(createConnectTransport({
     baseUrl,
     useBinaryFormat: true,
@@ -50,6 +51,19 @@ async function main(): Promise<void> {
       break;
     case "runs":
       print(await daemon.listRuns({ limit: 20, cursor: id ?? "" }));
+      break;
+    case "diff":
+      print(await daemon.getRunDiff({ runId: id, includePatch: true }));
+      break;
+    case "merge-check":
+      print(await daemon.checkMergeWorkspaces({ runIds: [id, ...args] }));
+      break;
+    case "siblings":
+      print(await daemon.listSiblingRuns({
+        runId: id ?? process.env.AGENTD_RUN_ID ?? "",
+        workspaceGroup: args[0] ?? process.env.AGENTD_WORKSPACE_GROUP ?? "",
+        limit: 20,
+      }));
       break;
     case "sessions":
       print(await daemon.listRuntimeSessions({ runtimeId: id, limit: 20, cursor: args[0] ?? "" }));
