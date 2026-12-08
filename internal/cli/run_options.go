@@ -24,6 +24,7 @@ import (
 type runExtensionOptions struct {
 	worktreePath, worktreeCleanup                string
 	reuseWorktree, detachHead, deleteBranch      bool
+	closeAfterTurn                               bool
 	providerID, providerBaseURL, providerWireAPI string
 	providerKeyEnv, providerKeySecret            string
 	providerHeaders, skills, mcp                 []string

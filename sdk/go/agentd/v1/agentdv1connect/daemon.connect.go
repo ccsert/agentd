@@ -56,6 +56,8 @@ const (
 	DaemonServiceDeliverInputProcedure = "/agentd.v1.DaemonService/DeliverInput"
 	// DaemonServiceAbortRunProcedure is the fully-qualified name of the DaemonService's AbortRun RPC.
 	DaemonServiceAbortRunProcedure = "/agentd.v1.DaemonService/AbortRun"
+	// DaemonServiceCancelRunProcedure is the fully-qualified name of the DaemonService's CancelRun RPC.
+	DaemonServiceCancelRunProcedure = "/agentd.v1.DaemonService/CancelRun"
 	// DaemonServiceWithdrawInputProcedure is the fully-qualified name of the DaemonService's
 	// WithdrawInput RPC.
 	DaemonServiceWithdrawInputProcedure = "/agentd.v1.DaemonService/WithdrawInput"
@@ -111,6 +113,7 @@ type DaemonServiceClient interface {
 	StartRun(context.Context, *connect.Request[v1.StartRunRequest]) (*connect.Response[v1.StartRunResponse], error)
 	DeliverInput(context.Context, *connect.Request[v1.DeliverInputRequest]) (*connect.Response[v1.DeliverInputResponse], error)
 	AbortRun(context.Context, *connect.Request[v1.AbortRunRequest]) (*connect.Response[v1.AbortRunResponse], error)
+	CancelRun(context.Context, *connect.Request[v1.CancelRunRequest]) (*connect.Response[v1.CancelRunResponse], error)
 	WithdrawInput(context.Context, *connect.Request[v1.WithdrawInputRequest]) (*connect.Response[v1.WithdrawInputResponse], error)
 	AnswerInteraction(context.Context, *connect.Request[v1.AnswerInteractionRequest]) (*connect.Response[v1.AnswerInteractionResponse], error)
 	GetRun(context.Context, *connect.Request[v1.GetRunRequest]) (*connect.Response[v1.GetRunResponse], error)
@@ -191,6 +194,12 @@ func NewDaemonServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			httpClient,
 			baseURL+DaemonServiceAbortRunProcedure,
 			connect.WithSchema(daemonServiceMethods.ByName("AbortRun")),
+			connect.WithClientOptions(opts...),
+		),
+		cancelRun: connect.NewClient[v1.CancelRunRequest, v1.CancelRunResponse](
+			httpClient,
+			baseURL+DaemonServiceCancelRunProcedure,
+			connect.WithSchema(daemonServiceMethods.ByName("CancelRun")),
 			connect.WithClientOptions(opts...),
 		),
 		withdrawInput: connect.NewClient[v1.WithdrawInputRequest, v1.WithdrawInputResponse](
@@ -297,6 +306,7 @@ type daemonServiceClient struct {
 	startRun                 *connect.Client[v1.StartRunRequest, v1.StartRunResponse]
 	deliverInput             *connect.Client[v1.DeliverInputRequest, v1.DeliverInputResponse]
 	abortRun                 *connect.Client[v1.AbortRunRequest, v1.AbortRunResponse]
+	cancelRun                *connect.Client[v1.CancelRunRequest, v1.CancelRunResponse]
 	withdrawInput            *connect.Client[v1.WithdrawInputRequest, v1.WithdrawInputResponse]
 	answerInteraction        *connect.Client[v1.AnswerInteractionRequest, v1.AnswerInteractionResponse]
 	getRun                   *connect.Client[v1.GetRunRequest, v1.GetRunResponse]
@@ -357,6 +367,11 @@ func (c *daemonServiceClient) DeliverInput(ctx context.Context, req *connect.Req
 // AbortRun calls agentd.v1.DaemonService.AbortRun.
 func (c *daemonServiceClient) AbortRun(ctx context.Context, req *connect.Request[v1.AbortRunRequest]) (*connect.Response[v1.AbortRunResponse], error) {
 	return c.abortRun.CallUnary(ctx, req)
+}
+
+// CancelRun calls agentd.v1.DaemonService.CancelRun.
+func (c *daemonServiceClient) CancelRun(ctx context.Context, req *connect.Request[v1.CancelRunRequest]) (*connect.Response[v1.CancelRunResponse], error) {
+	return c.cancelRun.CallUnary(ctx, req)
 }
 
 // WithdrawInput calls agentd.v1.DaemonService.WithdrawInput.
@@ -445,6 +460,7 @@ type DaemonServiceHandler interface {
 	StartRun(context.Context, *connect.Request[v1.StartRunRequest]) (*connect.Response[v1.StartRunResponse], error)
 	DeliverInput(context.Context, *connect.Request[v1.DeliverInputRequest]) (*connect.Response[v1.DeliverInputResponse], error)
 	AbortRun(context.Context, *connect.Request[v1.AbortRunRequest]) (*connect.Response[v1.AbortRunResponse], error)
+	CancelRun(context.Context, *connect.Request[v1.CancelRunRequest]) (*connect.Response[v1.CancelRunResponse], error)
 	WithdrawInput(context.Context, *connect.Request[v1.WithdrawInputRequest]) (*connect.Response[v1.WithdrawInputResponse], error)
 	AnswerInteraction(context.Context, *connect.Request[v1.AnswerInteractionRequest]) (*connect.Response[v1.AnswerInteractionResponse], error)
 	GetRun(context.Context, *connect.Request[v1.GetRunRequest]) (*connect.Response[v1.GetRunResponse], error)
@@ -521,6 +537,12 @@ func NewDaemonServiceHandler(svc DaemonServiceHandler, opts ...connect.HandlerOp
 		DaemonServiceAbortRunProcedure,
 		svc.AbortRun,
 		connect.WithSchema(daemonServiceMethods.ByName("AbortRun")),
+		connect.WithHandlerOptions(opts...),
+	)
+	daemonServiceCancelRunHandler := connect.NewUnaryHandler(
+		DaemonServiceCancelRunProcedure,
+		svc.CancelRun,
+		connect.WithSchema(daemonServiceMethods.ByName("CancelRun")),
 		connect.WithHandlerOptions(opts...),
 	)
 	daemonServiceWithdrawInputHandler := connect.NewUnaryHandler(
@@ -633,6 +655,8 @@ func NewDaemonServiceHandler(svc DaemonServiceHandler, opts ...connect.HandlerOp
 			daemonServiceDeliverInputHandler.ServeHTTP(w, r)
 		case DaemonServiceAbortRunProcedure:
 			daemonServiceAbortRunHandler.ServeHTTP(w, r)
+		case DaemonServiceCancelRunProcedure:
+			daemonServiceCancelRunHandler.ServeHTTP(w, r)
 		case DaemonServiceWithdrawInputProcedure:
 			daemonServiceWithdrawInputHandler.ServeHTTP(w, r)
 		case DaemonServiceAnswerInteractionProcedure:
@@ -706,6 +730,10 @@ func (UnimplementedDaemonServiceHandler) DeliverInput(context.Context, *connect.
 
 func (UnimplementedDaemonServiceHandler) AbortRun(context.Context, *connect.Request[v1.AbortRunRequest]) (*connect.Response[v1.AbortRunResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.DaemonService.AbortRun is not implemented"))
+}
+
+func (UnimplementedDaemonServiceHandler) CancelRun(context.Context, *connect.Request[v1.CancelRunRequest]) (*connect.Response[v1.CancelRunResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.DaemonService.CancelRun is not implemented"))
 }
 
 func (UnimplementedDaemonServiceHandler) WithdrawInput(context.Context, *connect.Request[v1.WithdrawInputRequest]) (*connect.Response[v1.WithdrawInputResponse], error) {

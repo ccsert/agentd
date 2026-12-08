@@ -91,15 +91,28 @@ func (k *Kernel) CancelRun(ctx context.Context, runID, commandID, reason string,
 	return k.cancelRun(ctx, runID, commandID, false, reason, forceKill)
 }
 
+func (k *Kernel) CloseRun(ctx context.Context, runID, commandID, reason string) (*agentdv1.CommandResult, error) {
+	var target *activeRun
+	res, err := k.execute(ctx, runID, commandID, false, sessionCommand(func(_ context.Context, ar *activeRun) error {
+		target = ar
+		ar.requestStop(runStop{reason: reason})
+		return nil
+	}))
+	if err == nil && res.GetAccepted() && target != nil {
+		err = waitForRun(ctx, target)
+	}
+	return res, err
+}
+
 func (k *Kernel) cancelRun(ctx context.Context, runID, commandID string, remote bool, reason string, forceKill bool) (*agentdv1.CommandResult, error) {
+	var target *activeRun
 	res, err := k.execute(ctx, runID, commandID, remote, sessionCommand(func(ctx context.Context, ar *activeRun) error {
+		target = ar
 		ar.requestStop(runStop{abort: !forceKill, cancelled: true, reason: reason, force: forceKill})
 		return nil
 	}))
-	if err == nil && res.GetAccepted() {
-		if ar := k.activeRun(runID); ar != nil && ar.stopReason().cancelled {
-			err = waitForRun(ctx, ar)
-		}
+	if err == nil && res.GetAccepted() && target != nil && target.stopReason().cancelled {
+		err = waitForRun(ctx, target)
 	}
 	return res, err
 }

@@ -236,6 +236,23 @@ func (*cleanupDaemon) CleanupRunWorkspace(_ context.Context, req *connect.Reques
 	return nil, connect.NewError(connect.CodeInvalidArgument, os.ErrInvalid)
 }
 
+func (*cleanupDaemon) CancelRun(_ context.Context, req *connect.Request[agentdv1.CancelRunRequest]) (*connect.Response[agentdv1.CancelRunResponse], error) {
+	if req.Msg.GetRunId() == "" || req.Msg.GetCommandId() == "" {
+		return nil, connect.NewError(connect.CodeInvalidArgument, os.ErrInvalid)
+	}
+	if req.Msg.GetForceKill() && req.Msg.GetCompleteIfIdle() {
+		return nil, connect.NewError(connect.CodeInvalidArgument, os.ErrInvalid)
+	}
+	return connect.NewResponse(&agentdv1.CancelRunResponse{
+		Result: &agentdv1.CommandResult{
+			CommandId:      req.Msg.GetCommandId(),
+			RunId:          req.Msg.GetRunId(),
+			Accepted:       true,
+			DeliveryStatus: agentdv1.DeliveryStatus_DELIVERY_STATUS_STARTED,
+		},
+	}), nil
+}
+
 func (*cleanupDaemon) GetRun(_ context.Context, req *connect.Request[agentdv1.GetRunRequest]) (*connect.Response[agentdv1.GetRunResponse], error) {
 	return connect.NewResponse(&agentdv1.GetRunResponse{
 		RunId: req.Msg.GetRunId(), RuntimeId: "codex", ResolvedWorkdir: "/resolved/workdir", State: agentdv1.RunState_RUN_STATE_SUCCEEDED,
@@ -273,5 +290,13 @@ func TestWorkspaceCleanupAndRunStatus(t *testing.T) {
 	var run agentdv1.GetRunResponse
 	if err != nil || protojson.Unmarshal([]byte(out), &run) != nil || run.GetResolvedWorkdir() != "/resolved/workdir" || !run.GetWorkspaceSummary().GetManagedWorktree() {
 		t.Fatalf("status = %q, %v", out, err)
+	}
+	out, _, err = execCLI(t, addr, nil, "cancel", "managed", "--complete-if-idle", "--reason", "done")
+	if err != nil {
+		t.Fatalf("cancel --complete-if-idle: %v", err)
+	}
+	mustContain(t, out, "accepted=true")
+	if _, _, err := execCLI(t, addr, nil, "cancel", "managed", "--force", "--complete-if-idle"); err == nil {
+		t.Fatal("cancel accepted mutually exclusive --force and --complete-if-idle")
 	}
 }

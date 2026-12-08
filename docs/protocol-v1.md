@@ -200,6 +200,8 @@ RecordEnvelope {
 - **统一模型供应商与标准 Skill 包注入（`common.proto` + `hook_plugin.proto`）**：
   - 新增 `ModelWireAPI`（`OPENAI_CHAT` / `OPENAI_RESPONSES` / `ANTHROPIC_MESSAGES`）、`ModelProviderConfig`（含 `provider_id`、`wire_api`、`base_url`、`api_key`、`default_model`、`headers`、`locked`、`target_runtimes`）与 `SkillSpec`（含 `name`、`description`、`source_dir`、`content`、`locked`、`target_runtimes`）。
   - `RunSpec`、`CapabilityBundle` 与 `RunSpecPatch` 均支持四层确定性合并（平台锁定条目优先），所有 `api_key` 与敏感请求头强制注册进 `core.Redactor` 并在只读能力查询与第三方 Hook 视图中剥离。
+- **本机 Run 受控结束与空闲收口（`daemon.proto`）**：
+  - `DaemonService` 新增 `CancelRun(CancelRunRequest)`（严格拒绝 Scoped Run Token），支持 `force_kill` 与 `complete_if_idle`（空闲收口时沿用最近一轮结果，成功轮次以 `RUN_STATE_SUCCEEDED` 正常结束并触发 `WORKTREE_CLEANUP_POLICY_ON_SUCCESS`）。
 
 ---
 

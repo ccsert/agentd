@@ -211,6 +211,22 @@ func (s *DaemonServer) AbortRun(ctx context.Context, req *connect.Request[agentd
 	return connect.NewResponse(&agentdv1.AbortRunResponse{Result: res}), nil
 }
 
+func (s *DaemonServer) CancelRun(ctx context.Context, req *connect.Request[agentdv1.CancelRunRequest]) (*connect.Response[agentdv1.CancelRunResponse], error) {
+	var (
+		res *agentdv1.CommandResult
+		err error
+	)
+	if req.Msg.GetCompleteIfIdle() && !req.Msg.GetForceKill() {
+		res, err = s.kernel.CloseRun(ctx, req.Msg.GetRunId(), req.Msg.GetCommandId(), req.Msg.GetReason())
+	} else {
+		res, err = s.kernel.CancelRun(ctx, req.Msg.GetRunId(), req.Msg.GetCommandId(), req.Msg.GetReason(), req.Msg.GetForceKill())
+	}
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	return connect.NewResponse(&agentdv1.CancelRunResponse{Result: res}), nil
+}
+
 func (s *DaemonServer) WithdrawInput(ctx context.Context, req *connect.Request[agentdv1.WithdrawInputRequest]) (*connect.Response[agentdv1.WithdrawInputResponse], error) {
 	res, err := s.kernel.WithdrawInput(ctx, req.Msg.GetRunId(), req.Msg.GetCommandId(), req.Msg.GetInputId())
 	if err != nil {

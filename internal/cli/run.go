@@ -278,6 +278,7 @@ func (opts *runOptions) bindRunExtensions(cmd *cobra.Command) {
 	f.BoolVar(&opts.detachHead, "detach-head", false, "create a Git worktree with detached HEAD")
 	f.StringVar(&opts.worktreeCleanup, "worktree-cleanup", "", "worktree cleanup policy: keep (default) | on_success | always")
 	f.BoolVar(&opts.deleteBranch, "delete-branch-on-cleanup", false, "remove the managed branch when cleaning up the worktree")
+	f.BoolVar(&opts.closeAfterTurn, "close-after-turn", false, "gracefully close the run when the initial watched turn finishes")
 	f.StringVar(&opts.providerID, "provider-id", "", "model provider ID (defaults to custom with --provider-base-url)")
 	f.StringVar(&opts.providerBaseURL, "provider-base-url", "", "model provider base URL")
 	f.StringVar(&opts.providerWireAPI, "provider-wire-api", "", "model API: openai_chat | openai_responses | anthropic_messages")
@@ -364,8 +365,20 @@ func runDirect(cmd *cobra.Command, flags *globalFlags, opts runOptions, watch bo
 	if spec.GetPrompt() != "" || len(spec.GetInputParts()) > 0 {
 		initialInput = spec.GetInputId()
 	}
-	return streamEvents(ctx, client, &agentdv1.SubscribeEventsRequest{RunId: started.GetRunId(), Follow: true},
-		&recordRenderer{out: cmd.OutOrStdout(), jsonOut: flags.jsonOut}, initialInput, true)
+	if err := streamEvents(ctx, client, &agentdv1.SubscribeEventsRequest{RunId: started.GetRunId(), Follow: true},
+		&recordRenderer{out: cmd.OutOrStdout(), jsonOut: flags.jsonOut}, initialInput, true); err != nil {
+		return err
+	}
+	if opts.closeAfterTurn {
+		res, err := (runControls{client: client, runID: started.GetRunId()}).cancel(ctx, "turn completed", "", false, true)
+		if err != nil {
+			return err
+		}
+		if !res.GetAccepted() && res.GetDeliveryStatus() != agentdv1.DeliveryStatus_DELIVERY_STATUS_REJECTED_NO_ACTIVE_TURN {
+			return fmt.Errorf("close run after turn: %s", deliveryStatus(res))
+		}
+	}
+	return nil
 }
 
 func tokenizeRunSecrets(cfg config.Config, spec *agentdv1.RunSpec) error {

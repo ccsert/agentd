@@ -54,6 +54,21 @@ func (c runControls) abort(ctx context.Context, reason, commandID string) (*agen
 	return resp.Msg.GetResult(), nil
 }
 
+func (c runControls) cancel(ctx context.Context, reason, commandID string, forceKill, completeIfIdle bool) (*agentdv1.CommandResult, error) {
+	commandID, err := idOrNew(commandID)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.client.CancelRun(ctx, connect.NewRequest(&agentdv1.CancelRunRequest{
+		RunId: c.runID, CommandId: commandID, Reason: reason,
+		ForceKill: forceKill, CompleteIfIdle: completeIfIdle,
+	}))
+	if err != nil {
+		return nil, fmt.Errorf("cancel run: %w", err)
+	}
+	return resp.Msg.GetResult(), nil
+}
+
 func (c runControls) compact(ctx context.Context, instructions, commandID string) (*agentdv1.CommandResult, error) {
 	commandID, err := idOrNew(commandID)
 	if err != nil {
@@ -169,6 +184,20 @@ func newAbortCmd(flags *globalFlags) *cobra.Command {
 			return controls.abort(ctx, reason, commandID)
 		})
 	cmd.Flags().StringVar(&reason, "reason", "", "reason for aborting the turn")
+	return cmd
+}
+
+func newCancelCmd(flags *globalFlags) *cobra.Command {
+	var reason string
+	var force, completeIfIdle bool
+	cmd := newControlCmd(flags, "cancel <run-id>", "Stop or gracefully close an active local run", 1,
+		func(ctx context.Context, controls runControls, commandID string, _ []string) (*agentdv1.CommandResult, error) {
+			return controls.cancel(ctx, reason, commandID, force, completeIfIdle)
+		})
+	cmd.Flags().StringVar(&reason, "reason", "", "reason for stopping the run")
+	cmd.Flags().BoolVar(&force, "force", false, "force-kill the runtime process group")
+	cmd.Flags().BoolVar(&completeIfIdle, "complete-if-idle", false, "close an idle session cleanly preserving its last turn outcome")
+	cmd.MarkFlagsMutuallyExclusive("force", "complete-if-idle")
 	return cmd
 }
 

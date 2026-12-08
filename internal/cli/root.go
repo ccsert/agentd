@@ -67,6 +67,7 @@ func NewRootCmd() *cobra.Command {
 		newWatchCmd(flags),
 		newSteerCmd(flags),
 		newAbortCmd(flags),
+		newCancelCmd(flags),
 		newCompactCmd(flags),
 		newWithdrawCmd(flags),
 		newAnswerCmd(flags),

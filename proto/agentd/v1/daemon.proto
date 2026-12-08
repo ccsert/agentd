@@ -63,6 +63,18 @@ message AbortRunResponse {
   CommandResult result = 1;
 }
 
+message CancelRunRequest {
+  string run_id = 1;
+  string command_id = 2;
+  string reason = 3;
+  bool force_kill = 4;
+  bool complete_if_idle = 5;
+}
+
+message CancelRunResponse {
+  CommandResult result = 1;
+}
+
 message WithdrawInputRequest {
   string run_id = 1;
   string command_id = 2;
@@ -365,6 +377,7 @@ service DaemonService {
   rpc StartRun(StartRunRequest) returns (StartRunResponse);
   rpc DeliverInput(DeliverInputRequest) returns (DeliverInputResponse);
   rpc AbortRun(AbortRunRequest) returns (AbortRunResponse);
+  rpc CancelRun(CancelRunRequest) returns (CancelRunResponse);
   rpc WithdrawInput(WithdrawInputRequest) returns (WithdrawInputResponse);
   rpc AnswerInteraction(AnswerInteractionRequest) returns (AnswerInteractionResponse);
   rpc GetRun(GetRunRequest) returns (GetRunResponse);

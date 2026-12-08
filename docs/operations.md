@@ -398,7 +398,7 @@ agentd --profile personal workspace-cleanup "$run_id" --delete-branch --json
 
 - 本地仓库用 `--local-worktree --workdir`，远程仓库用 `--repo-url` 或 `--repo`。用 `--worktree-path` 指定目标路径，路径受 `allowed_workspace_roots` 约束。用 `--detach-head` 创建分离 HEAD 的 worktree。
 - `--reuse-worktree` 使用已有 Git worktree，按 `--worktree-path`、`--workdir`（或 `--cwd`）、CLI 当前目录的顺序选择路径，清理由外部编排方负责。
-- `--worktree-cleanup` 接受 `keep`（默认保留）、`on_success`（仅在 Run 成功终止后清理）或 `always`（Run 进入终态后尝试清理）。`--delete-branch-on-cleanup` 请求同时删除托管分支。
+- `--worktree-cleanup` 接受 `keep`（默认保留）、`on_success`（仅在 Run 成功终止后清理）或 `always`（Run 进入终态后尝试清理）。`--delete-branch-on-cleanup` 请求同时删除托管分支。对多轮常驻会话，可在单次 `agentd run` 中追加 `--close-after-turn`（首轮结束后空闲收口并触发 `on_success` 清理），或后续调用 `agentd cancel <run_id>`（加 `--complete-if-idle` 以保留成功终态，或 `--force` 强杀）主动结束 Run。
 - `workspace-cleanup` 使用本机主令牌，适用于已终止且由 agentd 托管的工作区。`--delete-branch` 请求一并删除托管分支，`--force` 允许清理尚有未提交改动的托管 worktree。先在 `status <run_id>` 查看实际工作目录、托管状态和策略，再读取清理结果中的 `cleaned`、`branch_deleted` 和 `message`。
 
 ### 11.2 通过本机 Magpie 网关使用模型
