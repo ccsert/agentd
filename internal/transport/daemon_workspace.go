@@ -29,8 +29,12 @@ func workspaceRPCError(err error) error {
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errors.Is(err, core.ErrIdempotencyConflict):
 		return connect.NewError(connect.CodeAlreadyExists, err)
-	case errors.Is(err, spi.ErrRunNotFound):
+	case errors.Is(err, spi.ErrRunNotFound), errors.Is(err, spi.ErrWorkspaceSnapshotNotFound):
 		return connect.NewError(connect.CodeNotFound, err)
+	case errors.Is(err, context.Canceled):
+		return connect.NewError(connect.CodeCanceled, err)
+	case errors.Is(err, context.DeadlineExceeded):
+		return connect.NewError(connect.CodeDeadlineExceeded, err)
 	case errors.Is(err, core.ErrInvalidSessionRequest):
 		return connect.NewError(connect.CodeInvalidArgument, err)
 	case errors.As(err, &policy):

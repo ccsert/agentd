@@ -1,0 +1,166 @@
+package core
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+
+	"agentd.dev/agentd/internal/spi"
+	pb "agentd.dev/agentd/sdk/go/agentd/v1"
+	"google.golang.org/protobuf/proto"
+)
+
+func (k *Kernel) RestoreWorkspaceSnapshot(ctx context.Context, req *pb.RestoreWorkspaceSnapshotRequest) (*pb.RestoreWorkspaceSnapshotResponse, error) {
+	ctx, done, err := k.beginStartup(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	policy, bundle := k.hybridSnapshot()
+	r := k.newRedactor()
+	prepared, provider, rec, err := k.restoreWorkspace(ctx, req, &pb.WorkspaceSpec{PluginDriver: req.GetWorkspaceDriver()},
+		originLocal, policy, bundle.GetPolicy(), r)
+	if err != nil {
+		return nil, err
+	}
+	if err := k.trackWorktree(ctx, "", "", prepared, artifactRetained); err != nil {
+		slog.Warn("could not record restored workspace in managed artifact inventory")
+	}
+	return &pb.RestoreWorkspaceSnapshotResponse{
+		ResolvedWorkdir: prepared.Path, Snapshot: snapshotProto(rec),
+		WorkspaceSummary: workspaceSummary(&pb.WorkspaceSpec{Mode: provider.Mode()}, prepared, r),
+	}, nil
+}
+
+func (k *Kernel) restoreWorkspace(ctx context.Context, req *pb.RestoreWorkspaceSnapshotRequest, spec *pb.WorkspaceSpec, origin pb.RunOrigin, policy HybridPolicy, guard *pb.PolicyGuardrails, r *Redactor) (spi.PreparedWorkspace, spi.WorkspaceProvider, spi.WorkspaceSnapshotRecord, error) {
+	k.storage.snapshotMu.Lock()
+	defer k.storage.snapshotMu.Unlock()
+	var rec spi.WorkspaceSnapshotRecord
+	var prepared spi.PreparedWorkspace
+	var err error
+	target := req.GetTransfer()
+	if target.GetMaxBytes() < 0 || req.GetSnapshotId() == "" && target.GetDownloadUrl() == "" {
+		return prepared, nil, rec, fmt.Errorf("%w: snapshot_id or download_url and nonnegative max_bytes are required", ErrInvalidSessionRequest)
+	}
+	if req.GetSnapshotId() != "" {
+		rec, err = k.store.GetWorkspaceSnapshot(ctx, req.GetSnapshotId())
+		if err != nil {
+			return prepared, nil, rec, err
+		}
+	}
+	if k.workspaces == nil {
+		return prepared, nil, rec, unsupportedSessionOption("workspace registry is unavailable")
+	}
+	driver := spec.GetPluginDriver()
+	if driver == "" && spec.GetMode() == pb.WorkspaceMode_WORKSPACE_MODE_UNSPECIFIED {
+		driver = rec.WorkspaceDriver
+	}
+	provider, err := k.workspaces.Resolve(&pb.WorkspaceSpec{PluginDriver: driver, Mode: spec.GetMode()})
+	if err != nil {
+		return prepared, nil, rec, unsupportedSessionOption("workspace provider is unavailable")
+	}
+	if err := checkWorkspacePolicy(&pb.WorkspaceSpec{Mode: provider.Mode()}, origin, policy, guard); err != nil {
+		return prepared, nil, rec, err
+	}
+	snapshotter, ok := provider.(spi.WorkspaceSnapshottable)
+	if !ok {
+		return prepared, nil, rec, unsupportedSessionOption("workspace provider does not support snapshot restore")
+	}
+	dst, err := k.restoreDestination(req.GetDestinationPath())
+	if err != nil {
+		return prepared, nil, rec, err
+	}
+	active, _, truncated, err := k.activeArtifactPaths(ctx)
+	if err != nil {
+		return prepared, nil, rec, err
+	}
+	if truncated || overlapsAnyPath(artifactPathKey(dst), active) {
+		return prepared, nil, rec, fmt.Errorf("%w: restore destination overlaps an active workspace", ErrWorkspacePrecondition)
+	}
+	var stage stagedSnapshot
+	if target.GetDownloadUrl() != "" {
+		if rec.SHA256 != "" && !equalSnapshotSHA(rec.SHA256, target.GetExpectedSha256()) {
+			return prepared, nil, rec, policyRejected("download SHA-256 differs from stored snapshot")
+		}
+		var uri string
+		stage, uri, err = k.downloadSnapshot(ctx, target, guard, r)
+		if err == nil && rec.SnapshotID == "" {
+			rec = spi.WorkspaceSnapshotRecord{StorageDriver: presignedStorageDriver, WorkspaceDriver: provider.Name(),
+				ArtifactURI: uri, SizeBytes: stage.size, SHA256: stage.sha}
+		}
+	} else {
+		stage, err = k.openSnapshotArchive(ctx, rec, guard)
+	}
+	if err != nil {
+		return prepared, nil, rec, err
+	}
+	defer stage.close()
+	k.storage.scratchMu.Lock()
+	prepared, err = snapshotter.RestoreSnapshot(ctx, dst, stage.file, spi.SnapshotManifest{
+		WorkspaceDriver: rec.WorkspaceDriver, BaseSHA: rec.BaseSHA, HeadSHA: rec.HeadSHA, Branch: rec.Branch,
+		ShadowGit: rec.ShadowGit, HasUncommitted: rec.HasUncommitted, Metadata: rec.Metadata,
+	}, spi.SnapshotRestoreOptions{Branch: req.GetBranch(), DetachHead: req.GetDetachHead()})
+	k.storage.scratchMu.Unlock()
+	if err != nil {
+		return prepared, nil, rec, fmt.Errorf("%w: restore snapshot: %w", ErrWorkspacePrecondition, scrubAgentOpenError(r, err))
+	}
+	if prepared.Path == "" {
+		prepared.Path = dst
+	}
+	prepared.Driver = provider.Name()
+	return prepared, provider, rec, nil
+}
+
+func (k *Kernel) prepareRunWorkspace(ctx context.Context, spec *pb.RunSpec, origin pb.RunOrigin, policy HybridPolicy, guard *pb.PolicyGuardrails, r *Redactor) (spi.WorkspaceProvider, spi.PreparedWorkspace, error) {
+	ws := spec.GetWorkspace()
+	if ws.GetRestoreSnapshotId() != "" || ws.GetRestoreTransfer().GetDownloadUrl() != "" {
+		prepared, provider, _, err := k.restoreWorkspace(ctx, &pb.RestoreWorkspaceSnapshotRequest{
+			SnapshotId: ws.GetRestoreSnapshotId(), Transfer: ws.GetRestoreTransfer(), DestinationPath: ws.GetWorktreePath(),
+			Branch: ws.GetCheckoutBranch(), DetachHead: ws.GetDetachHead(),
+		}, ws, origin, policy, guard, r)
+		if err != nil {
+			return nil, spi.PreparedWorkspace{}, err
+		}
+		ws.Mode, ws.WorktreePath, ws.ReuseExistingWorktree = provider.Mode(), prepared.Path, true
+		ws.RestoreTransfer = nil
+		reuse := proto.CloneOf(ws)
+		reuse.LocalPath, reuse.RepoUrl, reuse.RestoreSnapshotId = "", "", ""
+		confirmed, err := provider.Prepare(ctx, spec.GetSessionId(), reuse)
+		if err == nil && artifactPathKey(confirmed.Path) != artifactPathKey(prepared.Path) {
+			err = fmt.Errorf("workspace provider did not reuse the restored path")
+		}
+		if err != nil {
+			if trackErr := k.trackWorktree(context.WithoutCancel(ctx), spec.GetRunId(), "", prepared, artifactRetained); trackErr != nil {
+				slog.Warn("could not record retained restore after workspace preparation failed")
+			}
+			return nil, spi.PreparedWorkspace{}, fmt.Errorf("%w: prepare restored workspace: %w", ErrWorkspacePrecondition, scrubAgentOpenError(r, err))
+		}
+		if ws.GetCleanupPolicy() != pb.WorktreeCleanupPolicy_WORKTREE_CLEANUP_POLICY_UNSPECIFIED {
+			prepared.CleanupPolicy = ws.GetCleanupPolicy()
+		}
+		prepared.DeleteBranch = ws.GetDeleteBranchOnCleanup()
+		return provider, prepared, nil
+	}
+	if k.workspaces == nil {
+		return nil, spi.PreparedWorkspace{}, fmt.Errorf("%w: workspace registry is unavailable", ErrWorkspacePrecondition)
+	}
+	provider, err := k.workspaces.Resolve(ws)
+	if err != nil {
+		return nil, spi.PreparedWorkspace{}, fmt.Errorf("%w: resolve workspace provider: %w", ErrWorkspacePrecondition, scrubAgentOpenError(r, err))
+	}
+	ws.Mode = provider.Mode()
+	if err := checkWorkspacePolicy(ws, origin, policy, guard); err != nil {
+		return nil, spi.PreparedWorkspace{}, err
+	}
+	prepared, err := provider.Prepare(ctx, spec.GetSessionId(), ws)
+	if err != nil {
+		return nil, spi.PreparedWorkspace{}, fmt.Errorf("%w: prepare workspace via %s: %w", ErrWorkspacePrecondition, provider.Name(), scrubAgentOpenError(r, err))
+	}
+	if prepared.Driver == "" {
+		prepared.Driver = ws.GetPluginDriver()
+		if prepared.ManagedWT {
+			prepared.Driver = provider.Name()
+		}
+	}
+	return provider, prepared, nil
+}

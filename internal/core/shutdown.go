@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"time"
 )
 
 var ErrKernelStopping = errors.New("kernel is shutting down")
@@ -61,6 +62,7 @@ func (k *Kernel) Shutdown(ctx context.Context) error {
 
 func (k *Kernel) finishShutdown(runs []*activeRun) {
 	k.wg.Wait()
+	k.pruneSnapshotImports(time.Now(), false)
 	for _, ar := range runs {
 		k.shutdownErr = errors.Join(k.shutdownErr, ar.finishErr)
 	}

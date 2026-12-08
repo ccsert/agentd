@@ -230,5 +230,5 @@ func (k *Kernel) materializeSkills(skills []*pb.SkillSpec) (*spi.MaterializedSki
 	k.mu.RLock()
 	roots := append([]string(nil), k.allowedSkillRoots...)
 	k.mu.RUnlock()
-	return spi.MaterializeSkills(skills, roots)
+	return spi.MaterializeSkillsIn(k.scratchDir(), skills, roots)
 }

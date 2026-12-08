@@ -120,43 +120,8 @@ func (k *Kernel) RunGC(ctx context.Context, req *pb.RunGCRequest) (*pb.RunGCResp
 	if runs == limit {
 		result.Warnings = append(result.Warnings, "run GC reached the batch limit")
 	}
-	if !req.GetPruneWorktrees() || k.workspaces == nil {
-		return result, nil
-	}
-	const pathLimit = 10000
-	dirs, err := k.store.ListActiveWorkdirs(ctx, pathLimit)
-	if err != nil {
+	if err := k.pruneStorage(ctx, req, age, result); err != nil {
 		return nil, err
-	}
-	if len(dirs) == pathLimit {
-		result.Warnings = append(result.Warnings, "active workspace list reached its limit")
-		return result, nil
-	}
-	active := make(map[string]struct{}, len(dirs))
-	for _, dir := range dirs {
-		active[dir] = struct{}{}
-	}
-	k.mu.RLock()
-	for ar := range k.pumps {
-		if ar.record.Workdir != "" {
-			active[ar.record.Workdir] = struct{}{}
-		}
-	}
-	k.mu.RUnlock()
-	for _, name := range k.workspaces.Names() {
-		provider, err := k.workspaces.Resolve(&pb.WorkspaceSpec{PluginDriver: name})
-		if err != nil {
-			return nil, err
-		}
-		if pruner, ok := provider.(spi.WorkspacePruner); ok {
-			n, bytes, warnings, err := pruner.PruneOrphans(ctx, active, age, req.GetDryRun())
-			result.PrunedWorktrees += n
-			result.FreedBytes += bytes
-			result.Warnings = append(result.Warnings, warnings...)
-			if err != nil {
-				result.Warnings = append(result.Warnings, "workspace pruning failed for "+name)
-			}
-		}
 	}
 	return result, nil
 }

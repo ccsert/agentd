@@ -25,6 +25,7 @@ import (
 	"agentd.dev/agentd/internal/runtimes/pi"
 	"agentd.dev/agentd/internal/runtimes/plugin"
 	"agentd.dev/agentd/internal/spi"
+	"agentd.dev/agentd/internal/storage/localfs"
 	"agentd.dev/agentd/internal/store/sqlite"
 	"agentd.dev/agentd/internal/telemetry"
 	"agentd.dev/agentd/internal/transport"
@@ -110,7 +111,18 @@ func BuildWorkspaces(cfg config.Config) *spi.WorkspaceRegistry {
 	}
 	reg := spi.NewWorkspaceRegistry(mode)
 	reg.MustRegister(localdir.New(cfg.AllowedWorkspaceRoot))
-	reg.MustRegister(gitworktree.New(cfg.RepoCacheDir(), cfg.WorktreesDir()).WithAllowedRoots(cfg.AllowedWorkspaceRoot))
+	gitRoots := cfg.AllowedWorkspaceRoot
+	if len(gitRoots) > 0 {
+		gitRoots = append(append([]string(nil), gitRoots...), cfg.WorktreesDir())
+	}
+	gitProvider := gitworktree.New(cfg.RepoCacheDir(), cfg.WorktreesDir()).WithAllowedRoots(gitRoots)
+	// The snapshot-capable provider accepts a Profile scratch root.
+	if scratchAware, ok := any(gitProvider).(interface {
+		WithScratchDir(string) *gitworktree.Provider
+	}); ok {
+		scratchAware.WithScratchDir(cfg.EffectiveScratchDir())
+	}
+	reg.MustRegister(gitProvider)
 	reg.MustRegister(docker.New(cfg.WorktreesDir(), cfg.AllowedWorkspaceRoot))
 	return reg
 }
@@ -158,8 +170,14 @@ func Compose(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Appl
 	application.Bus, application.Telemetry = bus, tel
 
 	tel.Attach(bus)
+	stores := spi.NewArtifactStoreRegistry(cfg.EffectiveDefaultStorageDriver())
+	stores.MustRegister(localfs.New(cfg.EffectiveArtifactsDir()))
 	kernel := core.NewKernel(application.Runtimes, application.Workspace, st, bus, tel.RecordHook()).
-		WithAgentBroker(mcpbroker.NewAgentBrokerFactory())
+		WithAgentBroker(mcpbroker.NewAgentBrokerFactory()).WithStorage(core.StorageConfig{
+		Stores: stores, ScratchDir: cfg.EffectiveScratchDir(), ArtifactsDir: cfg.EffectiveArtifactsDir(),
+		WorktreesDir: cfg.WorktreesDir(), MaxSnapshotBytes: cfg.EffectiveMaxSnapshotBytes(),
+		AllowedArtifactHosts: cfg.AllowedArtifactHosts, AllowedWorkspaceRoots: cfg.AllowedWorkspaceRoot,
+	})
 	if len(cfg.AllowedWorkspaceRoot) > 0 {
 		skillRoots := append([]string(nil), cfg.AllowedWorkspaceRoot...)
 		if cfg.SkillsDir != "" {
@@ -201,6 +219,13 @@ func Compose(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Appl
 			"profile", cfg.Profile,
 			"count", reconciled,
 		)
+	}
+
+	swept, sweepErr := kernel.ReconcileScratch(ctx)
+	if sweepErr != nil {
+		logger.Warn("scratch reconciliation incomplete", "count", swept, "error", sweepErr)
+	} else if swept > 0 {
+		logger.Info("removed stale scratch entries", "count", swept)
 	}
 
 	ready = true

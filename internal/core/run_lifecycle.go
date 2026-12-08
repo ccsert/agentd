@@ -14,26 +14,27 @@ import (
 )
 
 type activeRun struct {
-	scopeToken       string
-	broker           spi.AgentBrokerSession
-	skills           *spi.MaterializedSkills
-	prepared         spi.PreparedWorkspace
-	hookContext      *agentdv1.HookRunContext
-	runID            string
-	sessionID        string
-	runtimeID        string
-	streamID         string
-	leaseEpoch       int64 // protected by the kernel's per-run lock
-	origin           agentdv1.RunOrigin
-	record           spi.RunRecord
-	session          spi.RuntimeSession
-	workspace        spi.WorkspaceProvider
-	redactor         *Redactor
-	deadline         time.Time
-	inputs           inputQueue
-	interactions     map[string]bool
-	interactionSlots atomic.Int32
-	interactionCalls atomic.Int32
+	scopeToken            string
+	broker                spi.AgentBrokerSession
+	skills                *spi.MaterializedSkills
+	prepared              spi.PreparedWorkspace
+	snapshotBeforeCleanup snapshotCleanupConfig
+	hookContext           *agentdv1.HookRunContext
+	runID                 string
+	sessionID             string
+	runtimeID             string
+	streamID              string
+	leaseEpoch            int64 // protected by the kernel's per-run lock
+	origin                agentdv1.RunOrigin
+	record                spi.RunRecord
+	session               spi.RuntimeSession
+	workspace             spi.WorkspaceProvider
+	redactor              *Redactor
+	deadline              time.Time
+	inputs                inputQueue
+	interactions          map[string]bool
+	interactionSlots      atomic.Int32
+	interactionCalls      atomic.Int32
 
 	commandMu     sync.Mutex
 	stopMu        sync.Mutex

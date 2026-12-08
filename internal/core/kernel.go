@@ -19,15 +19,15 @@ import (
 // Kernel is the plugin-agnostic, storage-agnostic, transport-agnostic execution
 // micro-kernel. Every runtime, workspace, hook, and subscriber enters through spi.
 type Kernel struct {
-	agentBroker      spi.AgentBrokerFactory
-	localEndpoint    string
-	localAuthEnabled bool
-	scopedTokens     map[string]scopedRunToken
-	runtimes         *spi.RuntimeRegistry
-	workspaces       *spi.WorkspaceRegistry
-	store            spi.Store
-	bus              spi.EventBus
-	hooks            []spi.RecordHook
+	agentBroker       spi.AgentBrokerFactory
+	localEndpoint     string
+	localAuthEnabled  bool
+	scopedTokens      map[string]scopedRunToken
+	runtimes          *spi.RuntimeRegistry
+	workspaces        *spi.WorkspaceRegistry
+	store             spi.Store
+	bus               spi.EventBus
+	hooks             []spi.RecordHook
 	lifecycleHooks    []spi.LifecycleHook
 	allowedSkillRoots []string
 
@@ -51,6 +51,7 @@ type Kernel struct {
 	cmdLocks     [64]sync.Mutex
 	hybrid       hybridConfiguration
 	mergeMu      sync.Mutex
+	storage      kernelStorage
 }
 
 type sessionHost struct {
@@ -166,6 +167,7 @@ func (k *Kernel) startRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoc
 			return err
 		}
 		registerMCPSecrets(redactor, spec.GetMcpServers())
+		registerTransferSecrets(redactor, spec.GetWorkspace().GetRestoreTransfer())
 		registerEnvSecrets(redactor, spec.GetWorkspace().GetEnvVars())
 		if err := k.beforeStartRun(ctx, spec, origin, policy, bundle, redactor, modelFromProvider); err != nil {
 			return err
@@ -260,31 +262,21 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 	ownsWorkspace := false
 	var provider spi.WorkspaceProvider
 	if prepareWorkspace {
-		if k.workspaces == nil {
-			return nil, errors.New("workspace registry is unavailable")
-		}
 		var err error
-		provider, err = k.workspaces.Resolve(spec.GetWorkspace())
+		provider, prepared, err = k.prepareRunWorkspace(ctx, spec, originForEpoch(leaseEpoch), policy, guard, redactor)
 		if err != nil {
-			return nil, fmt.Errorf("%w: resolve workspace provider: %w", ErrWorkspacePrecondition, scrubAgentOpenError(redactor, err))
-		}
-		spec.Workspace.Mode = provider.Mode()
-		if err := checkWorkspacePolicy(spec.GetWorkspace(), originForEpoch(leaseEpoch), policy, guard); err != nil {
 			return nil, err
-		}
-		prepared, err = provider.Prepare(ctx, spec.GetSessionId(), spec.GetWorkspace())
-		if err != nil {
-			return nil, fmt.Errorf("%w: prepare workspace via %s: %w", ErrWorkspacePrecondition, provider.Name(), scrubAgentOpenError(redactor, err))
-		}
-		if prepared.Driver == "" {
-			prepared.Driver = spec.GetWorkspace().GetPluginDriver()
 		}
 		ownsWorkspace = true
 		defer func() {
 			if ownsWorkspace {
-				cleanupWorkspace(ctx, provider, spec.GetSessionId(), prepared, agentdv1.RunState_RUN_STATE_FAILED)
+				record := spi.RunRecord{RunID: spec.GetRunId(), SessionID: spec.GetSessionId(), Workdir: prepared.Path}
+				k.cleanupWorkspace(ctx, provider, record, prepared, agentdv1.RunState_RUN_STATE_FAILED, workspaceSnapshotPolicy(spec.GetWorkspace(), guard), redactor)
 			}
 		}()
+		if err := k.trackWorktree(ctx, spec.GetRunId(), spec.GetSessionId(), prepared, artifactActive); err != nil {
+			return nil, fmt.Errorf("record managed workspace: %w", err)
+		}
 		if err := k.afterWorkspacePrepare(ctx, spec, prepared, originForEpoch(leaseEpoch), redactor); err != nil {
 			return nil, err
 		}
@@ -305,11 +297,15 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 	ownsSkills := skills != nil
 	defer func() {
 		if ownsSkills {
-			_ = skills.Cleanup()
+			k.cleanupSkills(ctx, skills)
 		}
 	}()
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrWorkspacePrecondition, scrubAgentOpenError(redactor, err))
+	}
+
+	if err := k.trackSkills(ctx, spec, skills); err != nil {
+		return nil, fmt.Errorf("record skill projection: %w", err)
 	}
 
 	sess, err := drv.OpenSession(ctx, spi.OpenRequest{
@@ -317,6 +313,7 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 		ResolvedWorkdir: prepared.Path,
 		Host:            &sessionHost{redactor: redactor, bus: k.bus},
 		Skills:          skills,
+		ScratchDir:      k.scratchDir(),
 	})
 	if err != nil {
 		return nil, scrubAgentOpenError(redactor, err)
@@ -374,7 +371,8 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 
 	ar := &activeRun{
 		scopeToken: scopeToken, broker: broker, skills: skills,
-		runID: record.RunID, sessionID: record.SessionID, runtimeID: record.RuntimeID,
+		snapshotBeforeCleanup: workspaceSnapshotPolicy(spec.GetWorkspace(), guard),
+		runID:                 record.RunID, sessionID: record.SessionID, runtimeID: record.RuntimeID,
 		streamID: streamID, leaseEpoch: leaseEpoch, origin: meta.Origin, record: record,
 		session: sess, workspace: provider, prepared: prepared, hookContext: runHookContext(spec, meta.Origin), redactor: redactor, stop: make(chan struct{}), done: make(chan struct{}),
 	}

@@ -3,48 +3,88 @@ package core
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
-	"strings"
+	"os"
 	"time"
 
 	"agentd.dev/agentd/internal/spi"
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
 )
 
-func cleanupWorkspace(ctx context.Context, provider spi.WorkspaceProvider, sessionID string, p spi.PreparedWorkspace, state pb.RunState) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+type snapshotCleanupConfig struct {
+	enabled bool
+	driver  string
+}
+
+func workspaceSnapshotPolicy(ws *pb.WorkspaceSpec, guard *pb.PolicyGuardrails) snapshotCleanupConfig {
+	return snapshotCleanupConfig{
+		enabled: ws.GetSnapshotBeforeCleanup() || guard.GetDefaultSnapshotBeforeCleanup(),
+		driver:  ws.GetStorageDriver(),
+	}
+}
+
+func (k *Kernel) cleanupWorkspace(ctx context.Context, provider spi.WorkspaceProvider, rec spi.RunRecord, p spi.PreparedWorkspace, state pb.RunState, snapshot snapshotCleanupConfig, r *Redactor) {
+	ctx = context.WithoutCancel(ctx)
+	if p.ManagedWT {
+		persistCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		k.updateWorktreeStatus(persistCtx, rec.RunID, p.Path, artifactRetained)
+		cancel()
+	}
+	runCleaner, hasRunCleaner := provider.(spi.WorkspaceRunCleaner)
+	cleaner, hasCleaner := provider.(spi.WorkspaceCleaner)
+	runCleanup := p.ManagedWT && hasRunCleaner
+	if !runCleanup && !hasCleaner {
+		return
+	}
+	if runCleanup && p.CleanupPolicy != pb.WorktreeCleanupPolicy_WORKTREE_CLEANUP_POLICY_ALWAYS &&
+		(p.CleanupPolicy != pb.WorktreeCleanupPolicy_WORKTREE_CLEANUP_POLICY_ON_SUCCESS || state != pb.RunState_RUN_STATE_SUCCEEDED) {
+		return
+	}
+	if p.ManagedWT && snapshot.enabled {
+		snapshotCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+		_, err := k.createSnapshot(snapshotCtx, provider, rec,
+			&pb.CreateWorkspaceSnapshotRequest{StorageDriver: snapshot.driver}, k.storagePolicy(), r)
+		cancel()
+		if err != nil {
+			slog.Warn("snapshot before workspace cleanup failed; workspace retained", "run_id", rec.RunID)
+			return
+		}
+	}
+	cleanupCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	var err error
-	if cleaner, ok := provider.(spi.WorkspaceRunCleaner); ok && p.ManagedWT {
-		if p.CleanupPolicy == pb.WorktreeCleanupPolicy_WORKTREE_CLEANUP_POLICY_ALWAYS ||
-			(p.CleanupPolicy == pb.WorktreeCleanupPolicy_WORKTREE_CLEANUP_POLICY_ON_SUCCESS && state == pb.RunState_RUN_STATE_SUCCEEDED) {
-			_, err = cleaner.CleanupRunWorkspace(ctx, sessionID, p, spi.WorkspaceCleanupOptions{DeleteBranch: p.DeleteBranch})
+	if runCleanup {
+		var result spi.WorkspaceCleanupResult
+		result, err = runCleaner.CleanupRunWorkspace(cleanupCtx, rec.SessionID, p, spi.WorkspaceCleanupOptions{DeleteBranch: p.DeleteBranch})
+		k.recordWorkspaceRemoval(ctx, rec.RunID, p.Path, result.Cleaned)
+	} else {
+		err = cleaner.Cleanup(cleanupCtx, rec.SessionID, p)
+		if p.ManagedWT && err == nil {
+			k.recordWorkspaceRemoval(ctx, rec.RunID, p.Path, false)
 		}
-	} else if cleaner, ok := provider.(spi.WorkspaceCleaner); ok {
-		err = cleaner.Cleanup(ctx, sessionID, p)
 	}
 	if err != nil {
 		slog.Warn("workspace cleanup failed")
 	}
 }
 
+func (k *Kernel) recordWorkspaceRemoval(ctx context.Context, runID, path string, cleaned bool) {
+	if !cleaned {
+		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			return
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	k.updateWorktreeStatus(ctx, runID, path, artifactCleaned)
+}
+
 func (k *Kernel) CleanupRunWorkspace(ctx context.Context, req *pb.CleanupRunWorkspaceRequest) (*pb.CleanupRunWorkspaceResponse, error) {
 	runID := req.GetRunId()
-	if strings.TrimSpace(runID) == "" {
-		return nil, fmt.Errorf("%w: run_id is required", ErrInvalidSessionRequest)
-	}
 	lock := k.runLock(runID)
 	lock.Lock()
 	defer lock.Unlock()
-	activeError := fmt.Errorf("%w: cannot clean up workspace while run is active", ErrWorkspacePrecondition)
-	if k.activeRun(runID) != nil {
-		return nil, activeError
-	}
-	provider, rec, meta, err := k.resolveRunWorkspace(ctx, runID)
-	if rec.RunID != "" && !runtimeTerminalState(rec.State) {
-		return nil, activeError
-	}
+	provider, rec, meta, err := k.terminalWorkspace(ctx, runID)
 	summary := meta.WorkspaceSummary
 	var policy *PolicyError
 	if !summary.GetManagedWorktree() &&
@@ -54,27 +94,40 @@ func (k *Kernel) CleanupRunWorkspace(ctx context.Context, req *pb.CleanupRunWork
 	if err != nil {
 		return nil, err
 	}
+	runCleaner, hasRunCleaner := provider.(spi.WorkspaceRunCleaner)
+	cleaner, hasCleaner := provider.(spi.WorkspaceCleaner)
+	if !hasRunCleaner && !hasCleaner {
+		return nil, unsupportedSessionOption("workspace provider does not support cleanup")
+	}
 	prepared := spi.PreparedWorkspace{
 		Driver: summary.GetDriver(), Path: rec.Workdir, Branch: summary.GetCheckoutBranch(),
 		HeadSHA: summary.GetHeadSha(), BaseSHA: summary.GetBaseSha(), ShadowGit: summary.GetShadowGit(),
 		ManagedWT: true, CleanupPolicy: summary.GetCleanupPolicy(),
 	}
 	r := k.workspaceRedactor(runID)
-	switch cleaner := provider.(type) {
-	case spi.WorkspaceRunCleaner:
-		result, err := cleaner.CleanupRunWorkspace(ctx, rec.SessionID, prepared, spi.WorkspaceCleanupOptions{
+	res := &pb.CleanupRunWorkspaceResponse{}
+	if req.GetSnapshotBeforeCleanup() || req.GetSnapshotTransfer().GetUploadUrl() != "" {
+		snapshot, err := k.createSnapshot(ctx, provider, rec, &pb.CreateWorkspaceSnapshotRequest{
+			StorageDriver: req.GetStorageDriver(), Transfer: req.GetSnapshotTransfer(),
+		}, k.storagePolicy(), r)
+		if err != nil {
+			return nil, err
+		}
+		res.Snapshot = snapshotProto(snapshot)
+	}
+	if hasRunCleaner {
+		result, cleanupErr := runCleaner.CleanupRunWorkspace(ctx, rec.SessionID, prepared, spi.WorkspaceCleanupOptions{
 			DeleteBranch: req.GetDeleteBranch(), Force: req.GetForce(),
 		})
-		if err != nil {
-			return nil, scrubAgentOpenError(r, err)
-		}
-		return &pb.CleanupRunWorkspaceResponse{Cleaned: result.Cleaned, BranchDeleted: result.BranchDeleted, Message: scrub(r, result.Message)}, nil
-	case spi.WorkspaceCleaner:
-		if err := cleaner.Cleanup(ctx, rec.SessionID, prepared); err != nil {
-			return nil, scrubAgentOpenError(r, err)
-		}
-		return &pb.CleanupRunWorkspaceResponse{Cleaned: true}, nil
-	default:
-		return nil, unsupportedSessionOption("workspace provider does not support cleanup")
+		err = cleanupErr
+		res.Cleaned, res.BranchDeleted, res.Message = result.Cleaned, result.BranchDeleted, scrub(r, result.Message)
+	} else {
+		err = cleaner.Cleanup(ctx, rec.SessionID, prepared)
+		res.Cleaned = err == nil
 	}
+	k.recordWorkspaceRemoval(ctx, runID, rec.Workdir, res.Cleaned)
+	if err != nil {
+		return nil, scrubAgentOpenError(r, err)
+	}
+	return res, nil
 }

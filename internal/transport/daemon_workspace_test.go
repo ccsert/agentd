@@ -76,6 +76,28 @@ func TestScopedRunBearerAuthorization(t *testing.T) {
 		requireCode(err, connect.CodePermissionDenied)
 	}
 
+	for _, token := range []string{readToken, writeToken} {
+		_, err := client.ListManagedArtifacts(ctx, bearerRequest(&pb.ListManagedArtifactsRequest{}, token))
+		requireCode(err, connect.CodePermissionDenied)
+		_, err = client.CreateWorkspaceSnapshot(ctx, bearerRequest(&pb.CreateWorkspaceSnapshotRequest{}, token))
+		requireCode(err, connect.CodePermissionDenied)
+		_, err = client.RestoreWorkspaceSnapshot(ctx, bearerRequest(&pb.RestoreWorkspaceSnapshotRequest{}, token))
+		requireCode(err, connect.CodePermissionDenied)
+		_, err = client.ListWorkspaceSnapshots(ctx, bearerRequest(&pb.ListWorkspaceSnapshotsRequest{}, token))
+		requireCode(err, connect.CodePermissionDenied)
+		_, err = client.ImportWorkspaceSnapshot(ctx, bearerRequest(&pb.ImportWorkspaceSnapshotRequest{}, token))
+		requireCode(err, connect.CodePermissionDenied)
+		export, err := client.ExportWorkspaceSnapshot(ctx, bearerRequest(&pb.ExportWorkspaceSnapshotRequest{}, token))
+		if err == nil {
+			if export.Receive() {
+				t.Fatal("scoped snapshot export returned data")
+			}
+			err = export.Err()
+			_ = export.Close()
+		}
+		requireCode(err, connect.CodePermissionDenied)
+	}
+
 	listed, err := client.ListSiblingRuns(ctx, bearerRequest(&pb.ListSiblingRunsRequest{}, readToken))
 	if err != nil || len(listed.Msg.GetSiblings()) != 2 {
 		t.Fatalf("siblings: %v / %v", listed, err)

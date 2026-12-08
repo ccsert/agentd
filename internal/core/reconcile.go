@@ -96,6 +96,9 @@ func (k *Kernel) reconcileInterruptedRun(ctx context.Context, runID string) (*sp
 	if err != nil {
 		return nil, fmt.Errorf("persist reconciliation terminal: %w", err)
 	}
+	if rec.Workdir != "" {
+		k.updateWorktreeStatus(ctx, rec.RunID, rec.Workdir, artifactRetained)
+	}
 	return &spi.Event{
 		Kind: spi.EventRunCompleted, RunID: rec.RunID, SessionID: rec.SessionID,
 		StreamID: rec.StreamID, RuntimeID: rec.RuntimeID, State: report.GetTerminalState(), Seq: terminal.GetSeq(),

@@ -106,6 +106,9 @@ func runHookContext(spec *pb.RunSpec, origin pb.RunOrigin) *pb.HookRunContext {
 func (k *Kernel) beforeStartRun(ctx context.Context, spec *pb.RunSpec, origin pb.RunOrigin, policy HybridPolicy, bundle *pb.CapabilityBundle, r *Redactor, modelFromProvider bool) error {
 	for _, h := range k.hooksAt(pb.HookPoint_HOOK_POINT_BEFORE_START_RUN) {
 		clean := proto.CloneOf(spec)
+		if clean.Workspace != nil {
+			clean.Workspace.RestoreTransfer = nil
+		}
 		clean.RunCredentials = nil
 		maskWorkspace(r, clean.GetWorkspace())
 		for _, server := range clean.GetMcpServers() {
