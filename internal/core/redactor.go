@@ -4,6 +4,7 @@ import (
 	"context"
 	"regexp"
 	"slices"
+	"sort"
 	"strings"
 	"sync"
 
@@ -12,20 +13,20 @@ import (
 
 const redactedMarker = "[REDACTED]"
 
-var secretPatterns = []*regexp.Regexp{
-	regexp.MustCompile(`(?i)\bBearer\s+[A-Za-z0-9\-._~+/]+=*`),
-	regexp.MustCompile(`\bdfg_[0-9a-fA-F]+_[A-Za-z0-9\-._~]+`),
-	regexp.MustCompile(`\bsk-[A-Za-z0-9\-_]{16,}\b`),
-	regexp.MustCompile(`\bgh[pousr]_[A-Za-z0-9]{20,}\b`),
-	regexp.MustCompile(`\beyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\b`),
-	regexp.MustCompile(`-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----`),
-}
+var secretPatterns = regexp.MustCompile(
+	`(?i:\bBearer\s+[A-Za-z0-9\-._~+/]+=*)` +
+		`|\bdfg_[0-9a-fA-F]+_[A-Za-z0-9\-._~]+` +
+		`|\bsk-[A-Za-z0-9\-_]{16,}\b` +
+		`|\bgh[pousr]_[A-Za-z0-9]{20,}\b` +
+		`|\beyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\b` +
+		`|-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----`,
+)
 
 // Redactor is the mandatory kernel-level RecordHook that scrubs dynamic run
 // secrets and well-known token patterns before any event touches WAL or network.
 type Redactor struct {
 	mu      sync.RWMutex
-	secrets []string
+	secrets []redactionEntry
 }
 
 func NewRedactor(dynamicSecrets ...string) *Redactor {
@@ -47,43 +48,173 @@ func (r *Redactor) RegisterSecret(secret string) {
 	r.registerKnownSecret(trimmed)
 }
 
-func (r *Redactor) registerKnownSecret(secret string) {
-	if secret == "" {
-		return
+type redactionEntry struct {
+	secret      string
+	replacement string
+}
+
+const placeholderPattern = `\{\{[a-zA-Z0-9:._-]{1,128}\}\}`
+
+var (
+	redactionPlaceholder = regexp.MustCompile(`^` + placeholderPattern + `$`)
+	placeholderInText    = regexp.MustCompile(placeholderPattern)
+)
+
+// RegisterNamedSecret registers a value with its safe replacement.
+func (r *Redactor) RegisterNamedSecret(placeholder, secret string) bool {
+	if !redactionPlaceholder.MatchString(placeholder) || secret == "" || strings.Contains(placeholder, secret) {
+		return false
 	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if !slices.Contains(r.secrets, secret) {
-		r.secrets = append(r.secrets, secret)
-		slices.SortStableFunc(r.secrets, func(a, b string) int { return len(b) - len(a) })
+	r.registerRedaction(redactionEntry{secret: secret, replacement: placeholder})
+	return true
+}
+
+func (r *Redactor) registerKnownSecret(secret string) {
+	if secret != "" {
+		r.registerRedaction(redactionEntry{secret: secret, replacement: redactedMarker})
 	}
 }
 
-// Scrub replaces exact secrets and pattern matches in plain strings.
+func (r *Redactor) registerRedaction(entry redactionEntry) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for i, existing := range r.secrets {
+		if existing.secret != entry.secret {
+			continue
+		}
+		if entry.replacement == redactedMarker || (existing.replacement != redactedMarker && existing.replacement <= entry.replacement) {
+			return
+		}
+		r.secrets[i] = entry
+		sortRedactions(r.secrets)
+		return
+	}
+	r.secrets = append(r.secrets, entry)
+	sortRedactions(r.secrets)
+}
+
+func sortRedactions(entries []redactionEntry) {
+	slices.SortFunc(entries, func(a, b redactionEntry) int {
+		if len(a.secret) != len(b.secret) {
+			return len(b.secret) - len(a.secret)
+		}
+		if a.replacement != b.replacement {
+			return strings.Compare(a.replacement, b.replacement)
+		}
+		return strings.Compare(a.secret, b.secret)
+	})
+}
+
+type redactionChunk struct {
+	text     string
+	replaced bool
+}
+
+// Scrub matches longest exact values first, then looks for unknown tokens.
 func (r *Redactor) Scrub(input string) (string, bool) {
 	if input == "" {
 		return "", false
 	}
-	out := input
-	changed := false
-
 	r.mu.RLock()
-	secrets := append([]string(nil), r.secrets...)
+	secrets := slices.Clone(r.secrets)
 	r.mu.RUnlock()
 
-	for _, sec := range secrets {
-		if strings.Contains(out, sec) {
-			out = strings.ReplaceAll(out, sec, redactedMarker)
-			changed = true
+	named := make(map[string]struct{})
+	for _, entry := range secrets {
+		if entry.replacement != redactedMarker {
+			named[entry.replacement] = struct{}{}
 		}
 	}
-	for _, pat := range secretPatterns {
-		if pat.MatchString(out) {
-			out = pat.ReplaceAllString(out, redactedMarker)
-			changed = true
+	chunks := []redactionChunk{{text: input}}
+	for _, entry := range secrets {
+		chunks = replaceExact(chunks, entry, named)
+	}
+	if len(chunks) == 1 {
+		redacted := scrubPatterns(input, named)
+		return redacted, redacted != input
+	}
+	var out strings.Builder
+	for _, chunk := range chunks {
+		out.WriteString(chunk.text)
+	}
+	redacted := scrubPatterns(out.String(), named)
+	return redacted, redacted != input
+}
+
+func namedSpans(text string, named map[string]struct{}) [][]int {
+	if len(named) == 0 || !strings.Contains(text, "{{") {
+		return nil
+	}
+	return slices.DeleteFunc(placeholderInText.FindAllStringIndex(text, -1), func(span []int) bool {
+		_, registered := named[text[span[0]:span[1]]]
+		return !registered
+	})
+}
+
+// Keep recognized replacements intact on a second scrub. A match covering
+// the whole placeholder or spanning its boundaries is still redacted.
+func insideNamedSpan(spans [][]int, start, end int) bool {
+	i := sort.Search(len(spans), func(i int) bool { return spans[i][1] > start })
+	if i == len(spans) {
+		return false
+	}
+	from, to := spans[i][0], spans[i][1]
+	return from <= start && end <= to && (from != start || end != to)
+}
+
+func replaceExact(chunks []redactionChunk, entry redactionEntry, named map[string]struct{}) []redactionChunk {
+	var result []redactionChunk
+	for i, chunk := range chunks {
+		if !chunk.replaced && strings.Contains(chunk.text, entry.secret) {
+			spans := namedSpans(chunk.text, named)
+			start := 0
+			for pos := 0; pos < len(chunk.text); {
+				offset := strings.Index(chunk.text[pos:], entry.secret)
+				if offset == -1 {
+					break
+				}
+				from := pos + offset
+				pos = from + len(entry.secret)
+				if insideNamedSpan(spans, from, pos) {
+					pos = from + 1
+					continue
+				}
+				if result == nil {
+					result = append(make([]redactionChunk, 0, len(chunks)+2), chunks[:i]...)
+				}
+				result = append(result, redactionChunk{text: chunk.text[start:from]}, redactionChunk{text: entry.replacement, replaced: true})
+				start = pos
+			}
+			chunk.text = chunk.text[start:]
+		}
+		if result != nil {
+			result = append(result, chunk)
 		}
 	}
-	return out, changed
+	if result == nil {
+		return chunks
+	}
+	return result
+}
+
+func scrubPatterns(text string, named map[string]struct{}) string {
+	matches := secretPatterns.FindAllStringIndex(text, -1)
+	if len(matches) == 0 {
+		return text
+	}
+	spans := namedSpans(text, named)
+	var out strings.Builder
+	start := 0
+	for _, match := range matches {
+		if insideNamedSpan(spans, match[0], match[1]) {
+			continue
+		}
+		out.WriteString(text[start:match[0]])
+		out.WriteString(redactedMarker)
+		start = match[1]
+	}
+	out.WriteString(text[start:])
+	return out.String()
 }
 
 // Process implements spi.RecordHook, scrubbing all text/JSON fields of a RecordEnvelope.
@@ -128,18 +259,18 @@ func (r *Redactor) Process(_ context.Context, env *agentdv1.RecordEnvelope) erro
 			se.Text = t
 			changed = true
 		}
-		if args, c := r.Scrub(se.GetArgumentsJson()); c {
+		if args, c := r.scrubJSON(se.GetArgumentsJson()); c {
 			se.ArgumentsJson = args
 			changed = true
 		}
-		if res, c := r.Scrub(se.GetResultJson()); c {
+		if res, c := r.scrubJSON(se.GetResultJson()); c {
 			se.ResultJson = res
 			changed = true
 		}
 	}
 	if nf := env.GetNativeFrame(); nf != nil {
 		changed = r.scrubText(&nf.FrameType) || changed
-		if raw, c := r.Scrub(nf.GetRawJson()); c {
+		if raw, c := r.scrubJSON(nf.GetRawJson()); c {
 			nf.RawJson = raw
 			changed = true
 		}
@@ -194,13 +325,7 @@ func (r *Redactor) scrubFailure(failure *agentdv1.FailureDetail) bool {
 	evidence, evidenceChanged := r.Scrub(failure.GetEvidence())
 	failure.Message, failure.Evidence = message, evidence
 	changed := msgChanged || evidenceChanged
-	for key, value := range failure.GetDetails() {
-		if scrubbed, redacted := r.Scrub(value); redacted {
-			failure.Details[key] = scrubbed
-			changed = true
-		}
-	}
-	return changed
+	return r.scrubRecordLabels(&failure.Details) || changed
 }
 
 // ReplaceGlobalSecrets seeds future redactors with the new set. Existing runs

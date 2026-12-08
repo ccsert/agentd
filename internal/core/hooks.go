@@ -117,6 +117,9 @@ func (k *Kernel) beforeStartRun(ctx context.Context, spec *pb.RunSpec, origin pb
 		req := &pb.BeforeStartRunRequest{Context: runHookContext(spec, origin), Spec: clean}
 		scrubHookMessage(r, req.ProtoReflect())
 		res, err := callHook(k, ctx, h, h.BeforeStartRun, req)
+		if err == nil && !res.GetAllow() {
+			registerNamedRedactions(r, res.GetPatch().GetNamedRedactions())
+		}
 		if rejection := gateHook(r, h, res.GetAllow(), res.GetDenyReason(), err); rejection != nil {
 			return rejection
 		}
@@ -144,6 +147,9 @@ func (k *Kernel) afterWorkspacePrepare(ctx context.Context, spec *pb.RunSpec, p 
 		req := &pb.AfterWorkspacePrepareRequest{Context: runHookContext(spec, origin), Spec: ws, Prepared: preparedInfo(p)}
 		scrubHookMessage(r, req.ProtoReflect())
 		res, err := callHook(k, ctx, h, h.AfterWorkspacePrepare, req)
+		if err == nil {
+			registerNamedRedactions(r, res.GetNamedRedactions())
+		}
 		if rejection := gateHook(r, h, res.GetAllow(), res.GetDenyReason(), err); rejection != nil {
 			return rejection
 		}
@@ -159,6 +165,9 @@ func (k *Kernel) beforeDeliverInput(ctx context.Context, ar *activeRun, commandI
 		req := &pb.BeforeDeliverInputRequest{Context: proto.CloneOf(ar.hookContext), CommandId: commandID, Sender: proto.CloneOf(sender), Input: proto.CloneOf(input)}
 		scrubHookMessage(ar.redactor, req.ProtoReflect())
 		res, err := callHook(k, ctx, h, h.BeforeDeliverInput, req)
+		if err == nil {
+			registerNamedRedactions(ar.redactor, res.GetNamedRedactions())
+		}
 		if rejection := gateHook(ar.redactor, h, res.GetAllow(), res.GetDenyReason(), err); rejection != nil {
 			return nil, &pb.FailureDetail{Code: pb.FailureCode_FAILURE_CODE_HOOK_REJECTED, Message: rejection.Error()}
 		}

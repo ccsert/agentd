@@ -33,6 +33,15 @@ func mergeHookLabels(dst, src map[string]string) map[string]string {
 	return dst
 }
 
+func registerNamedRedactions(r *Redactor, named map[string]string) {
+	for _, placeholder := range slices.Sorted(maps.Keys(named)) {
+		secret := named[placeholder]
+		if !r.RegisterNamedSecret(placeholder, secret) {
+			r.registerKnownSecret(secret)
+		}
+	}
+}
+
 func applyHookExtras(spec *pb.RunSpec, env, metadata, credentials map[string]string, r *Redactor) {
 	if len(env) > 0 {
 		if spec.Workspace == nil {
@@ -51,6 +60,10 @@ func applyHookExtras(spec *pb.RunSpec, env, metadata, credentials map[string]str
 }
 
 func applyHookPatch(spec *pb.RunSpec, bundle *pb.CapabilityBundle, patch *pb.RunSpecPatch, r *Redactor) error {
+	registerNamedRedactions(r, patch.GetNamedRedactions())
+	if prompt := patch.GetPromptOverride(); prompt != "" {
+		spec.Prompt = prompt
+	}
 	for _, server := range patch.GetExtraMcpServers() {
 		if server == nil || server.GetName() == "" {
 			return errors.New("hook MCP server requires a name")

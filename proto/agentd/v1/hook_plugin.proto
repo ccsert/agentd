@@ -53,6 +53,9 @@ message RunSpecPatch {
   string model_override = 7;
   string reasoning_effort_override = 8;
   int32 max_duration_seconds_override = 9;
+  string prompt_override = 10;
+  // Maps a safe placeholder to the exact secret value to redact.
+  map<string, string> named_redactions = 11;
 }
 
 message PreparedWorkspaceInfo {
@@ -102,6 +105,7 @@ message AfterWorkspacePrepareResponse {
   map<string, string> extra_env = 3;
   map<string, string> extra_metadata = 4;
   map<string, string> extra_run_credentials = 5;
+  map<string, string> named_redactions = 6;
 }
 
 message BeforeDeliverInputRequest {
@@ -115,6 +119,7 @@ message BeforeDeliverInputResponse {
   bool allow = 1;
   string deny_reason = 2;
   DeliverInputCommand mutated_input = 3;
+  map<string, string> named_redactions = 4;
 }
 
 message EvaluateInteractionRequest {

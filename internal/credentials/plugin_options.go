@@ -1,8 +1,6 @@
 package credentials
 
 import (
-	"errors"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -18,33 +16,9 @@ func (s *Store) pluginOptionPath(key string) string {
 }
 
 func (s *Store) getPluginOption(key string) (string, error) {
-	value, err := os.ReadFile(s.pluginOptionPath(key))
-	if errors.Is(err, os.ErrNotExist) {
-		return "", ErrNotFound
-	}
-	return string(value), err
+	return readPrivateCredential(s.pluginOptionPath(key))
 }
 
 func (s *Store) setPluginOption(key, value string) error {
-	path := s.pluginOptionPath(key)
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	f, err := os.CreateTemp(dir, ".secret-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	defer f.Close()
-	if _, err := f.WriteString(value); err != nil {
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	return os.Rename(f.Name(), path)
+	return writePrivateCredential(s.pluginOptionPath(key), value)
 }
