@@ -35,14 +35,14 @@ const (
 	DaemonService_CompactRun_FullMethodName               = "/agentd.v1.DaemonService/CompactRun"
 	DaemonService_ListRuntimeSessions_FullMethodName      = "/agentd.v1.DaemonService/ListRuntimeSessions"
 	DaemonService_ForkRun_FullMethodName                  = "/agentd.v1.DaemonService/ForkRun"
+	DaemonService_GetRunDiff_FullMethodName               = "/agentd.v1.DaemonService/GetRunDiff"
+	DaemonService_CheckMergeWorkspaces_FullMethodName     = "/agentd.v1.DaemonService/CheckMergeWorkspaces"
+	DaemonService_ListSiblingRuns_FullMethodName          = "/agentd.v1.DaemonService/ListSiblingRuns"
 )
 
 // DaemonServiceClient is the client API for DaemonService service.
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
-//
-// DaemonService is served locally over UDS / loopback by agentd for direct
-// CLI, local SDK, IDE, and zero-control-plane workflows.
 type DaemonServiceClient interface {
 	GetStatus(ctx context.Context, in *GetStatusRequest, opts ...grpc.CallOption) (*GetStatusResponse, error)
 	ProbeRuntimes(ctx context.Context, in *ProbeRuntimesRequest, opts ...grpc.CallOption) (*ProbeRuntimesResponse, error)
@@ -60,6 +60,9 @@ type DaemonServiceClient interface {
 	CompactRun(ctx context.Context, in *CompactRunRequest, opts ...grpc.CallOption) (*CompactRunResponse, error)
 	ListRuntimeSessions(ctx context.Context, in *ListRuntimeSessionsRequest, opts ...grpc.CallOption) (*ListRuntimeSessionsResponse, error)
 	ForkRun(ctx context.Context, in *ForkRunRequest, opts ...grpc.CallOption) (*ForkRunResponse, error)
+	GetRunDiff(ctx context.Context, in *GetRunDiffRequest, opts ...grpc.CallOption) (*GetRunDiffResponse, error)
+	CheckMergeWorkspaces(ctx context.Context, in *CheckMergeWorkspacesRequest, opts ...grpc.CallOption) (*CheckMergeWorkspacesResponse, error)
+	ListSiblingRuns(ctx context.Context, in *ListSiblingRunsRequest, opts ...grpc.CallOption) (*ListSiblingRunsResponse, error)
 }
 
 type daemonServiceClient struct {
@@ -248,12 +251,39 @@ func (c *daemonServiceClient) ForkRun(ctx context.Context, in *ForkRunRequest, o
 	return out, nil
 }
 
+func (c *daemonServiceClient) GetRunDiff(ctx context.Context, in *GetRunDiffRequest, opts ...grpc.CallOption) (*GetRunDiffResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetRunDiffResponse)
+	err := c.cc.Invoke(ctx, DaemonService_GetRunDiff_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *daemonServiceClient) CheckMergeWorkspaces(ctx context.Context, in *CheckMergeWorkspacesRequest, opts ...grpc.CallOption) (*CheckMergeWorkspacesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CheckMergeWorkspacesResponse)
+	err := c.cc.Invoke(ctx, DaemonService_CheckMergeWorkspaces_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *daemonServiceClient) ListSiblingRuns(ctx context.Context, in *ListSiblingRunsRequest, opts ...grpc.CallOption) (*ListSiblingRunsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListSiblingRunsResponse)
+	err := c.cc.Invoke(ctx, DaemonService_ListSiblingRuns_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // DaemonServiceServer is the server API for DaemonService service.
 // All implementations must embed UnimplementedDaemonServiceServer
 // for forward compatibility.
-//
-// DaemonService is served locally over UDS / loopback by agentd for direct
-// CLI, local SDK, IDE, and zero-control-plane workflows.
 type DaemonServiceServer interface {
 	GetStatus(context.Context, *GetStatusRequest) (*GetStatusResponse, error)
 	ProbeRuntimes(context.Context, *ProbeRuntimesRequest) (*ProbeRuntimesResponse, error)
@@ -271,6 +301,9 @@ type DaemonServiceServer interface {
 	CompactRun(context.Context, *CompactRunRequest) (*CompactRunResponse, error)
 	ListRuntimeSessions(context.Context, *ListRuntimeSessionsRequest) (*ListRuntimeSessionsResponse, error)
 	ForkRun(context.Context, *ForkRunRequest) (*ForkRunResponse, error)
+	GetRunDiff(context.Context, *GetRunDiffRequest) (*GetRunDiffResponse, error)
+	CheckMergeWorkspaces(context.Context, *CheckMergeWorkspacesRequest) (*CheckMergeWorkspacesResponse, error)
+	ListSiblingRuns(context.Context, *ListSiblingRunsRequest) (*ListSiblingRunsResponse, error)
 	mustEmbedUnimplementedDaemonServiceServer()
 }
 
@@ -328,6 +361,15 @@ func (UnimplementedDaemonServiceServer) ListRuntimeSessions(context.Context, *Li
 }
 func (UnimplementedDaemonServiceServer) ForkRun(context.Context, *ForkRunRequest) (*ForkRunResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ForkRun not implemented")
+}
+func (UnimplementedDaemonServiceServer) GetRunDiff(context.Context, *GetRunDiffRequest) (*GetRunDiffResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetRunDiff not implemented")
+}
+func (UnimplementedDaemonServiceServer) CheckMergeWorkspaces(context.Context, *CheckMergeWorkspacesRequest) (*CheckMergeWorkspacesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CheckMergeWorkspaces not implemented")
+}
+func (UnimplementedDaemonServiceServer) ListSiblingRuns(context.Context, *ListSiblingRunsRequest) (*ListSiblingRunsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListSiblingRuns not implemented")
 }
 func (UnimplementedDaemonServiceServer) mustEmbedUnimplementedDaemonServiceServer() {}
 func (UnimplementedDaemonServiceServer) testEmbeddedByValue()                       {}
@@ -624,6 +666,60 @@ func _DaemonService_ForkRun_Handler(srv interface{}, ctx context.Context, dec fu
 	return interceptor(ctx, in, info, handler)
 }
 
+func _DaemonService_GetRunDiff_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetRunDiffRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DaemonServiceServer).GetRunDiff(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DaemonService_GetRunDiff_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DaemonServiceServer).GetRunDiff(ctx, req.(*GetRunDiffRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _DaemonService_CheckMergeWorkspaces_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CheckMergeWorkspacesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DaemonServiceServer).CheckMergeWorkspaces(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DaemonService_CheckMergeWorkspaces_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DaemonServiceServer).CheckMergeWorkspaces(ctx, req.(*CheckMergeWorkspacesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _DaemonService_ListSiblingRuns_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListSiblingRunsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DaemonServiceServer).ListSiblingRuns(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DaemonService_ListSiblingRuns_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DaemonServiceServer).ListSiblingRuns(ctx, req.(*ListSiblingRunsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // DaemonService_ServiceDesc is the grpc.ServiceDesc for DaemonService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -686,6 +782,18 @@ var DaemonService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ForkRun",
 			Handler:    _DaemonService_ForkRun_Handler,
+		},
+		{
+			MethodName: "GetRunDiff",
+			Handler:    _DaemonService_GetRunDiff_Handler,
+		},
+		{
+			MethodName: "CheckMergeWorkspaces",
+			Handler:    _DaemonService_CheckMergeWorkspaces_Handler,
+		},
+		{
+			MethodName: "ListSiblingRuns",
+			Handler:    _DaemonService_ListSiblingRuns_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

@@ -12,6 +12,8 @@ import (
 // PreparedWorkspace holds the resolved execution directory and optional Git or
 // container sandbox metadata.
 type PreparedWorkspace struct {
+	BaseSHA          string
+	ShadowGit        bool
 	Driver           string
 	Path             string
 	Branch           string
@@ -27,6 +29,14 @@ type WorkspaceProvider interface {
 	Name() string
 	Mode() agentdv1.WorkspaceMode
 	Prepare(ctx context.Context, sessionID string, spec *agentdv1.WorkspaceSpec) (PreparedWorkspace, error)
+}
+
+type WorkspaceDiffer interface {
+	Diff(ctx context.Context, workdir string, includePatch bool, maxPatchBytes int) (*agentdv1.GetRunDiffResponse, error)
+}
+
+type WorkspaceMerger interface {
+	CheckMerge(ctx context.Context, workdirs []string, targetBaseRef string, applyToLocalPath bool) (*agentdv1.CheckMergeWorkspacesResponse, error)
 }
 
 // WorkspaceCleaner optionally releases resources allocated during Prepare.

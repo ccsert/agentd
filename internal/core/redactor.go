@@ -92,11 +92,23 @@ func (r *Redactor) Process(_ context.Context, env *agentdv1.RecordEnvelope) erro
 		return nil
 	}
 	changed := env.GetRedacted()
+	for _, value := range []*string{&env.ParentStreamId, &env.TurnId, &env.NativeSessionId, &env.SpanId} {
+		changed = r.scrubText(value) || changed
+	}
+	for i := range env.AgentPath {
+		changed = r.scrubText(&env.AgentPath[i]) || changed
+	}
 	if ce := env.GetControlEvent(); ce != nil {
 		changed = r.scrubFailure(ce.GetFailure()) || changed
+		changed = r.scrubText(&ce.InputId) || changed
+		changed = r.scrubText(&ce.CommandId) || changed
+		if caps := ce.GetCapabilities(); caps != nil {
+			changed = r.scrubRecordLabels(&caps.RefusedOptions) || changed
+		}
 		changed = r.scrubActor(ce.GetSender()) || changed
 		if req := ce.GetInteraction(); req != nil {
 			changed = r.scrubText(&req.Prompt) || changed
+			changed = r.scrubText(&req.RequestId) || changed
 			for i := range req.Options {
 				changed = r.scrubText(&req.Options[i]) || changed
 			}
@@ -108,9 +120,9 @@ func (r *Redactor) Process(_ context.Context, env *agentdv1.RecordEnvelope) erro
 	}
 	if se := env.GetSemanticEvent(); se != nil {
 		changed = r.scrubActor(se.GetSender()) || changed
-		if inputID, exists := se.Attributes["input_id"]; exists && r.scrubText(&inputID) {
-			se.Attributes["input_id"] = inputID
-			changed = true
+		changed = r.scrubRecordLabels(&se.Attributes) || changed
+		for _, value := range []*string{&se.ToolCallId, &se.ToolName, &se.ChildSessionId, &se.FilePath} {
+			changed = r.scrubText(value) || changed
 		}
 		if t, c := r.Scrub(se.GetText()); c {
 			se.Text = t
@@ -126,6 +138,7 @@ func (r *Redactor) Process(_ context.Context, env *agentdv1.RecordEnvelope) erro
 		}
 	}
 	if nf := env.GetNativeFrame(); nf != nil {
+		changed = r.scrubText(&nf.FrameType) || changed
 		if raw, c := r.Scrub(nf.GetRawJson()); c {
 			nf.RawJson = raw
 			changed = true
@@ -133,6 +146,20 @@ func (r *Redactor) Process(_ context.Context, env *agentdv1.RecordEnvelope) erro
 	}
 	env.Redacted = changed
 	return nil
+}
+
+func (r *Redactor) scrubRecordLabels(labels *map[string]string) bool {
+	for key, value := range *labels {
+		if _, changed := r.Scrub(key); changed {
+			*labels = scrubLabels(r, *labels, false)
+			return true
+		}
+		if _, changed := r.Scrub(value); changed {
+			*labels = scrubLabels(r, *labels, false)
+			return true
+		}
+	}
+	return false
 }
 
 func (r *Redactor) scrubText(value *string) bool {

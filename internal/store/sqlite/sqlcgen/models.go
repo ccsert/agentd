@@ -79,6 +79,8 @@ type RunHybridMetum struct {
 	SyncRevision          int64  `json:"sync_revision"`
 	AckedSyncRevision     int64  `json:"acked_sync_revision"`
 	UpdatedAt             string `json:"updated_at"`
+	WorkspaceGroup        string `json:"workspace_group"`
+	AgentVisibility       string `json:"agent_visibility"`
 }
 
 type TerminalOutbox struct {

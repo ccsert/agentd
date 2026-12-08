@@ -42,7 +42,7 @@ func (q *Queries) GetCapabilityBundle(ctx context.Context, profileName string) (
 }
 
 const getRunHybridMeta = `-- name: GetRunHybridMeta :one
-SELECT run_id, origin, collaboration_mode, local_sync_mode, model, workspace_summary_proto, correlation_ref_json, metadata_json, final_summary, sync_revision, acked_sync_revision, updated_at FROM run_hybrid_meta WHERE run_id = ?
+SELECT run_id, origin, collaboration_mode, local_sync_mode, model, workspace_summary_proto, correlation_ref_json, metadata_json, final_summary, sync_revision, acked_sync_revision, updated_at, workspace_group, agent_visibility FROM run_hybrid_meta WHERE run_id = ?
 `
 
 func (q *Queries) GetRunHybridMeta(ctx context.Context, runID string) (RunHybridMetum, error) {
@@ -61,12 +61,14 @@ func (q *Queries) GetRunHybridMeta(ctx context.Context, runID string) (RunHybrid
 		&i.SyncRevision,
 		&i.AckedSyncRevision,
 		&i.UpdatedAt,
+		&i.WorkspaceGroup,
+		&i.AgentVisibility,
 	)
 	return i, err
 }
 
 const listPendingLocalRunSyncs = `-- name: ListPendingLocalRunSyncs :many
-SELECT r.run_id, r.session_id, r.runtime_id, r.stream_id, r.lease_epoch, r.state, r.cleanup_state, r.native_session_handle, r.workdir, r.started_at, r.updated_at, r.completed_at, h.run_id, h.origin, h.collaboration_mode, h.local_sync_mode, h.model, h.workspace_summary_proto, h.correlation_ref_json, h.metadata_json, h.final_summary, h.sync_revision, h.acked_sync_revision, h.updated_at, CAST(COALESCE(es.latest_seq, 0) AS INTEGER) AS latest_seq
+SELECT r.run_id, r.session_id, r.runtime_id, r.stream_id, r.lease_epoch, r.state, r.cleanup_state, r.native_session_handle, r.workdir, r.started_at, r.updated_at, r.completed_at, h.run_id, h.origin, h.collaboration_mode, h.local_sync_mode, h.model, h.workspace_summary_proto, h.correlation_ref_json, h.metadata_json, h.final_summary, h.sync_revision, h.acked_sync_revision, h.updated_at, h.workspace_group, h.agent_visibility, CAST(COALESCE(es.latest_seq, 0) AS INTEGER) AS latest_seq
 FROM run_hybrid_meta h
 JOIN runs r ON r.run_id = h.run_id
 LEFT JOIN event_streams es ON es.stream_id = r.stream_id
@@ -116,7 +118,79 @@ func (q *Queries) ListPendingLocalRunSyncs(ctx context.Context, limit int64) ([]
 			&i.RunHybridMetum.SyncRevision,
 			&i.RunHybridMetum.AckedSyncRevision,
 			&i.RunHybridMetum.UpdatedAt,
+			&i.RunHybridMetum.WorkspaceGroup,
+			&i.RunHybridMetum.AgentVisibility,
 			&i.LatestSeq,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRunsByWorkspaceGroup = `-- name: ListRunsByWorkspaceGroup :many
+SELECT r.run_id, r.session_id, r.runtime_id, r.stream_id, r.lease_epoch, r.state, r.cleanup_state, r.native_session_handle, r.workdir, r.started_at, r.updated_at, r.completed_at, h.run_id, h.origin, h.collaboration_mode, h.local_sync_mode, h.model, h.workspace_summary_proto, h.correlation_ref_json, h.metadata_json, h.final_summary, h.sync_revision, h.acked_sync_revision, h.updated_at, h.workspace_group, h.agent_visibility
+FROM run_hybrid_meta h JOIN runs r ON r.run_id = h.run_id
+WHERE h.workspace_group != '' AND h.workspace_group = ?1
+  AND h.run_id != ?2
+ORDER BY h.updated_at DESC, h.run_id DESC
+LIMIT ?3
+`
+
+type ListRunsByWorkspaceGroupParams struct {
+	WorkspaceGroup string `json:"workspace_group"`
+	ExcludedRunID  string `json:"excluded_run_id"`
+	RowLimit       int64  `json:"row_limit"`
+}
+
+type ListRunsByWorkspaceGroupRow struct {
+	Run            Run            `json:"run"`
+	RunHybridMetum RunHybridMetum `json:"run_hybrid_metum"`
+}
+
+func (q *Queries) ListRunsByWorkspaceGroup(ctx context.Context, arg ListRunsByWorkspaceGroupParams) ([]ListRunsByWorkspaceGroupRow, error) {
+	rows, err := q.db.QueryContext(ctx, listRunsByWorkspaceGroup, arg.WorkspaceGroup, arg.ExcludedRunID, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRunsByWorkspaceGroupRow{}
+	for rows.Next() {
+		var i ListRunsByWorkspaceGroupRow
+		if err := rows.Scan(
+			&i.Run.RunID,
+			&i.Run.SessionID,
+			&i.Run.RuntimeID,
+			&i.Run.StreamID,
+			&i.Run.LeaseEpoch,
+			&i.Run.State,
+			&i.Run.CleanupState,
+			&i.Run.NativeSessionHandle,
+			&i.Run.Workdir,
+			&i.Run.StartedAt,
+			&i.Run.UpdatedAt,
+			&i.Run.CompletedAt,
+			&i.RunHybridMetum.RunID,
+			&i.RunHybridMetum.Origin,
+			&i.RunHybridMetum.CollaborationMode,
+			&i.RunHybridMetum.LocalSyncMode,
+			&i.RunHybridMetum.Model,
+			&i.RunHybridMetum.WorkspaceSummaryProto,
+			&i.RunHybridMetum.CorrelationRefJson,
+			&i.RunHybridMetum.MetadataJson,
+			&i.RunHybridMetum.FinalSummary,
+			&i.RunHybridMetum.SyncRevision,
+			&i.RunHybridMetum.AckedSyncRevision,
+			&i.RunHybridMetum.UpdatedAt,
+			&i.RunHybridMetum.WorkspaceGroup,
+			&i.RunHybridMetum.AgentVisibility,
 		); err != nil {
 			return nil, err
 		}
@@ -138,6 +212,8 @@ SELECT r.run_id, r.session_id, r.runtime_id, r.stream_id, r.lease_epoch, r.state
        CAST(COALESCE(h.local_sync_mode, 'off') AS TEXT) AS local_sync_mode,
        CAST(COALESCE(h.model, '') AS TEXT) AS model,
        h.workspace_summary_proto,
+       CAST(COALESCE(h.workspace_group, '') AS TEXT) AS workspace_group,
+       CAST(COALESCE(h.agent_visibility, 'off') AS TEXT) AS agent_visibility,
        CAST(COALESCE(h.correlation_ref_json, '{}') AS TEXT) AS correlation_ref_json,
        CAST(COALESCE(h.metadata_json, '{}') AS TEXT) AS metadata_json,
        CAST(COALESCE(h.updated_at, r.updated_at) AS TEXT) AS hybrid_updated_at,
@@ -147,21 +223,23 @@ LEFT JOIN run_hybrid_meta h ON h.run_id = r.run_id
 LEFT JOIN event_streams es ON es.stream_id = r.stream_id
 WHERE (CAST(?1 AS TEXT) = '' OR
        COALESCE(h.origin, CASE WHEN r.lease_epoch > 0 THEN 'control_plane' ELSE 'local' END) = ?1)
-  AND (CAST(?2 AS TEXT) = '' OR r.session_id = ?2)
-  AND (CAST(?3 AS TEXT) = '[]' OR r.state IN (SELECT value FROM json_each(?3)))
-  AND (CAST(?4 AS TEXT) = '' OR
-       (rtrim(r.started_at, 'Z'), r.run_id) < (CAST(?5 AS TEXT), ?4))
+  AND (CAST(?2 AS TEXT) = '' OR h.workspace_group = ?2)
+  AND (CAST(?3 AS TEXT) = '' OR r.session_id = ?3)
+  AND (CAST(?4 AS TEXT) = '[]' OR r.state IN (SELECT value FROM json_each(?4)))
+  AND (CAST(?5 AS TEXT) = '' OR
+       (rtrim(r.started_at, 'Z'), r.run_id) < (CAST(?6 AS TEXT), ?5))
 ORDER BY rtrim(r.started_at, 'Z') DESC, r.run_id DESC
-LIMIT ?6
+LIMIT ?7
 `
 
 type ListRunsPagedParams struct {
-	OriginFilter    string `json:"origin_filter"`
-	SessionFilter   string `json:"session_filter"`
-	StatesJson      string `json:"states_json"`
-	CursorRunID     string `json:"cursor_run_id"`
-	CursorStartedAt string `json:"cursor_started_at"`
-	RowLimit        int64  `json:"row_limit"`
+	OriginFilter         string `json:"origin_filter"`
+	WorkspaceGroupFilter string `json:"workspace_group_filter"`
+	SessionFilter        string `json:"session_filter"`
+	StatesJson           string `json:"states_json"`
+	CursorRunID          string `json:"cursor_run_id"`
+	CursorStartedAt      string `json:"cursor_started_at"`
+	RowLimit             int64  `json:"row_limit"`
 }
 
 type ListRunsPagedRow struct {
@@ -171,6 +249,8 @@ type ListRunsPagedRow struct {
 	LocalSyncMode         string `json:"local_sync_mode"`
 	Model                 string `json:"model"`
 	WorkspaceSummaryProto []byte `json:"workspace_summary_proto"`
+	WorkspaceGroup        string `json:"workspace_group"`
+	AgentVisibility       string `json:"agent_visibility"`
 	CorrelationRefJson    string `json:"correlation_ref_json"`
 	MetadataJson          string `json:"metadata_json"`
 	HybridUpdatedAt       string `json:"hybrid_updated_at"`
@@ -180,6 +260,7 @@ type ListRunsPagedRow struct {
 func (q *Queries) ListRunsPaged(ctx context.Context, arg ListRunsPagedParams) ([]ListRunsPagedRow, error) {
 	rows, err := q.db.QueryContext(ctx, listRunsPaged,
 		arg.OriginFilter,
+		arg.WorkspaceGroupFilter,
 		arg.SessionFilter,
 		arg.StatesJson,
 		arg.CursorRunID,
@@ -211,6 +292,8 @@ func (q *Queries) ListRunsPaged(ctx context.Context, arg ListRunsPagedParams) ([
 			&i.LocalSyncMode,
 			&i.Model,
 			&i.WorkspaceSummaryProto,
+			&i.WorkspaceGroup,
+			&i.AgentVisibility,
 			&i.CorrelationRefJson,
 			&i.MetadataJson,
 			&i.HybridUpdatedAt,
@@ -345,8 +428,8 @@ func (q *Queries) UpsertCapabilityBundle(ctx context.Context, arg UpsertCapabili
 const upsertRunHybridMeta = `-- name: UpsertRunHybridMeta :exec
 INSERT INTO run_hybrid_meta (
     run_id, origin, collaboration_mode, local_sync_mode, model, workspace_summary_proto,
-    correlation_ref_json, metadata_json, final_summary, sync_revision, updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+    correlation_ref_json, metadata_json, final_summary, sync_revision, updated_at, workspace_group, agent_visibility
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
 ON CONFLICT(run_id) DO UPDATE SET
     origin = excluded.origin,
     collaboration_mode = excluded.collaboration_mode,
@@ -357,7 +440,9 @@ ON CONFLICT(run_id) DO UPDATE SET
     metadata_json = excluded.metadata_json,
     final_summary = excluded.final_summary,
     sync_revision = run_hybrid_meta.sync_revision + 1,
-    updated_at = excluded.updated_at
+    updated_at = excluded.updated_at,
+    workspace_group = excluded.workspace_group,
+    agent_visibility = excluded.agent_visibility
 `
 
 type UpsertRunHybridMetaParams struct {
@@ -371,6 +456,8 @@ type UpsertRunHybridMetaParams struct {
 	MetadataJson          string `json:"metadata_json"`
 	FinalSummary          string `json:"final_summary"`
 	UpdatedAt             string `json:"updated_at"`
+	WorkspaceGroup        string `json:"workspace_group"`
+	AgentVisibility       string `json:"agent_visibility"`
 }
 
 func (q *Queries) UpsertRunHybridMeta(ctx context.Context, arg UpsertRunHybridMetaParams) error {
@@ -385,6 +472,8 @@ func (q *Queries) UpsertRunHybridMeta(ctx context.Context, arg UpsertRunHybridMe
 		arg.MetadataJson,
 		arg.FinalSummary,
 		arg.UpdatedAt,
+		arg.WorkspaceGroup,
+		arg.AgentVisibility,
 	)
 	return err
 }

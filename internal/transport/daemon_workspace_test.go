@@ -1,0 +1,145 @@
+package transport_test
+
+import (
+	"context"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"agentd.dev/agentd/internal/config"
+	"agentd.dev/agentd/internal/spi"
+	"agentd.dev/agentd/internal/transport"
+	pb "agentd.dev/agentd/sdk/go/agentd/v1"
+	"agentd.dev/agentd/sdk/go/agentd/v1/agentdv1connect"
+	"connectrpc.com/connect"
+)
+
+type scopedTestDriver struct {
+	tunnelDriver
+	token string
+}
+
+func (d *scopedTestDriver) ID() string { return "scoped-test-runtime" }
+func (d *scopedTestDriver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.RuntimeSession, error) {
+	if token := req.Spec.GetRunCredentials()["AGENTD_RUN_TOKEN"]; token != "" {
+		d.token = token
+	}
+	return d.tunnelDriver.OpenSession(ctx, req)
+}
+
+func bearerRequest[T any](msg *T, token string) *connect.Request[T] {
+	req := connect.NewRequest(msg)
+	req.Header().Set("Authorization", "Bearer "+token)
+	return req
+}
+
+func TestScopedRunBearerAuthorization(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	_, k, st, _ := tunnelFixture(t, "")
+	driver := &scopedTestDriver{tunnelDriver: tunnelDriver{sessions: make(chan *tunnelSession, 4)}}
+	k.Runtimes().MustRegister(driver)
+	start := func(id, group string, visibility pb.AgentVisibility) *tunnelSession {
+		t.Helper()
+		_, err := k.StartRun(ctx, &pb.RunSpec{RuntimeId: driver.ID(), RunId: id, WorkspaceGroup: group, AgentVisibility: visibility}, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return receive(t, driver.sessions)
+	}
+	requireCode := func(err error, want connect.Code) {
+		t.Helper()
+		if connect.CodeOf(err) != want {
+			t.Fatalf("got %v, want %v", err, want)
+		}
+	}
+	caller := start("caller", "group", pb.AgentVisibility_AGENT_VISIBILITY_SIBLINGS_READONLY)
+	readToken := driver.token
+	start("writer", "group", pb.AgentVisibility_AGENT_VISIBILITY_SIBLINGS_COLLABORATE)
+	writeToken := driver.token
+	peer := start("peer", "group", 0)
+	start("unrelated", "other", 0)
+	ts := httptest.NewServer(transport.NewDaemonServer(config.Config{}, "machine", k).WithLocalAuthToken("operator").Handler())
+	defer ts.Close()
+	client := agentdv1connect.NewDaemonServiceClient(ts.Client(), ts.URL)
+	listed, err := client.ListSiblingRuns(ctx, bearerRequest(&pb.ListSiblingRunsRequest{}, readToken))
+	if err != nil || len(listed.Msg.GetSiblings()) != 2 {
+		t.Fatalf("siblings: %v / %v", listed, err)
+	}
+
+	_, err = client.ListSiblingRuns(ctx, bearerRequest(&pb.ListSiblingRunsRequest{WorkspaceGroup: "other"}, readToken))
+	requireCode(err, connect.CodePermissionDenied)
+	_, err = client.GetRun(ctx, bearerRequest(&pb.GetRunRequest{RunId: "peer"}, readToken))
+	requireCode(err, connect.CodePermissionDenied)
+	_, err = client.AbortRun(ctx, bearerRequest(&pb.AbortRunRequest{RunId: "peer"}, writeToken))
+	requireCode(err, connect.CodePermissionDenied)
+	_, err = client.CheckMergeWorkspaces(ctx, bearerRequest(&pb.CheckMergeWorkspacesRequest{RunIds: []string{"peer"}}, writeToken))
+	requireCode(err, connect.CodePermissionDenied)
+	_, err = client.GetRunDiff(ctx, bearerRequest(&pb.GetRunDiffRequest{RunId: "unrelated"}, readToken))
+	requireCode(err, connect.CodePermissionDenied)
+	_, err = client.GetRunDiff(ctx, bearerRequest(&pb.GetRunDiffRequest{RunId: "peer"}, readToken))
+	requireCode(err, connect.CodeUnimplemented)
+
+	for _, req := range []*pb.SubscribeEventsRequest{
+		{RunId: "unrelated"}, {RunId: "peer", StreamId: "unrelated-stream"}, {StreamId: "unrelated-stream"},
+	} {
+		stream, err := client.SubscribeEvents(ctx, bearerRequest(req, readToken))
+		if err == nil {
+			if stream.Receive() {
+				t.Fatal("cross-group event read")
+			}
+			err = stream.Err()
+			_ = stream.Close()
+		}
+		requireCode(err, connect.CodePermissionDenied)
+	}
+	peer.emitText("visible")
+	stream, err := client.SubscribeEvents(ctx, bearerRequest(&pb.SubscribeEventsRequest{StreamId: "peer-stream", Follow: true}, readToken))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !stream.Receive() || stream.Msg().GetRecord().GetSemanticEvent().GetText() != "visible" {
+		t.Fatalf("same group event: %v", stream.Err())
+	}
+	defer stream.Close()
+	deliver := &pb.DeliverInputRequest{RunId: "peer", CommandId: "command", Input: &pb.DeliverInputCommand{InputId: "command", Content: "hi", Mode: pb.DeliveryMode_DELIVERY_MODE_AFTER_TURN}, Sender: &pb.ActorRef{ActorId: "spoof"}}
+	_, err = client.DeliverInput(ctx, bearerRequest(deliver, writeToken))
+	requireCode(err, connect.CodePermissionDenied)
+	if err := st.UpdateRunCollaboration(ctx, "peer", pb.CollaborationMode_COLLABORATION_MODE_SHARED); err != nil {
+		t.Fatal(err)
+	}
+	_, err = client.DeliverInput(ctx, bearerRequest(deliver, readToken))
+	requireCode(err, connect.CodePermissionDenied)
+	result, err := client.DeliverInput(ctx, bearerRequest(deliver, writeToken))
+	if err != nil || !result.Msg.GetResult().GetAccepted() {
+		t.Fatalf("deliver: %v / %v", result, err)
+	}
+	if _, err := client.GetRun(ctx, bearerRequest(&pb.GetRunRequest{RunId: "peer"}, "operator")); err != nil {
+		t.Fatal(err)
+	}
+	caller.succeed()
+	if stream.Receive() {
+		t.Fatal("scoped subscription survived token revocation")
+	}
+	requireCode(stream.Err(), connect.CodePermissionDenied)
+	_ = stream.Close()
+	peer.emitText("flush attributed input")
+	eventually(t, "scoped input with server-assigned sender", func() bool {
+		records, err := st.ListRecordsAfter(ctx, "peer-stream", 0, 16)
+		if err != nil {
+			return false
+		}
+		for _, record := range records {
+			event := record.GetSemanticEvent()
+			if event.GetText() == "hi" {
+				return event.GetSender().GetActorId() == "writer" && event.GetSender().GetKind() == "agent"
+			}
+		}
+		return false
+	})
+	if err := k.Shutdown(ctx); err != nil {
+		t.Fatal(err)
+	}
+	_, err = client.ListSiblingRuns(ctx, bearerRequest(&pb.ListSiblingRunsRequest{}, readToken))
+	requireCode(err, connect.CodeUnauthenticated)
+}

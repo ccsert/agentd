@@ -1,8 +1,8 @@
 -- name: UpsertRunHybridMeta :exec
 INSERT INTO run_hybrid_meta (
     run_id, origin, collaboration_mode, local_sync_mode, model, workspace_summary_proto,
-    correlation_ref_json, metadata_json, final_summary, sync_revision, updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+    correlation_ref_json, metadata_json, final_summary, sync_revision, updated_at, workspace_group, agent_visibility
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
 ON CONFLICT(run_id) DO UPDATE SET
     origin = excluded.origin,
     collaboration_mode = excluded.collaboration_mode,
@@ -13,7 +13,9 @@ ON CONFLICT(run_id) DO UPDATE SET
     metadata_json = excluded.metadata_json,
     final_summary = excluded.final_summary,
     sync_revision = run_hybrid_meta.sync_revision + 1,
-    updated_at = excluded.updated_at;
+    updated_at = excluded.updated_at,
+    workspace_group = excluded.workspace_group,
+    agent_visibility = excluded.agent_visibility;
 
 -- name: GetRunHybridMeta :one
 SELECT * FROM run_hybrid_meta WHERE run_id = ?;
@@ -60,6 +62,8 @@ SELECT sqlc.embed(r),
        CAST(COALESCE(h.local_sync_mode, 'off') AS TEXT) AS local_sync_mode,
        CAST(COALESCE(h.model, '') AS TEXT) AS model,
        h.workspace_summary_proto,
+       CAST(COALESCE(h.workspace_group, '') AS TEXT) AS workspace_group,
+       CAST(COALESCE(h.agent_visibility, 'off') AS TEXT) AS agent_visibility,
        CAST(COALESCE(h.correlation_ref_json, '{}') AS TEXT) AS correlation_ref_json,
        CAST(COALESCE(h.metadata_json, '{}') AS TEXT) AS metadata_json,
        CAST(COALESCE(h.updated_at, r.updated_at) AS TEXT) AS hybrid_updated_at,
@@ -69,6 +73,7 @@ LEFT JOIN run_hybrid_meta h ON h.run_id = r.run_id
 LEFT JOIN event_streams es ON es.stream_id = r.stream_id
 WHERE (CAST(sqlc.arg(origin_filter) AS TEXT) = '' OR
        COALESCE(h.origin, CASE WHEN r.lease_epoch > 0 THEN 'control_plane' ELSE 'local' END) = sqlc.arg(origin_filter))
+  AND (CAST(sqlc.arg(workspace_group_filter) AS TEXT) = '' OR h.workspace_group = sqlc.arg(workspace_group_filter))
   AND (CAST(sqlc.arg(session_filter) AS TEXT) = '' OR r.session_id = sqlc.arg(session_filter))
   AND (CAST(sqlc.arg(states_json) AS TEXT) = '[]' OR r.state IN (SELECT value FROM json_each(sqlc.arg(states_json))))
   AND (CAST(sqlc.arg(cursor_run_id) AS TEXT) = '' OR
@@ -86,3 +91,11 @@ ON CONFLICT(profile_name) DO UPDATE SET
 
 -- name: GetCapabilityBundle :one
 SELECT * FROM capability_bundles WHERE profile_name = ?;
+
+-- name: ListRunsByWorkspaceGroup :many
+SELECT sqlc.embed(r), sqlc.embed(h)
+FROM run_hybrid_meta h JOIN runs r ON r.run_id = h.run_id
+WHERE h.workspace_group != '' AND h.workspace_group = sqlc.arg(workspace_group)
+  AND h.run_id != sqlc.arg(excluded_run_id)
+ORDER BY h.updated_at DESC, h.run_id DESC
+LIMIT sqlc.arg(row_limit);

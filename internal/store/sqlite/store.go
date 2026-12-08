@@ -57,6 +57,9 @@ func Open(ctx context.Context, dbPath string) (*Store, error) {
 func (s *Store) Close() error { return s.db.Close() }
 
 func runMigrations(ctx context.Context, sqlDB *sql.DB) error {
+	if _, err := sqlDB.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY)`); err != nil {
+		return fmt.Errorf("create migration history: %w", err)
+	}
 	entries, err := fs.ReadDir(db.MigrationsFS, "migrations")
 	if err != nil {
 		return fmt.Errorf("read embedded migrations: %w", err)
@@ -73,11 +76,33 @@ func runMigrations(ctx context.Context, sqlDB *sql.DB) error {
 		if err != nil {
 			return fmt.Errorf("read migration %s: %w", name, err)
 		}
-		if _, err := sqlDB.ExecContext(ctx, string(raw)); err != nil {
+		if err := applyMigration(ctx, sqlDB, name, raw); err != nil {
 			return fmt.Errorf("apply migration %s: %w", name, err)
 		}
 	}
 	return nil
+}
+
+func applyMigration(ctx context.Context, sqlDB *sql.DB, name string, raw []byte) error {
+	tx, err := sqlDB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	result, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations (name) VALUES (?) ON CONFLICT DO NOTHING`, name)
+	if err != nil {
+		return err
+	}
+	inserted, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if inserted != 0 {
+		if _, err := tx.ExecContext(ctx, string(raw)); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func (s *Store) UpsertMachineState(ctx context.Context, profile, machineID, endpoint string) error {
@@ -286,6 +311,14 @@ func (s *Store) AdvanceAckedSeq(ctx context.Context, streamID string, ackedSeq u
 		UpdatedAt: now,
 		StreamID:  streamID,
 	})
+}
+
+func (s *Store) GetStreamRunID(ctx context.Context, streamID string) (string, error) {
+	row, err := s.queries.GetEventStream(ctx, streamID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", spi.ErrRunNotFound
+	}
+	return row.RunID, err
 }
 
 func (s *Store) GetStreamCursor(ctx context.Context, streamID string) (latestSeq, ackedSeq uint64, err error) {

@@ -279,3 +279,49 @@ func TestCapabilityBundlePersistence(t *testing.T) {
 		t.Fatalf("other bundle = %v, found %v, err %v", other, found, err)
 	}
 }
+
+func TestWorkspaceGroupMigrationAndQueries(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "migration.db")
+	old, err := sql.Open("sqlite", path)
+	requireHybridWrite(t, err)
+	for _, name := range []string{"0001_init.sql", "0002_hybrid_sync_and_capabilities.sql"} {
+		schema, err := db.MigrationsFS.ReadFile("migrations/" + name)
+		requireHybridWrite(t, err)
+		_, err = old.ExecContext(ctx, string(schema))
+		requireHybridWrite(t, err)
+	}
+	_, err = old.ExecContext(ctx, `
+ INSERT INTO runs (run_id, session_id, runtime_id, stream_id, lease_epoch, state, started_at, updated_at)
+ VALUES ('legacy', 'session', 'test', 'stream', 0, 'running', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
+ INSERT INTO run_hybrid_meta (run_id, updated_at) VALUES ('legacy', '2026-01-01T00:00:00Z');
+ `)
+	requireHybridWrite(t, err)
+	requireHybridWrite(t, old.Close())
+	st := openHybridStore(t, path)
+	meta, found, err := st.GetRunHybridMeta(ctx, "legacy")
+	if err != nil || !found || meta.AgentVisibility != pb.AgentVisibility_AGENT_VISIBILITY_OFF || meta.WorkspaceGroup != "" {
+		t.Fatalf("legacy metadata: %+v, %v, %v", meta, found, err)
+	}
+	for _, id := range []string{"self", "peer", "external"} {
+		group := "group"
+		if id == "external" {
+			group = "other"
+		}
+		requireHybridWrite(t, st.UpsertRun(ctx, spi.RunRecord{RunID: id, SessionID: "session", RuntimeID: "test", StreamID: id, State: pb.RunState_RUN_STATE_RUNNING}))
+		requireHybridWrite(t, st.UpsertRunHybridMeta(ctx, spi.RunHybridMeta{
+			RunID: id, WorkspaceGroup: group, AgentVisibility: pb.AgentVisibility_AGENT_VISIBILITY_SIBLINGS_READONLY,
+			WorkspaceSummary: &pb.WorkspaceSummary{ShadowGit: true, BaseSha: "base"}, FinalSummary: "done",
+		}))
+	}
+	requireHybridWrite(t, st.Close())
+	st = openHybridStore(t, path)
+	runs, err := st.ListRuns(ctx, spi.RunListFilter{WorkspaceGroup: "group", Limit: 2})
+	if err != nil || len(runs) != 2 || runs[0].GetAgentVisibility() != pb.AgentVisibility_AGENT_VISIBILITY_SIBLINGS_READONLY {
+		t.Fatalf("grouped runs: %v / %v", runs, err)
+	}
+	siblings, err := st.ListRunsByWorkspaceGroup(ctx, "group", "self", 1)
+	if err != nil || len(siblings) != 1 || siblings[0].GetRunId() != "peer" || siblings[0].GetBaseSha() != "base" || siblings[0].GetFinalSummary() != "done" {
+		t.Fatalf("siblings: %v / %v", siblings, err)
+	}
+}

@@ -132,6 +132,7 @@ message ListRunsRequest {
   string session_id = 3;
   int32 limit = 4;
   string cursor = 5;
+  string workspace_group = 6;
 }
 
 message ListRunsResponse {
@@ -208,6 +209,81 @@ message ForkRunResponse {
 
 // DaemonService is served locally over UDS / loopback by agentd for direct
 // CLI, local SDK, IDE, and zero-control-plane workflows.
+message ChangedFile {
+  string path = 1;
+  string status = 2;
+  int32 additions = 3;
+  int32 deletions = 4;
+}
+
+message GetRunDiffRequest {
+  string run_id = 1;
+  bool include_patch = 2;
+  int32 max_patch_bytes = 3;
+}
+
+message GetRunDiffResponse {
+  string run_id = 1;
+  string workspace_driver = 2;
+  bool shadow_git = 3;
+  string base_sha = 4;
+  string head_sha = 5;
+  string branch = 6;
+  bool dirty = 7;
+  repeated ChangedFile files = 8;
+  string patch = 9;
+  bool patch_truncated = 10;
+}
+
+message MergeConflictDetail {
+  string path = 1;
+  string reason = 2;
+}
+
+message CheckMergeWorkspacesRequest {
+  repeated string run_ids = 1;
+  string target_base_ref = 2;
+  bool apply_to_local_path = 3;
+}
+
+message CheckMergeWorkspacesResponse {
+  bool clean = 1;
+  string merged_tree_sha = 2;
+  repeated string conflict_files = 3;
+  repeated string changed_files = 4;
+  bool applied = 5;
+  string message = 6;
+  repeated MergeConflictDetail conflicts = 7;
+}
+
+message SiblingRunInfo {
+  string run_id = 1;
+  string session_id = 2;
+  string runtime_id = 3;
+  RunState state = 4;
+  CollaborationMode collaboration_mode = 5;
+  string branch = 6;
+  string base_sha = 7;
+  string head_sha = 8;
+  bool shadow_git = 9;
+  string final_summary = 10;
+  google.protobuf.Timestamp started_at = 11;
+  google.protobuf.Timestamp updated_at = 12;
+  google.protobuf.Timestamp completed_at = 13;
+  map<string, string> metadata = 14;
+}
+
+message ListSiblingRunsRequest {
+  string run_id = 1;
+  string workspace_group = 2;
+  int32 limit = 3;
+}
+
+message ListSiblingRunsResponse {
+  string workspace_group = 1;
+  repeated SiblingRunInfo siblings = 2;
+}
+
 service DaemonService {
   rpc GetStatus(GetStatusRequest) returns (GetStatusResponse);
   rpc ProbeRuntimes(ProbeRuntimesRequest) returns (ProbeRuntimesResponse);
@@ -225,4 +301,7 @@ service DaemonService {
   rpc CompactRun(CompactRunRequest) returns (CompactRunResponse);
   rpc ListRuntimeSessions(ListRuntimeSessionsRequest) returns (ListRuntimeSessionsResponse);
   rpc ForkRun(ForkRunRequest) returns (ForkRunResponse);
+  rpc GetRunDiff(GetRunDiffRequest) returns (GetRunDiffResponse);
+  rpc CheckMergeWorkspaces(CheckMergeWorkspacesRequest) returns (CheckMergeWorkspacesResponse);
+  rpc ListSiblingRuns(ListSiblingRunsRequest) returns (ListSiblingRunsResponse);
 }

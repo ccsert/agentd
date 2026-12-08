@@ -175,6 +175,9 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	hostQuestions := req.Spec.GetUserQuestionsMode() == "host"
 	cmd := exec.CommandContext(context.WithoutCancel(ctx), binPath, d.spec.Args...)
 	cmd.Dir = cwd
+	if env := spi.ScopedRunEnvironment(req.Spec); len(env) != 0 {
+		cmd.Env = append(cmd.Environ(), env...)
+	}
 	nativeID := handle
 	if fork {
 		nativeID = ""
@@ -213,10 +216,18 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	caps.SupportsSteer = advertisesSteering(init)
 	caps.SupportsUserQuestions = hostQuestions
 	caps.SupportsMcpHttp = agent.McpCapabilities.Http
-	for _, server := range servers {
-		if server.Http != nil && !caps.GetSupportsMcpHttp() {
-			return nil, fmt.Errorf("ACP agent does not support HTTP MCP server %q", server.Http.Name)
+	if !caps.GetSupportsMcpHttp() {
+		compatible := servers[:0]
+		for i, server := range servers {
+			if server.Http != nil {
+				if req.Spec.GetMcpServers()[i].GetOptional() {
+					continue
+				}
+				return nil, fmt.Errorf("ACP agent does not support HTTP MCP server %q", server.Http.Name)
+			}
+			compatible = append(compatible, server)
 		}
+		servers = compatible
 	}
 
 	prompt, parts := req.Spec.GetPrompt(), req.Spec.GetInputParts()

@@ -192,6 +192,21 @@ func assertClose(t *testing.T, s *acpSession, records *recordReader) {
 	}
 }
 
+func TestACPSkipsOptionalHTTPMCPWhenUnavailable(t *testing.T) {
+	spec := mcpRunSpec()
+	spec.McpServers = spec.McpServers[:1]
+	spec.McpServers[0].Optional = true
+	session, records := openFake(t, "unsupported", false, spec, nil)
+	records.control(opened)
+	assertClose(t, session, records)
+
+	spec.McpServers[0].Optional = false
+	_, err := fakeDriver(t, "unsupported", false).OpenSession(t.Context(), spi.OpenRequest{Spec: spec})
+	if err == nil || !strings.Contains(err.Error(), "does not support HTTP MCP server") {
+		t.Fatalf("required MCP server error: %v", err)
+	}
+}
+
 func TestACPNewSessionMCPAndProjection(t *testing.T) {
 	spec := mcpRunSpec()
 	spec.Prompt, spec.InputId = "records", "initial"

@@ -50,6 +50,9 @@ func syncBounds(policy HybridPolicy, guard *agentdv1.PolicyGuardrails) (floor, c
 }
 
 func applyRunPolicy(spec *agentdv1.RunSpec, origin agentdv1.RunOrigin, policy HybridPolicy, guard *agentdv1.PolicyGuardrails) error {
+	if err := applyVisibilityPolicy(spec, guard); err != nil {
+		return err
+	}
 	if origin == originRemote && policy.remoteDispatchMode() == "disabled" {
 		return policyRejected("remote dispatch is disabled")
 	}
@@ -351,10 +354,14 @@ func workspaceSummary(spec *agentdv1.WorkspaceSpec, prepared spi.PreparedWorkspa
 		hash := sha256.Sum256([]byte(path))
 		ref = hex.EncodeToString(hash[:16])
 	}
+	branch := prepared.Branch
+	if branch == "" {
+		branch = spec.GetCheckoutBranch()
+	}
 	return &agentdv1.WorkspaceSummary{
 		Driver: scrub(r, prepared.Driver), Mode: spec.GetMode(), RepoUrl: scrub(r, safeRepositoryURL(spec.GetRepoUrl())),
-		BaseRef: scrub(r, spec.GetBaseRef()), CheckoutBranch: scrub(r, spec.GetCheckoutBranch()),
-		HeadSha: scrub(r, prepared.HeadSHA), WorkspaceRef: ref,
+		BaseRef: scrub(r, spec.GetBaseRef()), CheckoutBranch: scrub(r, branch),
+		BaseSha: scrub(r, prepared.BaseSHA), ShadowGit: prepared.ShadowGit, HeadSha: scrub(r, prepared.HeadSHA), WorkspaceRef: ref,
 	}
 }
 

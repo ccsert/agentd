@@ -1148,14 +1148,15 @@ func (x *SubscribeEventsResponse) GetRecord() *RecordEnvelope {
 }
 
 type ListRunsRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Origin        RunOrigin              `protobuf:"varint,1,opt,name=origin,proto3,enum=agentd.v1.RunOrigin" json:"origin,omitempty"`
-	States        []RunState             `protobuf:"varint,2,rep,packed,name=states,proto3,enum=agentd.v1.RunState" json:"states,omitempty"`
-	SessionId     string                 `protobuf:"bytes,3,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
-	Limit         int32                  `protobuf:"varint,4,opt,name=limit,proto3" json:"limit,omitempty"`
-	Cursor        string                 `protobuf:"bytes,5,opt,name=cursor,proto3" json:"cursor,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Origin         RunOrigin              `protobuf:"varint,1,opt,name=origin,proto3,enum=agentd.v1.RunOrigin" json:"origin,omitempty"`
+	States         []RunState             `protobuf:"varint,2,rep,packed,name=states,proto3,enum=agentd.v1.RunState" json:"states,omitempty"`
+	SessionId      string                 `protobuf:"bytes,3,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	Limit          int32                  `protobuf:"varint,4,opt,name=limit,proto3" json:"limit,omitempty"`
+	Cursor         string                 `protobuf:"bytes,5,opt,name=cursor,proto3" json:"cursor,omitempty"`
+	WorkspaceGroup string                 `protobuf:"bytes,6,opt,name=workspace_group,json=workspaceGroup,proto3" json:"workspace_group,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *ListRunsRequest) Reset() {
@@ -1219,6 +1220,13 @@ func (x *ListRunsRequest) GetLimit() int32 {
 func (x *ListRunsRequest) GetCursor() string {
 	if x != nil {
 		return x.Cursor
+	}
+	return ""
+}
+
+func (x *ListRunsRequest) GetWorkspaceGroup() string {
+	if x != nil {
+		return x.WorkspaceGroup
 	}
 	return ""
 }
@@ -1983,6 +1991,716 @@ func (x *ForkRunResponse) GetSourceNativeSessionHandle() string {
 	return ""
 }
 
+// DaemonService is served locally over UDS / loopback by agentd for direct
+// CLI, local SDK, IDE, and zero-control-plane workflows.
+type ChangedFile struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Path          string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	Status        string                 `protobuf:"bytes,2,opt,name=status,proto3" json:"status,omitempty"`
+	Additions     int32                  `protobuf:"varint,3,opt,name=additions,proto3" json:"additions,omitempty"`
+	Deletions     int32                  `protobuf:"varint,4,opt,name=deletions,proto3" json:"deletions,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ChangedFile) Reset() {
+	*x = ChangedFile{}
+	mi := &file_agentd_v1_daemon_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ChangedFile) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ChangedFile) ProtoMessage() {}
+
+func (x *ChangedFile) ProtoReflect() protoreflect.Message {
+	mi := &file_agentd_v1_daemon_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ChangedFile.ProtoReflect.Descriptor instead.
+func (*ChangedFile) Descriptor() ([]byte, []int) {
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{33}
+}
+
+func (x *ChangedFile) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *ChangedFile) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *ChangedFile) GetAdditions() int32 {
+	if x != nil {
+		return x.Additions
+	}
+	return 0
+}
+
+func (x *ChangedFile) GetDeletions() int32 {
+	if x != nil {
+		return x.Deletions
+	}
+	return 0
+}
+
+type GetRunDiffRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RunId         string                 `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	IncludePatch  bool                   `protobuf:"varint,2,opt,name=include_patch,json=includePatch,proto3" json:"include_patch,omitempty"`
+	MaxPatchBytes int32                  `protobuf:"varint,3,opt,name=max_patch_bytes,json=maxPatchBytes,proto3" json:"max_patch_bytes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetRunDiffRequest) Reset() {
+	*x = GetRunDiffRequest{}
+	mi := &file_agentd_v1_daemon_proto_msgTypes[34]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetRunDiffRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetRunDiffRequest) ProtoMessage() {}
+
+func (x *GetRunDiffRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agentd_v1_daemon_proto_msgTypes[34]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetRunDiffRequest.ProtoReflect.Descriptor instead.
+func (*GetRunDiffRequest) Descriptor() ([]byte, []int) {
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{34}
+}
+
+func (x *GetRunDiffRequest) GetRunId() string {
+	if x != nil {
+		return x.RunId
+	}
+	return ""
+}
+
+func (x *GetRunDiffRequest) GetIncludePatch() bool {
+	if x != nil {
+		return x.IncludePatch
+	}
+	return false
+}
+
+func (x *GetRunDiffRequest) GetMaxPatchBytes() int32 {
+	if x != nil {
+		return x.MaxPatchBytes
+	}
+	return 0
+}
+
+type GetRunDiffResponse struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	RunId           string                 `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	WorkspaceDriver string                 `protobuf:"bytes,2,opt,name=workspace_driver,json=workspaceDriver,proto3" json:"workspace_driver,omitempty"`
+	ShadowGit       bool                   `protobuf:"varint,3,opt,name=shadow_git,json=shadowGit,proto3" json:"shadow_git,omitempty"`
+	BaseSha         string                 `protobuf:"bytes,4,opt,name=base_sha,json=baseSha,proto3" json:"base_sha,omitempty"`
+	HeadSha         string                 `protobuf:"bytes,5,opt,name=head_sha,json=headSha,proto3" json:"head_sha,omitempty"`
+	Branch          string                 `protobuf:"bytes,6,opt,name=branch,proto3" json:"branch,omitempty"`
+	Dirty           bool                   `protobuf:"varint,7,opt,name=dirty,proto3" json:"dirty,omitempty"`
+	Files           []*ChangedFile         `protobuf:"bytes,8,rep,name=files,proto3" json:"files,omitempty"`
+	Patch           string                 `protobuf:"bytes,9,opt,name=patch,proto3" json:"patch,omitempty"`
+	PatchTruncated  bool                   `protobuf:"varint,10,opt,name=patch_truncated,json=patchTruncated,proto3" json:"patch_truncated,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *GetRunDiffResponse) Reset() {
+	*x = GetRunDiffResponse{}
+	mi := &file_agentd_v1_daemon_proto_msgTypes[35]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetRunDiffResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetRunDiffResponse) ProtoMessage() {}
+
+func (x *GetRunDiffResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agentd_v1_daemon_proto_msgTypes[35]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetRunDiffResponse.ProtoReflect.Descriptor instead.
+func (*GetRunDiffResponse) Descriptor() ([]byte, []int) {
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{35}
+}
+
+func (x *GetRunDiffResponse) GetRunId() string {
+	if x != nil {
+		return x.RunId
+	}
+	return ""
+}
+
+func (x *GetRunDiffResponse) GetWorkspaceDriver() string {
+	if x != nil {
+		return x.WorkspaceDriver
+	}
+	return ""
+}
+
+func (x *GetRunDiffResponse) GetShadowGit() bool {
+	if x != nil {
+		return x.ShadowGit
+	}
+	return false
+}
+
+func (x *GetRunDiffResponse) GetBaseSha() string {
+	if x != nil {
+		return x.BaseSha
+	}
+	return ""
+}
+
+func (x *GetRunDiffResponse) GetHeadSha() string {
+	if x != nil {
+		return x.HeadSha
+	}
+	return ""
+}
+
+func (x *GetRunDiffResponse) GetBranch() string {
+	if x != nil {
+		return x.Branch
+	}
+	return ""
+}
+
+func (x *GetRunDiffResponse) GetDirty() bool {
+	if x != nil {
+		return x.Dirty
+	}
+	return false
+}
+
+func (x *GetRunDiffResponse) GetFiles() []*ChangedFile {
+	if x != nil {
+		return x.Files
+	}
+	return nil
+}
+
+func (x *GetRunDiffResponse) GetPatch() string {
+	if x != nil {
+		return x.Patch
+	}
+	return ""
+}
+
+func (x *GetRunDiffResponse) GetPatchTruncated() bool {
+	if x != nil {
+		return x.PatchTruncated
+	}
+	return false
+}
+
+type MergeConflictDetail struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Path          string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	Reason        string                 `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MergeConflictDetail) Reset() {
+	*x = MergeConflictDetail{}
+	mi := &file_agentd_v1_daemon_proto_msgTypes[36]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MergeConflictDetail) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MergeConflictDetail) ProtoMessage() {}
+
+func (x *MergeConflictDetail) ProtoReflect() protoreflect.Message {
+	mi := &file_agentd_v1_daemon_proto_msgTypes[36]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MergeConflictDetail.ProtoReflect.Descriptor instead.
+func (*MergeConflictDetail) Descriptor() ([]byte, []int) {
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{36}
+}
+
+func (x *MergeConflictDetail) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *MergeConflictDetail) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+type CheckMergeWorkspacesRequest struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	RunIds           []string               `protobuf:"bytes,1,rep,name=run_ids,json=runIds,proto3" json:"run_ids,omitempty"`
+	TargetBaseRef    string                 `protobuf:"bytes,2,opt,name=target_base_ref,json=targetBaseRef,proto3" json:"target_base_ref,omitempty"`
+	ApplyToLocalPath bool                   `protobuf:"varint,3,opt,name=apply_to_local_path,json=applyToLocalPath,proto3" json:"apply_to_local_path,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *CheckMergeWorkspacesRequest) Reset() {
+	*x = CheckMergeWorkspacesRequest{}
+	mi := &file_agentd_v1_daemon_proto_msgTypes[37]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CheckMergeWorkspacesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CheckMergeWorkspacesRequest) ProtoMessage() {}
+
+func (x *CheckMergeWorkspacesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agentd_v1_daemon_proto_msgTypes[37]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CheckMergeWorkspacesRequest.ProtoReflect.Descriptor instead.
+func (*CheckMergeWorkspacesRequest) Descriptor() ([]byte, []int) {
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{37}
+}
+
+func (x *CheckMergeWorkspacesRequest) GetRunIds() []string {
+	if x != nil {
+		return x.RunIds
+	}
+	return nil
+}
+
+func (x *CheckMergeWorkspacesRequest) GetTargetBaseRef() string {
+	if x != nil {
+		return x.TargetBaseRef
+	}
+	return ""
+}
+
+func (x *CheckMergeWorkspacesRequest) GetApplyToLocalPath() bool {
+	if x != nil {
+		return x.ApplyToLocalPath
+	}
+	return false
+}
+
+type CheckMergeWorkspacesResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Clean         bool                   `protobuf:"varint,1,opt,name=clean,proto3" json:"clean,omitempty"`
+	MergedTreeSha string                 `protobuf:"bytes,2,opt,name=merged_tree_sha,json=mergedTreeSha,proto3" json:"merged_tree_sha,omitempty"`
+	ConflictFiles []string               `protobuf:"bytes,3,rep,name=conflict_files,json=conflictFiles,proto3" json:"conflict_files,omitempty"`
+	ChangedFiles  []string               `protobuf:"bytes,4,rep,name=changed_files,json=changedFiles,proto3" json:"changed_files,omitempty"`
+	Applied       bool                   `protobuf:"varint,5,opt,name=applied,proto3" json:"applied,omitempty"`
+	Message       string                 `protobuf:"bytes,6,opt,name=message,proto3" json:"message,omitempty"`
+	Conflicts     []*MergeConflictDetail `protobuf:"bytes,7,rep,name=conflicts,proto3" json:"conflicts,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CheckMergeWorkspacesResponse) Reset() {
+	*x = CheckMergeWorkspacesResponse{}
+	mi := &file_agentd_v1_daemon_proto_msgTypes[38]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CheckMergeWorkspacesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CheckMergeWorkspacesResponse) ProtoMessage() {}
+
+func (x *CheckMergeWorkspacesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agentd_v1_daemon_proto_msgTypes[38]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CheckMergeWorkspacesResponse.ProtoReflect.Descriptor instead.
+func (*CheckMergeWorkspacesResponse) Descriptor() ([]byte, []int) {
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{38}
+}
+
+func (x *CheckMergeWorkspacesResponse) GetClean() bool {
+	if x != nil {
+		return x.Clean
+	}
+	return false
+}
+
+func (x *CheckMergeWorkspacesResponse) GetMergedTreeSha() string {
+	if x != nil {
+		return x.MergedTreeSha
+	}
+	return ""
+}
+
+func (x *CheckMergeWorkspacesResponse) GetConflictFiles() []string {
+	if x != nil {
+		return x.ConflictFiles
+	}
+	return nil
+}
+
+func (x *CheckMergeWorkspacesResponse) GetChangedFiles() []string {
+	if x != nil {
+		return x.ChangedFiles
+	}
+	return nil
+}
+
+func (x *CheckMergeWorkspacesResponse) GetApplied() bool {
+	if x != nil {
+		return x.Applied
+	}
+	return false
+}
+
+func (x *CheckMergeWorkspacesResponse) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+func (x *CheckMergeWorkspacesResponse) GetConflicts() []*MergeConflictDetail {
+	if x != nil {
+		return x.Conflicts
+	}
+	return nil
+}
+
+type SiblingRunInfo struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	RunId             string                 `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	SessionId         string                 `protobuf:"bytes,2,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	RuntimeId         string                 `protobuf:"bytes,3,opt,name=runtime_id,json=runtimeId,proto3" json:"runtime_id,omitempty"`
+	State             RunState               `protobuf:"varint,4,opt,name=state,proto3,enum=agentd.v1.RunState" json:"state,omitempty"`
+	CollaborationMode CollaborationMode      `protobuf:"varint,5,opt,name=collaboration_mode,json=collaborationMode,proto3,enum=agentd.v1.CollaborationMode" json:"collaboration_mode,omitempty"`
+	Branch            string                 `protobuf:"bytes,6,opt,name=branch,proto3" json:"branch,omitempty"`
+	BaseSha           string                 `protobuf:"bytes,7,opt,name=base_sha,json=baseSha,proto3" json:"base_sha,omitempty"`
+	HeadSha           string                 `protobuf:"bytes,8,opt,name=head_sha,json=headSha,proto3" json:"head_sha,omitempty"`
+	ShadowGit         bool                   `protobuf:"varint,9,opt,name=shadow_git,json=shadowGit,proto3" json:"shadow_git,omitempty"`
+	FinalSummary      string                 `protobuf:"bytes,10,opt,name=final_summary,json=finalSummary,proto3" json:"final_summary,omitempty"`
+	StartedAt         *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=started_at,json=startedAt,proto3" json:"started_at,omitempty"`
+	UpdatedAt         *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	CompletedAt       *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=completed_at,json=completedAt,proto3" json:"completed_at,omitempty"`
+	Metadata          map[string]string      `protobuf:"bytes,14,rep,name=metadata,proto3" json:"metadata,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *SiblingRunInfo) Reset() {
+	*x = SiblingRunInfo{}
+	mi := &file_agentd_v1_daemon_proto_msgTypes[39]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SiblingRunInfo) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SiblingRunInfo) ProtoMessage() {}
+
+func (x *SiblingRunInfo) ProtoReflect() protoreflect.Message {
+	mi := &file_agentd_v1_daemon_proto_msgTypes[39]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SiblingRunInfo.ProtoReflect.Descriptor instead.
+func (*SiblingRunInfo) Descriptor() ([]byte, []int) {
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{39}
+}
+
+func (x *SiblingRunInfo) GetRunId() string {
+	if x != nil {
+		return x.RunId
+	}
+	return ""
+}
+
+func (x *SiblingRunInfo) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *SiblingRunInfo) GetRuntimeId() string {
+	if x != nil {
+		return x.RuntimeId
+	}
+	return ""
+}
+
+func (x *SiblingRunInfo) GetState() RunState {
+	if x != nil {
+		return x.State
+	}
+	return RunState_RUN_STATE_UNSPECIFIED
+}
+
+func (x *SiblingRunInfo) GetCollaborationMode() CollaborationMode {
+	if x != nil {
+		return x.CollaborationMode
+	}
+	return CollaborationMode_COLLABORATION_MODE_UNSPECIFIED
+}
+
+func (x *SiblingRunInfo) GetBranch() string {
+	if x != nil {
+		return x.Branch
+	}
+	return ""
+}
+
+func (x *SiblingRunInfo) GetBaseSha() string {
+	if x != nil {
+		return x.BaseSha
+	}
+	return ""
+}
+
+func (x *SiblingRunInfo) GetHeadSha() string {
+	if x != nil {
+		return x.HeadSha
+	}
+	return ""
+}
+
+func (x *SiblingRunInfo) GetShadowGit() bool {
+	if x != nil {
+		return x.ShadowGit
+	}
+	return false
+}
+
+func (x *SiblingRunInfo) GetFinalSummary() string {
+	if x != nil {
+		return x.FinalSummary
+	}
+	return ""
+}
+
+func (x *SiblingRunInfo) GetStartedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.StartedAt
+	}
+	return nil
+}
+
+func (x *SiblingRunInfo) GetUpdatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UpdatedAt
+	}
+	return nil
+}
+
+func (x *SiblingRunInfo) GetCompletedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CompletedAt
+	}
+	return nil
+}
+
+func (x *SiblingRunInfo) GetMetadata() map[string]string {
+	if x != nil {
+		return x.Metadata
+	}
+	return nil
+}
+
+type ListSiblingRunsRequest struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	RunId          string                 `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	WorkspaceGroup string                 `protobuf:"bytes,2,opt,name=workspace_group,json=workspaceGroup,proto3" json:"workspace_group,omitempty"`
+	Limit          int32                  `protobuf:"varint,3,opt,name=limit,proto3" json:"limit,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *ListSiblingRunsRequest) Reset() {
+	*x = ListSiblingRunsRequest{}
+	mi := &file_agentd_v1_daemon_proto_msgTypes[40]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListSiblingRunsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListSiblingRunsRequest) ProtoMessage() {}
+
+func (x *ListSiblingRunsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agentd_v1_daemon_proto_msgTypes[40]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListSiblingRunsRequest.ProtoReflect.Descriptor instead.
+func (*ListSiblingRunsRequest) Descriptor() ([]byte, []int) {
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{40}
+}
+
+func (x *ListSiblingRunsRequest) GetRunId() string {
+	if x != nil {
+		return x.RunId
+	}
+	return ""
+}
+
+func (x *ListSiblingRunsRequest) GetWorkspaceGroup() string {
+	if x != nil {
+		return x.WorkspaceGroup
+	}
+	return ""
+}
+
+func (x *ListSiblingRunsRequest) GetLimit() int32 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+type ListSiblingRunsResponse struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	WorkspaceGroup string                 `protobuf:"bytes,1,opt,name=workspace_group,json=workspaceGroup,proto3" json:"workspace_group,omitempty"`
+	Siblings       []*SiblingRunInfo      `protobuf:"bytes,2,rep,name=siblings,proto3" json:"siblings,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *ListSiblingRunsResponse) Reset() {
+	*x = ListSiblingRunsResponse{}
+	mi := &file_agentd_v1_daemon_proto_msgTypes[41]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListSiblingRunsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListSiblingRunsResponse) ProtoMessage() {}
+
+func (x *ListSiblingRunsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agentd_v1_daemon_proto_msgTypes[41]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListSiblingRunsResponse.ProtoReflect.Descriptor instead.
+func (*ListSiblingRunsResponse) Descriptor() ([]byte, []int) {
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{41}
+}
+
+func (x *ListSiblingRunsResponse) GetWorkspaceGroup() string {
+	if x != nil {
+		return x.WorkspaceGroup
+	}
+	return ""
+}
+
+func (x *ListSiblingRunsResponse) GetSiblings() []*SiblingRunInfo {
+	if x != nil {
+		return x.Siblings
+	}
+	return nil
+}
+
 var File_agentd_v1_daemon_proto protoreflect.FileDescriptor
 
 const file_agentd_v1_daemon_proto_rawDesc = "" +
@@ -2068,14 +2786,15 @@ const file_agentd_v1_daemon_proto_rawDesc = "" +
 	"\tafter_seq\x18\x03 \x01(\x04R\bafterSeq\x12\x16\n" +
 	"\x06follow\x18\x04 \x01(\bR\x06follow\"L\n" +
 	"\x17SubscribeEventsResponse\x121\n" +
-	"\x06record\x18\x01 \x01(\v2\x19.agentd.v1.RecordEnvelopeR\x06record\"\xb9\x01\n" +
+	"\x06record\x18\x01 \x01(\v2\x19.agentd.v1.RecordEnvelopeR\x06record\"\xe2\x01\n" +
 	"\x0fListRunsRequest\x12,\n" +
 	"\x06origin\x18\x01 \x01(\x0e2\x14.agentd.v1.RunOriginR\x06origin\x12+\n" +
 	"\x06states\x18\x02 \x03(\x0e2\x13.agentd.v1.RunStateR\x06states\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x03 \x01(\tR\tsessionId\x12\x14\n" +
 	"\x05limit\x18\x04 \x01(\x05R\x05limit\x12\x16\n" +
-	"\x06cursor\x18\x05 \x01(\tR\x06cursor\"^\n" +
+	"\x06cursor\x18\x05 \x01(\tR\x06cursor\x12'\n" +
+	"\x0fworkspace_group\x18\x06 \x01(\tR\x0eworkspaceGroup\"^\n" +
 	"\x10ListRunsResponse\x12)\n" +
 	"\x04runs\x18\x01 \x03(\v2\x15.agentd.v1.RunSummaryR\x04runs\x12\x1f\n" +
 	"\vnext_cursor\x18\x02 \x01(\tR\n" +
@@ -2127,7 +2846,75 @@ const file_agentd_v1_daemon_proto_rawDesc = "" +
 	"session_id\x18\x02 \x01(\tR\tsessionId\x12\x1b\n" +
 	"\tstream_id\x18\x03 \x01(\tR\bstreamId\x12)\n" +
 	"\x05state\x18\x04 \x01(\x0e2\x13.agentd.v1.RunStateR\x05state\x12?\n" +
-	"\x1csource_native_session_handle\x18\x05 \x01(\tR\x19sourceNativeSessionHandle*\xb0\x02\n" +
+	"\x1csource_native_session_handle\x18\x05 \x01(\tR\x19sourceNativeSessionHandle\"u\n" +
+	"\vChangedFile\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12\x16\n" +
+	"\x06status\x18\x02 \x01(\tR\x06status\x12\x1c\n" +
+	"\tadditions\x18\x03 \x01(\x05R\tadditions\x12\x1c\n" +
+	"\tdeletions\x18\x04 \x01(\x05R\tdeletions\"w\n" +
+	"\x11GetRunDiffRequest\x12\x15\n" +
+	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12#\n" +
+	"\rinclude_patch\x18\x02 \x01(\bR\fincludePatch\x12&\n" +
+	"\x0fmax_patch_bytes\x18\x03 \x01(\x05R\rmaxPatchBytes\"\xc6\x02\n" +
+	"\x12GetRunDiffResponse\x12\x15\n" +
+	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12)\n" +
+	"\x10workspace_driver\x18\x02 \x01(\tR\x0fworkspaceDriver\x12\x1d\n" +
+	"\n" +
+	"shadow_git\x18\x03 \x01(\bR\tshadowGit\x12\x19\n" +
+	"\bbase_sha\x18\x04 \x01(\tR\abaseSha\x12\x19\n" +
+	"\bhead_sha\x18\x05 \x01(\tR\aheadSha\x12\x16\n" +
+	"\x06branch\x18\x06 \x01(\tR\x06branch\x12\x14\n" +
+	"\x05dirty\x18\a \x01(\bR\x05dirty\x12,\n" +
+	"\x05files\x18\b \x03(\v2\x16.agentd.v1.ChangedFileR\x05files\x12\x14\n" +
+	"\x05patch\x18\t \x01(\tR\x05patch\x12'\n" +
+	"\x0fpatch_truncated\x18\n" +
+	" \x01(\bR\x0epatchTruncated\"A\n" +
+	"\x13MergeConflictDetail\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12\x16\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\"\x8d\x01\n" +
+	"\x1bCheckMergeWorkspacesRequest\x12\x17\n" +
+	"\arun_ids\x18\x01 \x03(\tR\x06runIds\x12&\n" +
+	"\x0ftarget_base_ref\x18\x02 \x01(\tR\rtargetBaseRef\x12-\n" +
+	"\x13apply_to_local_path\x18\x03 \x01(\bR\x10applyToLocalPath\"\x9a\x02\n" +
+	"\x1cCheckMergeWorkspacesResponse\x12\x14\n" +
+	"\x05clean\x18\x01 \x01(\bR\x05clean\x12&\n" +
+	"\x0fmerged_tree_sha\x18\x02 \x01(\tR\rmergedTreeSha\x12%\n" +
+	"\x0econflict_files\x18\x03 \x03(\tR\rconflictFiles\x12#\n" +
+	"\rchanged_files\x18\x04 \x03(\tR\fchangedFiles\x12\x18\n" +
+	"\aapplied\x18\x05 \x01(\bR\aapplied\x12\x18\n" +
+	"\amessage\x18\x06 \x01(\tR\amessage\x12<\n" +
+	"\tconflicts\x18\a \x03(\v2\x1e.agentd.v1.MergeConflictDetailR\tconflicts\"\xa6\x05\n" +
+	"\x0eSiblingRunInfo\x12\x15\n" +
+	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x02 \x01(\tR\tsessionId\x12\x1d\n" +
+	"\n" +
+	"runtime_id\x18\x03 \x01(\tR\truntimeId\x12)\n" +
+	"\x05state\x18\x04 \x01(\x0e2\x13.agentd.v1.RunStateR\x05state\x12K\n" +
+	"\x12collaboration_mode\x18\x05 \x01(\x0e2\x1c.agentd.v1.CollaborationModeR\x11collaborationMode\x12\x16\n" +
+	"\x06branch\x18\x06 \x01(\tR\x06branch\x12\x19\n" +
+	"\bbase_sha\x18\a \x01(\tR\abaseSha\x12\x19\n" +
+	"\bhead_sha\x18\b \x01(\tR\aheadSha\x12\x1d\n" +
+	"\n" +
+	"shadow_git\x18\t \x01(\bR\tshadowGit\x12#\n" +
+	"\rfinal_summary\x18\n" +
+	" \x01(\tR\ffinalSummary\x129\n" +
+	"\n" +
+	"started_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\tstartedAt\x129\n" +
+	"\n" +
+	"updated_at\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x12=\n" +
+	"\fcompleted_at\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\vcompletedAt\x12C\n" +
+	"\bmetadata\x18\x0e \x03(\v2'.agentd.v1.SiblingRunInfo.MetadataEntryR\bmetadata\x1a;\n" +
+	"\rMetadataEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"n\n" +
+	"\x16ListSiblingRunsRequest\x12\x15\n" +
+	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12'\n" +
+	"\x0fworkspace_group\x18\x02 \x01(\tR\x0eworkspaceGroup\x12\x14\n" +
+	"\x05limit\x18\x03 \x01(\x05R\x05limit\"y\n" +
+	"\x17ListSiblingRunsResponse\x12'\n" +
+	"\x0fworkspace_group\x18\x01 \x01(\tR\x0eworkspaceGroup\x125\n" +
+	"\bsiblings\x18\x02 \x03(\v2\x19.agentd.v1.SiblingRunInfoR\bsiblings*\xb0\x02\n" +
 	"\x0fDaemonEventKind\x12!\n" +
 	"\x1dDAEMON_EVENT_KIND_UNSPECIFIED\x10\x00\x12!\n" +
 	"\x1dDAEMON_EVENT_KIND_RUN_STARTED\x10\x01\x12!\n" +
@@ -2135,8 +2922,7 @@ const file_agentd_v1_daemon_proto_rawDesc = "" +
 	"\x1fDAEMON_EVENT_KIND_RUN_COMPLETED\x10\x03\x12+\n" +
 	"'DAEMON_EVENT_KIND_COLLABORATION_UPDATED\x10\x04\x12/\n" +
 	"+DAEMON_EVENT_KIND_CAPABILITY_BUNDLE_UPDATED\x10\x05\x121\n" +
-	"-DAEMON_EVENT_KIND_CONTROL_PLANE_STATE_CHANGED\x10\x062\xca\n" +
-	"\n" +
+	"-DAEMON_EVENT_KIND_CONTROL_PLANE_STATE_CHANGED\x10\x062\xd8\f\n" +
 	"\rDaemonService\x12F\n" +
 	"\tGetStatus\x12\x1b.agentd.v1.GetStatusRequest\x1a\x1c.agentd.v1.GetStatusResponse\x12R\n" +
 	"\rProbeRuntimes\x12\x1f.agentd.v1.ProbeRuntimesRequest\x1a .agentd.v1.ProbeRuntimesResponse\x12C\n" +
@@ -2154,7 +2940,11 @@ const file_agentd_v1_daemon_proto_rawDesc = "" +
 	"\n" +
 	"CompactRun\x12\x1c.agentd.v1.CompactRunRequest\x1a\x1d.agentd.v1.CompactRunResponse\x12d\n" +
 	"\x13ListRuntimeSessions\x12%.agentd.v1.ListRuntimeSessionsRequest\x1a&.agentd.v1.ListRuntimeSessionsResponse\x12@\n" +
-	"\aForkRun\x12\x19.agentd.v1.ForkRunRequest\x1a\x1a.agentd.v1.ForkRunResponseBK\n" +
+	"\aForkRun\x12\x19.agentd.v1.ForkRunRequest\x1a\x1a.agentd.v1.ForkRunResponse\x12I\n" +
+	"\n" +
+	"GetRunDiff\x12\x1c.agentd.v1.GetRunDiffRequest\x1a\x1d.agentd.v1.GetRunDiffResponse\x12g\n" +
+	"\x14CheckMergeWorkspaces\x12&.agentd.v1.CheckMergeWorkspacesRequest\x1a'.agentd.v1.CheckMergeWorkspacesResponse\x12X\n" +
+	"\x0fListSiblingRuns\x12!.agentd.v1.ListSiblingRunsRequest\x1a\".agentd.v1.ListSiblingRunsResponseBK\n" +
 	"\rdev.agentd.v1B\vDaemonProtoP\x01Z+agentd.dev/agentd/sdk/go/agentd/v1;agentdv1b\x06proto3"
 
 var (
@@ -2170,7 +2960,7 @@ func file_agentd_v1_daemon_proto_rawDescGZIP() []byte {
 }
 
 var file_agentd_v1_daemon_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_agentd_v1_daemon_proto_msgTypes = make([]protoimpl.MessageInfo, 33)
+var file_agentd_v1_daemon_proto_msgTypes = make([]protoimpl.MessageInfo, 43)
 var file_agentd_v1_daemon_proto_goTypes = []any{
 	(DaemonEventKind)(0),                     // 0: agentd.v1.DaemonEventKind
 	(*GetStatusRequest)(nil),                 // 1: agentd.v1.GetStatusRequest
@@ -2206,104 +2996,129 @@ var file_agentd_v1_daemon_proto_goTypes = []any{
 	(*ListRuntimeSessionsResponse)(nil),      // 31: agentd.v1.ListRuntimeSessionsResponse
 	(*ForkRunRequest)(nil),                   // 32: agentd.v1.ForkRunRequest
 	(*ForkRunResponse)(nil),                  // 33: agentd.v1.ForkRunResponse
-	(*MachineDescriptor)(nil),                // 34: agentd.v1.MachineDescriptor
-	(*timestamppb.Timestamp)(nil),            // 35: google.protobuf.Timestamp
-	(ProbeLevel)(0),                          // 36: agentd.v1.ProbeLevel
-	(*RuntimeDescriptor)(nil),                // 37: agentd.v1.RuntimeDescriptor
-	(*RunSpec)(nil),                          // 38: agentd.v1.RunSpec
-	(RunState)(0),                            // 39: agentd.v1.RunState
-	(*ActorRef)(nil),                         // 40: agentd.v1.ActorRef
-	(*DeliverInputCommand)(nil),              // 41: agentd.v1.DeliverInputCommand
-	(*CommandResult)(nil),                    // 42: agentd.v1.CommandResult
-	(*AnswerInteractionCommand)(nil),         // 43: agentd.v1.AnswerInteractionCommand
-	(CleanupState)(0),                        // 44: agentd.v1.CleanupState
-	(*UsageMetrics)(nil),                     // 45: agentd.v1.UsageMetrics
-	(*FailureDetail)(nil),                    // 46: agentd.v1.FailureDetail
-	(RunOrigin)(0),                           // 47: agentd.v1.RunOrigin
-	(CollaborationMode)(0),                   // 48: agentd.v1.CollaborationMode
-	(LocalSyncMode)(0),                       // 49: agentd.v1.LocalSyncMode
-	(*WorkspaceSummary)(nil),                 // 50: agentd.v1.WorkspaceSummary
-	(*RecordEnvelope)(nil),                   // 51: agentd.v1.RecordEnvelope
-	(*RunSummary)(nil),                       // 52: agentd.v1.RunSummary
-	(*CapabilityBundle)(nil),                 // 53: agentd.v1.CapabilityBundle
-	(*RuntimeSessionInfo)(nil),               // 54: agentd.v1.RuntimeSessionInfo
+	(*ChangedFile)(nil),                      // 34: agentd.v1.ChangedFile
+	(*GetRunDiffRequest)(nil),                // 35: agentd.v1.GetRunDiffRequest
+	(*GetRunDiffResponse)(nil),               // 36: agentd.v1.GetRunDiffResponse
+	(*MergeConflictDetail)(nil),              // 37: agentd.v1.MergeConflictDetail
+	(*CheckMergeWorkspacesRequest)(nil),      // 38: agentd.v1.CheckMergeWorkspacesRequest
+	(*CheckMergeWorkspacesResponse)(nil),     // 39: agentd.v1.CheckMergeWorkspacesResponse
+	(*SiblingRunInfo)(nil),                   // 40: agentd.v1.SiblingRunInfo
+	(*ListSiblingRunsRequest)(nil),           // 41: agentd.v1.ListSiblingRunsRequest
+	(*ListSiblingRunsResponse)(nil),          // 42: agentd.v1.ListSiblingRunsResponse
+	nil,                                      // 43: agentd.v1.SiblingRunInfo.MetadataEntry
+	(*MachineDescriptor)(nil),                // 44: agentd.v1.MachineDescriptor
+	(*timestamppb.Timestamp)(nil),            // 45: google.protobuf.Timestamp
+	(ProbeLevel)(0),                          // 46: agentd.v1.ProbeLevel
+	(*RuntimeDescriptor)(nil),                // 47: agentd.v1.RuntimeDescriptor
+	(*RunSpec)(nil),                          // 48: agentd.v1.RunSpec
+	(RunState)(0),                            // 49: agentd.v1.RunState
+	(*ActorRef)(nil),                         // 50: agentd.v1.ActorRef
+	(*DeliverInputCommand)(nil),              // 51: agentd.v1.DeliverInputCommand
+	(*CommandResult)(nil),                    // 52: agentd.v1.CommandResult
+	(*AnswerInteractionCommand)(nil),         // 53: agentd.v1.AnswerInteractionCommand
+	(CleanupState)(0),                        // 54: agentd.v1.CleanupState
+	(*UsageMetrics)(nil),                     // 55: agentd.v1.UsageMetrics
+	(*FailureDetail)(nil),                    // 56: agentd.v1.FailureDetail
+	(RunOrigin)(0),                           // 57: agentd.v1.RunOrigin
+	(CollaborationMode)(0),                   // 58: agentd.v1.CollaborationMode
+	(LocalSyncMode)(0),                       // 59: agentd.v1.LocalSyncMode
+	(*WorkspaceSummary)(nil),                 // 60: agentd.v1.WorkspaceSummary
+	(*RecordEnvelope)(nil),                   // 61: agentd.v1.RecordEnvelope
+	(*RunSummary)(nil),                       // 62: agentd.v1.RunSummary
+	(*CapabilityBundle)(nil),                 // 63: agentd.v1.CapabilityBundle
+	(*RuntimeSessionInfo)(nil),               // 64: agentd.v1.RuntimeSessionInfo
 }
 var file_agentd_v1_daemon_proto_depIdxs = []int32{
-	34, // 0: agentd.v1.GetStatusResponse.machine:type_name -> agentd.v1.MachineDescriptor
-	35, // 1: agentd.v1.GetStatusResponse.started_at:type_name -> google.protobuf.Timestamp
-	36, // 2: agentd.v1.ProbeRuntimesRequest.level:type_name -> agentd.v1.ProbeLevel
-	37, // 3: agentd.v1.ProbeRuntimesResponse.runtimes:type_name -> agentd.v1.RuntimeDescriptor
-	38, // 4: agentd.v1.StartRunRequest.spec:type_name -> agentd.v1.RunSpec
-	39, // 5: agentd.v1.StartRunResponse.state:type_name -> agentd.v1.RunState
-	40, // 6: agentd.v1.DeliverInputRequest.sender:type_name -> agentd.v1.ActorRef
-	41, // 7: agentd.v1.DeliverInputRequest.input:type_name -> agentd.v1.DeliverInputCommand
-	42, // 8: agentd.v1.DeliverInputResponse.result:type_name -> agentd.v1.CommandResult
-	42, // 9: agentd.v1.AbortRunResponse.result:type_name -> agentd.v1.CommandResult
-	42, // 10: agentd.v1.WithdrawInputResponse.result:type_name -> agentd.v1.CommandResult
-	40, // 11: agentd.v1.AnswerInteractionRequest.sender:type_name -> agentd.v1.ActorRef
-	43, // 12: agentd.v1.AnswerInteractionRequest.answer:type_name -> agentd.v1.AnswerInteractionCommand
-	42, // 13: agentd.v1.AnswerInteractionResponse.result:type_name -> agentd.v1.CommandResult
-	39, // 14: agentd.v1.GetRunResponse.state:type_name -> agentd.v1.RunState
-	44, // 15: agentd.v1.GetRunResponse.cleanup_state:type_name -> agentd.v1.CleanupState
-	45, // 16: agentd.v1.GetRunResponse.usage:type_name -> agentd.v1.UsageMetrics
-	46, // 17: agentd.v1.GetRunResponse.failure:type_name -> agentd.v1.FailureDetail
-	47, // 18: agentd.v1.GetRunResponse.origin:type_name -> agentd.v1.RunOrigin
-	48, // 19: agentd.v1.GetRunResponse.collaboration_mode:type_name -> agentd.v1.CollaborationMode
-	49, // 20: agentd.v1.GetRunResponse.local_sync_mode:type_name -> agentd.v1.LocalSyncMode
-	50, // 21: agentd.v1.GetRunResponse.workspace_summary:type_name -> agentd.v1.WorkspaceSummary
-	51, // 22: agentd.v1.SubscribeEventsResponse.record:type_name -> agentd.v1.RecordEnvelope
-	47, // 23: agentd.v1.ListRunsRequest.origin:type_name -> agentd.v1.RunOrigin
-	39, // 24: agentd.v1.ListRunsRequest.states:type_name -> agentd.v1.RunState
-	52, // 25: agentd.v1.ListRunsResponse.runs:type_name -> agentd.v1.RunSummary
-	48, // 26: agentd.v1.SetRunCollaborationRequest.collaboration_mode:type_name -> agentd.v1.CollaborationMode
-	52, // 27: agentd.v1.SetRunCollaborationResponse.run:type_name -> agentd.v1.RunSummary
-	53, // 28: agentd.v1.GetEffectiveCapabilitiesResponse.active_bundle:type_name -> agentd.v1.CapabilityBundle
-	49, // 29: agentd.v1.GetEffectiveCapabilitiesResponse.effective_local_sync_mode:type_name -> agentd.v1.LocalSyncMode
+	44, // 0: agentd.v1.GetStatusResponse.machine:type_name -> agentd.v1.MachineDescriptor
+	45, // 1: agentd.v1.GetStatusResponse.started_at:type_name -> google.protobuf.Timestamp
+	46, // 2: agentd.v1.ProbeRuntimesRequest.level:type_name -> agentd.v1.ProbeLevel
+	47, // 3: agentd.v1.ProbeRuntimesResponse.runtimes:type_name -> agentd.v1.RuntimeDescriptor
+	48, // 4: agentd.v1.StartRunRequest.spec:type_name -> agentd.v1.RunSpec
+	49, // 5: agentd.v1.StartRunResponse.state:type_name -> agentd.v1.RunState
+	50, // 6: agentd.v1.DeliverInputRequest.sender:type_name -> agentd.v1.ActorRef
+	51, // 7: agentd.v1.DeliverInputRequest.input:type_name -> agentd.v1.DeliverInputCommand
+	52, // 8: agentd.v1.DeliverInputResponse.result:type_name -> agentd.v1.CommandResult
+	52, // 9: agentd.v1.AbortRunResponse.result:type_name -> agentd.v1.CommandResult
+	52, // 10: agentd.v1.WithdrawInputResponse.result:type_name -> agentd.v1.CommandResult
+	50, // 11: agentd.v1.AnswerInteractionRequest.sender:type_name -> agentd.v1.ActorRef
+	53, // 12: agentd.v1.AnswerInteractionRequest.answer:type_name -> agentd.v1.AnswerInteractionCommand
+	52, // 13: agentd.v1.AnswerInteractionResponse.result:type_name -> agentd.v1.CommandResult
+	49, // 14: agentd.v1.GetRunResponse.state:type_name -> agentd.v1.RunState
+	54, // 15: agentd.v1.GetRunResponse.cleanup_state:type_name -> agentd.v1.CleanupState
+	55, // 16: agentd.v1.GetRunResponse.usage:type_name -> agentd.v1.UsageMetrics
+	56, // 17: agentd.v1.GetRunResponse.failure:type_name -> agentd.v1.FailureDetail
+	57, // 18: agentd.v1.GetRunResponse.origin:type_name -> agentd.v1.RunOrigin
+	58, // 19: agentd.v1.GetRunResponse.collaboration_mode:type_name -> agentd.v1.CollaborationMode
+	59, // 20: agentd.v1.GetRunResponse.local_sync_mode:type_name -> agentd.v1.LocalSyncMode
+	60, // 21: agentd.v1.GetRunResponse.workspace_summary:type_name -> agentd.v1.WorkspaceSummary
+	61, // 22: agentd.v1.SubscribeEventsResponse.record:type_name -> agentd.v1.RecordEnvelope
+	57, // 23: agentd.v1.ListRunsRequest.origin:type_name -> agentd.v1.RunOrigin
+	49, // 24: agentd.v1.ListRunsRequest.states:type_name -> agentd.v1.RunState
+	62, // 25: agentd.v1.ListRunsResponse.runs:type_name -> agentd.v1.RunSummary
+	58, // 26: agentd.v1.SetRunCollaborationRequest.collaboration_mode:type_name -> agentd.v1.CollaborationMode
+	62, // 27: agentd.v1.SetRunCollaborationResponse.run:type_name -> agentd.v1.RunSummary
+	63, // 28: agentd.v1.GetEffectiveCapabilitiesResponse.active_bundle:type_name -> agentd.v1.CapabilityBundle
+	59, // 29: agentd.v1.GetEffectiveCapabilitiesResponse.effective_local_sync_mode:type_name -> agentd.v1.LocalSyncMode
 	0,  // 30: agentd.v1.DaemonEvent.kind:type_name -> agentd.v1.DaemonEventKind
-	35, // 31: agentd.v1.DaemonEvent.occurred_at:type_name -> google.protobuf.Timestamp
-	52, // 32: agentd.v1.DaemonEvent.run:type_name -> agentd.v1.RunSummary
+	45, // 31: agentd.v1.DaemonEvent.occurred_at:type_name -> google.protobuf.Timestamp
+	62, // 32: agentd.v1.DaemonEvent.run:type_name -> agentd.v1.RunSummary
 	25, // 33: agentd.v1.WatchDaemonEventsResponse.event:type_name -> agentd.v1.DaemonEvent
-	42, // 34: agentd.v1.CompactRunResponse.result:type_name -> agentd.v1.CommandResult
-	54, // 35: agentd.v1.ListRuntimeSessionsResponse.sessions:type_name -> agentd.v1.RuntimeSessionInfo
-	38, // 36: agentd.v1.ForkRunRequest.override_spec:type_name -> agentd.v1.RunSpec
-	39, // 37: agentd.v1.ForkRunResponse.state:type_name -> agentd.v1.RunState
-	1,  // 38: agentd.v1.DaemonService.GetStatus:input_type -> agentd.v1.GetStatusRequest
-	3,  // 39: agentd.v1.DaemonService.ProbeRuntimes:input_type -> agentd.v1.ProbeRuntimesRequest
-	5,  // 40: agentd.v1.DaemonService.StartRun:input_type -> agentd.v1.StartRunRequest
-	7,  // 41: agentd.v1.DaemonService.DeliverInput:input_type -> agentd.v1.DeliverInputRequest
-	9,  // 42: agentd.v1.DaemonService.AbortRun:input_type -> agentd.v1.AbortRunRequest
-	11, // 43: agentd.v1.DaemonService.WithdrawInput:input_type -> agentd.v1.WithdrawInputRequest
-	13, // 44: agentd.v1.DaemonService.AnswerInteraction:input_type -> agentd.v1.AnswerInteractionRequest
-	15, // 45: agentd.v1.DaemonService.GetRun:input_type -> agentd.v1.GetRunRequest
-	17, // 46: agentd.v1.DaemonService.SubscribeEvents:input_type -> agentd.v1.SubscribeEventsRequest
-	19, // 47: agentd.v1.DaemonService.ListRuns:input_type -> agentd.v1.ListRunsRequest
-	26, // 48: agentd.v1.DaemonService.WatchDaemonEvents:input_type -> agentd.v1.WatchDaemonEventsRequest
-	21, // 49: agentd.v1.DaemonService.SetRunCollaboration:input_type -> agentd.v1.SetRunCollaborationRequest
-	23, // 50: agentd.v1.DaemonService.GetEffectiveCapabilities:input_type -> agentd.v1.GetEffectiveCapabilitiesRequest
-	28, // 51: agentd.v1.DaemonService.CompactRun:input_type -> agentd.v1.CompactRunRequest
-	30, // 52: agentd.v1.DaemonService.ListRuntimeSessions:input_type -> agentd.v1.ListRuntimeSessionsRequest
-	32, // 53: agentd.v1.DaemonService.ForkRun:input_type -> agentd.v1.ForkRunRequest
-	2,  // 54: agentd.v1.DaemonService.GetStatus:output_type -> agentd.v1.GetStatusResponse
-	4,  // 55: agentd.v1.DaemonService.ProbeRuntimes:output_type -> agentd.v1.ProbeRuntimesResponse
-	6,  // 56: agentd.v1.DaemonService.StartRun:output_type -> agentd.v1.StartRunResponse
-	8,  // 57: agentd.v1.DaemonService.DeliverInput:output_type -> agentd.v1.DeliverInputResponse
-	10, // 58: agentd.v1.DaemonService.AbortRun:output_type -> agentd.v1.AbortRunResponse
-	12, // 59: agentd.v1.DaemonService.WithdrawInput:output_type -> agentd.v1.WithdrawInputResponse
-	14, // 60: agentd.v1.DaemonService.AnswerInteraction:output_type -> agentd.v1.AnswerInteractionResponse
-	16, // 61: agentd.v1.DaemonService.GetRun:output_type -> agentd.v1.GetRunResponse
-	18, // 62: agentd.v1.DaemonService.SubscribeEvents:output_type -> agentd.v1.SubscribeEventsResponse
-	20, // 63: agentd.v1.DaemonService.ListRuns:output_type -> agentd.v1.ListRunsResponse
-	27, // 64: agentd.v1.DaemonService.WatchDaemonEvents:output_type -> agentd.v1.WatchDaemonEventsResponse
-	22, // 65: agentd.v1.DaemonService.SetRunCollaboration:output_type -> agentd.v1.SetRunCollaborationResponse
-	24, // 66: agentd.v1.DaemonService.GetEffectiveCapabilities:output_type -> agentd.v1.GetEffectiveCapabilitiesResponse
-	29, // 67: agentd.v1.DaemonService.CompactRun:output_type -> agentd.v1.CompactRunResponse
-	31, // 68: agentd.v1.DaemonService.ListRuntimeSessions:output_type -> agentd.v1.ListRuntimeSessionsResponse
-	33, // 69: agentd.v1.DaemonService.ForkRun:output_type -> agentd.v1.ForkRunResponse
-	54, // [54:70] is the sub-list for method output_type
-	38, // [38:54] is the sub-list for method input_type
-	38, // [38:38] is the sub-list for extension type_name
-	38, // [38:38] is the sub-list for extension extendee
-	0,  // [0:38] is the sub-list for field type_name
+	52, // 34: agentd.v1.CompactRunResponse.result:type_name -> agentd.v1.CommandResult
+	64, // 35: agentd.v1.ListRuntimeSessionsResponse.sessions:type_name -> agentd.v1.RuntimeSessionInfo
+	48, // 36: agentd.v1.ForkRunRequest.override_spec:type_name -> agentd.v1.RunSpec
+	49, // 37: agentd.v1.ForkRunResponse.state:type_name -> agentd.v1.RunState
+	34, // 38: agentd.v1.GetRunDiffResponse.files:type_name -> agentd.v1.ChangedFile
+	37, // 39: agentd.v1.CheckMergeWorkspacesResponse.conflicts:type_name -> agentd.v1.MergeConflictDetail
+	49, // 40: agentd.v1.SiblingRunInfo.state:type_name -> agentd.v1.RunState
+	58, // 41: agentd.v1.SiblingRunInfo.collaboration_mode:type_name -> agentd.v1.CollaborationMode
+	45, // 42: agentd.v1.SiblingRunInfo.started_at:type_name -> google.protobuf.Timestamp
+	45, // 43: agentd.v1.SiblingRunInfo.updated_at:type_name -> google.protobuf.Timestamp
+	45, // 44: agentd.v1.SiblingRunInfo.completed_at:type_name -> google.protobuf.Timestamp
+	43, // 45: agentd.v1.SiblingRunInfo.metadata:type_name -> agentd.v1.SiblingRunInfo.MetadataEntry
+	40, // 46: agentd.v1.ListSiblingRunsResponse.siblings:type_name -> agentd.v1.SiblingRunInfo
+	1,  // 47: agentd.v1.DaemonService.GetStatus:input_type -> agentd.v1.GetStatusRequest
+	3,  // 48: agentd.v1.DaemonService.ProbeRuntimes:input_type -> agentd.v1.ProbeRuntimesRequest
+	5,  // 49: agentd.v1.DaemonService.StartRun:input_type -> agentd.v1.StartRunRequest
+	7,  // 50: agentd.v1.DaemonService.DeliverInput:input_type -> agentd.v1.DeliverInputRequest
+	9,  // 51: agentd.v1.DaemonService.AbortRun:input_type -> agentd.v1.AbortRunRequest
+	11, // 52: agentd.v1.DaemonService.WithdrawInput:input_type -> agentd.v1.WithdrawInputRequest
+	13, // 53: agentd.v1.DaemonService.AnswerInteraction:input_type -> agentd.v1.AnswerInteractionRequest
+	15, // 54: agentd.v1.DaemonService.GetRun:input_type -> agentd.v1.GetRunRequest
+	17, // 55: agentd.v1.DaemonService.SubscribeEvents:input_type -> agentd.v1.SubscribeEventsRequest
+	19, // 56: agentd.v1.DaemonService.ListRuns:input_type -> agentd.v1.ListRunsRequest
+	26, // 57: agentd.v1.DaemonService.WatchDaemonEvents:input_type -> agentd.v1.WatchDaemonEventsRequest
+	21, // 58: agentd.v1.DaemonService.SetRunCollaboration:input_type -> agentd.v1.SetRunCollaborationRequest
+	23, // 59: agentd.v1.DaemonService.GetEffectiveCapabilities:input_type -> agentd.v1.GetEffectiveCapabilitiesRequest
+	28, // 60: agentd.v1.DaemonService.CompactRun:input_type -> agentd.v1.CompactRunRequest
+	30, // 61: agentd.v1.DaemonService.ListRuntimeSessions:input_type -> agentd.v1.ListRuntimeSessionsRequest
+	32, // 62: agentd.v1.DaemonService.ForkRun:input_type -> agentd.v1.ForkRunRequest
+	35, // 63: agentd.v1.DaemonService.GetRunDiff:input_type -> agentd.v1.GetRunDiffRequest
+	38, // 64: agentd.v1.DaemonService.CheckMergeWorkspaces:input_type -> agentd.v1.CheckMergeWorkspacesRequest
+	41, // 65: agentd.v1.DaemonService.ListSiblingRuns:input_type -> agentd.v1.ListSiblingRunsRequest
+	2,  // 66: agentd.v1.DaemonService.GetStatus:output_type -> agentd.v1.GetStatusResponse
+	4,  // 67: agentd.v1.DaemonService.ProbeRuntimes:output_type -> agentd.v1.ProbeRuntimesResponse
+	6,  // 68: agentd.v1.DaemonService.StartRun:output_type -> agentd.v1.StartRunResponse
+	8,  // 69: agentd.v1.DaemonService.DeliverInput:output_type -> agentd.v1.DeliverInputResponse
+	10, // 70: agentd.v1.DaemonService.AbortRun:output_type -> agentd.v1.AbortRunResponse
+	12, // 71: agentd.v1.DaemonService.WithdrawInput:output_type -> agentd.v1.WithdrawInputResponse
+	14, // 72: agentd.v1.DaemonService.AnswerInteraction:output_type -> agentd.v1.AnswerInteractionResponse
+	16, // 73: agentd.v1.DaemonService.GetRun:output_type -> agentd.v1.GetRunResponse
+	18, // 74: agentd.v1.DaemonService.SubscribeEvents:output_type -> agentd.v1.SubscribeEventsResponse
+	20, // 75: agentd.v1.DaemonService.ListRuns:output_type -> agentd.v1.ListRunsResponse
+	27, // 76: agentd.v1.DaemonService.WatchDaemonEvents:output_type -> agentd.v1.WatchDaemonEventsResponse
+	22, // 77: agentd.v1.DaemonService.SetRunCollaboration:output_type -> agentd.v1.SetRunCollaborationResponse
+	24, // 78: agentd.v1.DaemonService.GetEffectiveCapabilities:output_type -> agentd.v1.GetEffectiveCapabilitiesResponse
+	29, // 79: agentd.v1.DaemonService.CompactRun:output_type -> agentd.v1.CompactRunResponse
+	31, // 80: agentd.v1.DaemonService.ListRuntimeSessions:output_type -> agentd.v1.ListRuntimeSessionsResponse
+	33, // 81: agentd.v1.DaemonService.ForkRun:output_type -> agentd.v1.ForkRunResponse
+	36, // 82: agentd.v1.DaemonService.GetRunDiff:output_type -> agentd.v1.GetRunDiffResponse
+	39, // 83: agentd.v1.DaemonService.CheckMergeWorkspaces:output_type -> agentd.v1.CheckMergeWorkspacesResponse
+	42, // 84: agentd.v1.DaemonService.ListSiblingRuns:output_type -> agentd.v1.ListSiblingRunsResponse
+	66, // [66:85] is the sub-list for method output_type
+	47, // [47:66] is the sub-list for method input_type
+	47, // [47:47] is the sub-list for extension type_name
+	47, // [47:47] is the sub-list for extension extendee
+	0,  // [0:47] is the sub-list for field type_name
 }
 
 func init() { file_agentd_v1_daemon_proto_init() }
@@ -2319,7 +3134,7 @@ func file_agentd_v1_daemon_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_agentd_v1_daemon_proto_rawDesc), len(file_agentd_v1_daemon_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   33,
+			NumMessages:   43,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

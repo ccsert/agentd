@@ -44,6 +44,14 @@ func (s *Store) UpsertRunHybridMeta(ctx context.Context, meta spi.RunHybridMeta)
 	if err != nil {
 		return err
 	}
+	visibility := meta.AgentVisibility
+	if visibility == 0 {
+		visibility = agentdv1.AgentVisibility_AGENT_VISIBILITY_OFF
+	}
+	visibilityValue, err := hybridEnumValue(visibility.String(), "AGENT_VISIBILITY_")
+	if err != nil {
+		return err
+	}
 	var workspace []byte
 	if meta.WorkspaceSummary != nil {
 		workspace, err = proto.Marshal(meta.WorkspaceSummary)
@@ -52,7 +60,7 @@ func (s *Store) UpsertRunHybridMeta(ctx context.Context, meta spi.RunHybridMeta)
 		}
 	}
 	return s.queries.UpsertRunHybridMeta(ctx, sqlcgen.UpsertRunHybridMetaParams{
-		RunID:                 meta.RunID,
+		RunID: meta.RunID, WorkspaceGroup: meta.WorkspaceGroup, AgentVisibility: visibilityValue,
 		Origin:                origin,
 		CollaborationMode:     collaboration,
 		LocalSyncMode:         syncMode,
@@ -150,7 +158,7 @@ func (s *Store) ListRuns(ctx context.Context, filter spi.RunListFilter) ([]*agen
 	if filter.Limit <= 0 {
 		filter.Limit = 64
 	}
-	params := sqlcgen.ListRunsPagedParams{SessionFilter: filter.SessionID, RowLimit: filter.Limit}
+	params := sqlcgen.ListRunsPagedParams{WorkspaceGroupFilter: filter.WorkspaceGroup, SessionFilter: filter.SessionID, RowLimit: filter.Limit}
 	if filter.Origin != agentdv1.RunOrigin_RUN_ORIGIN_UNSPECIFIED {
 		origin, err := hybridEnumValue(filter.Origin.String(), originPrefix)
 		if err != nil {
@@ -184,7 +192,7 @@ func (s *Store) ListRuns(ctx context.Context, filter spi.RunListFilter) ([]*agen
 	out := make([]*agentdv1.RunSummary, 0, len(rows))
 	for _, row := range rows {
 		meta, err := decodeRunHybridMeta(sqlcgen.RunHybridMetum{
-			RunID: row.Run.RunID, Origin: row.Origin, CollaborationMode: row.CollaborationMode,
+			WorkspaceGroup: row.WorkspaceGroup, AgentVisibility: row.AgentVisibility, RunID: row.Run.RunID, Origin: row.Origin, CollaborationMode: row.CollaborationMode,
 			LocalSyncMode: row.LocalSyncMode, Model: row.Model, WorkspaceSummaryProto: row.WorkspaceSummaryProto,
 			CorrelationRefJson: row.CorrelationRefJson, MetadataJson: row.MetadataJson, UpdatedAt: row.HybridUpdatedAt,
 		})
@@ -198,7 +206,8 @@ func (s *Store) ListRuns(ctx context.Context, filter spi.RunListFilter) ([]*agen
 
 func decodeRunHybridMeta(row sqlcgen.RunHybridMetum) (spi.RunHybridMeta, error) {
 	meta := spi.RunHybridMeta{
-		RunID:             row.RunID,
+		RunID: row.RunID, WorkspaceGroup: row.WorkspaceGroup,
+		AgentVisibility:   agentdv1.AgentVisibility(agentdv1.AgentVisibility_value["AGENT_VISIBILITY_"+strings.ToUpper(row.AgentVisibility)]),
 		Origin:            agentdv1.RunOrigin(agentdv1.RunOrigin_value[originPrefix+strings.ToUpper(row.Origin)]),
 		CollaborationMode: agentdv1.CollaborationMode(agentdv1.CollaborationMode_value[collaborationPrefix+strings.ToUpper(row.CollaborationMode)]),
 		LocalSyncMode:     agentdv1.LocalSyncMode(agentdv1.LocalSyncMode_value[localSyncPrefix+strings.ToUpper(row.LocalSyncMode)]),
@@ -237,7 +246,7 @@ func summarizeRun(rec spi.RunRecord, meta spi.RunHybridMeta, latestSeq uint64) *
 		State: rec.State, CleanupState: rec.CleanupState, NativeSessionHandle: rec.NativeSessionHandle,
 		StartedAt: timestamppb.New(rec.StartedAt), UpdatedAt: timestamppb.New(updatedAt), LatestSeq: latestSeq,
 		Origin: meta.Origin, CollaborationMode: meta.CollaborationMode, LocalSyncMode: meta.LocalSyncMode,
-		Model: meta.Model, WorkspaceSummary: meta.WorkspaceSummary, CorrelationRef: meta.CorrelationRef, Metadata: meta.Metadata,
+		WorkspaceGroup: meta.WorkspaceGroup, AgentVisibility: meta.AgentVisibility, Model: meta.Model, WorkspaceSummary: meta.WorkspaceSummary, CorrelationRef: meta.CorrelationRef, Metadata: meta.Metadata,
 	}
 	if rec.CompletedAt != nil {
 		summary.CompletedAt = timestamppb.New(*rec.CompletedAt)
@@ -260,4 +269,32 @@ func marshalRunLabels(labels map[string]string) string {
 	// A map of strings always has a JSON representation.
 	raw, _ := json.Marshal(labels)
 	return string(raw)
+}
+
+func (s *Store) ListRunsByWorkspaceGroup(ctx context.Context, group, excludeRunID string, limit int64) ([]*agentdv1.SiblingRunInfo, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	rows, err := s.queries.ListRunsByWorkspaceGroup(ctx, sqlcgen.ListRunsByWorkspaceGroupParams{
+		WorkspaceGroup: group, ExcludedRunID: excludeRunID, RowLimit: min(limit, 256),
+	})
+	if err != nil {
+		return nil, err
+	}
+	siblings := make([]*agentdv1.SiblingRunInfo, 0, len(rows))
+	for _, row := range rows {
+		meta, err := decodeRunHybridMeta(row.RunHybridMetum)
+		if err != nil {
+			return nil, err
+		}
+		run := summarizeRun(toRunRecord(row.Run), meta, 0)
+		workspace := meta.WorkspaceSummary
+		siblings = append(siblings, &agentdv1.SiblingRunInfo{
+			RunId: run.RunId, SessionId: run.SessionId, RuntimeId: run.RuntimeId, State: run.State,
+			CollaborationMode: run.CollaborationMode, Branch: workspace.GetCheckoutBranch(), BaseSha: workspace.GetBaseSha(),
+			HeadSha: workspace.GetHeadSha(), ShadowGit: workspace.GetShadowGit(), FinalSummary: meta.FinalSummary,
+			StartedAt: run.StartedAt, UpdatedAt: run.UpdatedAt, CompletedAt: run.CompletedAt, Metadata: meta.Metadata,
+		})
+	}
+	return siblings, nil
 }

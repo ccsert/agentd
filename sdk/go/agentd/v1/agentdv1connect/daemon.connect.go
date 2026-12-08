@@ -75,6 +75,15 @@ const (
 	DaemonServiceListRuntimeSessionsProcedure = "/agentd.v1.DaemonService/ListRuntimeSessions"
 	// DaemonServiceForkRunProcedure is the fully-qualified name of the DaemonService's ForkRun RPC.
 	DaemonServiceForkRunProcedure = "/agentd.v1.DaemonService/ForkRun"
+	// DaemonServiceGetRunDiffProcedure is the fully-qualified name of the DaemonService's GetRunDiff
+	// RPC.
+	DaemonServiceGetRunDiffProcedure = "/agentd.v1.DaemonService/GetRunDiff"
+	// DaemonServiceCheckMergeWorkspacesProcedure is the fully-qualified name of the DaemonService's
+	// CheckMergeWorkspaces RPC.
+	DaemonServiceCheckMergeWorkspacesProcedure = "/agentd.v1.DaemonService/CheckMergeWorkspaces"
+	// DaemonServiceListSiblingRunsProcedure is the fully-qualified name of the DaemonService's
+	// ListSiblingRuns RPC.
+	DaemonServiceListSiblingRunsProcedure = "/agentd.v1.DaemonService/ListSiblingRuns"
 )
 
 // DaemonServiceClient is a client for the agentd.v1.DaemonService service.
@@ -95,6 +104,9 @@ type DaemonServiceClient interface {
 	CompactRun(context.Context, *connect.Request[v1.CompactRunRequest]) (*connect.Response[v1.CompactRunResponse], error)
 	ListRuntimeSessions(context.Context, *connect.Request[v1.ListRuntimeSessionsRequest]) (*connect.Response[v1.ListRuntimeSessionsResponse], error)
 	ForkRun(context.Context, *connect.Request[v1.ForkRunRequest]) (*connect.Response[v1.ForkRunResponse], error)
+	GetRunDiff(context.Context, *connect.Request[v1.GetRunDiffRequest]) (*connect.Response[v1.GetRunDiffResponse], error)
+	CheckMergeWorkspaces(context.Context, *connect.Request[v1.CheckMergeWorkspacesRequest]) (*connect.Response[v1.CheckMergeWorkspacesResponse], error)
+	ListSiblingRuns(context.Context, *connect.Request[v1.ListSiblingRunsRequest]) (*connect.Response[v1.ListSiblingRunsResponse], error)
 }
 
 // NewDaemonServiceClient constructs a client for the agentd.v1.DaemonService service. By default,
@@ -204,6 +216,24 @@ func NewDaemonServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			connect.WithSchema(daemonServiceMethods.ByName("ForkRun")),
 			connect.WithClientOptions(opts...),
 		),
+		getRunDiff: connect.NewClient[v1.GetRunDiffRequest, v1.GetRunDiffResponse](
+			httpClient,
+			baseURL+DaemonServiceGetRunDiffProcedure,
+			connect.WithSchema(daemonServiceMethods.ByName("GetRunDiff")),
+			connect.WithClientOptions(opts...),
+		),
+		checkMergeWorkspaces: connect.NewClient[v1.CheckMergeWorkspacesRequest, v1.CheckMergeWorkspacesResponse](
+			httpClient,
+			baseURL+DaemonServiceCheckMergeWorkspacesProcedure,
+			connect.WithSchema(daemonServiceMethods.ByName("CheckMergeWorkspaces")),
+			connect.WithClientOptions(opts...),
+		),
+		listSiblingRuns: connect.NewClient[v1.ListSiblingRunsRequest, v1.ListSiblingRunsResponse](
+			httpClient,
+			baseURL+DaemonServiceListSiblingRunsProcedure,
+			connect.WithSchema(daemonServiceMethods.ByName("ListSiblingRuns")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -225,6 +255,9 @@ type daemonServiceClient struct {
 	compactRun               *connect.Client[v1.CompactRunRequest, v1.CompactRunResponse]
 	listRuntimeSessions      *connect.Client[v1.ListRuntimeSessionsRequest, v1.ListRuntimeSessionsResponse]
 	forkRun                  *connect.Client[v1.ForkRunRequest, v1.ForkRunResponse]
+	getRunDiff               *connect.Client[v1.GetRunDiffRequest, v1.GetRunDiffResponse]
+	checkMergeWorkspaces     *connect.Client[v1.CheckMergeWorkspacesRequest, v1.CheckMergeWorkspacesResponse]
+	listSiblingRuns          *connect.Client[v1.ListSiblingRunsRequest, v1.ListSiblingRunsResponse]
 }
 
 // GetStatus calls agentd.v1.DaemonService.GetStatus.
@@ -307,6 +340,21 @@ func (c *daemonServiceClient) ForkRun(ctx context.Context, req *connect.Request[
 	return c.forkRun.CallUnary(ctx, req)
 }
 
+// GetRunDiff calls agentd.v1.DaemonService.GetRunDiff.
+func (c *daemonServiceClient) GetRunDiff(ctx context.Context, req *connect.Request[v1.GetRunDiffRequest]) (*connect.Response[v1.GetRunDiffResponse], error) {
+	return c.getRunDiff.CallUnary(ctx, req)
+}
+
+// CheckMergeWorkspaces calls agentd.v1.DaemonService.CheckMergeWorkspaces.
+func (c *daemonServiceClient) CheckMergeWorkspaces(ctx context.Context, req *connect.Request[v1.CheckMergeWorkspacesRequest]) (*connect.Response[v1.CheckMergeWorkspacesResponse], error) {
+	return c.checkMergeWorkspaces.CallUnary(ctx, req)
+}
+
+// ListSiblingRuns calls agentd.v1.DaemonService.ListSiblingRuns.
+func (c *daemonServiceClient) ListSiblingRuns(ctx context.Context, req *connect.Request[v1.ListSiblingRunsRequest]) (*connect.Response[v1.ListSiblingRunsResponse], error) {
+	return c.listSiblingRuns.CallUnary(ctx, req)
+}
+
 // DaemonServiceHandler is an implementation of the agentd.v1.DaemonService service.
 type DaemonServiceHandler interface {
 	GetStatus(context.Context, *connect.Request[v1.GetStatusRequest]) (*connect.Response[v1.GetStatusResponse], error)
@@ -325,6 +373,9 @@ type DaemonServiceHandler interface {
 	CompactRun(context.Context, *connect.Request[v1.CompactRunRequest]) (*connect.Response[v1.CompactRunResponse], error)
 	ListRuntimeSessions(context.Context, *connect.Request[v1.ListRuntimeSessionsRequest]) (*connect.Response[v1.ListRuntimeSessionsResponse], error)
 	ForkRun(context.Context, *connect.Request[v1.ForkRunRequest]) (*connect.Response[v1.ForkRunResponse], error)
+	GetRunDiff(context.Context, *connect.Request[v1.GetRunDiffRequest]) (*connect.Response[v1.GetRunDiffResponse], error)
+	CheckMergeWorkspaces(context.Context, *connect.Request[v1.CheckMergeWorkspacesRequest]) (*connect.Response[v1.CheckMergeWorkspacesResponse], error)
+	ListSiblingRuns(context.Context, *connect.Request[v1.ListSiblingRunsRequest]) (*connect.Response[v1.ListSiblingRunsResponse], error)
 }
 
 // NewDaemonServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -430,6 +481,24 @@ func NewDaemonServiceHandler(svc DaemonServiceHandler, opts ...connect.HandlerOp
 		connect.WithSchema(daemonServiceMethods.ByName("ForkRun")),
 		connect.WithHandlerOptions(opts...),
 	)
+	daemonServiceGetRunDiffHandler := connect.NewUnaryHandler(
+		DaemonServiceGetRunDiffProcedure,
+		svc.GetRunDiff,
+		connect.WithSchema(daemonServiceMethods.ByName("GetRunDiff")),
+		connect.WithHandlerOptions(opts...),
+	)
+	daemonServiceCheckMergeWorkspacesHandler := connect.NewUnaryHandler(
+		DaemonServiceCheckMergeWorkspacesProcedure,
+		svc.CheckMergeWorkspaces,
+		connect.WithSchema(daemonServiceMethods.ByName("CheckMergeWorkspaces")),
+		connect.WithHandlerOptions(opts...),
+	)
+	daemonServiceListSiblingRunsHandler := connect.NewUnaryHandler(
+		DaemonServiceListSiblingRunsProcedure,
+		svc.ListSiblingRuns,
+		connect.WithSchema(daemonServiceMethods.ByName("ListSiblingRuns")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/agentd.v1.DaemonService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case DaemonServiceGetStatusProcedure:
@@ -464,6 +533,12 @@ func NewDaemonServiceHandler(svc DaemonServiceHandler, opts ...connect.HandlerOp
 			daemonServiceListRuntimeSessionsHandler.ServeHTTP(w, r)
 		case DaemonServiceForkRunProcedure:
 			daemonServiceForkRunHandler.ServeHTTP(w, r)
+		case DaemonServiceGetRunDiffProcedure:
+			daemonServiceGetRunDiffHandler.ServeHTTP(w, r)
+		case DaemonServiceCheckMergeWorkspacesProcedure:
+			daemonServiceCheckMergeWorkspacesHandler.ServeHTTP(w, r)
+		case DaemonServiceListSiblingRunsProcedure:
+			daemonServiceListSiblingRunsHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -535,4 +610,16 @@ func (UnimplementedDaemonServiceHandler) ListRuntimeSessions(context.Context, *c
 
 func (UnimplementedDaemonServiceHandler) ForkRun(context.Context, *connect.Request[v1.ForkRunRequest]) (*connect.Response[v1.ForkRunResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.DaemonService.ForkRun is not implemented"))
+}
+
+func (UnimplementedDaemonServiceHandler) GetRunDiff(context.Context, *connect.Request[v1.GetRunDiffRequest]) (*connect.Response[v1.GetRunDiffResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.DaemonService.GetRunDiff is not implemented"))
+}
+
+func (UnimplementedDaemonServiceHandler) CheckMergeWorkspaces(context.Context, *connect.Request[v1.CheckMergeWorkspacesRequest]) (*connect.Response[v1.CheckMergeWorkspacesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.DaemonService.CheckMergeWorkspaces is not implemented"))
+}
+
+func (UnimplementedDaemonServiceHandler) ListSiblingRuns(context.Context, *connect.Request[v1.ListSiblingRunsRequest]) (*connect.Response[v1.ListSiblingRunsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.DaemonService.ListSiblingRuns is not implemented"))
 }

@@ -138,6 +138,8 @@ message WorkspaceSpec {
   string network_mode = 10;
   string plugin_driver = 11;
   map<string, string> plugin_options = 12;
+  bool allow_shadow_git = 13;
+  string shadow_base_id = 14;
 }
 
 message McpServerSpec {
@@ -245,6 +247,8 @@ message RunSpec {
   LocalSyncMode local_sync_mode = 20;
   repeated InputPart input_parts = 21;
   bool fork_session = 22;
+  string workspace_group = 23;
+  AgentVisibility agent_visibility = 24;
 }
 
 message DeliverInputCommand {
@@ -339,6 +343,8 @@ message WorkspaceSummary {
   string head_sha = 5;
   string workspace_ref = 6;
   string driver = 7;
+  bool shadow_git = 8;
+  string base_sha = 9;
 }
 
 message InstructionLayer {
@@ -359,6 +365,7 @@ message PolicyGuardrails {
   LocalSyncMode min_local_sync_mode = 7;
   LocalSyncMode max_local_sync_mode = 8;
   bool allow_shared_local_collaboration = 9;
+  AgentVisibility max_agent_visibility = 10;
 }
 
 message CapabilityBundle {
@@ -392,6 +399,8 @@ message RunSummary {
   google.protobuf.Timestamp completed_at = 18;
   map<string, string> correlation_ref = 19;
   map<string, string> metadata = 20;
+  string workspace_group = 21;
+  AgentVisibility agent_visibility = 22;
 }
 
 message RuntimeSessionInfo {
@@ -401,4 +410,11 @@ message RuntimeSessionInfo {
   string workdir = 4;
   google.protobuf.Timestamp updated_at = 5;
   map<string, string> metadata = 6;
+}
+
+enum AgentVisibility {
+  AGENT_VISIBILITY_UNSPECIFIED = 0;
+  AGENT_VISIBILITY_OFF = 1;
+  AGENT_VISIBILITY_SIBLINGS_READONLY = 2;
+  AGENT_VISIBILITY_SIBLINGS_COLLABORATE = 3;
 }

@@ -51,9 +51,7 @@ func (s *DaemonServer) WithLocalAuthToken(token string) *DaemonServer {
 func (s *DaemonServer) Handler() http.Handler {
 	mux := http.NewServeMux()
 	path, handler := agentdv1connect.NewDaemonServiceHandler(s)
-	if token := s.localAuthToken; token != "" {
-		handler = requireLocalBearer(handler, token)
-	}
+	handler = s.requireLocalBearer(handler)
 	mux.Handle(path, handler)
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -62,18 +60,41 @@ func (s *DaemonServer) Handler() http.Handler {
 	return h2c.NewHandler(mux, &http2.Server{})
 }
 
-func requireLocalBearer(next http.Handler, token string) http.Handler {
-	expected := []byte(token)
+func (s *DaemonServer) requireLocalBearer(next http.Handler) http.Handler {
+	writer := connect.NewErrorWriter()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		auth := r.Header.Values("Authorization")
+		if len(auth) == 0 && s.localAuthToken == "" {
+			next.ServeHTTP(w, r)
+			return
+		}
 		if len(auth) == 1 {
-			scheme, value, _ := strings.Cut(auth[0], " ")
-			if strings.EqualFold(scheme, "Bearer") && subtle.ConstantTimeCompare([]byte(value), expected) == 1 {
-				next.ServeHTTP(w, r)
-				return
+			scheme, token, _ := strings.Cut(auth[0], " ")
+			if strings.EqualFold(scheme, "Bearer") && token != "" {
+				if subtle.ConstantTimeCompare([]byte(token), []byte(s.localAuthToken)) == 1 {
+					next.ServeHTTP(w, r)
+					return
+				}
+				if principal, ok := s.kernel.ValidateScopedToken(token); ok {
+					switch r.URL.Path {
+					case agentdv1connect.DaemonServiceListSiblingRunsProcedure,
+						agentdv1connect.DaemonServiceGetRunDiffProcedure,
+						agentdv1connect.DaemonServiceSubscribeEventsProcedure,
+						agentdv1connect.DaemonServiceDeliverInputProcedure:
+						ctx := context.WithValue(r.Context(), scopedPrincipalKey{}, scopedAuth{principal: principal, token: token})
+						next.ServeHTTP(w, r.WithContext(ctx))
+					default:
+						_ = writer.Write(w, r, connect.NewError(connect.CodePermissionDenied, errors.New("RPC is outside the run token scope")))
+					}
+					return
+				}
 			}
 		}
 		w.Header().Set("WWW-Authenticate", "Bearer")
+		if writer.IsSupported(r) {
+			_ = writer.Write(w, r, connect.NewError(connect.CodeUnauthenticated, errors.New("local bearer token required")))
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusUnauthorized)
 		_, _ = w.Write([]byte(`{"code":"unauthenticated","message":"local bearer token required"}`))
@@ -134,6 +155,13 @@ func (s *DaemonServer) StartRun(ctx context.Context, req *connect.Request[agentd
 }
 
 func (s *DaemonServer) DeliverInput(ctx context.Context, req *connect.Request[agentdv1.DeliverInputRequest]) (*connect.Response[agentdv1.DeliverInputResponse], error) {
+	if scope, ok := requestScope(ctx); ok {
+		result, err := s.kernel.DeliverScopedInput(ctx, scope.principal, req.Msg.GetRunId(), req.Msg.GetCommandId(), req.Msg.GetInput())
+		if err != nil {
+			return nil, workspaceRPCError(err)
+		}
+		return connect.NewResponse(&agentdv1.DeliverInputResponse{Result: result}), nil
+	}
 	res, err := s.kernel.DeliverInput(ctx, req.Msg.GetRunId(), req.Msg.GetCommandId(), req.Msg.GetSender(), req.Msg.GetInput())
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
@@ -174,7 +202,17 @@ func (s *DaemonServer) GetRun(ctx context.Context, req *connect.Request[agentdv1
 }
 
 func (s *DaemonServer) SubscribeEvents(ctx context.Context, req *connect.Request[agentdv1.SubscribeEventsRequest], stream *connect.ServerStream[agentdv1.SubscribeEventsResponse]) error {
+	emit := func(rec *agentdv1.RecordEnvelope) error {
+		return stream.Send(&agentdv1.SubscribeEventsResponse{Record: rec})
+	}
 	streamID := req.Msg.GetStreamId()
+	if scope, ok := requestScope(ctx); ok {
+		err := s.kernel.SubscribeScoped(ctx, scope.token, req.Msg.GetRunId(), streamID, req.Msg.GetAfterSeq(), req.Msg.GetFollow(), emit)
+		if err != nil {
+			return workspaceRPCError(err)
+		}
+		return nil
+	}
 	if streamID == "" && req.Msg.GetRunId() != "" {
 		runInfo, err := s.kernel.GetRun(ctx, req.Msg.GetRunId())
 		if err != nil {
@@ -185,7 +223,5 @@ func (s *DaemonServer) SubscribeEvents(ctx context.Context, req *connect.Request
 	if streamID == "" {
 		return connect.NewError(connect.CodeInvalidArgument, errors.New("stream_id or run_id is required"))
 	}
-	return s.kernel.Subscribe(ctx, streamID, req.Msg.GetAfterSeq(), req.Msg.GetFollow(), func(rec *agentdv1.RecordEnvelope) error {
-		return stream.Send(&agentdv1.SubscribeEventsResponse{Record: rec})
-	})
+	return s.kernel.Subscribe(ctx, streamID, req.Msg.GetAfterSeq(), req.Msg.GetFollow(), emit)
 }

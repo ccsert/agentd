@@ -19,6 +19,9 @@ import (
 // Kernel is the plugin-agnostic, storage-agnostic, transport-agnostic execution
 // micro-kernel. Every runtime, workspace, hook, and subscriber enters through spi.
 type Kernel struct {
+	agentBroker    spi.AgentBrokerFactory
+	localEndpoint  string
+	scopedTokens   map[string]scopedRunToken
 	runtimes       *spi.RuntimeRegistry
 	workspaces     *spi.WorkspaceRegistry
 	store          spi.Store
@@ -230,6 +233,9 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 		if err != nil {
 			return nil, fmt.Errorf("prepare workspace via %s: %w", provider.Name(), err)
 		}
+		if prepared.Driver == "" {
+			prepared.Driver = spec.GetWorkspace().GetPluginDriver()
+		}
 		ownsWorkspace = true
 		defer func() {
 			if ownsWorkspace {
@@ -241,13 +247,24 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 		}
 	}
 
+	scopeToken, broker, err := k.openAgentScope(ctx, spec, redactor)
+	ownsScope := true
+	defer func() {
+		if ownsScope {
+			k.closeAgentScope(scopeToken, broker)
+		}
+	}()
+	if err != nil {
+		return nil, scrubAgentOpenError(redactor, err)
+	}
+
 	sess, err := drv.OpenSession(ctx, spi.OpenRequest{
 		Spec:            spec,
 		ResolvedWorkdir: prepared.Path,
 		Host:            &sessionHost{redactor: redactor, bus: k.bus},
 	})
 	if err != nil {
-		return nil, err
+		return nil, scrubAgentOpenError(redactor, err)
 	}
 
 	streamID := sess.StreamID()
@@ -276,7 +293,7 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 		return nil, fmt.Errorf("persist run: %w", err)
 	}
 	meta := spi.RunHybridMeta{
-		RunID: record.RunID, Origin: originForEpoch(leaseEpoch),
+		RunID: record.RunID, WorkspaceGroup: spec.GetWorkspaceGroup(), AgentVisibility: spec.GetAgentVisibility(), Origin: originForEpoch(leaseEpoch),
 		CollaborationMode: spec.GetCollaborationMode(), LocalSyncMode: spec.GetLocalSyncMode(),
 		Model:          scrub(redactor, spec.GetModel()),
 		CorrelationRef: scrubLabels(redactor, spec.GetCorrelationRef(), false),
@@ -301,6 +318,7 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 	}
 
 	ar := &activeRun{
+		scopeToken: scopeToken, broker: broker,
 		runID: record.RunID, sessionID: record.SessionID, runtimeID: record.RuntimeID,
 		streamID: streamID, leaseEpoch: leaseEpoch, origin: meta.Origin, record: record,
 		session: sess, workspace: provider, prepared: prepared, hookContext: runHookContext(spec, meta.Origin), redactor: redactor, stop: make(chan struct{}), done: make(chan struct{}),
@@ -331,6 +349,7 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 	}
 
 	ownsWorkspace = false
+	ownsScope = false
 	k.wg.Go(func() { k.consumeSession(ar) })
 
 	return &agentdv1.StartRunResponse{

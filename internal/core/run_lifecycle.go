@@ -13,6 +13,8 @@ import (
 )
 
 type activeRun struct {
+	scopeToken  string
+	broker      spi.AgentBrokerSession
 	prepared    spi.PreparedWorkspace
 	hookContext *agentdv1.HookRunContext
 	runID       string

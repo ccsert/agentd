@@ -160,7 +160,7 @@ func (ar *activeRun) inspectWorkspace(ctx context.Context) *agentdv1.WorkspaceSu
 	}
 	return &agentdv1.WorkspaceSummary{
 		Driver: scrub(ar.redactor, ar.prepared.Driver), Mode: final.GetMode(), CheckoutBranch: scrub(ar.redactor, final.GetCheckoutBranch()),
-		HeadSha: scrub(ar.redactor, final.GetHeadSha()), WorkspaceRef: scrub(ar.redactor, final.GetWorkspaceRef()),
+		BaseSha: scrub(ar.redactor, ar.prepared.BaseSHA), ShadowGit: ar.prepared.ShadowGit, HeadSha: scrub(ar.redactor, final.GetHeadSha()), WorkspaceRef: scrub(ar.redactor, final.GetWorkspaceRef()),
 	}
 }
 

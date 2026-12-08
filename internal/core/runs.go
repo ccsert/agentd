@@ -47,7 +47,7 @@ func (k *Kernel) runHybridMeta(ctx context.Context, rec spi.RunRecord) (spi.RunH
 	meta, found, err := k.store.GetRunHybridMeta(ctx, rec.RunID)
 	if err == nil && !found {
 		meta = spi.RunHybridMeta{
-			RunID: rec.RunID, Origin: originForEpoch(rec.LeaseEpoch), CollaborationMode: localOnly, LocalSyncMode: syncOff,
+			RunID: rec.RunID, AgentVisibility: visibilityOff, Origin: originForEpoch(rec.LeaseEpoch), CollaborationMode: localOnly, LocalSyncMode: syncOff,
 		}
 	}
 	return meta, found, err
@@ -67,7 +67,7 @@ func (k *Kernel) runSummary(ctx context.Context, rec spi.RunRecord, meta spi.Run
 		State: rec.State, CleanupState: rec.CleanupState, NativeSessionHandle: rec.NativeSessionHandle, LatestSeq: seq,
 		StartedAt: timestamppb.New(rec.StartedAt), UpdatedAt: timestamppb.New(updatedAt),
 		Origin: meta.Origin, CollaborationMode: meta.CollaborationMode, LocalSyncMode: meta.LocalSyncMode,
-		Model: meta.Model, WorkspaceSummary: meta.WorkspaceSummary, CorrelationRef: meta.CorrelationRef, Metadata: meta.Metadata,
+		WorkspaceGroup: meta.WorkspaceGroup, AgentVisibility: meta.AgentVisibility, Model: meta.Model, WorkspaceSummary: meta.WorkspaceSummary, CorrelationRef: meta.CorrelationRef, Metadata: meta.Metadata,
 	}
 	if rec.CompletedAt != nil {
 		run.CompletedAt = timestamppb.New(*rec.CompletedAt)
@@ -89,7 +89,7 @@ func (k *Kernel) ListRuns(ctx context.Context, req *agentdv1.ListRunsRequest) (*
 	}
 	limit = min(limit, 256)
 	filter := spi.RunListFilter{
-		Origin: req.GetOrigin(), States: req.GetStates(), SessionID: req.GetSessionId(), Limit: int64(limit + 1),
+		WorkspaceGroup: req.GetWorkspaceGroup(), Origin: req.GetOrigin(), States: req.GetStates(), SessionID: req.GetSessionId(), Limit: int64(limit + 1),
 	}
 	if req.GetCursor() != "" {
 		cursor, err := decodeRunCursor(req.GetCursor())

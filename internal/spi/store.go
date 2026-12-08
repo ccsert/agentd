@@ -52,6 +52,8 @@ type TerminalAttempt struct {
 // RunHybridMeta is the persisted collaboration and local sync state for a run.
 // The store assigns both revisions and UpdatedAt.
 type RunHybridMeta struct {
+	WorkspaceGroup    string
+	AgentVisibility   agentdv1.AgentVisibility
 	RunID             string
 	Origin            agentdv1.RunOrigin
 	CollaborationMode agentdv1.CollaborationMode
@@ -72,11 +74,12 @@ type RunListCursor struct {
 }
 
 type RunListFilter struct {
-	Origin    agentdv1.RunOrigin
-	States    []agentdv1.RunState
-	SessionID string
-	Limit     int64
-	After     *RunListCursor
+	WorkspaceGroup string
+	Origin         agentdv1.RunOrigin
+	States         []agentdv1.RunState
+	SessionID      string
+	Limit          int64
+	After          *RunListCursor
 }
 
 type PendingLocalRunSync struct {
@@ -118,6 +121,7 @@ type Store interface {
 	ListUnackedLocalEventStreams(ctx context.Context, limit int64) ([]LocalUnackedStream, error)
 	// ListRuns returns the newest page strictly after filter.After, when present.
 	ListRuns(ctx context.Context, filter RunListFilter) ([]*agentdv1.RunSummary, error)
+	ListRunsByWorkspaceGroup(ctx context.Context, group, excludeRunID string, limit int64) ([]*agentdv1.SiblingRunInfo, error)
 
 	UpsertCapabilityBundle(ctx context.Context, profile string, bundle *agentdv1.CapabilityBundle) error
 	GetCapabilityBundle(ctx context.Context, profile string) (*agentdv1.CapabilityBundle, bool, error)
@@ -127,6 +131,7 @@ type Store interface {
 	ListUnackedEventStreams(ctx context.Context, limit int64) ([]UnackedStream, error)
 	ListRecordsAfter(ctx context.Context, streamID string, afterSeq uint64, limit int64) ([]*agentdv1.RecordEnvelope, error)
 	AdvanceAckedSeq(ctx context.Context, streamID string, ackedSeq uint64) error
+	GetStreamRunID(ctx context.Context, streamID string) (string, error)
 	GetStreamCursor(ctx context.Context, streamID string) (latestSeq, ackedSeq uint64, err error)
 
 	EnqueueTerminal(ctx context.Context, req *agentdv1.CompleteRunRequest) error

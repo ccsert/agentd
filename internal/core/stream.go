@@ -15,6 +15,41 @@ import (
 // Subscribe replays persisted WAL records after afterSeq and optionally follows
 // live RecordEnvelope events for a stream until the run terminates or ctx ends.
 func (k *Kernel) Subscribe(ctx context.Context, streamID string, afterSeq uint64, follow bool, emit func(*agentdv1.RecordEnvelope) error) error {
+	return k.subscribe(ctx, streamID, afterSeq, follow, nil, emit)
+}
+
+// SubscribeScoped ties an authorized stream to the lifetime of the caller's token.
+func (k *Kernel) SubscribeScoped(ctx context.Context, token, runID, streamID string, afterSeq uint64, follow bool, emit func(*agentdv1.RecordEnvelope) error) error {
+	scope := k.lookupScopedToken(token)
+	if scope.revoked == nil {
+		return policyRejected("run token has expired")
+	}
+	streamID, err := k.ScopedStream(ctx, scope.principal, runID, streamID)
+	if err != nil {
+		return err
+	}
+	owner, err := k.store.GetStreamRunID(ctx, streamID)
+	if err != nil {
+		return err
+	}
+	return k.subscribe(ctx, streamID, afterSeq, follow, scope.revoked, func(rec *agentdv1.RecordEnvelope) error {
+		if rec.GetRunId() != owner {
+			return policyRejected("record is outside the caller's scope")
+		}
+		return emit(rec)
+	})
+}
+
+func (k *Kernel) subscribe(ctx context.Context, streamID string, afterSeq uint64, follow bool, revoked <-chan struct{}, emit func(*agentdv1.RecordEnvelope) error) error {
+	send := func(rec *agentdv1.RecordEnvelope) error {
+		select {
+		case <-revoked:
+			return policyRejected("run token has expired")
+		default:
+			return emit(rec)
+		}
+	}
+
 	var liveCh chan *agentdv1.RecordEnvelope
 	streamActive := false
 	if follow {
@@ -48,7 +83,7 @@ func (k *Kernel) Subscribe(ctx context.Context, streamID string, afterSeq uint64
 				return err
 			}
 			for _, rec := range batch {
-				if err := emit(rec); err != nil {
+				if err := send(rec); err != nil {
 					return err
 				}
 				lastSent = rec.GetSeq()
@@ -69,6 +104,8 @@ func (k *Kernel) Subscribe(ctx context.Context, streamID string, afterSeq uint64
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
+		case <-revoked:
+			return policyRejected("run token has expired")
 		case rec, ok := <-liveCh:
 			if !ok {
 				return replay()
@@ -76,7 +113,7 @@ func (k *Kernel) Subscribe(ctx context.Context, streamID string, afterSeq uint64
 			if rec.GetSeq() <= lastSent {
 				continue
 			}
-			if err := emit(rec); err != nil {
+			if err := send(rec); err != nil {
 				return err
 			}
 			lastSent = rec.GetSeq()
@@ -109,6 +146,7 @@ func (k *Kernel) consumeSession(ar *activeRun) {
 		close(ar.done)
 		k.mu.Unlock()
 	}()
+	defer k.closeAgentScope(ar.scopeToken, ar.broker)
 	interactionCtx, cancelInteractions := context.WithCancel(context.Background())
 	defer cancelInteractions()
 	var closer sync.WaitGroup

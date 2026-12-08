@@ -782,6 +782,58 @@ func (LocalSyncMode) EnumDescriptor() ([]byte, []int) {
 	return file_agentd_v1_common_proto_rawDescGZIP(), []int{12}
 }
 
+type AgentVisibility int32
+
+const (
+	AgentVisibility_AGENT_VISIBILITY_UNSPECIFIED          AgentVisibility = 0
+	AgentVisibility_AGENT_VISIBILITY_OFF                  AgentVisibility = 1
+	AgentVisibility_AGENT_VISIBILITY_SIBLINGS_READONLY    AgentVisibility = 2
+	AgentVisibility_AGENT_VISIBILITY_SIBLINGS_COLLABORATE AgentVisibility = 3
+)
+
+// Enum value maps for AgentVisibility.
+var (
+	AgentVisibility_name = map[int32]string{
+		0: "AGENT_VISIBILITY_UNSPECIFIED",
+		1: "AGENT_VISIBILITY_OFF",
+		2: "AGENT_VISIBILITY_SIBLINGS_READONLY",
+		3: "AGENT_VISIBILITY_SIBLINGS_COLLABORATE",
+	}
+	AgentVisibility_value = map[string]int32{
+		"AGENT_VISIBILITY_UNSPECIFIED":          0,
+		"AGENT_VISIBILITY_OFF":                  1,
+		"AGENT_VISIBILITY_SIBLINGS_READONLY":    2,
+		"AGENT_VISIBILITY_SIBLINGS_COLLABORATE": 3,
+	}
+)
+
+func (x AgentVisibility) Enum() *AgentVisibility {
+	p := new(AgentVisibility)
+	*p = x
+	return p
+}
+
+func (x AgentVisibility) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (AgentVisibility) Descriptor() protoreflect.EnumDescriptor {
+	return file_agentd_v1_common_proto_enumTypes[13].Descriptor()
+}
+
+func (AgentVisibility) Type() protoreflect.EnumType {
+	return &file_agentd_v1_common_proto_enumTypes[13]
+}
+
+func (x AgentVisibility) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use AgentVisibility.Descriptor instead.
+func (AgentVisibility) EnumDescriptor() ([]byte, []int) {
+	return file_agentd_v1_common_proto_rawDescGZIP(), []int{13}
+}
+
 type FailureDetail struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Code          FailureCode            `protobuf:"varint,1,opt,name=code,proto3,enum=agentd.v1.FailureCode" json:"code,omitempty"`
@@ -941,6 +993,8 @@ type WorkspaceSpec struct {
 	NetworkMode        string                 `protobuf:"bytes,10,opt,name=network_mode,json=networkMode,proto3" json:"network_mode,omitempty"`
 	PluginDriver       string                 `protobuf:"bytes,11,opt,name=plugin_driver,json=pluginDriver,proto3" json:"plugin_driver,omitempty"`
 	PluginOptions      map[string]string      `protobuf:"bytes,12,rep,name=plugin_options,json=pluginOptions,proto3" json:"plugin_options,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	AllowShadowGit     bool                   `protobuf:"varint,13,opt,name=allow_shadow_git,json=allowShadowGit,proto3" json:"allow_shadow_git,omitempty"`
+	ShadowBaseId       string                 `protobuf:"bytes,14,opt,name=shadow_base_id,json=shadowBaseId,proto3" json:"shadow_base_id,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -1057,6 +1111,20 @@ func (x *WorkspaceSpec) GetPluginOptions() map[string]string {
 		return x.PluginOptions
 	}
 	return nil
+}
+
+func (x *WorkspaceSpec) GetAllowShadowGit() bool {
+	if x != nil {
+		return x.AllowShadowGit
+	}
+	return false
+}
+
+func (x *WorkspaceSpec) GetShadowBaseId() string {
+	if x != nil {
+		return x.ShadowBaseId
+	}
+	return ""
 }
 
 type McpServerSpec struct {
@@ -1823,6 +1891,8 @@ type RunSpec struct {
 	LocalSyncMode         LocalSyncMode          `protobuf:"varint,20,opt,name=local_sync_mode,json=localSyncMode,proto3,enum=agentd.v1.LocalSyncMode" json:"local_sync_mode,omitempty"`
 	InputParts            []*InputPart           `protobuf:"bytes,21,rep,name=input_parts,json=inputParts,proto3" json:"input_parts,omitempty"`
 	ForkSession           bool                   `protobuf:"varint,22,opt,name=fork_session,json=forkSession,proto3" json:"fork_session,omitempty"`
+	WorkspaceGroup        string                 `protobuf:"bytes,23,opt,name=workspace_group,json=workspaceGroup,proto3" json:"workspace_group,omitempty"`
+	AgentVisibility       AgentVisibility        `protobuf:"varint,24,opt,name=agent_visibility,json=agentVisibility,proto3,enum=agentd.v1.AgentVisibility" json:"agent_visibility,omitempty"`
 	unknownFields         protoimpl.UnknownFields
 	sizeCache             protoimpl.SizeCache
 }
@@ -2009,6 +2079,20 @@ func (x *RunSpec) GetForkSession() bool {
 		return x.ForkSession
 	}
 	return false
+}
+
+func (x *RunSpec) GetWorkspaceGroup() string {
+	if x != nil {
+		return x.WorkspaceGroup
+	}
+	return ""
+}
+
+func (x *RunSpec) GetAgentVisibility() AgentVisibility {
+	if x != nil {
+		return x.AgentVisibility
+	}
+	return AgentVisibility_AGENT_VISIBILITY_UNSPECIFIED
 }
 
 type DeliverInputCommand struct {
@@ -2694,6 +2778,8 @@ type WorkspaceSummary struct {
 	HeadSha        string                 `protobuf:"bytes,5,opt,name=head_sha,json=headSha,proto3" json:"head_sha,omitempty"`
 	WorkspaceRef   string                 `protobuf:"bytes,6,opt,name=workspace_ref,json=workspaceRef,proto3" json:"workspace_ref,omitempty"`
 	Driver         string                 `protobuf:"bytes,7,opt,name=driver,proto3" json:"driver,omitempty"`
+	ShadowGit      bool                   `protobuf:"varint,8,opt,name=shadow_git,json=shadowGit,proto3" json:"shadow_git,omitempty"`
+	BaseSha        string                 `protobuf:"bytes,9,opt,name=base_sha,json=baseSha,proto3" json:"base_sha,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -2773,6 +2859,20 @@ func (x *WorkspaceSummary) GetWorkspaceRef() string {
 func (x *WorkspaceSummary) GetDriver() string {
 	if x != nil {
 		return x.Driver
+	}
+	return ""
+}
+
+func (x *WorkspaceSummary) GetShadowGit() bool {
+	if x != nil {
+		return x.ShadowGit
+	}
+	return false
+}
+
+func (x *WorkspaceSummary) GetBaseSha() string {
+	if x != nil {
+		return x.BaseSha
 	}
 	return ""
 }
@@ -2864,6 +2964,7 @@ type PolicyGuardrails struct {
 	MinLocalSyncMode               LocalSyncMode          `protobuf:"varint,7,opt,name=min_local_sync_mode,json=minLocalSyncMode,proto3,enum=agentd.v1.LocalSyncMode" json:"min_local_sync_mode,omitempty"`
 	MaxLocalSyncMode               LocalSyncMode          `protobuf:"varint,8,opt,name=max_local_sync_mode,json=maxLocalSyncMode,proto3,enum=agentd.v1.LocalSyncMode" json:"max_local_sync_mode,omitempty"`
 	AllowSharedLocalCollaboration  bool                   `protobuf:"varint,9,opt,name=allow_shared_local_collaboration,json=allowSharedLocalCollaboration,proto3" json:"allow_shared_local_collaboration,omitempty"`
+	MaxAgentVisibility             AgentVisibility        `protobuf:"varint,10,opt,name=max_agent_visibility,json=maxAgentVisibility,proto3,enum=agentd.v1.AgentVisibility" json:"max_agent_visibility,omitempty"`
 	unknownFields                  protoimpl.UnknownFields
 	sizeCache                      protoimpl.SizeCache
 }
@@ -2959,6 +3060,13 @@ func (x *PolicyGuardrails) GetAllowSharedLocalCollaboration() bool {
 		return x.AllowSharedLocalCollaboration
 	}
 	return false
+}
+
+func (x *PolicyGuardrails) GetMaxAgentVisibility() AgentVisibility {
+	if x != nil {
+		return x.MaxAgentVisibility
+	}
+	return AgentVisibility_AGENT_VISIBILITY_UNSPECIFIED
 }
 
 type CapabilityBundle struct {
@@ -3075,6 +3183,8 @@ type RunSummary struct {
 	CompletedAt         *timestamppb.Timestamp `protobuf:"bytes,18,opt,name=completed_at,json=completedAt,proto3" json:"completed_at,omitempty"`
 	CorrelationRef      map[string]string      `protobuf:"bytes,19,rep,name=correlation_ref,json=correlationRef,proto3" json:"correlation_ref,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	Metadata            map[string]string      `protobuf:"bytes,20,rep,name=metadata,proto3" json:"metadata,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	WorkspaceGroup      string                 `protobuf:"bytes,21,opt,name=workspace_group,json=workspaceGroup,proto3" json:"workspace_group,omitempty"`
+	AgentVisibility     AgentVisibility        `protobuf:"varint,22,opt,name=agent_visibility,json=agentVisibility,proto3,enum=agentd.v1.AgentVisibility" json:"agent_visibility,omitempty"`
 	unknownFields       protoimpl.UnknownFields
 	sizeCache           protoimpl.SizeCache
 }
@@ -3249,6 +3359,20 @@ func (x *RunSummary) GetMetadata() map[string]string {
 	return nil
 }
 
+func (x *RunSummary) GetWorkspaceGroup() string {
+	if x != nil {
+		return x.WorkspaceGroup
+	}
+	return ""
+}
+
+func (x *RunSummary) GetAgentVisibility() AgentVisibility {
+	if x != nil {
+		return x.AgentVisibility
+	}
+	return AgentVisibility_AGENT_VISIBILITY_UNSPECIFIED
+}
+
 type RuntimeSessionInfo struct {
 	state               protoimpl.MessageState `protogen:"open.v1"`
 	RuntimeId           string                 `protobuf:"bytes,1,opt,name=runtime_id,json=runtimeId,proto3" json:"runtime_id,omitempty"`
@@ -3354,7 +3478,7 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\bmetadata\x18\x04 \x03(\v2!.agentd.v1.ActorRef.MetadataEntryR\bmetadata\x1a;\n" +
 	"\rMetadataEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x9f\x05\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xef\x05\n" +
 	"\rWorkspaceSpec\x12,\n" +
 	"\x04mode\x18\x01 \x01(\x0e2\x18.agentd.v1.WorkspaceModeR\x04mode\x12\x19\n" +
 	"\brepo_url\x18\x02 \x01(\tR\arepoUrl\x12\x19\n" +
@@ -3369,7 +3493,9 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\fnetwork_mode\x18\n" +
 	" \x01(\tR\vnetworkMode\x12#\n" +
 	"\rplugin_driver\x18\v \x01(\tR\fpluginDriver\x12R\n" +
-	"\x0eplugin_options\x18\f \x03(\v2+.agentd.v1.WorkspaceSpec.PluginOptionsEntryR\rpluginOptions\x1a:\n" +
+	"\x0eplugin_options\x18\f \x03(\v2+.agentd.v1.WorkspaceSpec.PluginOptionsEntryR\rpluginOptions\x12(\n" +
+	"\x10allow_shadow_git\x18\r \x01(\bR\x0eallowShadowGit\x12$\n" +
+	"\x0eshadow_base_id\x18\x0e \x01(\tR\fshadowBaseId\x1a:\n" +
 	"\fEnvVarsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a@\n" +
@@ -3463,7 +3589,8 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\n" +
 	"start_line\x18\a \x01(\x05R\tstartLine\x12\x19\n" +
 	"\bend_line\x18\b \x01(\x05R\aendLine\x12\x14\n" +
-	"\x05label\x18\t \x01(\tR\x05label\"\xfd\t\n" +
+	"\x05label\x18\t \x01(\tR\x05label\"\xed\n" +
+	"\n" +
 	"\aRunSpec\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x1d\n" +
 	"\n" +
@@ -3491,7 +3618,9 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\x0flocal_sync_mode\x18\x14 \x01(\x0e2\x18.agentd.v1.LocalSyncModeR\rlocalSyncMode\x125\n" +
 	"\vinput_parts\x18\x15 \x03(\v2\x14.agentd.v1.InputPartR\n" +
 	"inputParts\x12!\n" +
-	"\ffork_session\x18\x16 \x01(\bR\vforkSession\x1aA\n" +
+	"\ffork_session\x18\x16 \x01(\bR\vforkSession\x12'\n" +
+	"\x0fworkspace_group\x18\x17 \x01(\tR\x0eworkspaceGroup\x12E\n" +
+	"\x10agent_visibility\x18\x18 \x01(\x0e2\x1a.agentd.v1.AgentVisibilityR\x0fagentVisibility\x1aA\n" +
 	"\x13CorrelationRefEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a;\n" +
@@ -3554,7 +3683,7 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\x11cache_read_tokens\x18\x03 \x01(\x03R\x0fcacheReadTokens\x12,\n" +
 	"\x12cache_write_tokens\x18\x04 \x01(\x03R\x10cacheWriteTokens\x12,\n" +
 	"\x12estimated_cost_usd\x18\x05 \x01(\x01R\x10estimatedCostUsd\x12+\n" +
-	"\x11includes_children\x18\x06 \x01(\bR\x10includesChildren\"\xf7\x01\n" +
+	"\x11includes_children\x18\x06 \x01(\bR\x10includesChildren\"\xb1\x02\n" +
 	"\x10WorkspaceSummary\x12,\n" +
 	"\x04mode\x18\x01 \x01(\x0e2\x18.agentd.v1.WorkspaceModeR\x04mode\x12\x19\n" +
 	"\brepo_url\x18\x02 \x01(\tR\arepoUrl\x12\x19\n" +
@@ -3562,13 +3691,16 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\x0fcheckout_branch\x18\x04 \x01(\tR\x0echeckoutBranch\x12\x19\n" +
 	"\bhead_sha\x18\x05 \x01(\tR\aheadSha\x12#\n" +
 	"\rworkspace_ref\x18\x06 \x01(\tR\fworkspaceRef\x12\x16\n" +
-	"\x06driver\x18\a \x01(\tR\x06driver\"\x86\x01\n" +
+	"\x06driver\x18\a \x01(\tR\x06driver\x12\x1d\n" +
+	"\n" +
+	"shadow_git\x18\b \x01(\bR\tshadowGit\x12\x19\n" +
+	"\bbase_sha\x18\t \x01(\tR\abaseSha\"\x86\x01\n" +
 	"\x10InstructionLayer\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05scope\x18\x02 \x01(\tR\x05scope\x12\x1a\n" +
 	"\bpriority\x18\x03 \x01(\x05R\bpriority\x12\x18\n" +
 	"\acontent\x18\x04 \x01(\tR\acontent\x12\x16\n" +
-	"\x06locked\x18\x05 \x01(\bR\x06locked\"\xb7\x04\n" +
+	"\x06locked\x18\x05 \x01(\bR\x06locked\"\x85\x05\n" +
 	"\x10PolicyGuardrails\x12)\n" +
 	"\x10allowed_runtimes\x18\x01 \x03(\tR\x0fallowedRuntimes\x12'\n" +
 	"\x0fdenied_runtimes\x18\x02 \x03(\tR\x0edeniedRuntimes\x12%\n" +
@@ -3578,7 +3710,9 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\x14max_duration_seconds\x18\x06 \x01(\x05R\x12maxDurationSeconds\x12G\n" +
 	"\x13min_local_sync_mode\x18\a \x01(\x0e2\x18.agentd.v1.LocalSyncModeR\x10minLocalSyncMode\x12G\n" +
 	"\x13max_local_sync_mode\x18\b \x01(\x0e2\x18.agentd.v1.LocalSyncModeR\x10maxLocalSyncMode\x12G\n" +
-	" allow_shared_local_collaboration\x18\t \x01(\bR\x1dallowSharedLocalCollaboration\"\xc5\x04\n" +
+	" allow_shared_local_collaboration\x18\t \x01(\bR\x1dallowSharedLocalCollaboration\x12L\n" +
+	"\x14max_agent_visibility\x18\n" +
+	" \x01(\x0e2\x1a.agentd.v1.AgentVisibilityR\x12maxAgentVisibility\"\xc5\x04\n" +
 	"\x10CapabilityBundle\x12%\n" +
 	"\x0ebundle_version\x18\x01 \x01(\tR\rbundleVersion\x129\n" +
 	"\n" +
@@ -3594,7 +3728,7 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a;\n" +
 	"\rMetadataEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x84\t\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xf4\t\n" +
 	"\n" +
 	"RunSummary\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x1d\n" +
@@ -3622,7 +3756,9 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"updated_at\x18\x11 \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x12=\n" +
 	"\fcompleted_at\x18\x12 \x01(\v2\x1a.google.protobuf.TimestampR\vcompletedAt\x12R\n" +
 	"\x0fcorrelation_ref\x18\x13 \x03(\v2).agentd.v1.RunSummary.CorrelationRefEntryR\x0ecorrelationRef\x12?\n" +
-	"\bmetadata\x18\x14 \x03(\v2#.agentd.v1.RunSummary.MetadataEntryR\bmetadata\x1aA\n" +
+	"\bmetadata\x18\x14 \x03(\v2#.agentd.v1.RunSummary.MetadataEntryR\bmetadata\x12'\n" +
+	"\x0fworkspace_group\x18\x15 \x01(\tR\x0eworkspaceGroup\x12E\n" +
+	"\x10agent_visibility\x18\x16 \x01(\x0e2\x1a.agentd.v1.AgentVisibilityR\x0fagentVisibility\x1aA\n" +
 	"\x13CorrelationRefEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a;\n" +
@@ -3736,7 +3872,12 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\x1bLOCAL_SYNC_MODE_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13LOCAL_SYNC_MODE_OFF\x10\x01\x12\"\n" +
 	"\x1eLOCAL_SYNC_MODE_METADATA_USAGE\x10\x02\x12!\n" +
-	"\x1dLOCAL_SYNC_MODE_FULL_REDACTED\x10\x03BK\n" +
+	"\x1dLOCAL_SYNC_MODE_FULL_REDACTED\x10\x03*\xa0\x01\n" +
+	"\x0fAgentVisibility\x12 \n" +
+	"\x1cAGENT_VISIBILITY_UNSPECIFIED\x10\x00\x12\x18\n" +
+	"\x14AGENT_VISIBILITY_OFF\x10\x01\x12&\n" +
+	"\"AGENT_VISIBILITY_SIBLINGS_READONLY\x10\x02\x12)\n" +
+	"%AGENT_VISIBILITY_SIBLINGS_COLLABORATE\x10\x03BK\n" +
 	"\rdev.agentd.v1B\vCommonProtoP\x01Z+agentd.dev/agentd/sdk/go/agentd/v1;agentdv1b\x06proto3"
 
 var (
@@ -3751,7 +3892,7 @@ func file_agentd_v1_common_proto_rawDescGZIP() []byte {
 	return file_agentd_v1_common_proto_rawDescData
 }
 
-var file_agentd_v1_common_proto_enumTypes = make([]protoimpl.EnumInfo, 13)
+var file_agentd_v1_common_proto_enumTypes = make([]protoimpl.EnumInfo, 14)
 var file_agentd_v1_common_proto_msgTypes = make([]protoimpl.MessageInfo, 41)
 var file_agentd_v1_common_proto_goTypes = []any{
 	(ProtocolFamily)(0),              // 0: agentd.v1.ProtocolFamily
@@ -3767,118 +3908,122 @@ var file_agentd_v1_common_proto_goTypes = []any{
 	(RunOrigin)(0),                   // 10: agentd.v1.RunOrigin
 	(CollaborationMode)(0),           // 11: agentd.v1.CollaborationMode
 	(LocalSyncMode)(0),               // 12: agentd.v1.LocalSyncMode
-	(*FailureDetail)(nil),            // 13: agentd.v1.FailureDetail
-	(*ActorRef)(nil),                 // 14: agentd.v1.ActorRef
-	(*WorkspaceSpec)(nil),            // 15: agentd.v1.WorkspaceSpec
-	(*McpServerSpec)(nil),            // 16: agentd.v1.McpServerSpec
-	(*RuntimeCapabilities)(nil),      // 17: agentd.v1.RuntimeCapabilities
-	(*ModelDescriptor)(nil),          // 18: agentd.v1.ModelDescriptor
-	(*RuntimeDescriptor)(nil),        // 19: agentd.v1.RuntimeDescriptor
-	(*MachineDescriptor)(nil),        // 20: agentd.v1.MachineDescriptor
-	(*LeaseRef)(nil),                 // 21: agentd.v1.LeaseRef
-	(*InputPart)(nil),                // 22: agentd.v1.InputPart
-	(*RunSpec)(nil),                  // 23: agentd.v1.RunSpec
-	(*DeliverInputCommand)(nil),      // 24: agentd.v1.DeliverInputCommand
-	(*AbortCommand)(nil),             // 25: agentd.v1.AbortCommand
-	(*WithdrawCommand)(nil),          // 26: agentd.v1.WithdrawCommand
-	(*AnswerInteractionCommand)(nil), // 27: agentd.v1.AnswerInteractionCommand
-	(*CancelRunCommand)(nil),         // 28: agentd.v1.CancelRunCommand
-	(*CompactCommand)(nil),           // 29: agentd.v1.CompactCommand
-	(*CommandEnvelope)(nil),          // 30: agentd.v1.CommandEnvelope
-	(*CommandResult)(nil),            // 31: agentd.v1.CommandResult
-	(*UsageMetrics)(nil),             // 32: agentd.v1.UsageMetrics
-	(*WorkspaceSummary)(nil),         // 33: agentd.v1.WorkspaceSummary
-	(*InstructionLayer)(nil),         // 34: agentd.v1.InstructionLayer
-	(*PolicyGuardrails)(nil),         // 35: agentd.v1.PolicyGuardrails
-	(*CapabilityBundle)(nil),         // 36: agentd.v1.CapabilityBundle
-	(*RunSummary)(nil),               // 37: agentd.v1.RunSummary
-	(*RuntimeSessionInfo)(nil),       // 38: agentd.v1.RuntimeSessionInfo
-	nil,                              // 39: agentd.v1.FailureDetail.DetailsEntry
-	nil,                              // 40: agentd.v1.ActorRef.MetadataEntry
-	nil,                              // 41: agentd.v1.WorkspaceSpec.EnvVarsEntry
-	nil,                              // 42: agentd.v1.WorkspaceSpec.PluginOptionsEntry
-	nil,                              // 43: agentd.v1.McpServerSpec.EnvEntry
-	nil,                              // 44: agentd.v1.RuntimeCapabilities.RefusedOptionsEntry
-	nil,                              // 45: agentd.v1.MachineDescriptor.LabelsEntry
-	nil,                              // 46: agentd.v1.RunSpec.CorrelationRefEntry
-	nil,                              // 47: agentd.v1.RunSpec.MetadataEntry
-	nil,                              // 48: agentd.v1.RunSpec.RunCredentialsEntry
-	nil,                              // 49: agentd.v1.CapabilityBundle.EnvDefaultsEntry
-	nil,                              // 50: agentd.v1.CapabilityBundle.MetadataEntry
-	nil,                              // 51: agentd.v1.RunSummary.CorrelationRefEntry
-	nil,                              // 52: agentd.v1.RunSummary.MetadataEntry
-	nil,                              // 53: agentd.v1.RuntimeSessionInfo.MetadataEntry
-	(*timestamppb.Timestamp)(nil),    // 54: google.protobuf.Timestamp
+	(AgentVisibility)(0),             // 13: agentd.v1.AgentVisibility
+	(*FailureDetail)(nil),            // 14: agentd.v1.FailureDetail
+	(*ActorRef)(nil),                 // 15: agentd.v1.ActorRef
+	(*WorkspaceSpec)(nil),            // 16: agentd.v1.WorkspaceSpec
+	(*McpServerSpec)(nil),            // 17: agentd.v1.McpServerSpec
+	(*RuntimeCapabilities)(nil),      // 18: agentd.v1.RuntimeCapabilities
+	(*ModelDescriptor)(nil),          // 19: agentd.v1.ModelDescriptor
+	(*RuntimeDescriptor)(nil),        // 20: agentd.v1.RuntimeDescriptor
+	(*MachineDescriptor)(nil),        // 21: agentd.v1.MachineDescriptor
+	(*LeaseRef)(nil),                 // 22: agentd.v1.LeaseRef
+	(*InputPart)(nil),                // 23: agentd.v1.InputPart
+	(*RunSpec)(nil),                  // 24: agentd.v1.RunSpec
+	(*DeliverInputCommand)(nil),      // 25: agentd.v1.DeliverInputCommand
+	(*AbortCommand)(nil),             // 26: agentd.v1.AbortCommand
+	(*WithdrawCommand)(nil),          // 27: agentd.v1.WithdrawCommand
+	(*AnswerInteractionCommand)(nil), // 28: agentd.v1.AnswerInteractionCommand
+	(*CancelRunCommand)(nil),         // 29: agentd.v1.CancelRunCommand
+	(*CompactCommand)(nil),           // 30: agentd.v1.CompactCommand
+	(*CommandEnvelope)(nil),          // 31: agentd.v1.CommandEnvelope
+	(*CommandResult)(nil),            // 32: agentd.v1.CommandResult
+	(*UsageMetrics)(nil),             // 33: agentd.v1.UsageMetrics
+	(*WorkspaceSummary)(nil),         // 34: agentd.v1.WorkspaceSummary
+	(*InstructionLayer)(nil),         // 35: agentd.v1.InstructionLayer
+	(*PolicyGuardrails)(nil),         // 36: agentd.v1.PolicyGuardrails
+	(*CapabilityBundle)(nil),         // 37: agentd.v1.CapabilityBundle
+	(*RunSummary)(nil),               // 38: agentd.v1.RunSummary
+	(*RuntimeSessionInfo)(nil),       // 39: agentd.v1.RuntimeSessionInfo
+	nil,                              // 40: agentd.v1.FailureDetail.DetailsEntry
+	nil,                              // 41: agentd.v1.ActorRef.MetadataEntry
+	nil,                              // 42: agentd.v1.WorkspaceSpec.EnvVarsEntry
+	nil,                              // 43: agentd.v1.WorkspaceSpec.PluginOptionsEntry
+	nil,                              // 44: agentd.v1.McpServerSpec.EnvEntry
+	nil,                              // 45: agentd.v1.RuntimeCapabilities.RefusedOptionsEntry
+	nil,                              // 46: agentd.v1.MachineDescriptor.LabelsEntry
+	nil,                              // 47: agentd.v1.RunSpec.CorrelationRefEntry
+	nil,                              // 48: agentd.v1.RunSpec.MetadataEntry
+	nil,                              // 49: agentd.v1.RunSpec.RunCredentialsEntry
+	nil,                              // 50: agentd.v1.CapabilityBundle.EnvDefaultsEntry
+	nil,                              // 51: agentd.v1.CapabilityBundle.MetadataEntry
+	nil,                              // 52: agentd.v1.RunSummary.CorrelationRefEntry
+	nil,                              // 53: agentd.v1.RunSummary.MetadataEntry
+	nil,                              // 54: agentd.v1.RuntimeSessionInfo.MetadataEntry
+	(*timestamppb.Timestamp)(nil),    // 55: google.protobuf.Timestamp
 }
 var file_agentd_v1_common_proto_depIdxs = []int32{
 	8,  // 0: agentd.v1.FailureDetail.code:type_name -> agentd.v1.FailureCode
-	39, // 1: agentd.v1.FailureDetail.details:type_name -> agentd.v1.FailureDetail.DetailsEntry
-	40, // 2: agentd.v1.ActorRef.metadata:type_name -> agentd.v1.ActorRef.MetadataEntry
+	40, // 1: agentd.v1.FailureDetail.details:type_name -> agentd.v1.FailureDetail.DetailsEntry
+	41, // 2: agentd.v1.ActorRef.metadata:type_name -> agentd.v1.ActorRef.MetadataEntry
 	7,  // 3: agentd.v1.WorkspaceSpec.mode:type_name -> agentd.v1.WorkspaceMode
-	41, // 4: agentd.v1.WorkspaceSpec.env_vars:type_name -> agentd.v1.WorkspaceSpec.EnvVarsEntry
-	42, // 5: agentd.v1.WorkspaceSpec.plugin_options:type_name -> agentd.v1.WorkspaceSpec.PluginOptionsEntry
-	43, // 6: agentd.v1.McpServerSpec.env:type_name -> agentd.v1.McpServerSpec.EnvEntry
+	42, // 4: agentd.v1.WorkspaceSpec.env_vars:type_name -> agentd.v1.WorkspaceSpec.EnvVarsEntry
+	43, // 5: agentd.v1.WorkspaceSpec.plugin_options:type_name -> agentd.v1.WorkspaceSpec.PluginOptionsEntry
+	44, // 6: agentd.v1.McpServerSpec.env:type_name -> agentd.v1.McpServerSpec.EnvEntry
 	2,  // 7: agentd.v1.RuntimeCapabilities.attribution_tier:type_name -> agentd.v1.AttributionTier
-	44, // 8: agentd.v1.RuntimeCapabilities.refused_options:type_name -> agentd.v1.RuntimeCapabilities.RefusedOptionsEntry
+	45, // 8: agentd.v1.RuntimeCapabilities.refused_options:type_name -> agentd.v1.RuntimeCapabilities.RefusedOptionsEntry
 	0,  // 9: agentd.v1.RuntimeDescriptor.protocol_family:type_name -> agentd.v1.ProtocolFamily
-	17, // 10: agentd.v1.RuntimeDescriptor.capabilities:type_name -> agentd.v1.RuntimeCapabilities
-	18, // 11: agentd.v1.RuntimeDescriptor.models:type_name -> agentd.v1.ModelDescriptor
+	18, // 10: agentd.v1.RuntimeDescriptor.capabilities:type_name -> agentd.v1.RuntimeCapabilities
+	19, // 11: agentd.v1.RuntimeDescriptor.models:type_name -> agentd.v1.ModelDescriptor
 	9,  // 12: agentd.v1.MachineDescriptor.trust_tier:type_name -> agentd.v1.TrustTier
-	45, // 13: agentd.v1.MachineDescriptor.labels:type_name -> agentd.v1.MachineDescriptor.LabelsEntry
-	19, // 14: agentd.v1.MachineDescriptor.runtimes:type_name -> agentd.v1.RuntimeDescriptor
-	54, // 15: agentd.v1.LeaseRef.expires_at:type_name -> google.protobuf.Timestamp
-	15, // 16: agentd.v1.RunSpec.workspace:type_name -> agentd.v1.WorkspaceSpec
-	16, // 17: agentd.v1.RunSpec.mcp_servers:type_name -> agentd.v1.McpServerSpec
-	46, // 18: agentd.v1.RunSpec.correlation_ref:type_name -> agentd.v1.RunSpec.CorrelationRefEntry
-	47, // 19: agentd.v1.RunSpec.metadata:type_name -> agentd.v1.RunSpec.MetadataEntry
-	14, // 20: agentd.v1.RunSpec.sender:type_name -> agentd.v1.ActorRef
-	48, // 21: agentd.v1.RunSpec.run_credentials:type_name -> agentd.v1.RunSpec.RunCredentialsEntry
+	46, // 13: agentd.v1.MachineDescriptor.labels:type_name -> agentd.v1.MachineDescriptor.LabelsEntry
+	20, // 14: agentd.v1.MachineDescriptor.runtimes:type_name -> agentd.v1.RuntimeDescriptor
+	55, // 15: agentd.v1.LeaseRef.expires_at:type_name -> google.protobuf.Timestamp
+	16, // 16: agentd.v1.RunSpec.workspace:type_name -> agentd.v1.WorkspaceSpec
+	17, // 17: agentd.v1.RunSpec.mcp_servers:type_name -> agentd.v1.McpServerSpec
+	47, // 18: agentd.v1.RunSpec.correlation_ref:type_name -> agentd.v1.RunSpec.CorrelationRefEntry
+	48, // 19: agentd.v1.RunSpec.metadata:type_name -> agentd.v1.RunSpec.MetadataEntry
+	15, // 20: agentd.v1.RunSpec.sender:type_name -> agentd.v1.ActorRef
+	49, // 21: agentd.v1.RunSpec.run_credentials:type_name -> agentd.v1.RunSpec.RunCredentialsEntry
 	11, // 22: agentd.v1.RunSpec.collaboration_mode:type_name -> agentd.v1.CollaborationMode
 	12, // 23: agentd.v1.RunSpec.local_sync_mode:type_name -> agentd.v1.LocalSyncMode
-	22, // 24: agentd.v1.RunSpec.input_parts:type_name -> agentd.v1.InputPart
-	3,  // 25: agentd.v1.DeliverInputCommand.mode:type_name -> agentd.v1.DeliveryMode
-	22, // 26: agentd.v1.DeliverInputCommand.parts:type_name -> agentd.v1.InputPart
-	54, // 27: agentd.v1.CommandEnvelope.issued_at:type_name -> google.protobuf.Timestamp
-	14, // 28: agentd.v1.CommandEnvelope.sender:type_name -> agentd.v1.ActorRef
-	24, // 29: agentd.v1.CommandEnvelope.deliver_input:type_name -> agentd.v1.DeliverInputCommand
-	25, // 30: agentd.v1.CommandEnvelope.abort:type_name -> agentd.v1.AbortCommand
-	26, // 31: agentd.v1.CommandEnvelope.withdraw:type_name -> agentd.v1.WithdrawCommand
-	27, // 32: agentd.v1.CommandEnvelope.answer_interaction:type_name -> agentd.v1.AnswerInteractionCommand
-	28, // 33: agentd.v1.CommandEnvelope.cancel_run:type_name -> agentd.v1.CancelRunCommand
-	29, // 34: agentd.v1.CommandEnvelope.compact:type_name -> agentd.v1.CompactCommand
-	4,  // 35: agentd.v1.CommandResult.delivery_status:type_name -> agentd.v1.DeliveryStatus
-	13, // 36: agentd.v1.CommandResult.failure:type_name -> agentd.v1.FailureDetail
-	54, // 37: agentd.v1.CommandResult.processed_at:type_name -> google.protobuf.Timestamp
-	7,  // 38: agentd.v1.WorkspaceSummary.mode:type_name -> agentd.v1.WorkspaceMode
-	7,  // 39: agentd.v1.PolicyGuardrails.allowed_workspace_modes:type_name -> agentd.v1.WorkspaceMode
-	12, // 40: agentd.v1.PolicyGuardrails.min_local_sync_mode:type_name -> agentd.v1.LocalSyncMode
-	12, // 41: agentd.v1.PolicyGuardrails.max_local_sync_mode:type_name -> agentd.v1.LocalSyncMode
-	54, // 42: agentd.v1.CapabilityBundle.updated_at:type_name -> google.protobuf.Timestamp
-	16, // 43: agentd.v1.CapabilityBundle.mcp_servers:type_name -> agentd.v1.McpServerSpec
-	34, // 44: agentd.v1.CapabilityBundle.instruction_layers:type_name -> agentd.v1.InstructionLayer
-	35, // 45: agentd.v1.CapabilityBundle.policy:type_name -> agentd.v1.PolicyGuardrails
-	49, // 46: agentd.v1.CapabilityBundle.env_defaults:type_name -> agentd.v1.CapabilityBundle.EnvDefaultsEntry
-	50, // 47: agentd.v1.CapabilityBundle.metadata:type_name -> agentd.v1.CapabilityBundle.MetadataEntry
-	10, // 48: agentd.v1.RunSummary.origin:type_name -> agentd.v1.RunOrigin
-	11, // 49: agentd.v1.RunSummary.collaboration_mode:type_name -> agentd.v1.CollaborationMode
-	12, // 50: agentd.v1.RunSummary.local_sync_mode:type_name -> agentd.v1.LocalSyncMode
-	5,  // 51: agentd.v1.RunSummary.state:type_name -> agentd.v1.RunState
-	6,  // 52: agentd.v1.RunSummary.cleanup_state:type_name -> agentd.v1.CleanupState
-	33, // 53: agentd.v1.RunSummary.workspace_summary:type_name -> agentd.v1.WorkspaceSummary
-	32, // 54: agentd.v1.RunSummary.usage:type_name -> agentd.v1.UsageMetrics
-	13, // 55: agentd.v1.RunSummary.failure:type_name -> agentd.v1.FailureDetail
-	54, // 56: agentd.v1.RunSummary.started_at:type_name -> google.protobuf.Timestamp
-	54, // 57: agentd.v1.RunSummary.updated_at:type_name -> google.protobuf.Timestamp
-	54, // 58: agentd.v1.RunSummary.completed_at:type_name -> google.protobuf.Timestamp
-	51, // 59: agentd.v1.RunSummary.correlation_ref:type_name -> agentd.v1.RunSummary.CorrelationRefEntry
-	52, // 60: agentd.v1.RunSummary.metadata:type_name -> agentd.v1.RunSummary.MetadataEntry
-	54, // 61: agentd.v1.RuntimeSessionInfo.updated_at:type_name -> google.protobuf.Timestamp
-	53, // 62: agentd.v1.RuntimeSessionInfo.metadata:type_name -> agentd.v1.RuntimeSessionInfo.MetadataEntry
-	63, // [63:63] is the sub-list for method output_type
-	63, // [63:63] is the sub-list for method input_type
-	63, // [63:63] is the sub-list for extension type_name
-	63, // [63:63] is the sub-list for extension extendee
-	0,  // [0:63] is the sub-list for field type_name
+	23, // 24: agentd.v1.RunSpec.input_parts:type_name -> agentd.v1.InputPart
+	13, // 25: agentd.v1.RunSpec.agent_visibility:type_name -> agentd.v1.AgentVisibility
+	3,  // 26: agentd.v1.DeliverInputCommand.mode:type_name -> agentd.v1.DeliveryMode
+	23, // 27: agentd.v1.DeliverInputCommand.parts:type_name -> agentd.v1.InputPart
+	55, // 28: agentd.v1.CommandEnvelope.issued_at:type_name -> google.protobuf.Timestamp
+	15, // 29: agentd.v1.CommandEnvelope.sender:type_name -> agentd.v1.ActorRef
+	25, // 30: agentd.v1.CommandEnvelope.deliver_input:type_name -> agentd.v1.DeliverInputCommand
+	26, // 31: agentd.v1.CommandEnvelope.abort:type_name -> agentd.v1.AbortCommand
+	27, // 32: agentd.v1.CommandEnvelope.withdraw:type_name -> agentd.v1.WithdrawCommand
+	28, // 33: agentd.v1.CommandEnvelope.answer_interaction:type_name -> agentd.v1.AnswerInteractionCommand
+	29, // 34: agentd.v1.CommandEnvelope.cancel_run:type_name -> agentd.v1.CancelRunCommand
+	30, // 35: agentd.v1.CommandEnvelope.compact:type_name -> agentd.v1.CompactCommand
+	4,  // 36: agentd.v1.CommandResult.delivery_status:type_name -> agentd.v1.DeliveryStatus
+	14, // 37: agentd.v1.CommandResult.failure:type_name -> agentd.v1.FailureDetail
+	55, // 38: agentd.v1.CommandResult.processed_at:type_name -> google.protobuf.Timestamp
+	7,  // 39: agentd.v1.WorkspaceSummary.mode:type_name -> agentd.v1.WorkspaceMode
+	7,  // 40: agentd.v1.PolicyGuardrails.allowed_workspace_modes:type_name -> agentd.v1.WorkspaceMode
+	12, // 41: agentd.v1.PolicyGuardrails.min_local_sync_mode:type_name -> agentd.v1.LocalSyncMode
+	12, // 42: agentd.v1.PolicyGuardrails.max_local_sync_mode:type_name -> agentd.v1.LocalSyncMode
+	13, // 43: agentd.v1.PolicyGuardrails.max_agent_visibility:type_name -> agentd.v1.AgentVisibility
+	55, // 44: agentd.v1.CapabilityBundle.updated_at:type_name -> google.protobuf.Timestamp
+	17, // 45: agentd.v1.CapabilityBundle.mcp_servers:type_name -> agentd.v1.McpServerSpec
+	35, // 46: agentd.v1.CapabilityBundle.instruction_layers:type_name -> agentd.v1.InstructionLayer
+	36, // 47: agentd.v1.CapabilityBundle.policy:type_name -> agentd.v1.PolicyGuardrails
+	50, // 48: agentd.v1.CapabilityBundle.env_defaults:type_name -> agentd.v1.CapabilityBundle.EnvDefaultsEntry
+	51, // 49: agentd.v1.CapabilityBundle.metadata:type_name -> agentd.v1.CapabilityBundle.MetadataEntry
+	10, // 50: agentd.v1.RunSummary.origin:type_name -> agentd.v1.RunOrigin
+	11, // 51: agentd.v1.RunSummary.collaboration_mode:type_name -> agentd.v1.CollaborationMode
+	12, // 52: agentd.v1.RunSummary.local_sync_mode:type_name -> agentd.v1.LocalSyncMode
+	5,  // 53: agentd.v1.RunSummary.state:type_name -> agentd.v1.RunState
+	6,  // 54: agentd.v1.RunSummary.cleanup_state:type_name -> agentd.v1.CleanupState
+	34, // 55: agentd.v1.RunSummary.workspace_summary:type_name -> agentd.v1.WorkspaceSummary
+	33, // 56: agentd.v1.RunSummary.usage:type_name -> agentd.v1.UsageMetrics
+	14, // 57: agentd.v1.RunSummary.failure:type_name -> agentd.v1.FailureDetail
+	55, // 58: agentd.v1.RunSummary.started_at:type_name -> google.protobuf.Timestamp
+	55, // 59: agentd.v1.RunSummary.updated_at:type_name -> google.protobuf.Timestamp
+	55, // 60: agentd.v1.RunSummary.completed_at:type_name -> google.protobuf.Timestamp
+	52, // 61: agentd.v1.RunSummary.correlation_ref:type_name -> agentd.v1.RunSummary.CorrelationRefEntry
+	53, // 62: agentd.v1.RunSummary.metadata:type_name -> agentd.v1.RunSummary.MetadataEntry
+	13, // 63: agentd.v1.RunSummary.agent_visibility:type_name -> agentd.v1.AgentVisibility
+	55, // 64: agentd.v1.RuntimeSessionInfo.updated_at:type_name -> google.protobuf.Timestamp
+	54, // 65: agentd.v1.RuntimeSessionInfo.metadata:type_name -> agentd.v1.RuntimeSessionInfo.MetadataEntry
+	66, // [66:66] is the sub-list for method output_type
+	66, // [66:66] is the sub-list for method input_type
+	66, // [66:66] is the sub-list for extension type_name
+	66, // [66:66] is the sub-list for extension extendee
+	0,  // [0:66] is the sub-list for field type_name
 }
 
 func init() { file_agentd_v1_common_proto_init() }
@@ -3899,7 +4044,7 @@ func file_agentd_v1_common_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_agentd_v1_common_proto_rawDesc), len(file_agentd_v1_common_proto_rawDesc)),
-			NumEnums:      13,
+			NumEnums:      14,
 			NumMessages:   41,
 			NumExtensions: 0,
 			NumServices:   0,
