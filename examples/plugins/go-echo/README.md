@@ -16,3 +16,6 @@ shasum -a 256 "$HOME/.agentd/plugins/agentd-driver-echo"
 - `user_questions_mode: host` 时，发送 `/ask` 可保持当前轮次并请求宿主回答。此时 `NOW` 将文本注入当前轮次，`AFTER_TURN` 将输入放入内存队列，`WHEN_IDLE` 返回忙碌。可以撤回队列中的输入、回答请求或中止当前轮次。
 - 空闲时发送 `/finish`（使用 `AFTER_TURN` 或 `WHEN_IDLE`）将写入成功终态并结束记录流。队列在插件退出时丢失。
 - Go 加载器的端到端测试会从源码编译此示例，并通过真实 gRPC 会话执行上述操作。
+- `CompactPluginSession` 接受已打开会话的压缩命令并返回 `DELIVERY_STATUS_STARTED`。Echo 将其作为协议演示，保留原有回放记录。
+- `ListPluginSessions` 按 native handle 排序，可按工作目录筛选。将响应的 `nextCursor` 传入下一页请求，空游标表示已到末页。未指定正数 `limit` 时默认返回至多 50 条。
+- 派生请求须设置 `forkSession` 和来源 `nativeSessionHandle`。Echo 分配独立句柄并从空历史开始，随后正常处理新提示词。

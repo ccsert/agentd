@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: Apache-2.0
+apiVersion: agentd.dev/v1
+kind: HookManifest
+metadata:
+  id: audit-hook
+spec:
+  executable: /usr/local/bin/agentd-audit-hook
+  args: []
+  hookPoints:
+    - AFTER_RUN_COMPLETED
+  failurePolicy: FAIL_OPEN
+  timeoutMs: 5000
+  priority: 10
+  sha256: ""

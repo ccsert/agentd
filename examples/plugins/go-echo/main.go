@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"strings"
 	"sync"
 
 	"agentd.dev/agentd/examples/plugins/internal/driverkit"
@@ -23,14 +24,17 @@ type echoServer struct {
 
 // Session operations serialize state changes and their corresponding records.
 type echoSession struct {
-	mu        sync.Mutex
-	log       *driverkit.Records
-	runID     string
-	questions bool
-	turn      string
-	question  string
-	pending   []*agentdv1.DeliverPluginInputRequest
-	closed    bool
+	mu           sync.Mutex
+	log          *driverkit.Records
+	runID        string
+	workdir      string
+	nativeHandle string
+	updatedAt    *timestamppb.Timestamp
+	questions    bool
+	turn         string
+	question     string
+	pending      []*agentdv1.DeliverPluginInputRequest
+	closed       bool
 }
 
 func main() { driverkit.Serve(&echoServer{}) }
@@ -38,12 +42,16 @@ func main() { driverkit.Serve(&echoServer{}) }
 func capabilities(questions bool) *agentdv1.RuntimeCapabilities {
 	return &agentdv1.RuntimeCapabilities{
 		SupportsSteer: questions, SupportsWithdraw: questions, SupportsUserQuestions: questions,
+		SupportsCompact: true, SupportsFork: true, SupportsSessionList: true,
 		AttributionTier: agentdv1.AttributionTier_ATTRIBUTION_TIER_NONE,
 	}
 }
 
 func (s *echoServer) GetPluginManifest(context.Context, *agentdv1.GetPluginManifestRequest) (*agentdv1.GetPluginManifestResponse, error) {
-	return driverkit.Manifest(runtimeID), nil
+	manifest := driverkit.Manifest(runtimeID)
+	manifest.SupportsCompact = true
+	manifest.SupportsSessionList = true
+	return manifest, nil
 }
 
 func (s *echoServer) ProbePluginRuntime(_ context.Context, req *agentdv1.ProbePluginRuntimeRequest) (*agentdv1.ProbePluginRuntimeResponse, error) {
@@ -62,12 +70,21 @@ func (s *echoServer) OpenPluginSession(_ context.Context, req *agentdv1.OpenPlug
 	if spec.GetRuntimeId() != runtimeID {
 		return nil, status.Error(codes.InvalidArgument, "an echo run spec is required")
 	}
-	if spec.GetNativeSessionHandle() != "" || len(spec.GetMcpServers()) > 0 {
+	if spec.GetForkSession() && strings.TrimSpace(spec.GetNativeSessionHandle()) == "" {
+		return nil, status.Error(codes.InvalidArgument, "fork requires a native session handle")
+	}
+	if (!spec.GetForkSession() && spec.GetNativeSessionHandle() != "") || len(spec.GetMcpServers()) > 0 {
 		return nil, status.Error(codes.FailedPrecondition, "echo does not support resume or MCP")
 	}
 	session := &echoSession{
 		log: driverkit.NewRecords(spec), runID: spec.GetRunId(), questions: spec.GetUserQuestionsMode() == "host",
 	}
+	session.workdir = req.GetResolvedWorkdir()
+	session.nativeHandle = session.log.ID
+	for session.nativeHandle == spec.GetNativeSessionHandle() {
+		session.nativeHandle = uuid.NewString()
+	}
+	session.updatedAt = timestamppb.Now()
 	session.log.Control("", &agentdv1.ControlEvent{
 		Kind: agentdv1.ControlEventKind_CONTROL_EVENT_KIND_SESSION_OPENED, Message: req.GetResolvedWorkdir(),
 	})
@@ -75,7 +92,9 @@ func (s *echoServer) OpenPluginSession(_ context.Context, req *agentdv1.OpenPlug
 		session.startTurn(&agentdv1.DeliverInputCommand{InputId: spec.GetInputId(), Content: spec.GetPrompt()}, spec.GetSender())
 	}
 	s.sessions.Store(session.log.ID, session)
-	return session.log.OpenResponse(capabilities(session.questions)), nil
+	response := session.log.OpenResponse(capabilities(session.questions))
+	response.NativeSessionHandle = session.nativeHandle
+	return response, nil
 }
 
 func (s *echoServer) session(id string) (*echoSession, error) {
