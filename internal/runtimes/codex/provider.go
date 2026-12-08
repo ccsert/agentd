@@ -60,7 +60,17 @@ func configureProvider(req spi.OpenRequest, params *threadParams) (dir string, e
 		}
 	}
 
-	dir, err = os.MkdirTemp("", "agentd-codex-cfg-*")
+	var root string
+	if req.ScratchDir != "" {
+		root, err = filepath.Abs(filepath.Join(req.ScratchDir, "runtime-cfg"))
+		if err != nil {
+			return "", nil, err
+		}
+		if err := os.MkdirAll(root, 0700); err != nil {
+			return "", nil, fmt.Errorf("create Codex provider config root: %w", err)
+		}
+	}
+	dir, err = os.MkdirTemp(root, "agentd-codex-cfg-*")
 	if err != nil {
 		return "", nil, fmt.Errorf("create Codex provider directory: %w", err)
 	}

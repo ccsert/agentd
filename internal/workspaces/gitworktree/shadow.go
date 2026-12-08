@@ -57,7 +57,7 @@ func (p *Provider) shadowSource(repo string, meta shadowMeta) (string, error) {
 	return source, verifyNonGit(source)
 }
 
-func prepareShadow(ctx context.Context, repo, source, id string) (shadowMeta, error) {
+func (p *Provider) prepareShadow(ctx context.Context, repo, source, id string) (shadowMeta, error) {
 	var meta shadowMeta
 	if inside(source, repo) {
 		return meta, errors.New("shadow cache must be outside local_path")
@@ -85,7 +85,7 @@ func prepareShadow(ctx context.Context, repo, source, id string) (shadowMeta, er
 		return meta, err
 	}
 	defer root.Close()
-	tree, err := snapshotSource(ctx, staging, root, "")
+	tree, err := p.snapshotSource(ctx, staging, root, "")
 	if err != nil {
 		return meta, err
 	}
@@ -103,7 +103,7 @@ func prepareShadow(ctx context.Context, repo, source, id string) (shadowMeta, er
 	return meta, os.Rename(staging, repo)
 }
 
-func snapshotSource(ctx context.Context, repo string, root *os.Root, staging string) (string, error) {
+func (p *Provider) snapshotSource(ctx context.Context, repo string, root *os.Root, staging string) (string, error) {
 	var entries bytes.Buffer
 	var total int
 	err := fs.WalkDir(root.FS(), ".", func(path string, entry fs.DirEntry, err error) error {
@@ -156,7 +156,11 @@ func snapshotSource(ctx context.Context, repo string, root *os.Root, staging str
 	if err != nil {
 		return "", err
 	}
-	return indexTree(ctx, repo, func(env []string) error {
+	indexStaging, err := p.stagingDir()
+	if err != nil {
+		return "", err
+	}
+	return indexTree(ctx, repo, indexStaging, func(env []string) error {
 		return executeGit(ctx, repo, env, &entries, nil, "update-index", "-z", "--index-info")
 	})
 }

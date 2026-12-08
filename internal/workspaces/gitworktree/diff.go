@@ -15,8 +15,8 @@ import (
 
 var _ spi.WorkspaceDiffer = (*Provider)(nil)
 
-func indexTree(ctx context.Context, dir string, populate func([]string) error) (string, error) {
-	temp, err := os.MkdirTemp("", "agentd-index-")
+func indexTree(ctx context.Context, dir, staging string, populate func([]string) error) (string, error) {
+	temp, err := os.MkdirTemp(staging, "agentd-index-")
 	if err != nil {
 		return "", err
 	}
@@ -30,12 +30,12 @@ func indexTree(ctx context.Context, dir string, populate func([]string) error) (
 	return strings.TrimSpace(out.String()), err
 }
 
-func snapshotWorktree(ctx context.Context, dir, head string) (string, error) {
+func snapshotWorktree(ctx context.Context, dir, head, staging string) (string, error) {
 	top, err := revParse(ctx, dir, "--show-toplevel")
 	if err != nil {
 		return "", err
 	}
-	return indexTree(ctx, top, func(env []string) error {
+	return indexTree(ctx, top, staging, func(env []string) error {
 		if err := executeGit(ctx, top, env, nil, nil, "read-tree", head); err != nil {
 			return err
 		}
@@ -52,7 +52,11 @@ func (p *Provider) Diff(ctx context.Context, workdir string, includePatch bool, 
 	if err != nil {
 		return nil, err
 	}
-	tree, err := snapshotWorktree(ctx, workdir, summary.HeadSha)
+	staging, err := p.stagingDir()
+	if err != nil {
+		return nil, err
+	}
+	tree, err := snapshotWorktree(ctx, workdir, summary.HeadSha, staging)
 	if err != nil {
 		return nil, err
 	}

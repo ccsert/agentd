@@ -74,7 +74,7 @@ func TestApplyJournalRecovery(t *testing.T) {
 			if err := readJSON(filepath.Join(repo, shadowMetadata), &meta); err != nil {
 				t.Fatal(err)
 			}
-			tree, err := snapshotWorktree(ctx, w.Path, w.HeadSHA)
+			tree, err := snapshotWorktree(ctx, w.Path, w.HeadSHA, "")
 			if err != nil {
 				t.Fatal(err)
 			}

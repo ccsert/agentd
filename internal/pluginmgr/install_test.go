@@ -234,3 +234,45 @@ func TestRejectUnsafeArchives(t *testing.T) {
 		}
 	}
 }
+
+func TestInstallAndRollbackUseScratchStaging(t *testing.T) {
+	cfg := testConfig(t)
+	cfg.ScratchDir = filepath.Join(cfg.DataDir, "private")
+	root := filepath.Join(cfg.ScratchDir, "staging")
+	source := filepath.Join(t.TempDir(), testPlugin)
+	for _, content := range []string{"v1", "v2"} {
+		writeFixture(t, source, content, 0o644)
+		if _, err := Install(cfg, InstallRequest{Path: source}); err != nil {
+			t.Fatal(err)
+		}
+		entries, err := os.ReadDir(root)
+		if err != nil || len(entries) != 0 {
+			t.Fatalf("install staging contents = %v, %v", entries, err)
+		}
+	}
+	// Force staging setup to fail without touching the registry or the active binary.
+	if err := os.Remove(root); err != nil {
+		t.Fatal(err)
+	}
+	writeFixture(t, root, "not a directory", 0o600)
+	if _, err := Rollback(cfg, testPlugin); err == nil {
+		t.Fatal("rollback bypassed the configured scratch directory")
+	}
+	if got := readFixture(t, filepath.Join(cfg.PluginsDir, testPlugin)); got != "v2" {
+		t.Fatalf("failed rollback replaced active binary: %q", got)
+	}
+	if err := os.Remove(root); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Rollback(cfg, testPlugin); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("rollback staging contents = %v, %v", entries, err)
+	}
+	info, err := os.Stat(root)
+	if err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0700 {
+		t.Fatalf("staging permissions = %v, %v", info, err)
+	}
+}

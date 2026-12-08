@@ -101,7 +101,17 @@ func (d *Driver) configureProvider(req spi.OpenRequest) (providerConfig, error) 
 	if bytes.Contains(config, []byte("{env:")) || bytes.Contains(config, []byte("{file:")) {
 		return providerConfig{}, fmt.Errorf("%s: OpenCode provider values must be literal", pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION)
 	}
-	dir, err := os.MkdirTemp("", "agentd-acp-cfg-*")
+	var root string
+	if req.ScratchDir != "" {
+		root, err = filepath.Abs(filepath.Join(req.ScratchDir, "runtime-cfg"))
+		if err != nil {
+			return providerConfig{}, err
+		}
+		if err := os.MkdirAll(root, 0700); err != nil {
+			return providerConfig{}, fmt.Errorf("create OpenCode provider config root: %w", err)
+		}
+	}
+	dir, err := os.MkdirTemp(root, "agentd-acp-cfg-*")
 	if err != nil {
 		return providerConfig{}, fmt.Errorf("create OpenCode provider directory: %w", err)
 	}

@@ -36,7 +36,7 @@ func (p *Provider) applyShadow(ctx context.Context, repo, base, commit string, r
 		return nil, err
 	}
 	defer root.Close()
-	current, err := snapshotSource(ctx, repo, root, "")
+	current, err := p.snapshotSource(ctx, repo, root, "")
 	if err != nil {
 		return nil, err
 	}
@@ -76,7 +76,7 @@ func (p *Provider) applyShadow(ctx context.Context, repo, base, commit string, r
 		return errors.Join(err, j.recover(context.WithoutCancel(ctx), repo, root))
 	}
 	// Repeat the comparison after preparing replacement files.
-	current, err = snapshotSource(ctx, repo, root, changes.dir)
+	current, err = p.snapshotSource(ctx, repo, root, changes.dir)
 	if err != nil {
 		return nil, err
 	}
@@ -100,7 +100,7 @@ func (p *Provider) applyShadow(ctx context.Context, repo, base, commit string, r
 	if err := changes.install(ctx, repo, root, &j); err != nil {
 		return nil, rollback(err)
 	}
-	installed, err := snapshotSource(ctx, repo, root, changes.dir)
+	installed, err := p.snapshotSource(ctx, repo, root, changes.dir)
 	if err != nil {
 		return nil, rollback(err)
 	}

@@ -87,10 +87,14 @@ func (p *Provider) checkMerge(ctx context.Context, workdirs []string, targetBase
 			}
 		}
 	}
+	staging, err := p.stagingDir()
+	if err != nil {
+		return nil, err
+	}
 	accumulated := base
 	var merged string
 	for i, dir := range workdirs {
-		tree, err := snapshotWorktree(ctx, dir, heads[i])
+		tree, err := snapshotWorktree(ctx, dir, heads[i], staging)
 		if err != nil {
 			return nil, err
 		}
@@ -144,6 +148,15 @@ func (p *Provider) checkMerge(ctx context.Context, workdirs []string, targetBase
 	}
 	if !applyToLocalPath {
 		return result, nil
+	}
+	for _, dir := range workdirs {
+		meta, _, err := p.managedMetadata(ctx, dir, repo)
+		if err != nil {
+			return nil, err
+		}
+		if meta.RestoredSnapshot && meta.ShadowGit {
+			return nil, errors.New("restored shadow snapshot has no original local directory for writeback")
+		}
 	}
 	return p.applyShadow(ctx, repo, base, accumulated, result)
 }

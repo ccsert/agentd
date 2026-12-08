@@ -22,7 +22,7 @@ type installPackage struct {
 }
 
 func Install(cfg config.Config, req InstallRequest) (InstallResult, error) {
-	staging, err := os.MkdirTemp("", "agentd-plugin-*")
+	staging, err := newStagingDir(cfg.ScratchDir, "agentd-plugin-*")
 	if err != nil {
 		return InstallResult{}, err
 	}
@@ -72,6 +72,17 @@ func Install(cfg config.Config, req InstallRequest) (InstallResult, error) {
 		}
 		return installResult(next, req.Enable), nil
 	})
+}
+
+func newStagingDir(scratchDir, pattern string) (string, error) {
+	var root string
+	if scratchDir != "" {
+		root = filepath.Join(scratchDir, "staging")
+		if err := os.MkdirAll(root, 0700); err != nil {
+			return "", fmt.Errorf("create plugin staging root: %w", err)
+		}
+	}
+	return os.MkdirTemp(root, pattern)
 }
 
 func stagePackage(req InstallRequest, staging string) (installPackage, error) {
@@ -131,7 +142,7 @@ func Rollback(cfg config.Config, name string) (InstallResult, error) {
 		if !exists || current.Previous == nil {
 			return InstallResult{}, errors.New("plugin has no previous installation")
 		}
-		staging, err := os.MkdirTemp("", "agentd-plugin-rollback-*")
+		staging, err := newStagingDir(cfg.ScratchDir, "agentd-plugin-rollback-*")
 		if err != nil {
 			return InstallResult{}, err
 		}

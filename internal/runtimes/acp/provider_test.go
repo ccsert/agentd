@@ -24,6 +24,7 @@ func TestOpenCodeProviderAndSkills(t *testing.T) {
 			d := fakeDriver(t, scenario, false)
 			d.spec.ID = "opencode"
 			home, workdir := t.TempDir(), t.TempDir()
+			scratch := filepath.Join(t.TempDir(), "scratch")
 			hostConfig := filepath.Join(home, "opencode.json")
 			if err := os.WriteFile(hostConfig, []byte("host config"), 0600); err != nil {
 				t.Fatal(err)
@@ -49,7 +50,7 @@ func TestOpenCodeProviderAndSkills(t *testing.T) {
 			}
 			original := proto.CloneOf(spec)
 			host := &captureHost{}
-			s, err := d.OpenSession(t.Context(), spi.OpenRequest{Spec: spec, ResolvedWorkdir: workdir, Host: host, Skills: skills})
+			s, err := d.OpenSession(t.Context(), spi.OpenRequest{Spec: spec, ResolvedWorkdir: workdir, Host: host, Skills: skills, ScratchDir: scratch})
 			if scenario != "provider-rejected" {
 				if err != nil {
 					t.Fatal(err)
@@ -78,8 +79,13 @@ func TestOpenCodeProviderAndSkills(t *testing.T) {
 				t.Fatal(err)
 			}
 			dir := string(data)
-			if dir == home || !strings.HasPrefix(filepath.Base(dir), "agentd-acp-cfg-") {
+			root := filepath.Join(scratch, "runtime-cfg")
+			if filepath.Dir(dir) != root || !strings.HasPrefix(filepath.Base(dir), "agentd-acp-cfg-") {
 				t.Fatalf("unexpected provider directory %q", dir)
+			}
+			info, err := os.Stat(root)
+			if err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0700 {
+				t.Fatalf("provider config root permissions: %v, %v", info, err)
 			}
 			if s != nil {
 				s.Close(t.Context(), true)

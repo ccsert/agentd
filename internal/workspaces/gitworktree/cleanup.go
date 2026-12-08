@@ -48,7 +48,7 @@ func (p *Provider) CleanupRunWorkspace(ctx context.Context, sessionID string, pr
 	if err != nil {
 		return spi.WorkspaceCleanupResult{}, err
 	}
-	if !managed || (meta.ManagedWT && meta.SessionID != sessionID) {
+	if !managed || (meta.ManagedWT && !meta.RestoredSnapshot && meta.SessionID != sessionID) {
 		return unmanaged, nil
 	}
 	if !opts.Force {
@@ -59,6 +59,12 @@ func (p *Provider) CleanupRunWorkspace(ctx context.Context, sessionID string, pr
 		if dirty != "" {
 			return spi.WorkspaceCleanupResult{}, errors.New("worktree has uncommitted changes; set force=true to remove it")
 		}
+	}
+	if meta.RestoredSnapshot {
+		if err := removeRestoredSnapshot(ctx, dir); err != nil {
+			return spi.WorkspaceCleanupResult{}, err
+		}
+		return spi.WorkspaceCleanupResult{Cleaned: true, BranchDeleted: opts.DeleteBranch && meta.CreatedBranch != ""}, nil
 	}
 	if err := removeWorktree(ctx, repo, dir, opts.Force); err != nil {
 		return spi.WorkspaceCleanupResult{}, err
@@ -87,4 +93,23 @@ func removeWorktree(ctx context.Context, repo, dir string, force bool) error {
 		args = append(args, "--force")
 	}
 	return runGit(ctx, repo, append(args, "--", dir)...)
+}
+
+// A restored workspace owns its whole repository. Refuse to remove it if
+// someone has since registered another linked worktree against it.
+func removeRestoredSnapshot(ctx context.Context, dir string) error {
+	list, err := gitOutput(ctx, dir, "worktree", "list", "--porcelain", "-z")
+	if err != nil {
+		return err
+	}
+	entries := 0
+	for _, field := range nulFields(list) {
+		if strings.HasPrefix(field, "worktree ") {
+			entries++
+		}
+	}
+	if entries != 1 {
+		return errors.New("restored workspace repository has registered linked worktrees")
+	}
+	return os.RemoveAll(dir)
 }

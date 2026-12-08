@@ -22,6 +22,7 @@ type Provider struct {
 	repoCacheDir string
 	worktreesDir string
 	allowedRoots []string
+	scratchDir   string
 	repoMu       sync.Mutex
 	repoLocks    map[string]*sync.Mutex
 }
@@ -43,6 +44,26 @@ func (p *Provider) Mode() agentdv1.WorkspaceMode {
 func (p *Provider) WithAllowedRoots(roots []string) *Provider {
 	p.allowedRoots = append([]string(nil), roots...)
 	return p
+}
+
+// WithScratchDir sets the Profile's private root for short-lived files.
+func (p *Provider) WithScratchDir(dir string) *Provider {
+	p.scratchDir = dir
+	return p
+}
+
+func (p *Provider) stagingDir() (string, error) {
+	if p.scratchDir == "" {
+		return "", nil
+	}
+	dir, err := filepath.Abs(filepath.Join(p.scratchDir, "staging"))
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return "", fmt.Errorf("create workspace staging root: %w", err)
+	}
+	return dir, nil
 }
 
 func (p *Provider) Prepare(ctx context.Context, sessionID string, spec *agentdv1.WorkspaceSpec) (spi.PreparedWorkspace, error) {
@@ -157,7 +178,7 @@ func (p *Provider) Prepare(ctx context.Context, sessionID string, spec *agentdv1
 		sourceLock := p.lockForRepo("source:" + source)
 		sourceLock.Lock()
 		defer sourceLock.Unlock()
-		snapshot, err := prepareShadow(ctx, bareDir, source, spec.GetShadowBaseId())
+		snapshot, err := p.prepareShadow(ctx, bareDir, source, spec.GetShadowBaseId())
 		if err != nil {
 			return spi.PreparedWorkspace{}, err
 		}

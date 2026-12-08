@@ -71,7 +71,17 @@ func configureProvider(req spi.OpenRequest) (dir, id, model string, err error) {
 	if err != nil {
 		return "", "", "", fmt.Errorf("encode Pi provider config: %w", err)
 	}
-	dir, err = os.MkdirTemp("", "agentd-pi-cfg-*")
+	var root string
+	if req.ScratchDir != "" {
+		root, err = filepath.Abs(filepath.Join(req.ScratchDir, "runtime-cfg"))
+		if err != nil {
+			return "", "", "", err
+		}
+		if err := os.MkdirAll(root, 0700); err != nil {
+			return "", "", "", fmt.Errorf("create Pi provider config root: %w", err)
+		}
+	}
+	dir, err = os.MkdirTemp(root, "agentd-pi-cfg-*")
 	if err != nil {
 		return "", "", "", fmt.Errorf("create Pi provider directory: %w", err)
 	}

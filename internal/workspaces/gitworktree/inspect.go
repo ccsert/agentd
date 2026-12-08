@@ -47,18 +47,31 @@ func (p *Provider) Inspect(ctx context.Context, path string) (*agentdv1.Workspac
 }
 
 func checkout(ctx context.Context, path string) (branch, sha string, err error) {
-	branch, err = revParse(ctx, path, "--abbrev-ref", "HEAD")
+	branch, err = workspaceBranch(ctx, path)
 	if err != nil {
-		return "", "", fmt.Errorf("inspect workspace branch: %w", err)
-	}
-	if branch == "HEAD" {
-		branch = ""
+		return "", "", err
 	}
 	sha, err = resolveCommit(ctx, path, "HEAD")
 	if err != nil {
 		return "", "", fmt.Errorf("inspect workspace HEAD: %w", err)
 	}
 	return branch, sha, nil
+}
+
+func workspaceBranch(ctx context.Context, path string) (string, error) {
+	ref, err := gitText(ctx, path, "symbolic-ref", "--quiet", "HEAD")
+	if err != nil {
+		var status *exec.ExitError
+		if errors.As(err, &status) && status.ExitCode() == 1 {
+			return "", nil // Detached HEAD.
+		}
+		return "", fmt.Errorf("inspect workspace branch: %w", err)
+	}
+	branch, ok := strings.CutPrefix(ref, "refs/heads/")
+	if !ok {
+		return "", fmt.Errorf("workspace HEAD points outside refs/heads: %q", ref)
+	}
+	return branch, nil
 }
 
 func revParse(ctx context.Context, path string, args ...string) (string, error) {

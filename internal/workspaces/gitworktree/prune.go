@@ -78,7 +78,8 @@ func (p *Provider) pruneWorktree(ctx context.Context, dir string, cutoff time.Ti
 	repoLock := p.lockForRepo(repo)
 	repoLock.Lock()
 	defer repoLock.Unlock()
-	if _, managed, err := p.managedMetadata(ctx, dir, repo); err != nil || !managed {
+	meta, managed, err := p.managedMetadata(ctx, dir, repo)
+	if err != nil || !managed {
 		return 0, false, err
 	}
 	var total int64
@@ -99,6 +100,10 @@ func (p *Provider) pruneWorktree(ctx context.Context, dir string, cutoff time.Ti
 		return nil
 	})
 	if err != nil || dryRun {
+		return total, err == nil, err
+	}
+	if meta.RestoredSnapshot {
+		err := removeRestoredSnapshot(ctx, dir)
 		return total, err == nil, err
 	}
 	if err := removeWorktree(ctx, repo, dir, true); err != nil {

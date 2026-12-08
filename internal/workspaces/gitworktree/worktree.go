@@ -16,13 +16,14 @@ import (
 const worktreeMetadata = "agentd-meta.json"
 
 type worktreeMeta struct {
-	BaseSHA       string                   `json:"base_sha"`
-	ShadowGit     bool                     `json:"shadow_git"`
-	ManagedWT     bool                     `json:"managed_wt"`
-	SessionID     string                   `json:"session_id,omitempty"`
-	CreatedBranch string                   `json:"created_branch,omitempty"`
-	DetachedHead  bool                     `json:"detached_head"`
-	CleanupPolicy pb.WorktreeCleanupPolicy `json:"cleanup_policy,omitempty"`
+	BaseSHA          string                   `json:"base_sha"`
+	ShadowGit        bool                     `json:"shadow_git"`
+	ManagedWT        bool                     `json:"managed_wt"`
+	SessionID        string                   `json:"session_id,omitempty"`
+	CreatedBranch    string                   `json:"created_branch,omitempty"`
+	RestoredSnapshot bool                     `json:"restored_snapshot,omitempty"`
+	DetachedHead     bool                     `json:"detached_head"`
+	CleanupPolicy    pb.WorktreeCleanupPolicy `json:"cleanup_policy,omitempty"`
 }
 
 func (p *Provider) checkAllowed(path string) error {
@@ -178,7 +179,7 @@ func cleanupFailedWorktree(ctx context.Context, repo, dir string) error {
 	return runGit(ctx, repo, "worktree", "prune", "--expire=now")
 }
 
-// managedMetadata verifies the linked worktree's registration and ownership.
+// managedMetadata verifies the workspace registration and ownership.
 // Older agentd worktrees have metadata without the explicit ownership flag.
 func (p *Provider) managedMetadata(ctx context.Context, dir, common string) (worktreeMeta, bool, error) {
 	var meta worktreeMeta
@@ -189,6 +190,13 @@ func (p *Provider) managedMetadata(ctx context.Context, dir, common string) (wor
 	admin, err = canonicalDir(admin)
 	if err != nil {
 		return meta, false, err
+	}
+	if admin == common && admin == filepath.Join(dir, ".git") {
+		err := readJSON(filepath.Join(admin, worktreeMetadata), &meta)
+		if errors.Is(err, os.ErrNotExist) {
+			return meta, false, nil
+		}
+		return meta, err == nil && meta.BaseSHA != "" && meta.ManagedWT && meta.RestoredSnapshot, err
 	}
 	if filepath.Dir(admin) != filepath.Join(common, "worktrees") {
 		return meta, false, nil
