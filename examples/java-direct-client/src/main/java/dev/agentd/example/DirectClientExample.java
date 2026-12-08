@@ -7,9 +7,11 @@ import dev.agentd.v1.DaemonServiceGrpc.DaemonServiceBlockingStub;
 import dev.agentd.v1.DeliverInputCommand;
 import dev.agentd.v1.DeliverInputRequest;
 import dev.agentd.v1.DeliveryMode;
+import dev.agentd.v1.ForkRunRequest;
 import dev.agentd.v1.GetEffectiveCapabilitiesRequest;
 import dev.agentd.v1.GetStatusRequest;
 import dev.agentd.v1.ListRunsRequest;
+import dev.agentd.v1.ListRuntimeSessionsRequest;
 import dev.agentd.v1.ProbeLevel;
 import dev.agentd.v1.ProbeRuntimesRequest;
 import dev.agentd.v1.RunSpec;
@@ -34,11 +36,13 @@ public final class DirectClientExample {
     String action = args.length == 0 ? "" : args[0];
     String id = args.length < 2 ? "" : args[1];
     String content = args.length < 3 ? "" : String.join(" ", Arrays.copyOfRange(args, 2, args.length));
-    if (!List.of("status", "capabilities", "runs", "probe", "run", "steer", "abort", "compact").contains(action)
-        || (List.of("run", "steer", "abort", "compact").contains(action) && id.isBlank())
+    if (!List.of("status", "capabilities", "runs", "sessions", "probe", "run", "fork", "steer", "abort", "compact")
+        .contains(action)
+        || (List.of("sessions", "run", "fork", "steer", "abort", "compact").contains(action) && id.isBlank())
         || (List.of("run", "steer").contains(action) && content.isBlank())) {
       throw new IllegalArgumentException(
-          "usage: status | capabilities | runs [cursor] | probe | run <runtime> <prompt>"
+          "usage: status | capabilities | runs [cursor] | sessions <runtime> [cursor] | probe"
+              + " | run <runtime> <prompt> | fork <source-run-id> [prompt]"
               + " | steer <run-id> <message> | abort <run-id> [reason] | compact <run-id> [instructions]");
     }
 
@@ -67,10 +71,22 @@ public final class DirectClientExample {
             .setLimit(20)
             .setCursor(id)
             .build()));
+        case "sessions" -> System.out.println(unary.listRuntimeSessions(ListRuntimeSessionsRequest.newBuilder()
+            .setRuntimeId(id)
+            .setLimit(20)
+            .setCursor(args.length < 3 ? "" : args[2])
+            .build()));
         case "probe" -> System.out.println(unary.probeRuntimes(ProbeRuntimesRequest.newBuilder()
             .setLevel(ProbeLevel.PROBE_LEVEL_LOCAL)
             .build()));
         case "run" -> runAndFollow(daemon, unary, id, content);
+        case "fork" -> {
+          var request = ForkRunRequest.newBuilder().setSourceRunId(id);
+          if (!content.isBlank()) {
+            request.setOverrideSpec(RunSpec.newBuilder().setPrompt(content).setInputId(newId()));
+          }
+          System.out.println(unary.forkRun(request.build()));
+        }
         case "steer" -> System.out.println(unary.deliverInput(DeliverInputRequest.newBuilder()
             .setRunId(id)
             .setCommandId(newId())

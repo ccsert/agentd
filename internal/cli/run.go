@@ -60,20 +60,30 @@ func (opts runOptions) spec() (*agentdv1.RunSpec, error) {
 		Sender: cliActor(opts.actor), UserQuestionsMode: opts.questions,
 		CollaborationMode: opts.collaboration, LocalSyncMode: opts.syncMode,
 	}
-	for _, p := range opts.attachments {
-		if strings.TrimSpace(p) == "" {
-			return nil, fmt.Errorf("--attach requires a non-empty path")
-		}
-		spec.InputParts = append(spec.InputParts, &agentdv1.InputPart{
-			Kind: "file_ref", Path: p, Label: filepath.Base(p),
-		})
+	parts, err := fileRefParts(opts.attachments)
+	if err != nil {
+		return nil, err
 	}
+	spec.InputParts = parts
 	workspace, err := opts.workspace()
 	if err != nil {
 		return nil, err
 	}
 	spec.Workspace = workspace
 	return spec, nil
+}
+
+func fileRefParts(paths []string) ([]*agentdv1.InputPart, error) {
+	var parts []*agentdv1.InputPart
+	for _, path := range paths {
+		if strings.TrimSpace(path) == "" {
+			return nil, fmt.Errorf("--attach requires a non-empty path")
+		}
+		parts = append(parts, &agentdv1.InputPart{
+			Kind: "file_ref", Path: path, Label: filepath.Base(path),
+		})
+	}
+	return parts, nil
 }
 
 func (opts runOptions) workspace() (*agentdv1.WorkspaceSpec, error) {

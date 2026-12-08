@@ -50,6 +50,8 @@ func NewRootCmd() *cobra.Command {
 		newDoctorCmd(flags),
 		newRunCmd(flags),
 		newRunsCmd(flags),
+		newForkCmd(flags),
+		newSessionsCmd(flags),
 		newShareCmd(flags),
 		newCapabilitiesCmd(flags),
 		newEventsCmd(flags),

@@ -16,10 +16,12 @@ function print(value: unknown): void {
 async function main(): Promise<void> {
   const [action, id, ...args] = process.argv.slice(2);
   const content = args.join(" ");
-  const allowed = ["status", "capabilities", "runs", "probe", "run", "steer", "abort", "compact"];
-  if (!allowed.includes(action) || (["run", "steer", "abort", "compact"].includes(action) && !id?.trim())
+  const allowed = ["status", "capabilities", "runs", "sessions", "probe", "run", "fork", "steer", "abort", "compact"];
+  if (!allowed.includes(action) || (["sessions", "run", "fork", "steer", "abort", "compact"].includes(action) && !id?.trim())
       || (["run", "steer"].includes(action) && !content.trim())) {
-    throw new Error("usage: status | capabilities | runs [cursor] | probe | run <runtime> <prompt> | steer <run-id> <message> | abort <run-id> [reason] | compact <run-id> [instructions]");
+    throw new Error("usage: status | capabilities | runs [cursor] | sessions <runtime> [cursor] | probe"
+      + " | run <runtime> <prompt> | fork <source-run-id> [prompt]"
+      + " | steer <run-id> <message> | abort <run-id> [reason] | compact <run-id> [instructions]");
   }
 
   // The SDK emits JavaScript for Node. Its source supplies the types even
@@ -49,6 +51,9 @@ async function main(): Promise<void> {
     case "runs":
       print(await daemon.listRuns({ limit: 20, cursor: id ?? "" }));
       break;
+    case "sessions":
+      print(await daemon.listRuntimeSessions({ runtimeId: id, limit: 20, cursor: args[0] ?? "" }));
+      break;
     case "probe":
       print(await daemon.probeRuntimes({ level: ProbeLevel.LOCAL }));
       break;
@@ -68,6 +73,12 @@ async function main(): Promise<void> {
       }
       break;
     }
+    case "fork":
+      print(await daemon.forkRun({
+        sourceRunId: id,
+        overrideSpec: content.trim() ? { prompt: content, inputId: crypto.randomUUID() } : undefined,
+      }));
+      break;
     case "steer":
       print(await daemon.deliverInput({
         runId: id, commandId: crypto.randomUUID(),

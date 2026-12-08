@@ -1,6 +1,6 @@
 # Java direct client
 
-Use a daemon build that includes the discovery RPCs and `CompactRun`. From the repository root, start it on a loopback TCP address with `bin/agentd daemon run --local --listen 127.0.0.1:17420`. The Java 17 example uses plaintext HTTP/2 gRPC. To require local authentication, add `--local-auth` and set `AGENTD_LOCAL_TOKEN` in the client environment to the token from the profile's `daemon.token` file. Install the SDK from this checkout so Maven resolves the RPCs at the version pinned in the example POM.
+Use a daemon build that includes `ListRuntimeSessions`, `ForkRun`, and `CompactRun`. From the repository root, start it on a loopback TCP address with `bin/agentd daemon run --local --listen 127.0.0.1:17420`. The Java 17 example uses plaintext HTTP/2 gRPC. To require local authentication, add `--local-auth` and set `AGENTD_LOCAL_TOKEN` in the client environment to the token from the profile's `daemon.token` file. Install the SDK from this checkout so Maven resolves the RPCs at the version pinned in the example POM.
 
 ```sh
 mvn -f sdk/java/pom.xml -B install -DskipTests
@@ -21,6 +21,14 @@ java -cp "$cp" dev.agentd.example.DirectClientExample run codex "Write a short g
 ```
 
 `status` shows the daemon identity, `capabilities` shows its effective sync and dispatch policy and any active bundle, and `runs` returns up to 20 local or platform-dispatched runs. Pass a nonempty `next_cursor` from the response to `runs <cursor>` for the next page.
+
+`sessions <runtime> [cursor]` lists up to 20 native sessions for a runtime that supports session discovery. Pass `next_cursor` as the optional cursor to get the next page. `fork <source-run-id> [prompt]` uses a run ID from `runs` to fork its native session and prints the new run and session IDs. The source runtime must support forking. Omitting the prompt creates the fork without sending new input.
+
+```sh
+java -cp "$cp" dev.agentd.example.DirectClientExample sessions codex
+java -cp "$cp" dev.agentd.example.DirectClientExample sessions codex "$next_cursor"
+java -cp "$cp" dev.agentd.example.DirectClientExample fork "$source_run_id" "Try a different approach"
+```
 
 On Windows, use `;` as the classpath separator. Set `AGENTD_ADDR` to override `127.0.0.1:17420` and optionally set `AGENTD_WORKDIR` to a path allowed by the daemon. Select an installed, authenticated runtime for `run`. The command prints the run identity and streams the WAL. Use the run ID in another terminal to send input or abort the current turn.
 

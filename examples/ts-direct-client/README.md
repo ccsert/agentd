@@ -1,6 +1,6 @@
 # TypeScript direct client
 
-Use a daemon build that includes the discovery RPCs and `CompactRun`. From the repository root, start it on a loopback TCP address with `bin/agentd daemon run --local --listen 127.0.0.1:17420`. The example uses Node 24. To require local authentication, add `--local-auth` and set `AGENTD_LOCAL_TOKEN` in the client environment to the token from the profile's `daemon.token` file.
+Use a daemon build that includes `ListRuntimeSessions`, `ForkRun`, and `CompactRun`. From the repository root, start it on a loopback TCP address with `bin/agentd daemon run --local --listen 127.0.0.1:17420`. The example uses Node 24. To require local authentication, add `--local-auth` and set `AGENTD_LOCAL_TOKEN` in the client environment to the token from the profile's `daemon.token` file.
 
 ```sh
 pnpm --dir sdk/ts install --frozen-lockfile
@@ -15,6 +15,14 @@ node examples/ts-direct-client/index.ts run codex "Write a short greeting"
 ```
 
 `status` shows the daemon identity, `capabilities` shows its effective sync and dispatch policy and any active bundle, and `runs` returns up to 20 local or platform-dispatched runs. Pass a nonempty `nextCursor` from the response to `runs <cursor>` for the next page.
+
+`sessions <runtime> [cursor]` lists up to 20 native sessions for a runtime that supports session discovery. Pass `nextCursor` as the optional cursor to get the next page. `fork <source-run-id> [prompt]` uses a run ID from `runs` to fork its native session and prints the new run and session IDs. The source runtime must support forking. Omitting the prompt creates the fork without sending new input.
+
+```sh
+node examples/ts-direct-client/index.ts sessions codex
+node examples/ts-direct-client/index.ts sessions codex "$next_cursor"
+node examples/ts-direct-client/index.ts fork "$source_run_id" "Try a different approach"
+```
 
 The client defaults to `http://127.0.0.1:17420`. Set `AGENTD_ADDR` to override it and optionally set `AGENTD_WORKDIR` to a path allowed by the daemon. Select an installed, authenticated runtime for `run`. The command prints the run identity and then streams the WAL. Use the printed run ID from another terminal to send input or abort the current turn.
 
