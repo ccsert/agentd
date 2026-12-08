@@ -22,7 +22,11 @@ type installPackage struct {
 }
 
 func Install(cfg config.Config, req InstallRequest) (InstallResult, error) {
-	staging, err := newStagingDir(cfg.ScratchDir, "agentd-plugin-*")
+	scratch := cfg.ScratchDir
+	if scratch == "" && cfg.DataDir != "" {
+		scratch = cfg.EffectiveScratchDir()
+	}
+	staging, err := newStagingDir(scratch, "agentd-plugin-*")
 	if err != nil {
 		return InstallResult{}, err
 	}
@@ -142,7 +146,11 @@ func Rollback(cfg config.Config, name string) (InstallResult, error) {
 		if !exists || current.Previous == nil {
 			return InstallResult{}, errors.New("plugin has no previous installation")
 		}
-		staging, err := newStagingDir(cfg.ScratchDir, "agentd-plugin-rollback-*")
+		scratch := cfg.ScratchDir
+		if scratch == "" && cfg.DataDir != "" {
+			scratch = cfg.EffectiveScratchDir()
+		}
+		staging, err := newStagingDir(scratch, "agentd-plugin-rollback-*")
 		if err != nil {
 			return InstallResult{}, err
 		}

@@ -115,13 +115,9 @@ func BuildWorkspaces(cfg config.Config) *spi.WorkspaceRegistry {
 	if len(gitRoots) > 0 {
 		gitRoots = append(append([]string(nil), gitRoots...), cfg.WorktreesDir())
 	}
-	gitProvider := gitworktree.New(cfg.RepoCacheDir(), cfg.WorktreesDir()).WithAllowedRoots(gitRoots)
-	// The snapshot-capable provider accepts a Profile scratch root.
-	if scratchAware, ok := any(gitProvider).(interface {
-		WithScratchDir(string) *gitworktree.Provider
-	}); ok {
-		scratchAware.WithScratchDir(cfg.EffectiveScratchDir())
-	}
+	gitProvider := gitworktree.New(cfg.RepoCacheDir(), cfg.WorktreesDir()).
+		WithAllowedRoots(gitRoots).
+		WithScratchDir(cfg.EffectiveScratchDir())
 	reg.MustRegister(gitProvider)
 	reg.MustRegister(docker.New(cfg.WorktreesDir(), cfg.AllowedWorkspaceRoot))
 	return reg
