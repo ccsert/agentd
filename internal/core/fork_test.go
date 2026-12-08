@@ -94,14 +94,22 @@ func TestListRuntimeSessions(t *testing.T) {
 
 type forkTestDriver struct {
 	hybridDriver
-	supportsFork bool
+	supportsFork        bool
+	supportsForkAccount bool
+	refuseFork          bool
+	probeLevels         []pb.ProbeLevel
 }
 
 func (d *forkTestDriver) Probe(_ context.Context, level pb.ProbeLevel) (*pb.RuntimeDescriptor, error) {
-	return &pb.RuntimeDescriptor{
-		RuntimeId: d.ID(), Installed: true,
-		Capabilities: &pb.RuntimeCapabilities{SupportsFork: d.supportsFork && level == pb.ProbeLevel_PROBE_LEVEL_LOCAL},
-	}, nil
+	d.probeLevels = append(d.probeLevels, level)
+	caps := &pb.RuntimeCapabilities{
+		SupportsFork: (d.supportsFork && level == pb.ProbeLevel_PROBE_LEVEL_LOCAL) ||
+			(d.supportsForkAccount && level == pb.ProbeLevel_PROBE_LEVEL_ACCOUNT),
+	}
+	if d.refuseFork {
+		caps.RefusedOptions = map[string]string{"fork_session": "unsupported"}
+	}
+	return &pb.RuntimeDescriptor{RuntimeId: d.ID(), Installed: true, Capabilities: caps}, nil
 }
 
 func TestForkRunInheritsSourceAndAppliesOverrides(t *testing.T) {
@@ -276,6 +284,43 @@ func TestForkRunRejectsInvalidRequestsAndAppliesPolicy(t *testing.T) {
 				t.Fatalf("rejected fork opened a runtime, calls = %d", opens)
 			}
 		})
+	}
+}
+
+func TestForkRunEscalatesCapabilityProbeToAccount(t *testing.T) {
+	ctx := t.Context()
+	driver := &forkTestDriver{supportsForkAccount: true}
+	var opens int
+	driver.open = func(spi.OpenRequest, *hybridSession) { opens++ }
+	store := openRecoveryStore(t, filepath.Join(t.TempDir(), "fork-account.db"))
+	k := newHybridKernel(t, store, nil, driver)
+	source, err := k.StartRun(ctx, &pb.RunSpec{RuntimeId: "fake"}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	driver.probeLevels = nil
+	fork, err := k.ForkRun(ctx, source.GetRunId(), nil)
+	if err != nil {
+		t.Fatalf("expected handshake-discovered fork to succeed, got %v", err)
+	}
+	if fork.GetRunId() == "" || opens != 2 {
+		t.Fatalf("fork = %v, opens = %d", fork, opens)
+	}
+	wantLevels := []pb.ProbeLevel{pb.ProbeLevel_PROBE_LEVEL_LOCAL, pb.ProbeLevel_PROBE_LEVEL_ACCOUNT}
+	if len(driver.probeLevels) != 2 || driver.probeLevels[0] != wantLevels[0] || driver.probeLevels[1] != wantLevels[1] {
+		t.Fatalf("probe levels = %v, want %v", driver.probeLevels, wantLevels)
+	}
+
+	driver.supportsForkAccount = false
+	driver.refuseFork = true
+	driver.probeLevels = nil
+	if _, err := k.ForkRun(ctx, source.GetRunId(), nil); err == nil {
+		t.Fatal("expected refused fork option to fail")
+	} else {
+		requireUnsupportedSessionOption(t, err)
+	}
+	if len(driver.probeLevels) != 1 || driver.probeLevels[0] != pb.ProbeLevel_PROBE_LEVEL_LOCAL {
+		t.Fatalf("refused fork should skip ACCOUNT probe, got %v", driver.probeLevels)
 	}
 }
 

@@ -43,6 +43,7 @@ func capabilities() *pb.RuntimeCapabilities {
 		SupportsImageInput: true,
 		AttributionTier:    pb.AttributionTier_ATTRIBUTION_TIER_OPAQUE,
 		RefusedOptions: map[string]string{
+			"fork_session":               "Pi RPC does not support fork_session",
 			"mcp_servers":                "Pi RPC does not support injecting MCP servers",
 			"user_questions_mode_host":   "Pi runtime does not support host-mediated questions",
 			"user_configuration_exclude": "Pi RPC cannot exclude all user configuration",

@@ -148,10 +148,19 @@ func (k *Kernel) checkForkCapability(ctx context.Context, spec *agentdv1.RunSpec
 	if err != nil {
 		return fmt.Errorf("probe runtime fork capability: %w", err)
 	}
-	if !desc.GetCapabilities().GetSupportsFork() {
-		return unsupportedSessionOption("runtime does not support forking native sessions")
+	if desc.GetCapabilities().GetSupportsFork() {
+		return nil
 	}
-	return nil
+	if desc.GetCapabilities().GetRefusedOptions()["fork_session"] == "" {
+		deep, err := driver.Probe(ctx, agentdv1.ProbeLevel_PROBE_LEVEL_ACCOUNT)
+		if err != nil {
+			return fmt.Errorf("probe runtime fork capability: %w", err)
+		}
+		if deep.GetCapabilities().GetSupportsFork() {
+			return nil
+		}
+	}
+	return unsupportedSessionOption("runtime does not support forking native sessions")
 }
 
 func unsupportedSessionOption(message string) *PolicyError {
