@@ -68,7 +68,7 @@ func (k *Kernel) restoreWorkspace(ctx context.Context, req *pb.RestoreWorkspaceS
 		return prepared, nil, rec, err
 	}
 	destination := proto.CloneOf(spec)
-	destination.Mode, destination.WorktreePath, destination.ReuseExistingWorktree = provider.Mode(), dst, true
+	destination.Mode, destination.WorktreePath, destination.ReuseExistingWorktree = provider.Mode(), dst, false
 	destination.LocalPath, destination.RepoUrl = "", ""
 	key, err := workspaceWriteKey(ctx, provider, destination, r)
 	if err != nil {

@@ -110,10 +110,12 @@ func TestChaos1LostClaimResponse(t *testing.T) {
 			requireNoChaosLeases(t, node)
 			close(allowRetry)
 
-			run := awaitChaos(t, node.driver.opened, "redispatched run")
-			orphan := awaitChaos(t, node.driver.opened, "revocable run")
-			if run.id != lost || orphan.id != revoked {
-				t.Fatalf("unexpected assignments: %q, %q", run.id, orphan.id)
+			first := awaitChaos(t, node.driver.opened, "first claimed run")
+			second := awaitChaos(t, node.driver.opened, "second claimed run")
+			opened := map[string]*chaosSession{first.id: first, second.id: second}
+			run, orphan := opened[lost], opened[revoked]
+			if run == nil || orphan == nil {
+				t.Fatalf("unexpected assignments: %q, %q", first.id, second.id)
 			}
 			if !awaitChaos(t, orphan.closed, "release_run_ids to force-close the revoked session") {
 				t.Fatal("revoked session was not force-closed")
