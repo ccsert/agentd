@@ -86,4 +86,32 @@ func writeRunStatus(w *tabwriter.Writer, run *agentdv1.GetRunResponse) {
 	if policy != agentdv1.WorktreeCleanupPolicy_WORKTREE_CLEANUP_POLICY_UNSPECIFIED {
 		fmt.Fprintf(w, "Cleanup policy\t%s\n", strings.ToLower(strings.TrimPrefix(policy.String(), "WORKTREE_CLEANUP_POLICY_")))
 	}
+	if diff := workspace.GetDiffStats(); diff != nil {
+		fmt.Fprintf(w, "Diff stats\t%d files, +%d/-%d, dirty=%t\n",
+			diff.GetFilesChanged(), diff.GetAdditions(), diff.GetDeletions(), diff.GetDirty())
+	}
+	if skills := run.GetAppliedSkills(); len(skills) > 0 {
+		names := make([]string, 0, len(skills))
+		for _, skill := range skills {
+			names = append(names, skill.GetName())
+		}
+		fmt.Fprintf(w, "Applied skills\t%d (%s)\n", len(skills), strings.Join(names, ", "))
+	}
+	if result := run.GetStructuredOutput(); result.GetValidated() {
+		status := "valid"
+		if !result.GetValid() {
+			status = "invalid"
+			if detail := result.GetValidationError(); detail != "" {
+				status += " (" + detail + ")"
+			}
+		}
+		fmt.Fprintf(w, "Structured output\t%s\n", status)
+	}
+	if handoff := run.GetRecoveryHandoff(); handoff != nil {
+		class := strings.ToLower(strings.TrimPrefix(handoff.GetClassification().String(), "RECOVERY_CLASSIFICATION_"))
+		fmt.Fprintf(w, "Recovery handoff\t%s\n", class)
+		if recommendation := handoff.GetRecommendation(); recommendation != "" {
+			fmt.Fprintf(w, "Recommendation\t%s\n", recommendation)
+		}
+	}
 }

@@ -1,0 +1,22 @@
+{
+  "streamId": "stream-34",
+  "seq": "34",
+  "observedAt": "2025-01-02T03:04:05.123456789Z",
+  "runId": "run-34",
+  "controlEvent": {
+    "kind": "CONTROL_EVENT_KIND_INTERACTION_REQUESTED",
+    "runState": "RUN_STATE_WAITING_INTERACTION",
+    "interaction": {
+      "requestId": "interaction-34",
+      "kind": "approval",
+      "prompt": "Apply changes?",
+      "options": [
+        "yes",
+        "no"
+      ],
+      "timeoutSeconds": 90,
+      "expiresAt": "2025-01-02T03:05:35.123456789Z",
+      "timeoutAction": "abort_run"
+    }
+  }
+}

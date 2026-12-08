@@ -178,5 +178,29 @@
     "message": "agentd.v1.RecordEnvelope",
     "binary": "record_envelope_usage_failure_v17.binpb",
     "json": "record_envelope_usage_failure_v17.json"
+  },
+  {
+    "name": "run_spec_reliability_v18",
+    "message": "agentd.v1.RunSpec",
+    "binary": "run_spec_reliability_v18.binpb",
+    "json": "run_spec_reliability_v18.json"
+  },
+  {
+    "name": "complete_run_handoff_v18",
+    "message": "agentd.v1.CompleteRunRequest",
+    "binary": "complete_run_handoff_v18.binpb",
+    "json": "complete_run_handoff_v18.json"
+  },
+  {
+    "name": "heartbeat_readiness_v18",
+    "message": "agentd.v1.HeartbeatRequest",
+    "binary": "heartbeat_readiness_v18.binpb",
+    "json": "heartbeat_readiness_v18.json"
+  },
+  {
+    "name": "record_envelope_interaction_ttl_v18",
+    "message": "agentd.v1.RecordEnvelope",
+    "binary": "record_envelope_interaction_ttl_v18.binpb",
+    "json": "record_envelope_interaction_ttl_v18.json"
   }
 ]

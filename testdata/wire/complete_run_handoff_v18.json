@@ -1,0 +1,54 @@
+{
+  "machineId": "machine-32",
+  "runId": "run-32",
+  "leaseEpoch": "7",
+  "terminalState": "RUN_STATE_FAILED",
+  "failure": {
+    "code": "FAILURE_CODE_IDLE_TIMEOUT",
+    "message": "Run idle timeout"
+  },
+  "appliedSkills": [
+    {
+      "name": "remote-review",
+      "version": "2.0.0",
+      "sha256": "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+      "sourceKind": "remote_bundle_cached",
+      "fileCount": 2,
+      "totalBytes": "4097"
+    }
+  ],
+  "workspaceSummary": {
+    "mode": "WORKSPACE_MODE_GIT_WORKTREE",
+    "diffStats": {
+      "filesChanged": 1,
+      "additions": 12,
+      "deletions": 3,
+      "dirty": true,
+      "files": [
+        {
+          "path": "notes.md",
+          "status": "M",
+          "additions": 12,
+          "deletions": 3
+        }
+      ]
+    }
+  },
+  "structuredOutput": {
+    "validated": true,
+    "jsonPayload": "{}",
+    "validationError": "missing result"
+  },
+  "recoveryHandoff": {
+    "classification": "RECOVERY_CLASSIFICATION_DIRTY_WORKSPACE",
+    "previousState": "RUN_STATE_RUNNING",
+    "hasNativeSessionHandle": true,
+    "workspaceExists": true,
+    "workspaceDirty": true,
+    "filesChanged": 1,
+    "toolCallsStarted": 3,
+    "toolCallsCompleted": 2,
+    "lastSeq": "9007199254740993",
+    "recommendation": "Inspect workspace changes before resuming"
+  }
+}

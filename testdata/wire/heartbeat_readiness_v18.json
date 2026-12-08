@@ -1,0 +1,34 @@
+{
+  "machineId": "machine-33",
+  "heldRunIds": [
+    "run-33"
+  ],
+  "runtimes": [
+    {
+      "runtimeId": "fixture-ready",
+      "installed": true,
+      "authenticated": true,
+      "authState": "RUNTIME_AUTH_STATE_AUTHENTICATED",
+      "probedAt": "2025-01-02T03:04:05.123456789Z",
+      "quotaWindows": [
+        {
+          "windowId": "daily",
+          "label": "Daily quota",
+          "usedPercent": 12.5,
+          "remaining": "9007199254740993",
+          "limit": "10293942005418278",
+          "unit": "tokens",
+          "resetsAt": "2025-01-02T03:04:07.654321Z"
+        }
+      ]
+    },
+    {
+      "runtimeId": "fixture-probe-error",
+      "installed": true,
+      "authState": "RUNTIME_AUTH_STATE_PROBE_FAILED",
+      "probeError": "probe deadline exceeded",
+      "probedAt": "2025-01-02T03:04:06.120Z"
+    }
+  ],
+  "activeRunCount": 1
+}

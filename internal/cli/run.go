@@ -291,6 +291,7 @@ func (opts *runOptions) bindRunExtensions(cmd *cobra.Command) {
 	f.StringArrayVar(&opts.providerHeaders, "provider-header", nil, "model provider header Key=Value (repeatable)")
 	f.StringArrayVar(&opts.skills, "skill", nil, "skill directory, Markdown file, or profile skill name (repeatable)")
 	f.StringArrayVar(&opts.mcp, "mcp", nil, "MCP server name=https://host/path, name=stdio:command,arg, or @file.json (repeatable)")
+	opts.bindRunReliability(cmd)
 	cmd.MarkFlagsMutuallyExclusive("workdir", "cwd")
 	cmd.MarkFlagsMutuallyExclusive("repo-url", "repo")
 	cmd.MarkFlagsMutuallyExclusive("provider-api-key-env", "provider-api-key-secret")
@@ -324,9 +325,11 @@ func (opts runOptions) applyRunExtensions(cmd *cobra.Command, flags *globalFlags
 			return err
 		}
 		spec.Skills, err = resolveSkills(opts.skills, cfg.SkillsDir)
-		return err
+		if err != nil {
+			return err
+		}
 	}
-	return nil
+	return opts.applyRunReliability(cmd, spec)
 }
 
 func runDirect(cmd *cobra.Command, flags *globalFlags, opts runOptions, watch bool) error {

@@ -1,0 +1,267 @@
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"text/tabwriter"
+	"time"
+
+	"agentd.dev/agentd/internal/config"
+	"agentd.dev/agentd/internal/localnet"
+	"agentd.dev/agentd/internal/service"
+	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
+	"connectrpc.com/connect"
+	kservice "github.com/kardianos/service"
+	"github.com/spf13/cobra"
+)
+
+const daemonLogMaxBytes int64 = 10 << 20
+
+type rotatingLogWriter struct {
+	mu       sync.Mutex
+	path     string
+	maxBytes int64
+	file     *os.File
+	size     int64
+	closed   bool
+}
+
+func newRotatingLogWriter(path string, maxBytes int64) (*rotatingLogWriter, error) {
+	if maxBytes <= 0 {
+		return nil, errors.New("daemon log size limit must be positive")
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, err
+	}
+	w := &rotatingLogWriter{path: path, maxBytes: maxBytes}
+	if err := w.open(); err != nil {
+		return nil, err
+	}
+	return w, nil
+}
+
+func (w *rotatingLogWriter) open() error {
+	if info, err := os.Lstat(w.path); err == nil && !info.Mode().IsRegular() {
+		return fmt.Errorf("daemon log %q must be a regular file", w.path)
+	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	f, err := os.OpenFile(w.path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
+	if err != nil {
+		return err
+	}
+	info, err := f.Stat()
+	if err == nil && !info.Mode().IsRegular() {
+		err = fmt.Errorf("daemon log %q must be a regular file", w.path)
+	}
+	if err == nil {
+		err = f.Chmod(0o600)
+	}
+	if err != nil {
+		f.Close()
+		return err
+	}
+	w.file, w.size = f, info.Size()
+	return nil
+}
+
+func (w *rotatingLogWriter) rotate() error {
+	err := w.file.Close()
+	w.file = nil
+	if err != nil {
+		return err
+	}
+	if err := os.Rename(w.path+".1", w.path+".2"); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := os.Rename(w.path, w.path+".1"); err != nil {
+		return err
+	}
+	return w.open()
+}
+
+func (w *rotatingLogWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.closed {
+		return 0, os.ErrClosed
+	}
+	if w.file == nil {
+		if err := w.open(); err != nil {
+			return 0, err
+		}
+	}
+	written := 0
+	for len(p) > 0 {
+		// Keep normal log entries intact. An entry larger than the cap spans files.
+		if w.size > 0 && int64(len(p)) > w.maxBytes-w.size {
+			if err := w.rotate(); err != nil {
+				return written, err
+			}
+		}
+		n, err := w.file.Write(p[:min(int64(len(p)), w.maxBytes)])
+		w.size += int64(n)
+		written += n
+		if err != nil {
+			return written, err
+		}
+		p = p[n:]
+	}
+	return written, nil
+}
+
+func (w *rotatingLogWriter) Close() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.closed = true
+	if w.file == nil {
+		return nil
+	}
+	err := w.file.Close()
+	w.file = nil
+	return err
+}
+
+type daemonStatusReport struct {
+	Profile                 string `json:"profile"`
+	ServiceStatus           string `json:"service_status"`
+	Reachable               bool   `json:"reachable"`
+	Endpoint                string `json:"endpoint"`
+	DataDir                 string `json:"data_dir"`
+	LogFile                 string `json:"log_file"`
+	MachineID               string `json:"machine_id"`
+	Version                 string `json:"version"`
+	StartedAt               string `json:"started_at"`
+	ConnectedToControlPlane bool   `json:"connected_to_control_plane"`
+	ControlPlaneEndpoint    string `json:"control_plane_endpoint"`
+	ActiveRunCount          int32  `json:"active_run_count"`
+	Error                   string `json:"error"`
+	statusRead              bool
+}
+
+func newDaemonStatusCmd(flags *globalFlags) *cobra.Command {
+	return &cobra.Command{
+		Use: "status", Short: "Show the OS service and live daemon status",
+		Args: cobra.NoArgs, SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := config.Load(flags.profile, flags.configPath)
+			if err != nil {
+				return err
+			}
+			report := collectDaemonStatus(cmd.Context(), flags, cfg)
+			if flags.jsonOut {
+				return json.NewEncoder(cmd.OutOrStdout()).Encode(report)
+			}
+			w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
+			fmt.Fprintf(w, "Profile\t%s\nOS service\t%s\nReachable\t%t\nEndpoint\t%s\nData dir\t%s\nLog file\t%s\n",
+				report.Profile, report.ServiceStatus, report.Reachable, report.Endpoint, report.DataDir, report.LogFile)
+			if report.statusRead {
+				fmt.Fprintf(w, "Machine\t%s\nVersion\t%s\nStarted at\t%s\nConnected to control plane\t%t\nControl plane endpoint\t%s\nActive runs\t%d\n",
+					report.MachineID, report.Version, report.StartedAt, report.ConnectedToControlPlane, report.ControlPlaneEndpoint, report.ActiveRunCount)
+			}
+			if report.Error != "" {
+				fmt.Fprintf(w, "Error\t%s\n", report.Error)
+			}
+			return w.Flush()
+		},
+	}
+}
+
+func collectDaemonStatus(ctx context.Context, flags *globalFlags, cfg config.Config) daemonStatusReport {
+	status, serviceErr := osServiceStatus(flags.profile)
+	report := daemonStatusReport{
+		Profile: cfg.Profile, ServiceStatus: status, DataDir: cfg.DataDir, LogFile: cfg.EffectiveLogFilePath(),
+		ControlPlaneEndpoint: cfg.ControlPlaneEndpoint,
+	}
+	var httpClient *http.Client
+	var baseURL string
+	client, endpoint, probeErr := flags.daemonClientWithConfig(&cfg, func(addr string) (*http.Client, string, error) {
+		var err error
+		httpClient, baseURL, err = localnet.NewHTTPClient(addr)
+		return httpClient, baseURL, err
+	})
+	if httpClient != nil {
+		defer httpClient.CloseIdleConnections()
+	}
+	report.Endpoint = endpoint
+	if probeErr == nil {
+		probeCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		resp, err := client.GetStatus(probeCtx, connect.NewRequest(&agentdv1.GetStatusRequest{}))
+		cancel()
+		probeErr = err
+		if err == nil {
+			report.Reachable, report.statusRead = true, true
+			report.MachineID = resp.Msg.GetMachine().GetMachineId()
+			report.Version = resp.Msg.GetMachine().GetAgentdVersion()
+			report.ActiveRunCount = resp.Msg.GetActiveRunCount()
+			report.ConnectedToControlPlane = resp.Msg.GetConnectedToControlPlane()
+			report.ControlPlaneEndpoint = resp.Msg.GetControlPlaneEndpoint()
+			if started := resp.Msg.GetStartedAt(); started != nil {
+				report.StartedAt = started.AsTime().Format(time.RFC3339Nano)
+			}
+		}
+	}
+	var messages []string
+	if serviceErr != nil {
+		messages = append(messages, fmt.Sprintf("inspect OS service: %v", serviceErr))
+	}
+	if probeErr != nil {
+		report.Reachable = localDaemonHealthy(ctx, endpoint, httpClient, baseURL)
+		messages = append(messages, fmt.Sprintf("probe daemon: %v", probeErr))
+	}
+	report.Error = strings.Join(messages, "; ")
+	return report
+}
+
+// GetStatus can stall while probing installed runtimes. Confirm the local
+// listener separately before reporting that a failed RPC means it is down.
+func localDaemonHealthy(ctx context.Context, addr string, client *http.Client, baseURL string) bool {
+	endpoint, err := localnet.ParseEndpoint(addr)
+	if err != nil || !endpoint.IsLocal() || client == nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/healthz", nil)
+	if err != nil {
+		return false
+	}
+	resp, err := client.Transport.RoundTrip(req)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return false
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 4))
+	return err == nil && string(body) == "ok\n"
+}
+
+func osServiceStatus(profile string) (string, error) {
+	svc, err := service.New(profile, "", func(context.Context) error { return nil })
+	if err != nil {
+		return "unknown", err
+	}
+	status, err := svc.Status()
+	switch {
+	case errors.Is(err, kservice.ErrNotInstalled):
+		return "not_installed", nil
+	case err != nil:
+		return "unknown", err
+	case status == kservice.StatusRunning:
+		return "running", nil
+	case status == kservice.StatusStopped:
+		return "stopped", nil
+	default:
+		return "unknown", nil
+	}
+}

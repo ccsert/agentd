@@ -503,3 +503,71 @@ agentd --profile personal storage export "$snapshot_id" --out ./workspace.tar.gz
 agentd --profile recovery storage import ./workspace.tar.gz --json
 agentd --profile recovery workspace-restore "$imported_snapshot_id" --to /srv/workspaces/recovered
 ```
+
+## 14. Run 可靠性、Runtime 就绪度与守护进程运维（v0.18.0）
+
+### 14.1 空闲看门狗与人工交互超时
+
+```sh
+agentd --profile personal run --runtime codex --user-questions host \
+  --idle-timeout 120 --tool-idle-timeout 300 --interaction-timeout 90 \
+  '检查变更，遇到需要人工决定的问题时暂停等待。'
+```
+
+- `idle_timeout_seconds` 对应 `--idle-timeout`，用于检测 Run 长时间没有活动。触发时可通过 `FAILURE_CODE_IDLE_TIMEOUT` 识别。
+- `tool_idle_timeout_seconds` 对应 `--tool-idle-timeout`，给正在执行的工具单独设置空闲时间预算。工具较慢时可按需调大。
+- `interaction_timeout_seconds` 对应 `--interaction-timeout`，为等待回答或审批设定期限。收到 `INTERACTION_REQUESTED` 时读取 `timeout_seconds`、`expires_at` 和 `timeout_action`。超时动作默认为 `deny`，协议也支持 `abort_run`。
+
+三个 CLI 参数均以秒为单位。省略参数或传入 `0` 时由 daemon 和策略决定。控制面可通过 `PolicyGuardrails` 下发默认值，以及普通空闲和人工交互超时的上限。
+
+### 14.2 心跳中的 Runtime 就绪度
+
+在 Profile 配置中选择心跳探测级别与最短刷新间隔：
+
+```yaml
+heartbeat_probe_level: account
+heartbeat_probe_interval_seconds: 60
+```
+
+`heartbeat_probe_level` 支持 `none`、`local`、`account` 和 `models`，默认 `local`。默认刷新间隔为 60 秒。`HeartbeatRequest.runtimes` 携带 Runtime 就绪度，控制面可结合 `RuntimeAuthState`、`probed_at` 和 `probe_error` 判断最近一次探测结果。Runtime 提供额度信息时，`quota_windows` 记录使用率、剩余额度、计量单位和重置时间。
+
+在 daemon 主机上执行 `agentd --profile personal runtime list --level account`，从 `AUTH` 列查看 `authenticated`、`unauthenticated`、`not_probed` 或 `probe_failed`。
+
+### 14.3 远程 Skill 包与应用回执
+
+```sh
+agentd --profile personal run --runtime codex \
+  --skill-bundle "review@1.2.0=${skill_bundle_url}#${skill_bundle_sha256}" \
+  '使用 review Skill 审查当前改动。'
+```
+
+`--skill-bundle` 可重复使用，格式为 `name=url#sha256` 或 `name@version=url#sha256`。归档可包含 `SKILL.md`、脚本和其他资源。daemon 按 §12.3 的制品传输限制从获准主机获取归档、校验 SHA-256 并按内容摘要缓存。SDK 调用方也可在 `SkillSpec.files` 中附带文件，并用 `executable` 标记需要执行权限的文件。
+
+Run 状态及终态上报中的 `applied_skills` 记录实际使用的 Skill 名称、版本、摘要、来源、文件数和总字节数。检查 `agentd status "$run_id" --json` 可读取完整回执。
+
+### 14.4 终态变更、结构化输出与崩溃后交接
+
+```sh
+agentd --profile personal run --runtime codex --output-schema @./result.schema.json \
+  --strict-output-schema '检查代码并按指定格式输出结果。'
+agentd --profile personal status "$run_id"
+```
+
+- 查看 `workspace_summary.diff_stats`，了解工作区清理前的文件改动数、增删行数和未提交变更标记。需要逐文件详情时读取 JSON 中的 `files` 与 `truncated`。
+- `--output-schema` 接受内联 JSON 或 `@文件路径`，写入 `output_schema_json`。开启 `--strict-output-schema` 后，校验失败会令 Run 失败。通过 `structured_output` 读取校验结果和失败原因。
+- daemon 重启对账后，通过 `recovery_handoff` 读取中断前的状态、工作区和工具活动，以及处置建议。分类包括 `clean_retryable`、`resumable_session`、`dirty_workspace` 和 `side_effects_unknown`。工作区有未提交改动或工具副作用无法确认时，按回执建议核对现场再决定恢复方式。
+
+### 14.5 缓存回收、守护进程状态与日志
+
+```sh
+agentd --profile personal gc --older-than 168h --dry-run
+agentd --profile personal gc --older-than 168h
+agentd --profile personal daemon status --json
+agentd --profile personal daemon logs --lines 200 --follow
+```
+
+GC 同时报告清理的托管 worktree、bare-repo 缓存和 Skill 缓存数量。执行前可通过 `--dry-run` 核对待清理范围。JSON 响应中对应 `pruned_worktrees`、`pruned_repo_caches` 和 `pruned_skill_caches`。
+
+`daemon status` 同时查询系统服务与本地 API，显示端点、数据目录、日志路径以及在线 daemon 的版本、活跃 Run 数与控制面连接状态。即使 daemon 已停止，查询仍正常退出。脚本可读取 `reachable` 和 `service_status` 分别判断连接与服务状态。本地健康端点仍可访问时，`reachable` 可为 `true`，详细状态查询的错误会写入 `error`。
+
+`daemon logs` 默认读取最近 100 行，`-n` 与 `-f` 分别是 `--lines` 与 `--follow` 的简写。使用 `--json` 时每行日志对应一个 `{"line":"..."}` 对象。默认文件为 `<data_dir>/logs/agentd.log`，可在 Profile 中用 `log_file` 覆盖。文件按 10 MiB 轮转，保留 `.1`、`.2` 两份备份。日志文件无法打开时，daemon 继续向原输出写日志。

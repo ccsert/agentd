@@ -654,5 +654,65 @@ func wireFixtures() []wireFixture {
 				},
 			}},
 		}},
+		{"run_spec_reliability_v18", &pb.RunSpec{
+			RunId: "run-31", IdleTimeoutSeconds: 120, ToolIdleTimeoutSeconds: 300, InteractionTimeoutSeconds: 60,
+			OutputSchemaJson: `{"type":"object","required":["result"]}`, StrictOutputSchema: true,
+			Skills: []*pb.SkillSpec{
+				{Name: "inline-review", Version: "1.2.0", Content: "# Review",
+					Files: []*pb.SkillFile{{Path: "scripts/check.txt", Content: []byte("ready\n"), Executable: true}}},
+				{Name: "remote-review", Version: "2.0.0", BundleTransfer: &pb.ArtifactTransferTarget{
+					DownloadUrl:    "https://objects.example.test/skills/review.tar.gz?signature=fixture",
+					ExpectedSha256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+				}},
+			},
+		}},
+		{"complete_run_handoff_v18", &pb.CompleteRunRequest{
+			MachineId: "machine-32", RunId: "run-32", LeaseEpoch: 7, TerminalState: pb.RunState_RUN_STATE_FAILED,
+			Failure: &pb.FailureDetail{Code: pb.FailureCode_FAILURE_CODE_IDLE_TIMEOUT, Message: "Run idle timeout"},
+			AppliedSkills: []*pb.SkillReceipt{{
+				Name: "remote-review", Version: "2.0.0", SourceKind: "remote_bundle_cached",
+				Sha256: "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210", FileCount: 2, TotalBytes: 4097,
+			}},
+			WorkspaceSummary: &pb.WorkspaceSummary{
+				Mode: pb.WorkspaceMode_WORKSPACE_MODE_GIT_WORKTREE,
+				DiffStats: &pb.WorkspaceDiffStats{
+					FilesChanged: 1, Additions: 12, Deletions: 3, Dirty: true,
+					Files: []*pb.WorkspaceDiffFile{{Path: "notes.md", Status: "M", Additions: 12, Deletions: 3}},
+				},
+			},
+			StructuredOutput: &pb.StructuredOutputResult{
+				Validated: true, JsonPayload: `{}`, ValidationError: "missing result",
+			},
+			RecoveryHandoff: &pb.RecoveryHandoff{
+				Classification: pb.RecoveryClassification_RECOVERY_CLASSIFICATION_DIRTY_WORKSPACE,
+				PreviousState:  pb.RunState_RUN_STATE_RUNNING, HasNativeSessionHandle: true, WorkspaceExists: true,
+				WorkspaceDirty: true, FilesChanged: 1, ToolCallsStarted: 3, ToolCallsCompleted: 2,
+				LastSeq: 9007199254740993, Recommendation: "Inspect workspace changes before resuming",
+			},
+		}},
+		{"heartbeat_readiness_v18", &pb.HeartbeatRequest{
+			MachineId: "machine-33", HeldRunIds: []string{"run-33"}, ActiveRunCount: 1,
+			Runtimes: []*pb.RuntimeDescriptor{
+				{RuntimeId: "fixture-ready", Installed: true, Authenticated: true,
+					AuthState: pb.RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED, ProbedAt: observed,
+					QuotaWindows: []*pb.RuntimeQuotaWindow{{
+						WindowId: "daily", Label: "Daily quota", UsedPercent: 12.5,
+						Remaining: 9007199254740993, Limit: 10293942005418278, Unit: "tokens", ResetsAt: finished,
+					}}},
+				{RuntimeId: "fixture-probe-error", Installed: true,
+					AuthState: pb.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED, ProbeError: "probe deadline exceeded", ProbedAt: issued},
+			},
+		}},
+		{"record_envelope_interaction_ttl_v18", &pb.RecordEnvelope{
+			StreamId: "stream-34", Seq: 34, RunId: "run-34", ObservedAt: observed,
+			Payload: &pb.RecordEnvelope_ControlEvent{ControlEvent: &pb.ControlEvent{
+				Kind:     pb.ControlEventKind_CONTROL_EVENT_KIND_INTERACTION_REQUESTED,
+				RunState: pb.RunState_RUN_STATE_WAITING_INTERACTION,
+				Interaction: &pb.InteractionRequest{
+					RequestId: "interaction-34", Kind: "approval", Prompt: "Apply changes?", Options: []string{"yes", "no"},
+					TimeoutSeconds: 90, ExpiresAt: &timestamppb.Timestamp{Seconds: 1735787135, Nanos: 123456789}, TimeoutAction: "abort_run",
+				},
+			}},
+		}},
 	}
 }

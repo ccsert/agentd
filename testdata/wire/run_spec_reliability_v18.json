@@ -1,0 +1,30 @@
+{
+  "runId": "run-31",
+  "skills": [
+    {
+      "name": "inline-review",
+      "content": "# Review",
+      "version": "1.2.0",
+      "files": [
+        {
+          "path": "scripts/check.txt",
+          "content": "cmVhZHkK",
+          "executable": true
+        }
+      ]
+    },
+    {
+      "name": "remote-review",
+      "version": "2.0.0",
+      "bundleTransfer": {
+        "downloadUrl": "https://objects.example.test/skills/review.tar.gz?signature=fixture",
+        "expectedSha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      }
+    }
+  ],
+  "idleTimeoutSeconds": 120,
+  "toolIdleTimeoutSeconds": 300,
+  "interactionTimeoutSeconds": 60,
+  "outputSchemaJson": "{\"type\":\"object\",\"required\":[\"result\"]}",
+  "strictOutputSchema": true
+}

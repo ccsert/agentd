@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"text/tabwriter"
 
@@ -137,7 +138,7 @@ func newDaemonCmd(flags *globalFlags) *cobra.Command {
 		},
 	}
 
-	cmd.AddCommand(runCmd, installCmd, uninstallCmd)
+	cmd.AddCommand(runCmd, installCmd, uninstallCmd, newDaemonStatusCmd(flags), newDaemonLogsCmd(flags))
 	return cmd
 }
 
@@ -181,9 +182,9 @@ func newRuntimeCmd(flags *globalFlags) *cobra.Command {
 				return enc.Encode(runtimes)
 			}
 			w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
-			_, _ = fmt.Fprintln(w, "RUNTIME\tFAMILY\tSOURCE\tINSTALLED\tVERSION\tSTEER\tATTRIBUTION")
+			_, _ = fmt.Fprintln(w, "RUNTIME\tFAMILY\tSOURCE\tINSTALLED\tVERSION\tSTEER\tATTRIBUTION\tAUTH")
 			for _, rt := range runtimes {
-				_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%v\t%s\t%v\t%s\n",
+				_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%v\t%s\t%v\t%s\t%s\n",
 					rt.GetRuntimeId(),
 					rt.GetProtocolFamily().String(),
 					rt.GetSource(),
@@ -191,6 +192,7 @@ func newRuntimeCmd(flags *globalFlags) *cobra.Command {
 					rt.GetVersion(),
 					rt.GetCapabilities().GetSupportsSteer(),
 					rt.GetCapabilities().GetAttributionTier().String(),
+					runtimeAuthLabel(rt.GetAuthState()),
 				)
 			}
 			return w.Flush()
@@ -199,6 +201,13 @@ func newRuntimeCmd(flags *globalFlags) *cobra.Command {
 	listCmd.Flags().StringVar(&levelStr, "level", "local", "probe depth: local | account | models")
 	cmd.AddCommand(listCmd)
 	return cmd
+}
+
+func runtimeAuthLabel(state agentdv1.RuntimeAuthState) string {
+	if state == agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_UNSPECIFIED {
+		return "not_probed"
+	}
+	return strings.ToLower(strings.TrimPrefix(state.String(), "RUNTIME_AUTH_STATE_"))
 }
 
 func newProfileCmd(flags *globalFlags) *cobra.Command {
@@ -238,13 +247,22 @@ func newVersionCmd(flags *globalFlags) *cobra.Command {
 }
 
 func runDaemon(ctx context.Context, flags *globalFlags, localOnly bool, listen string, localAuth bool, out io.Writer) error {
-	logger := slog.New(slog.NewTextHandler(out, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	cfg, err := config.Load(flags.profile, flags.configPath)
 	if err != nil {
 		return err
 	}
 	if listen != "" {
 		cfg.ListenAddr = listen
+	}
+	logPath := cfg.EffectiveLogFilePath()
+	logWriter, logErr := newRotatingLogWriter(logPath, daemonLogMaxBytes)
+	if logErr == nil {
+		defer logWriter.Close()
+		out = io.MultiWriter(out, logWriter)
+	}
+	logger := slog.New(slog.NewTextHandler(out, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	if logErr != nil {
+		logger.Warn("could not open daemon log file", "path", logPath, "error", logErr)
 	}
 	cfg.LocalAuth = cfg.LocalAuth || localAuth
 	application, err := app.Compose(ctx, cfg, logger)

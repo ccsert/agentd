@@ -51,6 +51,54 @@ func writeRunOptionFile(t *testing.T, path, contents string) string {
 	return path
 }
 
+func TestRunReliabilityFlags(t *testing.T) {
+	const schema = `{"type":"object","properties":{"message":{"type":"string"}}}`
+	digest := strings.Repeat("ABCDEF01", 8)
+	localSkill := writeRunOptionFile(t, filepath.Join(t.TempDir(), "local-review.md"), "# Local review")
+	schemaFile := writeRunOptionFile(t, filepath.Join(t.TempDir(), "output.json"), schema+"\n")
+	signedURL := "https://objects.example.test/review.tar.gz?signature=abc%3D&list=a,b"
+	spec := captureRunSpec(t, "--idle-timeout", "120", "--tool-idle-timeout", "300", "--interaction-timeout", "60",
+		"--output-schema", "@"+schemaFile, "--strict-output-schema", "--skill", localSkill,
+		"--skill-bundle", "remote-review@v1.2="+signedURL+"#"+digest,
+		"--skill-bundle", "second=https://objects.example.test/second.tar.gz#"+digest)
+	if spec.GetIdleTimeoutSeconds() != 120 || spec.GetToolIdleTimeoutSeconds() != 300 || spec.GetInteractionTimeoutSeconds() != 60 ||
+		spec.GetOutputSchemaJson() != schema+"\n" || !spec.GetStrictOutputSchema() {
+		t.Fatalf("reliability options = %v", spec)
+	}
+	skills := spec.GetSkills()
+	if len(skills) != 3 || skills[0].GetName() != "local-review" || skills[1].GetName() != "remote-review" ||
+		skills[1].GetVersion() != "v1.2" || skills[2].GetName() != "second" || skills[2].GetVersion() != "" {
+		t.Fatalf("skills = %v", skills)
+	}
+	if got := skills[1].GetBundleTransfer(); got.GetDownloadUrl() != signedURL || got.GetExpectedSha256() != strings.ToLower(digest) {
+		t.Fatalf("bundle transfer = %v", got)
+	}
+	inline := captureRunSpec(t, "--output-schema", schema)
+	if inline.GetOutputSchemaJson() != schema || inline.GetStrictOutputSchema() ||
+		inline.GetIdleTimeoutSeconds() != 0 || inline.GetToolIdleTimeoutSeconds() != 0 || inline.GetInteractionTimeoutSeconds() != 0 {
+		t.Fatalf("inline schema and timeout defaults = %v", inline)
+	}
+}
+
+func TestRunReliabilityFlagErrors(t *testing.T) {
+	for _, flag := range []string{"--idle-timeout", "--tool-idle-timeout", "--interaction-timeout"} {
+		assertRunOptionError(t, flag+" must be non-negative", flag, "-1")
+	}
+	for _, schema := range []string{"", " ", `{"type":}`} {
+		assertRunOptionError(t, "--output-schema requires non-empty valid JSON", "--output-schema", schema)
+	}
+	assertRunOptionError(t, "file path after @", "--output-schema", "@")
+	assertRunOptionError(t, "read --output-schema", "--output-schema", "@"+filepath.Join(t.TempDir(), "missing.json"))
+	digest := strings.Repeat("abcdef01", 8)
+	assertRunOptionError(t, "name[@version]=url#sha256", "--skill-bundle", "review=https://example.test/archive")
+	assertRunOptionError(t, "invalid skill name", "--skill-bundle", "bad/name=https://example.test/archive#"+digest)
+	assertRunOptionError(t, "non-empty version", "--skill-bundle", "review@=https://example.test/archive#"+digest)
+	assertRunOptionError(t, "valid HTTP(S) URL", "--skill-bundle", "review=file:///archive#"+digest)
+	assertRunOptionError(t, "64 hexadecimal digits", "--skill-bundle", "review=https://example.test/archive#bad")
+	assertRunOptionError(t, "conflicting sources", "--skill-bundle", "review=https://example.test/archive#"+digest,
+		"--skill-bundle", "review=https://example.test/other#"+digest)
+}
+
 func TestOrchestratorWorktreeOptions(t *testing.T) {
 	t.Chdir(t.TempDir())
 	cwd, err := os.Getwd()
@@ -254,13 +302,47 @@ func (*cleanupDaemon) CancelRun(_ context.Context, req *connect.Request[agentdv1
 }
 
 func (*cleanupDaemon) GetRun(_ context.Context, req *connect.Request[agentdv1.GetRunRequest]) (*connect.Response[agentdv1.GetRunResponse], error) {
-	return connect.NewResponse(&agentdv1.GetRunResponse{
+	run := &agentdv1.GetRunResponse{
 		RunId: req.Msg.GetRunId(), RuntimeId: "codex", ResolvedWorkdir: "/resolved/workdir", State: agentdv1.RunState_RUN_STATE_SUCCEEDED,
 		WorkspaceSummary: &agentdv1.WorkspaceSummary{
 			Mode: agentdv1.WorkspaceMode_WORKSPACE_MODE_GIT_WORKTREE, ManagedWorktree: req.Msg.GetRunId() == "managed",
 			CleanupPolicy: agentdv1.WorktreeCleanupPolicy_WORKTREE_CLEANUP_POLICY_ON_SUCCESS,
 		},
-	}), nil
+	}
+	switch req.Msg.GetRunId() {
+	case "handoff":
+		run.WorkspaceSummary.DiffStats = &agentdv1.WorkspaceDiffStats{FilesChanged: 2, Additions: 5, Deletions: 1, Dirty: true}
+		run.AppliedSkills = []*agentdv1.SkillReceipt{{Name: "review"}, {Name: "lint"}}
+		run.StructuredOutput = &agentdv1.StructuredOutputResult{Validated: true, ValidationError: "missing result"}
+		run.RecoveryHandoff = &agentdv1.RecoveryHandoff{
+			Classification: agentdv1.RecoveryClassification_RECOVERY_CLASSIFICATION_DIRTY_WORKSPACE,
+			Recommendation: "inspect changes",
+		}
+	case "validated":
+		run.StructuredOutput = &agentdv1.StructuredOutputResult{Validated: true, Valid: true}
+	case "unvalidated":
+		run.StructuredOutput = &agentdv1.StructuredOutputResult{}
+	}
+	return connect.NewResponse(run), nil
+}
+
+func TestRunReliabilityStatusCLI(t *testing.T) {
+	addr := serveCLI(t, &cleanupDaemon{})
+	out, _, err := execCLI(t, addr, nil, "status", "handoff")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustContain(t, out, "Diff stats", "2 files, +5/-1, dirty=true", "Applied skills", "2 (review, lint)",
+		"Structured output", "invalid (missing result)", "Recovery handoff", "dirty_workspace", "inspect changes")
+	out, _, err = execCLI(t, addr, nil, "status", "validated")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustContain(t, out, "Structured output", "valid")
+	out, _, err = execCLI(t, addr, nil, "status", "unvalidated")
+	if err != nil || strings.Contains(out, "Structured output") {
+		t.Fatalf("unvalidated output = %q, %v", out, err)
+	}
 }
 
 func TestWorkspaceCleanupAndRunStatus(t *testing.T) {

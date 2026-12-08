@@ -64,7 +64,7 @@ func newGCCmd(flags *globalFlags) *cobra.Command {
 	var age time.Duration
 	var dryRun, prune bool
 	cmd := &cobra.Command{
-		Use: "gc", Short: "Collect expired runs and worktrees", Args: cobra.NoArgs, SilenceUsage: true,
+		Use: "gc", Short: "Collect expired runs, worktrees, and caches", Args: cobra.NoArgs, SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if age < 0 || age%time.Second != 0 {
 				return fmt.Errorf("--older-than must be a non-negative whole number of seconds")
@@ -84,8 +84,9 @@ func newGCCmd(flags *globalFlags) *cobra.Command {
 				return writeProtoLine(cmd.OutOrStdout(), result)
 			}
 			w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
-			fmt.Fprintln(w, "DRY RUN\tRUNS\tRECORDS\tWORKTREES\tBYTES")
-			fmt.Fprintf(w, "%t\t%d\t%d\t%d\t%d\n", dryRun, result.GetDeletedRuns(), result.GetDeletedRecords(), result.GetPrunedWorktrees(), result.GetFreedBytes())
+			fmt.Fprintln(w, "DRY RUN\tRUNS\tRECORDS\tWORKTREES\tPRUNED REPO CACHES\tPRUNED SKILL CACHES\tBYTES")
+			fmt.Fprintf(w, "%t\t%d\t%d\t%d\t%d\t%d\t%d\n", dryRun, result.GetDeletedRuns(), result.GetDeletedRecords(),
+				result.GetPrunedWorktrees(), result.GetPrunedRepoCaches(), result.GetPrunedSkillCaches(), result.GetFreedBytes())
 			for _, warning := range result.GetWarnings() {
 				fmt.Fprintf(w, "WARNING\t%q\n", warning)
 			}

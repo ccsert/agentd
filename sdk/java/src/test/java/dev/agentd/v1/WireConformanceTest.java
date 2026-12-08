@@ -75,7 +75,103 @@ class WireConformanceTest {
             Map.entry("run_spec_gateway_v17",
                     new Fixture<>(RunSpec.parser(), WireConformanceTest::assertGatewayRun, true)),
             Map.entry("record_envelope_usage_failure_v17",
-                    new Fixture<>(RecordEnvelope.parser(), WireConformanceTest::assertUsageFailure, true)));
+                    new Fixture<>(RecordEnvelope.parser(), WireConformanceTest::assertUsageFailure, true)),
+            Map.entry("run_spec_reliability_v18",
+                    new Fixture<>(RunSpec.parser(), WireConformanceTest::assertReliabilityRun, true)),
+            Map.entry("complete_run_handoff_v18",
+                    new Fixture<>(CompleteRunRequest.parser(), WireConformanceTest::assertCompleteHandoff, true)),
+            Map.entry("heartbeat_readiness_v18",
+                    new Fixture<>(HeartbeatRequest.parser(), WireConformanceTest::assertHeartbeatReadiness, true)),
+            Map.entry("record_envelope_interaction_ttl_v18",
+                    new Fixture<>(RecordEnvelope.parser(), WireConformanceTest::assertInteractionTtl, true)));
+
+    private static void assertReliabilityRun(RunSpec run) {
+        assertEquals("run-31", run.getRunId());
+        assertEquals(120, run.getIdleTimeoutSeconds());
+        assertEquals(300, run.getToolIdleTimeoutSeconds());
+        assertEquals(60, run.getInteractionTimeoutSeconds());
+        assertEquals("{\"type\":\"object\",\"required\":[\"result\"]}", run.getOutputSchemaJson());
+        assertTrue(run.getStrictOutputSchema());
+        assertEquals(List.of("inline-review", "remote-review"),
+                run.getSkillsList().stream().map(SkillSpec::getName).toList());
+        assertEquals(List.of("1.2.0", "2.0.0"), run.getSkillsList().stream().map(SkillSpec::getVersion).toList());
+        var file = run.getSkills(0).getFiles(0);
+        assertEquals("scripts/check.txt", file.getPath());
+        assertEquals("ready\n", file.getContent().toStringUtf8());
+        assertTrue(file.getExecutable());
+        var bundle = run.getSkills(1).getBundleTransfer();
+        assertEquals("https://objects.example.test/skills/review.tar.gz?signature=fixture", bundle.getDownloadUrl());
+        assertEquals("0123456789abcdef".repeat(4), bundle.getExpectedSha256());
+    }
+
+    private static void assertCompleteHandoff(CompleteRunRequest run) {
+        assertEquals("run-32", run.getRunId());
+        assertEquals(FailureCode.FAILURE_CODE_IDLE_TIMEOUT, run.getFailure().getCode());
+        assertEquals(1, run.getAppliedSkillsCount());
+        var receipt = run.getAppliedSkills(0);
+        assertEquals("remote-review", receipt.getName());
+        assertEquals("2.0.0", receipt.getVersion());
+        assertEquals("fedcba9876543210".repeat(4), receipt.getSha256());
+        assertEquals("remote_bundle_cached", receipt.getSourceKind());
+        assertEquals(2, receipt.getFileCount());
+        assertEquals(4097L, receipt.getTotalBytes());
+        var diff = run.getWorkspaceSummary().getDiffStats();
+        assertEquals(1, diff.getFilesChanged());
+        assertEquals(12, diff.getAdditions());
+        assertEquals(3, diff.getDeletions());
+        assertTrue(diff.getDirty());
+        assertEquals(1, diff.getFilesCount());
+        var file = diff.getFiles(0);
+        assertEquals("notes.md", file.getPath());
+        assertEquals("M", file.getStatus());
+        assertEquals(12, file.getAdditions());
+        assertEquals(3, file.getDeletions());
+        var output = run.getStructuredOutput();
+        assertTrue(output.getValidated());
+        assertFalse(output.getValid());
+        assertEquals("{}", output.getJsonPayload());
+        assertEquals("missing result", output.getValidationError());
+        var handoff = run.getRecoveryHandoff();
+        assertEquals(RecoveryClassification.RECOVERY_CLASSIFICATION_DIRTY_WORKSPACE, handoff.getClassification());
+        assertEquals(RunState.RUN_STATE_RUNNING, handoff.getPreviousState());
+        assertTrue(handoff.getWorkspaceDirty());
+        assertEquals(9007199254740993L, handoff.getLastSeq());
+        assertEquals("Inspect workspace changes before resuming", handoff.getRecommendation());
+    }
+
+    private static void assertHeartbeatReadiness(HeartbeatRequest heartbeat) {
+        assertEquals("machine-33", heartbeat.getMachineId());
+        assertEquals(2, heartbeat.getRuntimesCount());
+        var ready = heartbeat.getRuntimes(0);
+        assertEquals(RuntimeAuthState.RUNTIME_AUTH_STATE_AUTHENTICATED, ready.getAuthState());
+        assertTimestamp(ready.getProbedAt(), 1735787045L, 123456789);
+        assertEquals(1, ready.getQuotaWindowsCount());
+        var quota = ready.getQuotaWindows(0);
+        assertEquals("daily", quota.getWindowId());
+        assertEquals("Daily quota", quota.getLabel());
+        assertEquals(12.5, quota.getUsedPercent());
+        assertEquals(9007199254740993L, quota.getRemaining());
+        assertEquals(10293942005418278L, quota.getLimit());
+        assertEquals("tokens", quota.getUnit());
+        assertTimestamp(quota.getResetsAt(), 1735787047L, 654321000);
+        var failed = heartbeat.getRuntimes(1);
+        assertEquals(RuntimeAuthState.RUNTIME_AUTH_STATE_PROBE_FAILED, failed.getAuthState());
+        assertEquals("probe deadline exceeded", failed.getProbeError());
+        assertTimestamp(failed.getProbedAt(), 1735787046L, 120000000);
+    }
+
+    private static void assertInteractionTtl(RecordEnvelope record) {
+        assertEquals("run-34", record.getRunId());
+        assertTrue(record.hasControlEvent());
+        var event = record.getControlEvent();
+        assertEquals(ControlEventKind.CONTROL_EVENT_KIND_INTERACTION_REQUESTED, event.getKind());
+        assertEquals(RunState.RUN_STATE_WAITING_INTERACTION, event.getRunState());
+        var interaction = event.getInteraction();
+        assertEquals("interaction-34", interaction.getRequestId());
+        assertEquals(90, interaction.getTimeoutSeconds());
+        assertEquals("abort_run", interaction.getTimeoutAction());
+        assertTimestamp(interaction.getExpiresAt(), 1735787135L, 123456789);
+    }
 
     private static void assertGatewayRun(RunSpec run) {
         assertEquals("run-29", run.getRunId());

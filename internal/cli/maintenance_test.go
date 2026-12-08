@@ -28,7 +28,9 @@ func (d *maintenanceDaemon) ApplyWorkspaceMerge(_ context.Context, req *connect.
 
 func (d *maintenanceDaemon) RunGC(_ context.Context, req *connect.Request[pb.RunGCRequest]) (*connect.Response[pb.RunGCResponse], error) {
 	d.gc(req.Msg)
-	return connect.NewResponse(&pb.RunGCResponse{DeletedRuns: 2, Warnings: []string{"fixture warning"}}), nil
+	return connect.NewResponse(&pb.RunGCResponse{
+		DeletedRuns: 2, PrunedWorktrees: 3, PrunedRepoCaches: 4, PrunedSkillCaches: 5, Warnings: []string{"fixture warning"},
+	}), nil
 }
 
 func TestMergeApplyCLI(t *testing.T) {
@@ -82,11 +84,15 @@ func TestGCCLI(t *testing.T) {
 		}
 		if custom {
 			var resp pb.RunGCResponse
-			if err := protojson.Unmarshal([]byte(out), &resp); err != nil || resp.GetDeletedRuns() != 2 {
+			if err := protojson.Unmarshal([]byte(out), &resp); err != nil || resp.GetDeletedRuns() != 2 ||
+				resp.GetPrunedWorktrees() != 3 || resp.GetPrunedRepoCaches() != 4 || resp.GetPrunedSkillCaches() != 5 {
 				t.Fatalf("GC JSON %q: %v", out, err)
 			}
 		} else {
-			mustContain(t, out, "DRY RUN", "fixture warning")
+			mustContain(t, out, "DRY RUN", "PRUNED REPO CACHES", "PRUNED SKILL CACHES", "fixture warning")
+			if got := strings.Join(strings.Fields(strings.Split(out, "\n")[1]), " "); got != "false 2 0 3 4 5 0" {
+				t.Fatalf("GC summary = %q", got)
+			}
 		}
 	}
 }

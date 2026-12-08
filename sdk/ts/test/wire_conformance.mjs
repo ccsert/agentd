@@ -18,16 +18,22 @@ import {
   PluginLifecycleState,
   PluginOptionType,
   ProtocolFamily,
+  RecoveryClassification,
   RunOrigin,
   RunSpecSchema,
   RunState,
+  RuntimeAuthState,
   UsageScope,
   UsageSource,
   WorkspaceMode,
   WorkspaceSpecSchema,
   WorktreeCleanupPolicy,
 } from "../dist/gen/agentd/v1/common_pb.js";
-import { SyncLocalRunRequestSchema } from "../dist/gen/agentd/v1/control_plane_pb.js";
+import {
+  CompleteRunRequestSchema,
+  HeartbeatRequestSchema,
+  SyncLocalRunRequestSchema,
+} from "../dist/gen/agentd/v1/control_plane_pb.js";
 import {
   CheckMergeWorkspacesResponseSchema,
   CleanupRunWorkspaceResponseSchema,
@@ -562,6 +568,84 @@ const fixtures = {
       assert.equal(usage.reasoningTokens, 33n);
       assert.equal(usage.contextWindowTokens, 128000n);
       assert.equal(usage.contextUsedTokens, 2048n);
+    },
+  },
+  run_spec_reliability_v18: {
+    schema: RunSpecSchema,
+    checkGoldenEncoding: true,
+    check({ runId, idleTimeoutSeconds, toolIdleTimeoutSeconds, interactionTimeoutSeconds, outputSchemaJson, strictOutputSchema, skills }) {
+      assert.equal(runId, "run-31");
+      assert.deepEqual([idleTimeoutSeconds, toolIdleTimeoutSeconds, interactionTimeoutSeconds], [120, 300, 60]);
+      assert.equal(outputSchemaJson, '{"type":"object","required":["result"]}');
+      assert.equal(strictOutputSchema, true);
+      assert.deepEqual(skills.map(({ name, version }) => [name, version]), [
+        ["inline-review", "1.2.0"],
+        ["remote-review", "2.0.0"],
+      ]);
+      const [file] = skills[0].files;
+      assert.equal(file.path, "scripts/check.txt");
+      assert.equal(Buffer.from(file.content).toString("utf8"), "ready\n");
+      assert.equal(file.executable, true);
+      const { downloadUrl, expectedSha256 } = skills[1].bundleTransfer;
+      assert.equal(downloadUrl, "https://objects.example.test/skills/review.tar.gz?signature=fixture");
+      assert.equal(expectedSha256, "0123456789abcdef".repeat(4));
+    },
+  },
+  complete_run_handoff_v18: {
+    schema: CompleteRunRequestSchema,
+    checkGoldenEncoding: true,
+    check({ runId, appliedSkills, workspaceSummary, structuredOutput, recoveryHandoff, failure }) {
+      assert.equal(runId, "run-32");
+      assert.equal(failure.code, FailureCode.IDLE_TIMEOUT);
+      assert.equal(appliedSkills.length, 1);
+      const { name, version, sha256, sourceKind, fileCount, totalBytes } = appliedSkills[0];
+      assert.deepEqual([name, version, sourceKind, fileCount, totalBytes], ["remote-review", "2.0.0", "remote_bundle_cached", 2, 4097n]);
+      assert.equal(sha256, "fedcba9876543210".repeat(4));
+      const { filesChanged, additions, deletions, dirty, files } = workspaceSummary.diffStats;
+      assert.deepEqual([filesChanged, additions, deletions, dirty], [1, 12, 3, true]);
+      assert.deepEqual(files.map(({ path, status, additions, deletions }) => [path, status, additions, deletions]), [
+        ["notes.md", "M", 12, 3],
+      ]);
+      assert.equal(structuredOutput.validated, true);
+      assert.equal(structuredOutput.valid, false);
+      assert.equal(structuredOutput.jsonPayload, "{}");
+      assert.equal(structuredOutput.validationError, "missing result");
+      assert.equal(recoveryHandoff.classification, RecoveryClassification.DIRTY_WORKSPACE);
+      assert.equal(recoveryHandoff.previousState, RunState.RUNNING);
+      assert.equal(recoveryHandoff.workspaceDirty, true);
+      assert.equal(recoveryHandoff.lastSeq, 9007199254740993n);
+      assert.equal(recoveryHandoff.recommendation, "Inspect workspace changes before resuming");
+    },
+  },
+  heartbeat_readiness_v18: {
+    schema: HeartbeatRequestSchema,
+    checkGoldenEncoding: true,
+    check({ machineId, runtimes }) {
+      assert.equal(machineId, "machine-33");
+      assert.deepEqual(runtimes.map(({ authState }) => authState), [RuntimeAuthState.AUTHENTICATED, RuntimeAuthState.PROBE_FAILED]);
+      const [ready, failed] = runtimes;
+      assertTimestamp(ready.probedAt, 1735787045n, 123456789);
+      assertTimestamp(failed.probedAt, 1735787046n, 120000000);
+      assert.equal(failed.probeError, "probe deadline exceeded");
+      const [{ windowId, label, usedPercent, remaining, limit, unit, resetsAt }] = ready.quotaWindows;
+      assert.deepEqual([windowId, label, usedPercent, remaining, limit, unit],
+        ["daily", "Daily quota", 12.5, 9007199254740993n, 10293942005418278n, "tokens"]);
+      assertTimestamp(resetsAt, 1735787047n, 654321000);
+    },
+  },
+  record_envelope_interaction_ttl_v18: {
+    schema: RecordEnvelopeSchema,
+    checkGoldenEncoding: true,
+    check({ runId, payload }) {
+      assert.equal(runId, "run-34");
+      assert.equal(payload.case, "controlEvent");
+      const { kind, runState, interaction } = payload.value;
+      assert.equal(kind, ControlEventKind.INTERACTION_REQUESTED);
+      assert.equal(runState, RunState.WAITING_INTERACTION);
+      assert.equal(interaction.requestId, "interaction-34");
+      assert.equal(interaction.timeoutSeconds, 90);
+      assert.equal(interaction.timeoutAction, "abort_run");
+      assertTimestamp(interaction.expiresAt, 1735787135n, 123456789);
     },
   },
 };

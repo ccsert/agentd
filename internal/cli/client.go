@@ -22,19 +22,25 @@ func (flags *globalFlags) daemonClient() (agentdv1connect.DaemonServiceClient, e
 }
 
 func (flags *globalFlags) daemonClientFor(newHTTPClient func(string) (*http.Client, string, error)) (agentdv1connect.DaemonServiceClient, error) {
+	client, _, err := flags.daemonClientWithConfig(nil, newHTTPClient)
+	return client, err
+}
+
+func (flags *globalFlags) daemonClientWithConfig(cfg *config.Config, newHTTPClient func(string) (*http.Client, string, error)) (agentdv1connect.DaemonServiceClient, string, error) {
 	explicitAddr := strings.TrimSpace(flags.addr)
 	envEndpoint := strings.TrimSpace(os.Getenv("AGENTD_ENDPOINT"))
 	addr := explicitAddr
 	if addr == "" {
 		addr = envEndpoint
 	}
-	var cfg config.Config
 	resolvedProfile := addr == "" || addr == "auto"
 	if resolvedProfile {
-		var err error
-		cfg, err = config.Load(flags.profile, flags.configPath)
-		if err != nil {
-			return nil, err
+		if cfg == nil {
+			loaded, err := config.Load(flags.profile, flags.configPath)
+			if err != nil {
+				return nil, addr, err
+			}
+			cfg = &loaded
 		}
 		if addr == "" {
 			addr = strings.TrimSpace(cfg.ListenAddr)
@@ -45,11 +51,11 @@ func (flags *globalFlags) daemonClientFor(newHTTPClient func(string) (*http.Clie
 	}
 	endpoint, err := localnet.ParseEndpoint(addr)
 	if err != nil {
-		return nil, err
+		return nil, addr, err
 	}
 	httpClient, baseURL, err := newHTTPClient(addr)
 	if err != nil {
-		return nil, err
+		return nil, addr, err
 	}
 
 	token := flags.token
@@ -62,27 +68,28 @@ func (flags *globalFlags) daemonClientFor(newHTTPClient func(string) (*http.Clie
 	if token == "" && endpoint.IsLocal() {
 		useProfileToken := resolvedProfile
 		if !resolvedProfile {
-			var loadErr error
-			cfg, loadErr = config.Load(flags.profile, flags.configPath)
-			if loadErr == nil {
-				useProfileToken = endpointMatchesProfile(endpoint, cfg)
+			if cfg == nil {
+				if loaded, err := config.Load(flags.profile, flags.configPath); err == nil {
+					cfg = &loaded
+				}
 			}
+			useProfileToken = cfg != nil && endpointMatchesProfile(endpoint, *cfg)
 		}
 		if useProfileToken {
 			token, err = localnet.ReadLocalToken(cfg.LocalTokenPath())
 			if err != nil && (cfg.LocalAuth || !errors.Is(err, os.ErrNotExist)) {
-				return nil, fmt.Errorf("read profile daemon token: %w", err)
+				return nil, addr, fmt.Errorf("read profile daemon token: %w", err)
 			}
 		}
 	}
 	if token == "" {
-		return agentdv1connect.NewDaemonServiceClient(httpClient, baseURL), nil
+		return agentdv1connect.NewDaemonServiceClient(httpClient, baseURL), addr, nil
 	}
 
 	// Keep credentials scoped to the caller's endpoint.
 	httpClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return agentdv1connect.NewDaemonServiceClient(httpClient, baseURL,
-		connect.WithInterceptors(localBearer("Bearer "+token))), nil
+		connect.WithInterceptors(localBearer("Bearer "+token))), addr, nil
 }
 
 func sameEndpoint(target localnet.Endpoint, raw string) bool {

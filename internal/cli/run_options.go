@@ -22,6 +22,7 @@ import (
 )
 
 type runExtensionOptions struct {
+	runReliabilityOptions
 	worktreePath, worktreeCleanup                string
 	reuseWorktree, detachHead, deleteBranch      bool
 	closeAfterTurn                               bool
