@@ -185,6 +185,14 @@ RecordEnvelope {
   - 安全边界：`ListPlugins` 与 `ReloadPlugins` 仅接受完整的本机主 Bearer Token（`daemon.token`），**严禁**加入 Scoped Run Token 放行列表。
   - 排空语义：`ReloadPlugins` 采用 Stage-then-Swap：先校验 SHA-256 白名单并启动/握手新代际实例；新实例失败时保留旧代际继续服务；切换成功后新 Run 立即路由至新代际，旧代际进入 `DRAINING` 并在活跃会话/工作区/钩子调用归零（或达到 `drain_timeout_seconds`）后再关闭，绝不自动重放已有会话。
 
+### 2.10 `v0.13.0` 具名占位符脱敏与 Secret Vault Hook 增量扩展
+- **Hook 补丁增量扩展（`hook_plugin.proto`）**：
+  - `RunSpecPatch` 向后兼容追加 `string prompt_override = 10`（允许 `BeforeStartRun` 钩子在写入 WAL 与派发驱动前改写提示词，随后强制复验 `PolicyGuardrails`）与 `map<string, string> named_redactions = 11`（映射安全占位符 `{{agentd:secret:<name>}}` → 待脱敏密钥原文）。
+  - `AfterWorkspacePrepareResponse` 追加 `map<string, string> named_redactions = 6`，`BeforeDeliverInputResponse` 追加 `map<string, string> named_redactions = 4`。
+- **具名脱敏不变式（`core.Redactor`）**：
+  - 占位符必须严格匹配 `^\{\{[a-zA-Z0-9:._-]{1,128}\}\}$`；非法或空占位符将被安全忽略，对应的 `extra_env`/`extra_run_credentials` 仍 fail-closed 退回 `[REDACTED]`。
+  - SQLite WAL、`RecordEnvelope` 与 `full_redacted` 平台同步中永远只保留具名占位符或 `[REDACTED]`，严禁落明文；仅受信任本地客户端在用户显式请求时（如 `agentd watch --reveal-secrets`）于展示层还原。
+
 ---
 
 ## 3. 诚实能力声明与 `Deliver` 投递原语

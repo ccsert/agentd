@@ -120,3 +120,16 @@ spec:
 3. **按插件引用计数排空与安全热切换（Stage-then-Swap）**：
    - 组合根（`internal/app`）为每个外置插件代际维护活跃引用计数（驱动活跃会话、工作区活跃准备/清理、钩子在途调用），严禁在 `internal/core` 中引入插件实现耦合。
    - 触发 `ReloadPlugins` 时先独立拉起并校验新代际；新代际校验通过后原子替换注册表入口，旧代际进入 `DRAINING` 状态直至活跃计数归零或排空超时后受控回收；守护进程关闭时所有排空协程由 `sync.WaitGroup` 与取消上下文统一收尾。
+
+### 7. `v0.13.0` 可复用密钥库、具名占位符与 `agentd-hook-secret-vault` 官方插件规范
+1. **Profile 级可复用密钥库（`internal/vault`）**：
+   - 元数据索引存放于 `<data_dir>/vault-index.json`（`0600`，含别名、描述、环境变量名、占位符 `{{agentd:secret:<name>}}`、允许的 Runtime/Host 白名单、标签、版本号与加盐 HMAC 指纹）；密钥原文独占存放于 `<data_dir>/credentials/vault/<name>.secret`（`0600` 原子写盘，保留多行 PEM 原样字节）。
+   - 环境变量名强制匹配 `^[A-Z][A-Z0-9_]{0,127}$` 并拒绝危险系统变量（如 `PATH`、`HOME`、`LD_PRELOAD`、`DYLD_*`、`AGENTD_*` 等）。
+2. **官方外置插件 `agentd-hook-secret-vault`（`cmd/agentd-hook-secret-vault`）**：
+   - 作为一等外置 `HookPluginService` 插件独立编译，经 `v0.12.0` 插件安装/白名单/选项/热重载流程装配，默认 `FAIL_CLOSED`。
+   - 声明 `PluginOptionSchema`（`profile`、`data_dir`、`strict_mode`、`rewrite_prompt_mode`、`auto_inject_tags`、`magpie_export_path`）。
+   - 仅通过进程边界（`extra_env` / `extra_run_credentials`）向已授权 Run 注入密钥，同时通过 `named_redactions` 向内核注册具名占位符映射并在 `prompt_override` 中标注环境变量名（模型上下文永远只见占位符与变量名，不提供明文读取工具）。
+3. **本地客户端入库、显式还原与 Magpie 联动**：
+   - `agentd run/steer --auto-vault-secrets` 可在本地提交前自动检测已知密钥或常见明文凭据并入库转为 `{{agentd:secret:<name>}}`；
+   - `agentd watch --reveal-secrets` 仅在本地终端显式开启时将占位符还原展示；
+   - `agentd secret export-magpie` 导出同一套占位符与域名规则清单供本机 Magpie LLM 网关复用。
