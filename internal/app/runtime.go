@@ -110,7 +110,7 @@ func BuildWorkspaces(cfg config.Config) *spi.WorkspaceRegistry {
 	}
 	reg := spi.NewWorkspaceRegistry(mode)
 	reg.MustRegister(localdir.New(cfg.AllowedWorkspaceRoot))
-	reg.MustRegister(gitworktree.New(cfg.RepoCacheDir(), cfg.WorktreesDir()))
+	reg.MustRegister(gitworktree.New(cfg.RepoCacheDir(), cfg.WorktreesDir()).WithAllowedRoots(cfg.AllowedWorkspaceRoot))
 	reg.MustRegister(docker.New(cfg.WorktreesDir(), cfg.AllowedWorkspaceRoot))
 	return reg
 }

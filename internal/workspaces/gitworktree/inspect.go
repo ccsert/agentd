@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -21,27 +20,45 @@ var _ spi.WorkspaceInspector = (*Provider)(nil)
 
 // Inspect reports the checked-out branch and commit of the prepared worktree.
 func (p *Provider) Inspect(ctx context.Context, path string) (*agentdv1.WorkspaceSummary, error) {
-	branch, err := revParse(ctx, path, "--abbrev-ref", "HEAD")
-	if err != nil {
-		return nil, fmt.Errorf("inspect workspace branch: %w", err)
-	}
-	sha, err := revParse(ctx, path, "HEAD")
-	if err != nil {
-		return nil, fmt.Errorf("inspect workspace HEAD: %w", err)
-	}
-	admin, err := gitDir(ctx, path)
+	branch, sha, err := checkout(ctx, path)
 	if err != nil {
 		return nil, err
 	}
-	meta := worktreeMeta{BaseSHA: sha}
-	err = readJSON(filepath.Join(admin, "agentd-meta.json"), &meta)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	path, err = canonicalDir(path)
+	if err != nil {
 		return nil, err
+	}
+	common, err := commonDir(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	meta, managed, err := p.managedMetadata(ctx, path, common)
+	if err != nil {
+		return nil, err
+	}
+	if !managed {
+		meta = worktreeMeta{BaseSHA: sha}
 	}
 	return &agentdv1.WorkspaceSummary{
 		Mode: p.Mode(), Driver: p.Name(), CheckoutBranch: branch, HeadSha: sha,
 		BaseSha: meta.BaseSHA, ShadowGit: meta.ShadowGit, WorkspaceRef: filepath.Base(path),
+		ManagedWorktree: managed, CleanupPolicy: meta.CleanupPolicy,
 	}, nil
+}
+
+func checkout(ctx context.Context, path string) (branch, sha string, err error) {
+	branch, err = revParse(ctx, path, "--abbrev-ref", "HEAD")
+	if err != nil {
+		return "", "", fmt.Errorf("inspect workspace branch: %w", err)
+	}
+	if branch == "HEAD" {
+		branch = ""
+	}
+	sha, err = resolveCommit(ctx, path, "HEAD")
+	if err != nil {
+		return "", "", fmt.Errorf("inspect workspace HEAD: %w", err)
+	}
+	return branch, sha, nil
 }
 
 func revParse(ctx context.Context, path string, args ...string) (string, error) {

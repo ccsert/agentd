@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"time"
 
 	"agentd.dev/agentd/internal/spi"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
@@ -22,6 +21,7 @@ import (
 type Provider struct {
 	repoCacheDir string
 	worktreesDir string
+	allowedRoots []string
 	repoMu       sync.Mutex
 	repoLocks    map[string]*sync.Mutex
 }
@@ -39,8 +39,40 @@ func (p *Provider) Mode() agentdv1.WorkspaceMode {
 	return agentdv1.WorkspaceMode_WORKSPACE_MODE_GIT_WORKTREE
 }
 
+// WithAllowedRoots configures the permitted roots for caller-supplied paths.
+func (p *Provider) WithAllowedRoots(roots []string) *Provider {
+	p.allowedRoots = append([]string(nil), roots...)
+	return p
+}
+
 func (p *Provider) Prepare(ctx context.Context, sessionID string, spec *agentdv1.WorkspaceSpec) (spi.PreparedWorkspace, error) {
-	if spec == nil || (spec.GetRepoUrl() == "" && spec.GetLocalPath() == "") {
+	var source, requestedDir string
+	var err error
+	if spec.GetLocalPath() != "" {
+		source, err = canonicalDir(spec.GetLocalPath())
+		if err != nil {
+			return spi.PreparedWorkspace{}, err
+		}
+		if err := p.checkAllowed(source); err != nil {
+			return spi.PreparedWorkspace{}, err
+		}
+	}
+	if spec.GetWorktreePath() != "" {
+		requestedDir, err = canonicalDestination(spec.GetWorktreePath())
+		if err != nil {
+			return spi.PreparedWorkspace{}, err
+		}
+		if err := p.checkAllowed(requestedDir); err != nil {
+			return spi.PreparedWorkspace{}, err
+		}
+	}
+	if spec.GetReuseExistingWorktree() {
+		if requestedDir == "" {
+			requestedDir = source
+		}
+		return p.reuseWorktree(ctx, requestedDir)
+	}
+	if spec.GetRepoUrl() == "" && source == "" {
 		return spi.PreparedWorkspace{}, errors.New("workspace.repo_url or workspace.local_path is required for git_worktree")
 	}
 	cache, err := filepath.Abs(p.repoCacheDir)
@@ -76,31 +108,35 @@ func (p *Provider) Prepare(ctx context.Context, sessionID string, spec *agentdv1
 	repoKey := shortHash(spec.GetRepoUrl())
 	bareDir := filepath.Join(cache, repoKey+".git")
 	wtKey := shortHash(sessionID)
-	wtDir := filepath.Join(worktrees, "wt-"+wtKey)
-	dirLock := p.lockForRepo(wtDir)
+	wtDir := requestedDir
+	if wtDir == "" {
+		wtDir = filepath.Join(worktrees, "wt-"+wtKey)
+	}
+	dirLock := p.lockForRepo("worktree:" + wtDir)
 	dirLock.Lock()
 	defer dirLock.Unlock()
-	branch := strings.TrimSpace(spec.GetCheckoutBranch())
-	if branch == "" {
-		branch = "agentd/" + wtKey
+	meta := worktreeMeta{
+		ManagedWT: true, SessionID: sessionID, DetachedHead: spec.GetDetachHead(),
+		CleanupPolicy: spec.GetCleanupPolicy(),
+	}
+	if !meta.DetachedHead {
+		meta.CreatedBranch = strings.TrimSpace(spec.GetCheckoutBranch())
+		if meta.CreatedBranch == "" {
+			meta.CreatedBranch = "agentd/" + wtKey
+		}
 	}
 	baseRef := strings.TrimSpace(spec.GetBaseRef())
 	if baseRef == "" {
 		baseRef = "HEAD"
 	}
 
-	shadow := false
 	if spec.GetRepoUrl() == "" {
-		source, err := canonicalDir(spec.GetLocalPath())
-		if err != nil {
-			return spi.PreparedWorkspace{}, err
-		}
 		common, err := commonDir(ctx, source)
 		if err == nil {
 			lock := p.lockForRepo(common)
 			lock.Lock()
 			defer lock.Unlock()
-			return p.addWorktree(ctx, source, wtDir, branch, baseRef, false)
+			return p.addWorktree(ctx, source, wtDir, baseRef, meta, spec.GetDeleteBranchOnCleanup())
 		}
 		if ctx.Err() != nil {
 			return spi.PreparedWorkspace{}, ctx.Err()
@@ -115,18 +151,18 @@ func (p *Provider) Prepare(ctx context.Context, sessionID string, spec *agentdv1
 		if inside(source, wtDir) {
 			return spi.PreparedWorkspace{}, errors.New("shadow worktree must be outside local_path")
 		}
-		shadow = true
 		lock := p.lockForRepo(bareDir)
 		lock.Lock()
 		defer lock.Unlock()
 		sourceLock := p.lockForRepo("source:" + source)
 		sourceLock.Lock()
 		defer sourceLock.Unlock()
-		meta, err := prepareShadow(ctx, bareDir, source, spec.GetShadowBaseId())
+		snapshot, err := prepareShadow(ctx, bareDir, source, spec.GetShadowBaseId())
 		if err != nil {
 			return spi.PreparedWorkspace{}, err
 		}
-		return p.addWorktree(ctx, bareDir, wtDir, branch, meta.BaseSHA, shadow)
+		meta.ShadowGit = true
+		return p.addWorktree(ctx, bareDir, wtDir, snapshot.BaseSHA, meta, spec.GetDeleteBranchOnCleanup())
 	}
 	lock := p.lockForRepo(bareDir)
 	lock.Lock()
@@ -172,63 +208,7 @@ func (p *Provider) Prepare(ctx context.Context, sessionID string, spec *agentdv1
 		}
 	}
 
-	return p.addWorktree(ctx, bareDir, wtDir, branch, baseRef, shadow)
-}
-
-func (p *Provider) addWorktree(ctx context.Context, repo, dir, branch, ref string, shadow bool) (spi.PreparedWorkspace, error) {
-	if _, err := os.Lstat(dir); errors.Is(err, os.ErrNotExist) {
-		base, err := resolveCommit(ctx, repo, ref)
-		if err != nil {
-			return spi.PreparedWorkspace{}, err
-		}
-		if err := runGit(ctx, repo, "worktree", "add", "--no-checkout", "-b", branch, dir, base); err != nil {
-			return spi.PreparedWorkspace{}, errors.Join(err, cleanupFailedWorktree(ctx, repo, dir))
-		}
-		err = runGit(ctx, dir, "read-tree", "--reset", "-u", base)
-		var admin string
-		if err == nil {
-			admin, err = gitDir(ctx, dir)
-		}
-		if err == nil {
-			err = writeJSON(filepath.Join(admin, "agentd-meta.json"), worktreeMeta{BaseSHA: base, ShadowGit: shadow})
-		}
-		if err != nil {
-			cleanupErr := cleanupFailedWorktree(ctx, repo, dir)
-			if cleanupErr == nil {
-				cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-				defer cancel()
-				cleanupErr = runGit(cleanupCtx, repo, "update-ref", "-d", "refs/heads/"+branch, base)
-			}
-			return spi.PreparedWorkspace{}, errors.Join(err, cleanupErr)
-		}
-	} else if err != nil {
-		return spi.PreparedWorkspace{}, err
-	}
-	expected, err := commonDir(ctx, repo)
-	if err != nil {
-		return spi.PreparedWorkspace{}, err
-	}
-	actual, err := commonDir(ctx, dir)
-	if err != nil || actual != expected {
-		return spi.PreparedWorkspace{}, fmt.Errorf("existing workspace %q belongs to a different Git repository", dir)
-	}
-	admin, err := gitDir(ctx, dir)
-	if err != nil {
-		return spi.PreparedWorkspace{}, err
-	}
-	var meta worktreeMeta
-	if err := readJSON(filepath.Join(admin, "agentd-meta.json"), &meta); err != nil {
-		return spi.PreparedWorkspace{}, err
-	}
-	summary, err := p.Inspect(ctx, dir)
-	if err != nil {
-		return spi.PreparedWorkspace{}, err
-	}
-	if summary.CheckoutBranch != branch || meta.ShadowGit != shadow || meta.BaseSHA == "" {
-		return spi.PreparedWorkspace{}, errors.New("existing worktree branch or metadata does not match")
-	}
-	return spi.PreparedWorkspace{Driver: p.Name(), Path: dir, Branch: summary.CheckoutBranch,
-		HeadSHA: summary.HeadSha, BaseSHA: summary.BaseSha, ShadowGit: summary.ShadowGit, ManagedWT: true}, nil
+	return p.addWorktree(ctx, bareDir, wtDir, baseRef, meta, spec.GetDeleteBranchOnCleanup())
 }
 
 func (p *Provider) lockForRepo(key string) *sync.Mutex {
@@ -245,25 +225,4 @@ func (p *Provider) lockForRepo(key string) *sync.Mutex {
 func shortHash(v string) string {
 	sum := sha256.Sum256([]byte(v))
 	return hex.EncodeToString(sum[:8])
-}
-
-func cleanupFailedWorktree(ctx context.Context, repo, dir string) error {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-	defer cancel()
-	if actual, err := commonDir(ctx, dir); err == nil {
-		if expected, err := commonDir(ctx, repo); err == nil && actual == expected {
-			if err := runGit(ctx, repo, "worktree", "remove", "--force", dir); err == nil {
-				return nil
-			}
-		}
-	}
-	// A canceled registration can leave an empty directory before .git exists.
-	if info, err := os.Lstat(dir); err == nil && info.IsDir() {
-		if err := os.Remove(dir); err != nil {
-			return err
-		}
-	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	return runGit(ctx, repo, "worktree", "prune", "--expire=now")
 }

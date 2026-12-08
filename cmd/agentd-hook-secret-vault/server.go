@@ -82,6 +82,14 @@ func (s *vaultServer) BeforeStartRun(ctx context.Context, req *pb.BeforeStartRun
 		}
 		explicit[alias] = true
 	}
+	envRequested := maps.Clone(explicit)
+	provider := spec.GetModelProvider()
+	providerRefs := make(map[string]bool)
+	collectReferences(providerRefs, provider.GetApiKey(), nil)
+	for _, value := range provider.GetHeaders() {
+		collectReferences(providerRefs, value, nil)
+	}
+	maps.Copy(explicit, providerRefs)
 	requested := maps.Clone(explicit)
 	runtimeID := spec.GetRuntimeId()
 	for _, tag := range s.opts.autoInjectTags {
@@ -95,6 +103,7 @@ func (s *vaultServer) BeforeStartRun(ctx context.Context, req *pb.BeforeStartRun
 		for _, summary := range listed {
 			if vault.AuthorizeForRun(summary.SecretMeta, runtimeID) == nil {
 				requested[summary.Name] = true
+				envRequested[summary.Name] = true
 			}
 		}
 	}
@@ -105,7 +114,7 @@ func (s *vaultServer) BeforeStartRun(ctx context.Context, req *pb.BeforeStartRun
 		NamedRedactions:     make(map[string]string),
 	}
 	envByAlias := make(map[string]string)
-	var annotations, aliases, instructions []string
+	var annotations, aliases, instructions, replacements []string
 	for _, alias := range slices.Sorted(maps.Keys(requested)) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -125,14 +134,20 @@ func (s *vaultServer) BeforeStartRun(ctx context.Context, req *pb.BeforeStartRun
 			continue
 		}
 		envVar, placeholder := summary.EnvVar, summary.Placeholder
+		patch.NamedRedactions[placeholder] = value
+		aliases = append(aliases, alias)
+		if providerRefs[alias] {
+			replacements = append(replacements, placeholder, value)
+		}
+		if !envRequested[alias] {
+			continue
+		}
 		if _, exists := patch.ExtraEnv[envVar]; exists {
 			return &pb.BeforeStartRunResponse{DenyReason: fmt.Sprintf("conflicting env var %q for vault secrets", envVar)}, nil
 		}
 		patch.ExtraEnv[envVar] = value
 		patch.ExtraRunCredentials[alias] = value
-		patch.NamedRedactions[placeholder] = value
 		envByAlias[alias] = envVar
-		aliases = append(aliases, alias)
 		instructions = append(instructions, fmt.Sprintf("- $%s (placeholder %s)", envVar, placeholder))
 		if strings.Contains(spec.GetPrompt(), placeholder) {
 			annotations = append(annotations, placeholder, annotate(envVar, placeholder))
@@ -155,14 +170,27 @@ func (s *vaultServer) BeforeStartRun(ctx context.Context, req *pb.BeforeStartRun
 	if s.opts.rewritePromptMode == annotateEnv && len(annotations) > 0 {
 		patch.PromptOverride = secretReplacer(annotations, patch.NamedRedactions).Replace(spec.GetPrompt())
 	}
-	patch.AppendSystemInstructions = "Use these environment variables directly when a task needs their credentials. Never print raw secret values.\n" +
-		strings.Join(instructions, "\n")
+	if len(replacements) > 0 {
+		override := proto.CloneOf(provider)
+		replacer := strings.NewReplacer(replacements...)
+		override.ApiKey = replacer.Replace(provider.GetApiKey())
+		for key, value := range provider.GetHeaders() {
+			override.Headers[key] = replacer.Replace(value)
+		}
+		patch.ModelProviderOverride = override
+	}
+	if len(instructions) > 0 {
+		patch.AppendSystemInstructions = "Use these environment variables directly when a task needs their credentials. Never print raw secret values.\n" +
+			strings.Join(instructions, "\n")
+	}
 	patch.ExtraMetadata = map[string]string{"vault_injected": strings.Join(aliases, ",")}
 	runID := req.GetContext().GetRunId()
 	if runID == "" {
 		runID = spec.GetRunId()
 	}
-	s.remember(runID, envByAlias)
+	if len(envByAlias) > 0 {
+		s.remember(runID, envByAlias)
+	}
 	return &pb.BeforeStartRunResponse{Allow: true, Patch: patch}, nil
 }
 

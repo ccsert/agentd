@@ -11,11 +11,6 @@ import (
 	"strings"
 )
 
-type worktreeMeta struct {
-	BaseSHA   string `json:"base_sha"`
-	ShadowGit bool   `json:"shadow_git"`
-}
-
 func gitEnv(extra []string) []string {
 	env := make([]string, 0)
 	for _, item := range os.Environ() {

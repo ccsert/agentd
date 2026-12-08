@@ -337,3 +337,52 @@ func TestTrackedRunsAreBoundedAndConcurrent(t *testing.T) {
 		})
 	}
 }
+
+func TestModelProviderVaultReferences(t *testing.T) {
+	const keyAlias = "magpie_key"
+	const headerAlias = "provider_header"
+	keyRef, headerRef := vault.FormatPlaceholder(keyAlias), vault.FormatPlaceholder(headerAlias)
+	opts := fixtureOptions(t)
+	setSecret(t, opts, vault.SetRequest{Name: keyAlias, Value: token, AllowedRuntimes: []string{"allowed"}})
+	// A replacement that contains a different reference must survive literally.
+	headerValue := "header literal " + keyRef
+	setSecret(t, opts, vault.SetRequest{Name: headerAlias, Value: headerValue})
+	server := newVaultServer(opts)
+	spec := &pb.RunSpec{RunId: "model-provider", RuntimeId: "allowed", ModelProvider: &pb.ModelProviderConfig{
+		ProviderId: "magpie", ApiKey: keyRef,
+		Headers: map[string]string{"Authorization": "Bearer " + keyRef, "X-Test": headerRef + " / " + keyRef},
+	}}
+	req := &pb.BeforeStartRunRequest{Spec: spec}
+	res, err := server.BeforeStartRun(t.Context(), req)
+	patch := res.GetPatch()
+	provider := patch.GetModelProviderOverride()
+	if err != nil || !res.GetAllow() || provider.GetApiKey() != token || provider.GetProviderId() != "magpie" ||
+		provider.GetHeaders()["Authorization"] != "Bearer "+token || provider.GetHeaders()["X-Test"] != headerValue+" / "+token ||
+		patch.GetNamedRedactions()[keyRef] != token || patch.GetNamedRedactions()[headerRef] != headerValue {
+		t.Fatal("model provider values were not resolved and registered for named redaction")
+	}
+	if spec.GetModelProvider().GetApiKey() != keyRef || spec.GetModelProvider().GetHeaders()["Authorization"] != "Bearer "+keyRef {
+		t.Fatal("hook mutated the input provider configuration")
+	}
+	if len(patch.GetExtraEnv()) != 0 || len(patch.GetExtraRunCredentials()) != 0 || patch.GetAppendSystemInstructions() != "" ||
+		len(server.injected(spec.GetRunId())) != 0 || patch.GetExtraMetadata()["vault_injected"] != keyAlias+","+headerAlias {
+		t.Fatal("provider-only credentials were exposed to the agent or omitted from audit metadata")
+	}
+	checkPublicFields(t, res, token, headerValue)
+
+	spec.Metadata = map[string]string{"vault_refs": keyAlias}
+	res, err = server.BeforeStartRun(t.Context(), req)
+	patch = res.GetPatch()
+	if err != nil || !res.GetAllow() || len(patch.GetExtraEnv()) != 1 || patch.GetExtraEnv()["MAGPIE_KEY"] != token ||
+		patch.GetExtraRunCredentials()[keyAlias] != token || patch.GetModelProviderOverride().GetApiKey() != token {
+		t.Fatal("explicit agent injection did not coexist with model provider resolution")
+	}
+
+	spec.Metadata = nil
+	spec.RuntimeId = "restricted"
+	res, err = server.BeforeStartRun(t.Context(), req)
+	if err != nil || res.GetAllow() || res.GetPatch() != nil || !strings.Contains(res.GetDenyReason(), keyAlias) {
+		t.Fatal("strict mode did not reject the unauthorized model provider credential")
+	}
+	checkPublicFields(t, res, token, headerValue)
+}

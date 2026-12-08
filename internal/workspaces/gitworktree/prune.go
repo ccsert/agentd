@@ -38,11 +38,7 @@ func (p *Provider) PruneOrphans(ctx context.Context, activeWorkdirs map[string]s
 		if err := ctx.Err(); err != nil {
 			return pruned, freedBytes, warnings, err
 		}
-		suffix, ok := strings.CutPrefix(entry.Name(), "wt-")
-		if !ok || len(suffix) != 16 || !entry.IsDir() {
-			continue
-		}
-		if _, err := hex.DecodeString(suffix); err != nil {
+		if !entry.IsDir() || !managedDirName(entry.Name()) {
 			continue
 		}
 		dir := filepath.Join(root, entry.Name())
@@ -62,7 +58,7 @@ func (p *Provider) PruneOrphans(ctx context.Context, activeWorkdirs map[string]s
 }
 
 func (p *Provider) pruneWorktree(ctx context.Context, dir string, cutoff time.Time, checkAge, dryRun bool) (int64, bool, error) {
-	lock := p.lockForRepo(dir)
+	lock := p.lockForRepo("worktree:" + dir)
 	lock.Lock()
 	defer lock.Unlock()
 	info, err := os.Lstat(dir)
@@ -75,11 +71,15 @@ func (p *Provider) pruneWorktree(ctx context.Context, dir string, cutoff time.Ti
 	if !info.IsDir() || checkAge && info.ModTime().After(cutoff) {
 		return 0, false, nil
 	}
-	repo, _ := commonDir(ctx, dir)
-	if repo != "" {
-		lock := p.lockForRepo(repo)
-		lock.Lock()
-		defer lock.Unlock()
+	repo, err := commonDir(ctx, dir)
+	if err != nil {
+		return 0, false, nil
+	}
+	repoLock := p.lockForRepo(repo)
+	repoLock.Lock()
+	defer repoLock.Unlock()
+	if _, managed, err := p.managedMetadata(ctx, dir, repo); err != nil || !managed {
+		return 0, false, err
 	}
 	var total int64
 	err = filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
@@ -101,12 +101,17 @@ func (p *Provider) pruneWorktree(ctx context.Context, dir string, cutoff time.Ti
 	if err != nil || dryRun {
 		return total, err == nil, err
 	}
-	if repo != "" {
-		if err := runGit(ctx, repo, "worktree", "remove", "--force", dir); err != nil {
-			return 0, false, err
-		}
-		return total, true, runGit(ctx, repo, "worktree", "prune", "--expire=now")
+	if err := removeWorktree(ctx, repo, dir, true); err != nil {
+		return 0, false, err
 	}
-	err = os.RemoveAll(dir)
-	return total, err == nil, err
+	return total, true, runGit(ctx, repo, "worktree", "prune", "--expire=now")
+}
+
+func managedDirName(name string) bool {
+	suffix, ok := strings.CutPrefix(name, "wt-")
+	if !ok || len(suffix) != 16 {
+		return false
+	}
+	_, err := hex.DecodeString(suffix)
+	return err == nil
 }

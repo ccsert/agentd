@@ -52,7 +52,7 @@ func TestInspectPreparedWorktree(t *testing.T) {
 
 	git(prepared.Path, "checkout", "--detach", head)
 	summary, err = provider.Inspect(ctx, prepared.Path)
-	if err != nil || summary.GetCheckoutBranch() != "HEAD" || summary.GetHeadSha() != head {
+	if err != nil || summary.GetCheckoutBranch() != "" || summary.GetHeadSha() != head {
 		t.Fatalf("Inspect detached HEAD = %v, %v", summary, err)
 	}
 	canceled, cancel := context.WithCancel(ctx)
