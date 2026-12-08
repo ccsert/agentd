@@ -18,9 +18,11 @@ import (
 )
 
 func (flags *globalFlags) daemonClient() (agentdv1connect.DaemonServiceClient, error) {
-	addr := strings.TrimSpace(flags.addr)
+	explicitAddr := strings.TrimSpace(flags.addr)
+	envEndpoint := strings.TrimSpace(os.Getenv("AGENTD_ENDPOINT"))
+	addr := explicitAddr
 	if addr == "" {
-		addr = strings.TrimSpace(os.Getenv("AGENTD_ENDPOINT"))
+		addr = envEndpoint
 	}
 	var cfg config.Config
 	resolvedProfile := addr == "" || addr == "auto"
@@ -47,22 +49,26 @@ func (flags *globalFlags) daemonClient() (agentdv1connect.DaemonServiceClient, e
 	}
 
 	token := flags.token
-	if token == "" {
+	if token == "" && endpoint.IsLocal() {
 		token = os.Getenv("AGENTD_LOCAL_TOKEN")
 	}
-	if token == "" {
+	if token == "" && (explicitAddr == "" || (envEndpoint != "" && sameEndpoint(endpoint, envEndpoint))) {
 		token = os.Getenv("AGENTD_RUN_TOKEN")
 	}
 	if token == "" && endpoint.IsLocal() {
+		useProfileToken := resolvedProfile
 		if !resolvedProfile {
-			cfg, err = config.Load(flags.profile, flags.configPath)
-			if err != nil {
-				return nil, err
+			var loadErr error
+			cfg, loadErr = config.Load(flags.profile, flags.configPath)
+			if loadErr == nil {
+				useProfileToken = endpointMatchesProfile(endpoint, cfg)
 			}
 		}
-		token, err = localnet.ReadLocalToken(cfg.LocalTokenPath())
-		if err != nil && (cfg.LocalAuth || !errors.Is(err, os.ErrNotExist)) {
-			return nil, fmt.Errorf("read profile daemon token: %w", err)
+		if useProfileToken {
+			token, err = localnet.ReadLocalToken(cfg.LocalTokenPath())
+			if err != nil && (cfg.LocalAuth || !errors.Is(err, os.ErrNotExist)) {
+				return nil, fmt.Errorf("read profile daemon token: %w", err)
+			}
 		}
 	}
 	if token == "" {
@@ -73,6 +79,25 @@ func (flags *globalFlags) daemonClient() (agentdv1connect.DaemonServiceClient, e
 	httpClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return agentdv1connect.NewDaemonServiceClient(httpClient, baseURL,
 		connect.WithInterceptors(localBearer("Bearer "+token))), nil
+}
+
+func sameEndpoint(target localnet.Endpoint, raw string) bool {
+	other, err := localnet.ParseEndpoint(raw)
+	if err != nil {
+		return false
+	}
+	return target.Network == other.Network && target.Address == other.Address && target.Scheme == other.Scheme
+}
+
+func endpointMatchesProfile(target localnet.Endpoint, cfg config.Config) bool {
+	if sameEndpoint(target, cfg.DefaultLocalSocketAddr()) {
+		return true
+	}
+	listen := strings.TrimSpace(cfg.ListenAddr)
+	if listen != "" && listen != "auto" && sameEndpoint(target, listen) {
+		return true
+	}
+	return false
 }
 
 type localBearer string

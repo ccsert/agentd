@@ -132,7 +132,7 @@ func TestStatus(t *testing.T) {
 		ActiveRunCount: 2, ConnectedToControlPlane: true,
 	}})
 	cfg := filepath.Join(t.TempDir(), "test.yaml")
-	if err := os.WriteFile(cfg, []byte("listen_addr: "+addr+"\n"), 0600); err != nil {
+	if err := os.WriteFile(cfg, []byte("listen_addr: "+addr+"\nlocal_auth: false\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	out, _, err := execCLI(t, "", nil, "--profile", "work", "--config", cfg, "status")
