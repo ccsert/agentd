@@ -5,7 +5,7 @@
   <modelVersion>4.0.0</modelVersion>
   <groupId>dev.agentd.example</groupId>
   <artifactId>agentd-java-direct-client</artifactId>
-  <version>0.16.0</version>
+  <version>0.17.0</version>
   <properties>
     <maven.compiler.release>17</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
@@ -31,7 +31,7 @@
     <dependency>
       <groupId>dev.agentd</groupId>
       <artifactId>agentd-sdk-java</artifactId>
-      <version>0.16.0</version>
+      <version>0.17.0</version>
     </dependency>
     <dependency>
       <groupId>io.grpc</groupId>
