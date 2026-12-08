@@ -118,6 +118,7 @@ func TestSessionLifecycle(t *testing.T) {
 			var native, projected []string
 			var last *pb.RecordEnvelope
 			var seq uint64
+			var closed bool
 			for record := range drain(t, s.Events()) {
 				seq++
 				if record.GetSeq() != seq || record.GetRunId() != "run" || record.GetSessionId() != "session" ||
@@ -142,6 +143,9 @@ func TestSessionLifecycle(t *testing.T) {
 						(ev.GetUsage().GetInputTokens() != 13 || ev.GetUsage().GetOutputTokens() != 3 || ev.GetUsage().GetCacheReadTokens() != 2) {
 						t.Fatalf("incorrect usage: %v", ev)
 					}
+					if ev.GetKind() == pb.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED {
+						closed = s.Close(t.Context(), false) == pb.CleanupState_CLEANUP_STATE_CONFIRMED
+					}
 				case record.GetSemanticEvent() != nil:
 					ev := record.GetSemanticEvent()
 					projected = append(projected, ev.GetKind().String())
@@ -151,6 +155,9 @@ func TestSessionLifecycle(t *testing.T) {
 					}
 				}
 				last = record
+			}
+			if !closed {
+				t.Fatal("Pi did not close cleanly after the turn")
 			}
 			assertTerminal(t, last, pb.RunState_RUN_STATE_SUCCEEDED)
 			requireSequence(t, native, "response", "response", "agent_start", "turn_start", "message_update",
@@ -284,11 +291,62 @@ func TestAbortAndCrash(t *testing.T) {
 				}
 			}
 			var last *pb.RecordEnvelope
-			for last = range drain(t, s.Events()) {
+			for rec := range drain(t, s.Events()) {
+				last = rec
+				if rec.GetNativeFrame().GetFrameType() == "agent_settled" {
+					s.Close(t.Context(), false)
+				}
 			}
 			assertTerminal(t, last, tc.state)
 		})
 	}
+}
+
+func TestPiKeepsSessionOpenAcrossTurns(t *testing.T) {
+	for _, scenario := range []string{"legacy", "multi-turn"} {
+		t.Run(scenario, func(t *testing.T) {
+			if scenario == "legacy" {
+				scenario = "multi-turn-legacy"
+			}
+			s := openFake(t, scenario, &pb.RunSpec{Prompt: "first"})
+			first := waitPiTurnEnd(t, s)
+			result, err := s.Deliver(t.Context(), "next", nil, &pb.DeliverInputCommand{
+				Content: "second", Mode: pb.DeliveryMode_DELIVERY_MODE_WHEN_IDLE,
+			})
+			if err != nil || result.GetDeliveryStatus() != pb.DeliveryStatus_DELIVERY_STATUS_STARTED {
+				t.Fatalf("second turn: %v, %v", result, err)
+			}
+			second := waitPiTurnEnd(t, s)
+			if first.GetTurnId() == "" || second.GetTurnId() == "" || first.GetTurnId() == second.GetTurnId() {
+				t.Fatalf("expected distinct turn IDs, got %q and %q", first.GetTurnId(), second.GetTurnId())
+			}
+			result, err = s.(spi.CompactingSession).Compact(t.Context(), "compact-accepted", "retain decisions")
+			if err != nil || !result.GetAccepted() {
+				t.Fatalf("compact after second turn: %v, %v", result, err)
+			}
+			if got := s.Close(t.Context(), false); got != pb.CleanupState_CLEANUP_STATE_CONFIRMED {
+				t.Fatalf("Close = %s", got)
+			}
+			var terminal *pb.RecordEnvelope
+			for terminal = range drain(t, s.Events()) {
+			}
+			assertTerminal(t, terminal, pb.RunState_RUN_STATE_SUCCEEDED)
+			if terminal.GetControlEvent().GetUsage().GetInputTokens() != 26 {
+				t.Fatalf("expected usage from both turns, got %v", terminal.GetControlEvent().GetUsage())
+			}
+		})
+	}
+}
+
+func waitPiTurnEnd(t *testing.T, s spi.RuntimeSession) *pb.RecordEnvelope {
+	t.Helper()
+	for rec := range drain(t, s.Events()) {
+		if rec.GetControlEvent().GetKind() == pb.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED {
+			return rec
+		}
+	}
+	t.Fatal("no Pi turn end")
+	return nil
 }
 
 func assertTerminal(t *testing.T, last *pb.RecordEnvelope, state pb.RunState) {
@@ -366,6 +424,13 @@ func TestPiHelperProcess(t *testing.T) {
 				time.Sleep(20 * time.Second)
 			case "provider-rejected":
 				fakeReply(req, "", "fixture open rejected")
+			case "provider":
+				path := filepath.Join(os.Getenv("AGENTD_TEST_PI_SESSION_DIR"), "native.jsonl")
+				if err := os.WriteFile(path, []byte("{}\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				state, _ := json.Marshal(sessionInfo{ID: "pi-id", File: path})
+				fakeReply(req, string(state), "")
 			case "probe-error":
 				fakeReply(req, "", "probe unavailable")
 			case "unauthenticated":
@@ -389,8 +454,9 @@ func TestPiHelperProcess(t *testing.T) {
 			active = true
 			fakeReply(req, `{"disposition":"started"}`, "")
 			switch scenario {
-			case "lifecycle", "legacy":
-				fakeLifecycle(scenario)
+			case "lifecycle", "legacy", "multi-turn", "multi-turn-legacy":
+				fakeLifecycle(strings.HasSuffix(scenario, "legacy"))
+				active = false
 			case "multi_subturn":
 				for _, raw := range []string{
 					`{"type":"agent_start"}`,
@@ -456,7 +522,7 @@ func fakeReply(req request, data, errText string) {
 	}
 }
 
-func fakeLifecycle(scenario string) {
+func fakeLifecycle(legacy bool) {
 	for _, raw := range []string{
 		`{"type":"agent_start"}`,
 		`{"type":"turn_start"}`,
@@ -470,7 +536,7 @@ func fakeLifecycle(scenario string) {
 	} {
 		fmt.Println(raw)
 	}
-	if scenario == "legacy" {
+	if legacy {
 		fmt.Println(`{"type":"agent_end"}`)
 	} else {
 		fmt.Println(`{"type":"agent_end","willRetry":false}`)
@@ -493,6 +559,7 @@ func TestMultiSubturnToolLoopEndsOnlyAtAgentSettled(t *testing.T) {
 		}
 		if rec.GetControlEvent().GetKind() == pb.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED {
 			turnEnded++
+			s.Close(t.Context(), false)
 		}
 	}
 	if !sawText || textAfterEnd || turnEnded != 1 {

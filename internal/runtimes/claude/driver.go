@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -157,6 +158,9 @@ func mcpConfig(req spi.OpenRequest) (string, error) {
 	}
 	servers := make(map[string]claudeMCPServer)
 	for _, spec := range req.Spec.GetMcpServers() {
+		if len(spec.GetAllowedTools()) != 0 {
+			return "", fmt.Errorf("%s: claude runtime does not enforce per-server MCP allowed_tools", agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION)
+		}
 		name := spec.GetName()
 		if name == "" {
 			return "", fmt.Errorf("Claude MCP server name is required")
@@ -181,7 +185,18 @@ func mcpConfig(req spi.OpenRequest) (string, error) {
 		}
 		servers[name] = server
 	}
-	file, err := os.CreateTemp("", "agentd-claude-mcp-*.json")
+	root := os.TempDir()
+	if req.ScratchDir != "" {
+		var err error
+		root, err = filepath.Abs(filepath.Join(req.ScratchDir, "runtime-cfg"))
+		if err != nil {
+			return "", fmt.Errorf("resolve Claude MCP config root: %w", err)
+		}
+		if err := os.MkdirAll(root, 0o700); err != nil {
+			return "", fmt.Errorf("create Claude MCP config root: %w", err)
+		}
+	}
+	file, err := os.CreateTemp(root, "agentd-claude-mcp-*.json")
 	if err != nil {
 		return "", fmt.Errorf("create Claude MCP config: %w", err)
 	}
@@ -209,7 +224,9 @@ func defaultCapabilities() *agentdv1.RuntimeCapabilities {
 		SupportsMcpHttp:       true,
 		SupportsMcpStdio:      true,
 		AttributionTier:       agentdv1.AttributionTier_ATTRIBUTION_TIER_ATTRIBUTED,
-		RefusedOptions:        map[string]string{},
+		RefusedOptions: map[string]string{
+			"mcp_allowed_tools": "claude runtime does not enforce per-server MCP allowed_tools",
+		},
 	}
 }
 

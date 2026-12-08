@@ -39,7 +39,6 @@ func TestCursorProviderAndSkills(t *testing.T) {
 			t.Setenv("AGENTD_TEST_CURSOR_PROMPT", "base\n\n"+skills.PromptSection()+"\n\nfirst")
 			spec := &pb.RunSpec{SystemInstructions: "base", ModelProvider: &pb.ModelProviderConfig{
 				BaseUrl: "http://localhost:3425/v1/", ApiKey: "provider-secret", WireApi: wire,
-				Headers: map[string]string{"X-Key": "header-secret"},
 			}}
 			original := proto.CloneOf(spec)
 			host := &providerHost{}
@@ -70,10 +69,21 @@ func TestCursorProviderAndSkills(t *testing.T) {
 			if _, err := os.Stat(skills.Skills[0].SkillFile); err != nil {
 				t.Fatal(err)
 			}
-			if !proto.Equal(spec, original) || !slices.Contains(host.secrets, "provider-secret") || !slices.Contains(host.secrets, "header-secret") {
+			if !proto.Equal(spec, original) || !slices.Contains(host.secrets, "provider-secret") {
 				t.Fatal("run spec changed or provider secrets were not registered")
 			}
 		})
+	}
+}
+
+func TestCursorRejectsProviderHeaders(t *testing.T) {
+	s, err := fakeDriver(t).OpenSession(t.Context(), spi.OpenRequest{
+		Spec: &pb.RunSpec{ModelProvider: &pb.ModelProviderConfig{
+			BaseUrl: "http://localhost:3425/v1", Headers: map[string]string{"X-Key": "header-secret"},
+		}},
+	})
+	if s != nil || err == nil || !strings.Contains(err.Error(), "FAILURE_CODE_UNSUPPORTED_OPTION: cursor runtime does not support custom model_provider headers") {
+		t.Fatalf("open = %v, %v", s, err)
 	}
 }
 

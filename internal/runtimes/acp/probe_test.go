@@ -14,10 +14,73 @@ import (
 	"time"
 
 	"agentd.dev/agentd/internal/config"
+	"agentd.dev/agentd/internal/spi"
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
 )
 
 const probeFixtureEnv = "AGENTD_TEST_ACP_PROBE_PID"
+
+func TestManifestEnvironmentAndResumeOverride(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv(fakeAgentEnv, "env-filter")
+	t.Setenv("AGENTD_TEST_ALLOW", "explicit")
+	t.Setenv("AGENTD_TEST_DENY", "inherited-secret")
+	t.Setenv("AGENTD_TEST_PATH", os.Getenv("PATH"))
+	t.Setenv("LC_AGENTD_TEST", "locale")
+	t.Setenv("XDG_AGENTD_TEST", "xdg")
+	t.Setenv("OPENAI_API_KEY", "inherited-key")
+	t.Setenv(spi.ScopedRunTokenEnv, "inherited-token")
+	for _, resume := range []bool{true, false} {
+		t.Run(strconv.FormatBool(resume), func(t *testing.T) {
+			dir := t.TempDir()
+			executable, err := os.Executable()
+			if err != nil {
+				t.Fatal(err)
+			}
+			yaml := fmt.Sprintf(`apiVersion: agentd.dev/v1
+kind: RuntimeManifest
+metadata:
+  id: test-acp
+spec:
+  protocolFamily: acp
+  executable: %q
+  args: ["-test.run=^TestACPFakeAgent$"]
+  versionArgs: ["-test.run=^$"]
+  envAllowlist: [AGENTD_TEST_ACP_FAKE, AGENTD_TEST_ALLOW, AGENTD_TEST_PATH, GORACE]
+  capabilitiesOverride:
+    supportsResume: %t
+`, filepath.ToSlash(executable), resume)
+			if err := os.WriteFile(filepath.Join(dir, "test.yaml"), []byte(yaml), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			manifests, err := config.LoadRuntimeManifests(dir)
+			if err != nil || len(manifests) != 1 {
+				t.Fatalf("load manifest = %v, %v", manifests, err)
+			}
+			d := New(SpecFromManifest(manifests[0]))
+			for _, level := range []pb.ProbeLevel{pb.ProbeLevel_PROBE_LEVEL_LOCAL, pb.ProbeLevel_PROBE_LEVEL_ACCOUNT} {
+				desc, err := d.Probe(t.Context(), level)
+				if err != nil || !desc.GetInstalled() || desc.GetCapabilities().GetSupportsResume() != resume {
+					t.Fatalf("manifest probe (%s) = %v, %v", level, desc, err)
+				}
+			}
+			spec := &pb.RunSpec{
+				Workspace:       &pb.WorkspaceSpec{EnvVars: map[string]string{"AGENTD_TEST_WORKSPACE": "workspace"}},
+				ModelProvider:   &pb.ModelProviderConfig{BaseUrl: "http://localhost:3425/v1", ApiKey: "provider-key"},
+				AgentVisibility: pb.AgentVisibility_AGENT_VISIBILITY_SIBLINGS_READONLY,
+				RunCredentials:  map[string]string{spi.ScopedRunTokenEnv: "scoped-token"},
+			}
+			s, err := d.OpenSession(t.Context(), spi.OpenRequest{Spec: spec, ResolvedWorkdir: base})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close(t.Context(), true)
+			if s.EffectiveCapabilities().GetSupportsResume() {
+				t.Fatal("a live ACP session needs peer support for resume")
+			}
+		})
+	}
+}
 
 func TestMain(m *testing.M) {
 	if pidFile := os.Getenv(probeFixtureEnv); pidFile != "" {

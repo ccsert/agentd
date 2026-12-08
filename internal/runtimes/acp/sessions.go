@@ -25,23 +25,23 @@ func applySessionCapabilities(caps *agentdv1.RuntimeCapabilities, agent acpsdk.A
 	caps.SupportsImageInput = agent.PromptCapabilities.Image
 }
 
-func forkNativeSession(ctx context.Context, conn *acpsdk.ClientSideConnection, handle acpsdk.SessionId, cwd string, servers []acpsdk.McpServer, supported bool) (acpsdk.SessionId, error) {
+func forkNativeSession(ctx context.Context, conn *acpsdk.ClientSideConnection, handle acpsdk.SessionId, cwd string, servers []acpsdk.McpServer, supported bool) (acpsdk.SessionId, []acpsdk.SessionConfigOption, error) {
 	if !supported {
-		return "", unsupportedSessionMethod("session/fork")
+		return "", nil, unsupportedSessionMethod("session/fork")
 	}
 	resp, err := conn.UnstableForkSession(ctx, acpsdk.UnstableForkSessionRequest{
 		SessionId: handle, Cwd: cwd, McpServers: servers,
 	})
 	if rpcErrorCode(err, -32601) {
-		return "", unsupportedSessionMethod("session/fork")
+		return "", nil, unsupportedSessionMethod("session/fork")
 	}
 	if err != nil {
-		return "", fmt.Errorf("ACP fork session: %w", safeRPCError(err))
+		return "", nil, fmt.Errorf("ACP fork session: %w", safeRPCError(err))
 	}
 	if resp.SessionId == handle {
-		return "", errors.New("ACP session/fork returned the source session ID")
+		return "", nil, errors.New("ACP session/fork returned the source session ID")
 	}
-	return resp.SessionId, nil
+	return resp.SessionId, resp.ConfigOptions, nil
 }
 
 func (d *Driver) ListSessions(ctx context.Context, workdir string, limit int, cursor string) ([]*agentdv1.RuntimeSessionInfo, string, error) {
@@ -68,6 +68,7 @@ func (d *Driver) ListSessions(ctx context.Context, workdir string, limit int, cu
 		return nil, "", fmt.Errorf("find ACP executable: %w", err)
 	}
 	cmd := exec.CommandContext(ctx, path, d.spec.Args...)
+	cmd.Env = d.filterEnvironment(cmd.Environ())
 	// The session supervisor terminates the process group on Close.
 	cmd.Cancel = nil
 	sess, _, err := startSession(cmd, "", false, "")

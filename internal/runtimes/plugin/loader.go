@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"agentd.dev/agentd/internal/procgroup"
@@ -260,6 +261,8 @@ func (r *remoteDriver) OpenSession(ctx context.Context, req spi.OpenRequest) (sp
 		caps:         resp.GetEffectiveCapabilities(),
 		rpc:          r.rpc,
 		events:       make(chan *agentdv1.RecordEnvelope, 64),
+		streamDone:   make(chan struct{}),
+		closeDone:    make(chan struct{}),
 		cancel:       cancel,
 	}
 	sess.wg.Add(1)
@@ -281,7 +284,9 @@ type remoteSession struct {
 	events       chan *agentdv1.RecordEnvelope
 	cancel       context.CancelFunc
 	wg           sync.WaitGroup
-	closeOnce    sync.Once
+	streamDone   chan struct{}
+	closeDone    chan struct{}
+	closing      atomic.Bool
 	cleanup      agentdv1.CleanupState
 }
 
@@ -293,6 +298,7 @@ func (s *remoteSession) EffectiveCapabilities() *agentdv1.RuntimeCapabilities {
 func (s *remoteSession) Events() <-chan *agentdv1.RecordEnvelope { return s.events }
 
 func (s *remoteSession) pump(ctx context.Context) {
+	defer close(s.streamDone)
 	defer s.wg.Done()
 	defer close(s.events)
 	var lastSeq uint64
@@ -399,22 +405,6 @@ func controlResult(err error, accepted bool, failure *agentdv1.FailureDetail) er
 		}
 	}
 	return result.Err()
-}
-
-func (s *remoteSession) Close(ctx context.Context, force bool) agentdv1.CleanupState {
-	s.closeOnce.Do(func() {
-		s.cancel()
-		resp, err := s.rpc.ClosePluginSession(ctx, &agentdv1.ClosePluginSessionRequest{
-			PluginSessionId: s.id,
-			Force:           force,
-		})
-		s.wg.Wait()
-		s.cleanup = agentdv1.CleanupState_CLEANUP_STATE_UNKNOWN
-		if err == nil {
-			s.cleanup = resp.GetCleanupState()
-		}
-	})
-	return s.cleanup
 }
 
 func fileSHA256(path string) (string, error) {

@@ -36,6 +36,9 @@ type providerConfig struct {
 
 func (d *Driver) configureProvider(req spi.OpenRequest) (providerConfig, error) {
 	mp := req.Spec.GetModelProvider()
+	if d.spec.ID != "opencode" && len(mp.GetHeaders()) != 0 {
+		return providerConfig{}, fmt.Errorf("%s: ACP runtime %s does not support custom model_provider headers", pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, d.spec.ID)
+	}
 	baseURL := strings.TrimSpace(mp.GetBaseUrl())
 	if baseURL == "" {
 		return providerConfig{}, nil
@@ -58,9 +61,15 @@ func (d *Driver) configureProvider(req spi.OpenRequest) (providerConfig, error) 
 		url := strings.TrimSuffix(strings.TrimRight(baseURL, "/"), "/v1")
 		env = []string{"ANTHROPIC_BASE_URL=" + url, "ANTHROPIC_API_KEY=" + key, "ANTHROPIC_AUTH_TOKEN=" + key}
 		npm = "@ai-sdk/anthropic"
-	case pb.ModelWireAPI_MODEL_WIRE_API_UNSPECIFIED, pb.ModelWireAPI_MODEL_WIRE_API_OPENAI_CHAT, pb.ModelWireAPI_MODEL_WIRE_API_OPENAI_RESPONSES:
+	case pb.ModelWireAPI_MODEL_WIRE_API_UNSPECIFIED, pb.ModelWireAPI_MODEL_WIRE_API_OPENAI_CHAT:
 		env = []string{"OPENAI_BASE_URL=" + baseURL, "OPENAI_API_KEY=" + key}
 		npm = "@ai-sdk/openai-compatible"
+	case pb.ModelWireAPI_MODEL_WIRE_API_OPENAI_RESPONSES:
+		if d.spec.ID != "opencode" {
+			return providerConfig{}, fmt.Errorf("%s: ACP runtime %s cannot select the OpenAI Responses wire API via environment variables", pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, d.spec.ID)
+		}
+		env = []string{"OPENAI_BASE_URL=" + baseURL, "OPENAI_API_KEY=" + key}
+		npm = "@ai-sdk/openai"
 	default:
 		return providerConfig{}, fmt.Errorf("%s: ACP does not support model wire API %s", pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, mp.GetWireApi())
 	}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -156,11 +157,21 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	if err != nil {
 		return nil, err
 	}
+	args := []string{"--mode", "rpc"}
+	if req.SessionStoreDir != "" {
+		dir, err := filepath.Abs(filepath.Join(req.SessionStoreDir, "pi"))
+		if err != nil {
+			return nil, fmt.Errorf("resolve Pi session directory: %w", err)
+		}
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return nil, fmt.Errorf("create Pi session directory: %w", err)
+		}
+		args = append(args, "--session-dir", dir)
+	}
 	configDir, providerID, model, err := configureProvider(req)
 	if err != nil {
 		return nil, err
 	}
-	args := []string{"--mode", "rpc"}
 	if configDir != "" {
 		env = append(env, "PI_CODING_AGENT_DIR="+configDir)
 		args = append(args, "--provider", providerID)

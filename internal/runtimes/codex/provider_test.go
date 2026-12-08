@@ -2,6 +2,7 @@ package codex
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -127,13 +128,117 @@ func TestCodexProviderValidation(t *testing.T) {
 	req := spi.OpenRequest{Spec: &pb.RunSpec{ModelProvider: &pb.ModelProviderConfig{
 		BaseUrl: "http://localhost", WireApi: pb.ModelWireAPI_MODEL_WIRE_API_OPENAI_CHAT,
 	}}}
-	dir, _, err := configureProvider(req, &params)
+	launch, err := configureProvider(req, &params)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer os.RemoveAll(dir)
-	data, err := os.ReadFile(filepath.Join(dir, "config.toml"))
+	defer os.RemoveAll(launch.tempDir)
+	data, err := os.ReadFile(filepath.Join(launch.tempDir, "config.toml"))
 	if err != nil || !strings.Contains(string(data), "wire_api = \"chat\"") || params.Model != "zcode/GLM-5.3-Flash" {
 		t.Fatalf("Chat config or model mismatch: %q %q %v", data, params.Model, err)
 	}
+}
+
+func TestCodexProviderPersistentSessions(t *testing.T) {
+	d := fakeDriver(t, "persistent")
+	store, workdir := t.TempDir(), t.TempDir()
+	home := filepath.Join(store, "codex")
+	t.Setenv("AGENTD_TEST_CODEX_HOME", home)
+	t.Setenv("CODEX_HOME", t.TempDir())
+	spec := &pb.RunSpec{Model: "fixture/example-model", ModelProvider: &pb.ModelProviderConfig{
+		ProviderId: "fixture", BaseUrl: "https://gateway.invalid/v1", ApiKey: "provider-secret",
+		Headers: map[string]string{"X.Custom": "header-secret"},
+	}}
+	req := spi.OpenRequest{Spec: spec, ResolvedWorkdir: workdir, SessionStoreDir: store}
+	open := func(want string) {
+		t.Helper()
+		s, err := d.OpenSession(t.Context(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.Close(context.Background(), true)
+		if got := s.NativeSessionHandle(); got != want {
+			t.Fatalf("handle = %q, want %q", got, want)
+		}
+	}
+	open("root")
+	if _, err := os.Stat(filepath.Join(home, "config.toml")); !os.IsNotExist(err) {
+		t.Fatalf("persistent config.toml: %v", err)
+	}
+	if info, err := os.Stat(home); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o700 {
+		t.Fatalf("persistent Codex home: %v, %v", info, err)
+	}
+	spec.NativeSessionHandle = "root"
+	// Create a fresh driver as after a daemon restart.
+	reopened := NewWithSessionStore(d.executable, store)
+	reopened.prefixArgs = d.prefixArgs
+	d = reopened
+	req.SessionStoreDir = ""
+	open("root")
+	spec.ForkSession = true
+	open("forked")
+	items, _, err := d.ListSessions(t.Context(), workdir, 10, "")
+	if err != nil || len(items) != 1 || items[0].GetNativeSessionHandle() != "root" {
+		t.Fatalf("persisted sessions: %v, %v", items, err)
+	}
+}
+
+func TestCodexCustomProviderResumeRequiresPersistentHome(t *testing.T) {
+	s, err := fakeDriver(t, "provider").OpenSession(t.Context(), spi.OpenRequest{Spec: &pb.RunSpec{
+		NativeSessionHandle: "existing", ModelProvider: &pb.ModelProviderConfig{BaseUrl: "https://gateway.invalid/v1"},
+	}})
+	if s != nil || err == nil || !strings.Contains(err.Error(), "FAILURE_CODE_UNSUPPORTED_OPTION") {
+		t.Fatalf("resume with no persistent home = %v, %v", s, err)
+	}
+}
+
+func (s *fakeServer) persistentSession(msg rpcMessage) {
+	s.t.Helper()
+	home := os.Getenv("CODEX_HOME")
+	if home != os.Getenv("AGENTD_TEST_CODEX_HOME") {
+		s.t.Fatalf("unexpected Codex home %q", home)
+	}
+	marker := filepath.Join(home, "native-thread")
+	if msg.Method == "thread/list" {
+		var params struct{ ModelProviders []string }
+		if err := json.Unmarshal(msg.Params, &params); err != nil || params.ModelProviders == nil || len(params.ModelProviders) != 0 {
+			s.t.Fatalf("listing must include all model providers: %s", msg.Params)
+		}
+		if _, err := os.Stat(marker); err != nil {
+			s.t.Fatal(err)
+		}
+		s.reply(msg.ID, map[string]any{"data": []map[string]string{{"id": "root"}}})
+		return
+	}
+	var params threadParams
+	if err := json.Unmarshal(msg.Params, &params); err != nil || params.Model != "example-model" || params.ModelProvider != "fixture" {
+		s.t.Fatalf("unexpected model config: %s", msg.Params)
+	}
+	args := strings.Join(os.Args, " ")
+	for _, wanted := range []string{
+		`model_provider="fixture"`, `model_providers.fixture.base_url="https://gateway.invalid/v1"`,
+		`env_key="AGENTD_MODEL_API_KEY"`, `env_http_headers={"X.Custom" = "AGENTD_MODEL_HEADER_0"}`,
+	} {
+		if !strings.Contains(args, wanted) {
+			s.t.Fatalf("missing Codex config override %q", wanted)
+		}
+	}
+	if strings.Contains(args, "provider-secret") || strings.Contains(args, "header-secret") ||
+		os.Getenv("AGENTD_MODEL_API_KEY") != "provider-secret" || os.Getenv("AGENTD_MODEL_HEADER_0") != "header-secret" {
+		s.t.Fatal("provider credentials must be supplied via environment only")
+	}
+	id := "root"
+	if msg.Method == "thread/start" {
+		if err := os.WriteFile(marker, []byte(id), 0o600); err != nil {
+			s.t.Fatal(err)
+		}
+	} else {
+		if data, err := os.ReadFile(marker); err != nil || string(data) != params.ThreadID {
+			s.t.Fatalf("persistent native thread unavailable: %q, %v", data, err)
+		}
+		if msg.Method == "thread/fork" {
+			id = "forked"
+		}
+	}
+	s.reply(msg.ID, map[string]any{"thread": map[string]string{"id": id}})
 }

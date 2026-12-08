@@ -20,16 +20,23 @@ var _ spi.RuntimeDriver = (*Driver)(nil)
 
 // Driver runs an isolated Codex app-server for each session.
 type Driver struct {
-	executable string
+	executable      string
+	sessionStoreDir string
 	// Prefix arguments let protocol tests run the Go test binary directly.
 	prefixArgs []string
 }
 
 func New(executable string) *Driver {
+	return NewWithSessionStore(executable, "")
+}
+
+// NewWithSessionStore shares a profile's native session directory between
+// OpenSession and ListSessions, which has no OpenRequest of its own.
+func NewWithSessionStore(executable, sessionStoreDir string) *Driver {
 	if strings.TrimSpace(executable) == "" {
 		executable = "codex"
 	}
-	return &Driver{executable: executable}
+	return &Driver{executable: executable, sessionStoreDir: sessionStoreDir}
 }
 
 func (d *Driver) ID() string { return "codex" }
@@ -164,13 +171,16 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	if err != nil {
 		return nil, fmt.Errorf("find codex executable: %w", err)
 	}
-	configDir, providerEnv, err := configureProvider(req, &params)
+	if req.SessionStoreDir == "" {
+		req.SessionStoreDir = d.sessionStoreDir
+	}
+	launch, err := configureProvider(req, &params)
 	if err != nil {
 		return nil, err
 	}
-	s, err := d.spawn(context.WithoutCancel(ctx), path, req, append(env, providerEnv...), configDir)
+	s, err := d.spawn(context.WithoutCancel(ctx), path, req, append(env, launch.env...), launch.tempDir, launch.args...)
 	if err != nil {
-		_ = os.RemoveAll(configDir)
+		_ = os.RemoveAll(launch.tempDir)
 		return nil, err
 	}
 	openCtx, cancel := context.WithTimeout(ctx, rpcTimeout)
@@ -252,6 +262,7 @@ func defaultCapabilities() *agentdv1.RuntimeCapabilities {
 type threadParams struct {
 	ThreadID         string                     `json:"threadId,omitempty"`
 	Model            string                     `json:"model,omitempty"`
+	ModelProvider    string                     `json:"modelProvider,omitempty"`
 	Cwd              string                     `json:"cwd,omitempty"`
 	BaseInstructions string                     `json:"baseInstructions,omitempty"`
 	ApprovalPolicy   string                     `json:"approvalPolicy,omitempty"`

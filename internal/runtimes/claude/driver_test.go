@@ -119,8 +119,8 @@ func TestClaudeCLIOptionsAndResumeFailure(t *testing.T) {
 	rec := until(t, s, func(rec *pb.RecordEnvelope) bool { return rec.GetNativeFrame().GetFrameType() == "options_checked" })
 	var options struct{ Config string }
 	_ = json.Unmarshal([]byte(rec.GetNativeFrame().GetRawJson()), &options)
-	if options.Config == "" {
-		t.Fatal("fake CLI did not observe MCP config")
+	if filepath.Dir(options.Config) != filepath.Join(dir, "runtime-cfg") {
+		t.Fatalf("MCP config was not placed under ScratchDir: %q", options.Config)
 	}
 	ended := waitControl(t, s, pb.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED)
 	if ended.GetFailure().GetCode() != pb.FailureCode_FAILURE_CODE_RESUME_REJECTED {
@@ -134,6 +134,35 @@ func TestClaudeCLIOptionsAndResumeFailure(t *testing.T) {
 	s.Close(context.Background(), false)
 	if _, err := os.Stat(options.Config); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("MCP config survived shutdown: %v", err)
+	}
+}
+
+func TestClaudeRejectsMCPAllowedTools(t *testing.T) {
+	d := New("claude")
+	d.newCommand = func(context.Context, string, ...string) *exec.Cmd {
+		t.Fatal("Claude started with an unenforceable tool allowlist")
+		return nil
+	}
+	s, err := d.OpenSession(t.Context(), spi.OpenRequest{Spec: &pb.RunSpec{
+		McpServers: []*pb.McpServerSpec{{Name: "tools", Transport: "stdio", Command: "tools", AllowedTools: []string{"read"}}},
+	}})
+	if s != nil || err == nil || !strings.Contains(err.Error(), "FAILURE_CODE_UNSUPPORTED_OPTION: claude runtime does not enforce per-server MCP allowed_tools") {
+		t.Fatalf("open = %v, %v", s, err)
+	}
+}
+
+func TestClaudeIdleCloseDeadlineAndTerminalState(t *testing.T) {
+	for _, scenario := range []string{"idle-hang", "idle-failed-hang"} {
+		t.Run(scenario, func(t *testing.T) {
+			s := openFake(t, scenario, &pb.RunSpec{Prompt: "initial"}, nil, t.TempDir())
+			want := waitControl(t, s, pb.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED)
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Millisecond)
+			defer cancel()
+			if got := s.Close(ctx, false); got != pb.CleanupState_CLEANUP_STATE_TIMEOUT {
+				t.Fatalf("deadline close = %s", got)
+			}
+			assertClosed(t, s, false, want.GetRunState(), want.GetFailure().GetCode())
+		})
 	}
 }
 
@@ -340,7 +369,7 @@ func openFake(t *testing.T, scenario string, spec *pb.RunSpec, host spi.HostRunt
 		return cmd
 	}
 	spec.SessionId, spec.RunId = "logical-session", "logical-run"
-	runtime, err := d.OpenSession(t.Context(), spi.OpenRequest{Spec: spec, Host: host, ResolvedWorkdir: dir})
+	runtime, err := d.OpenSession(t.Context(), spi.OpenRequest{Spec: spec, Host: host, ResolvedWorkdir: dir, ScratchDir: dir})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -524,6 +553,13 @@ func (c fakeCLI) run(scenario string) error {
 		return c.processTree()
 	case "hang":
 		c.emit(`{"type":"stuck"}`)
+		time.Sleep(30 * time.Second)
+	case "idle-hang", "idle-failed-hang":
+		if scenario == "idle-failed-hang" {
+			c.emit(`{"type":"result","subtype":"error_during_execution","is_error":true,"errors":["rate_limit"]}`)
+		} else {
+			c.emit(resultFrame)
+		}
 		time.Sleep(30 * time.Second)
 	case "flood":
 		for range 1000 {

@@ -24,14 +24,16 @@ var _ spi.RuntimeDriver = (*Driver)(nil)
 // Spec describes an ACP-compatible CLI runtime (built-in preset or declarative
 // zero-code YAML loaded from ~/.agentd/runtimes.d/*.yaml).
 type Spec struct {
-	ID            string
-	DisplayName   string
-	Executable    string
-	Args          []string
-	VersionArgs   []string
-	Source        string // "builtin" or "manifest"
-	SupportsSteer bool
-	Attribution   agentdv1.AttributionTier
+	ID             string
+	DisplayName    string
+	Executable     string
+	Args           []string
+	VersionArgs    []string
+	Source         string // "builtin" or "manifest"
+	EnvAllowlist   []string
+	SupportsResume bool
+	SupportsSteer  bool
+	Attribution    agentdv1.AttributionTier
 }
 
 // BuiltinPresets returns the built-in ACP-family runtimes supported out of the box.
@@ -100,14 +102,16 @@ func SpecFromManifest(m config.RuntimeManifest) Spec {
 		vArgs = []string{"--version"}
 	}
 	return Spec{
-		ID:            m.Metadata.ID,
-		DisplayName:   name,
-		Executable:    m.Spec.Executable,
-		Args:          m.Spec.Args,
-		VersionArgs:   vArgs,
-		Source:        "manifest",
-		SupportsSteer: m.Spec.Capabilities.SupportsSteer,
-		Attribution:   tier,
+		ID:             m.Metadata.ID,
+		DisplayName:    name,
+		Executable:     m.Spec.Executable,
+		Args:           m.Spec.Args,
+		VersionArgs:    vArgs,
+		Source:         "manifest",
+		EnvAllowlist:   append([]string(nil), m.Spec.EnvAllowlist...),
+		SupportsResume: m.Spec.Capabilities.SupportsResume,
+		SupportsSteer:  m.Spec.Capabilities.SupportsSteer,
+		Attribution:    tier,
 	}
 }
 
@@ -130,7 +134,7 @@ func (d *Driver) Probe(ctx context.Context, level agentdv1.ProbeLevel) (*agentdv
 	installed := err == nil
 	ver := ""
 	if installed {
-		ver = probeVersion(ctx, path, d.spec.VersionArgs...)
+		ver = d.probeVersion(ctx, path)
 	}
 	desc := &agentdv1.RuntimeDescriptor{
 		RuntimeId:      d.spec.ID,
@@ -144,6 +148,9 @@ func (d *Driver) Probe(ctx context.Context, level agentdv1.ProbeLevel) (*agentdv
 	}
 	if installed && (level == agentdv1.ProbeLevel_PROBE_LEVEL_ACCOUNT || level == agentdv1.ProbeLevel_PROBE_LEVEL_MODELS) {
 		d.probeInitialize(ctx, path, level, desc)
+	}
+	if d.spec.Source == "manifest" {
+		desc.Capabilities.SupportsResume = d.spec.SupportsResume
 	}
 	return desc, nil
 }
@@ -176,6 +183,7 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	hostQuestions := req.Spec.GetUserQuestionsMode() == "host"
 	cmd := exec.CommandContext(context.WithoutCancel(ctx), binPath, d.spec.Args...)
 	cmd.Dir = cwd
+	cmd.Env = d.filterEnvironment(cmd.Environ())
 	env, err := spi.MergeRunEnvironment(cmd.Environ(), req.Spec)
 	if err != nil {
 		return nil, err
@@ -253,10 +261,11 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 		}
 	}
 
+	var options []acpsdk.SessionConfigOption
 	if fork {
-		nativeID, err = forkNativeSession(ctx, sess.conn, handle, cwd, servers, caps.GetSupportsFork())
+		nativeID, options, err = forkNativeSession(ctx, sess.conn, handle, cwd, servers, caps.GetSupportsFork())
 	} else {
-		nativeID, err = openNativeSession(ctx, sess.conn, handle, cwd, servers, agent)
+		nativeID, options, err = openNativeSession(ctx, sess.conn, handle, cwd, servers, agent)
 	}
 	if err != nil {
 		return nil, err
@@ -265,15 +274,8 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 		return nil, errors.New("ACP agent returned an empty session ID")
 	}
 
-	if provider.model != "" {
-		_, err := sess.conn.SetSessionConfigOption(ctx, acpsdk.SetSessionConfigOptionRequest{
-			ValueId: &acpsdk.SetSessionConfigOptionValueId{
-				ConfigId: "model", SessionId: nativeID, Value: acpsdk.SessionConfigValueId(provider.model),
-			},
-		})
-		if err != nil && !rpcErrorCode(err, -32601) {
-			return nil, fmt.Errorf("select OpenCode provider model: %w", safeRPCError(err))
-		}
+	if err := selectSessionModel(ctx, sess.conn, nativeID, req.Spec.GetModel(), provider.model, options); err != nil {
+		return nil, err
 	}
 
 	sess.mu.Lock()
@@ -308,32 +310,32 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	return sess, nil
 }
 
-func openNativeSession(ctx context.Context, conn *acpsdk.ClientSideConnection, handle acpsdk.SessionId, cwd string, servers []acpsdk.McpServer, caps acpsdk.AgentCapabilities) (acpsdk.SessionId, error) {
+func openNativeSession(ctx context.Context, conn *acpsdk.ClientSideConnection, handle acpsdk.SessionId, cwd string, servers []acpsdk.McpServer, caps acpsdk.AgentCapabilities) (acpsdk.SessionId, []acpsdk.SessionConfigOption, error) {
 	if handle == "" {
 		resp, err := conn.NewSession(ctx, acpsdk.NewSessionRequest{Cwd: cwd, McpServers: servers})
 		if err != nil {
-			return "", fmt.Errorf("acp new session: %w", safeRPCError(err))
+			return "", nil, fmt.Errorf("acp new session: %w", safeRPCError(err))
 		}
-		return resp.SessionId, nil
+		return resp.SessionId, resp.ConfigOptions, nil
 	}
 
 	if caps.SessionCapabilities.Resume != nil {
-		_, err := conn.ResumeSession(ctx, acpsdk.ResumeSessionRequest{SessionId: handle, Cwd: cwd, McpServers: servers})
+		resp, err := conn.ResumeSession(ctx, acpsdk.ResumeSessionRequest{SessionId: handle, Cwd: cwd, McpServers: servers})
 		if err == nil {
-			return handle, nil
+			return handle, resp.ConfigOptions, nil
 		}
 		if !caps.LoadSession || !rpcErrorCode(err, -32601) {
-			return "", fmt.Errorf("acp resume session: %w", safeRPCError(err))
+			return "", nil, fmt.Errorf("acp resume session: %w", safeRPCError(err))
 		}
 	}
 	if caps.LoadSession {
-		_, err := conn.LoadSession(ctx, acpsdk.LoadSessionRequest{SessionId: handle, Cwd: cwd, McpServers: servers})
+		resp, err := conn.LoadSession(ctx, acpsdk.LoadSessionRequest{SessionId: handle, Cwd: cwd, McpServers: servers})
 		if err != nil {
-			return "", fmt.Errorf("acp load session: %w", safeRPCError(err))
+			return "", nil, fmt.Errorf("acp load session: %w", safeRPCError(err))
 		}
-		return handle, nil
+		return handle, resp.ConfigOptions, nil
 	}
-	return "", errors.New("ACP agent does not advertise session resume or load")
+	return "", nil, errors.New("ACP agent does not advertise session resume or load")
 }
 
 const steeringMethod = "_session/steering"
@@ -378,7 +380,7 @@ func safeRPCError(err error) error {
 
 func (d *Driver) capabilities() *agentdv1.RuntimeCapabilities {
 	return &agentdv1.RuntimeCapabilities{
-		SupportsResume:        true,
+		SupportsResume:        d.spec.Source != "manifest" || d.spec.SupportsResume,
 		SupportsSteer:         d.spec.SupportsSteer,
 		SupportsWithdraw:      true,
 		DurableNativeQueue:    false,
@@ -393,13 +395,15 @@ func (d *Driver) capabilities() *agentdv1.RuntimeCapabilities {
 	}
 }
 
-func probeVersion(ctx context.Context, path string, args ...string) string {
+func (d *Driver) probeVersion(ctx context.Context, path string) string {
+	args := d.spec.VersionArgs
 	if len(args) == 0 {
 		args = []string{"--version"}
 	}
 	pctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(pctx, path, args...)
+	cmd.Env = d.filterEnvironment(cmd.Environ())
 	procgroup.Configure(cmd)
 	cmd.Cancel = func() error {
 		procgroup.Terminate(cmd, 250*time.Millisecond)

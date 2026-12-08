@@ -26,6 +26,9 @@ func TestPiProviderAndSkills(t *testing.T) {
 			d := fakeDriver(t, scenario)
 			home, workdir := t.TempDir(), t.TempDir()
 			scratch := filepath.Join(t.TempDir(), "scratch")
+			store := filepath.Join(t.TempDir(), "session-store")
+			sessionDir := filepath.Join(store, "pi")
+			t.Setenv("AGENTD_TEST_PI_SESSION_DIR", sessionDir)
 			hostConfig := filepath.Join(home, "models.json")
 			if err := os.WriteFile(hostConfig, []byte("host config"), 0600); err != nil {
 				t.Fatal(err)
@@ -50,7 +53,9 @@ func TestPiProviderAndSkills(t *testing.T) {
 			}}
 			original := proto.CloneOf(spec)
 			host := &providerHost{}
-			s, err := d.OpenSession(t.Context(), spi.OpenRequest{Spec: spec, ResolvedWorkdir: workdir, Host: host, Skills: skills, ScratchDir: scratch})
+			s, err := d.OpenSession(t.Context(), spi.OpenRequest{
+				Spec: spec, ResolvedWorkdir: workdir, Host: host, Skills: skills, ScratchDir: scratch, SessionStoreDir: store,
+			})
 			if scenario == "provider" {
 				if err != nil {
 					t.Fatal(err)
@@ -73,7 +78,14 @@ func TestPiProviderAndSkills(t *testing.T) {
 				t.Fatalf("provider config root permissions: %v, %v", info, err)
 			}
 			if s != nil {
+				handle := s.NativeSessionHandle()
+				if handle != filepath.Join(sessionDir, "native.jsonl") {
+					t.Fatalf("native session handle: %q", handle)
+				}
 				s.Close(t.Context(), true)
+				if data, err := os.ReadFile(handle); err != nil || string(data) != "{}\n" {
+					t.Fatalf("persistent Pi session after Close: %q, %v", data, err)
+				}
 			}
 			if _, err := os.Stat(dir); !os.IsNotExist(err) {
 				t.Fatalf("provider directory survived shutdown: %v", err)
@@ -93,7 +105,8 @@ func TestPiProviderAndSkills(t *testing.T) {
 
 func checkPiProvider(t *testing.T, args []string) {
 	t.Helper()
-	want := []string{"--mode", "rpc", "--provider", "fixture", "--skill", os.Getenv("AGENTD_TEST_PI_REVIEW"),
+	sessionDir := os.Getenv("AGENTD_TEST_PI_SESSION_DIR")
+	want := []string{"--mode", "rpc", "--session-dir", sessionDir, "--provider", "fixture", "--skill", os.Getenv("AGENTD_TEST_PI_REVIEW"),
 		"--skill", os.Getenv("AGENTD_TEST_PI_INSPECT"), "--model", "zcode/GLM-5.3-Flash"}
 	if !slices.Equal(args, want) {
 		t.Fatalf("unexpected Pi arguments: %q", args)
@@ -113,7 +126,7 @@ func checkPiProvider(t *testing.T, args []string) {
 		!slices.Equal(p.Models, []modelConfig{{ID: "zcode/GLM-5.3-Flash"}}) {
 		t.Fatalf("unexpected Pi provider config: %+v", p)
 	}
-	for path, mode := range map[string]os.FileMode{dir: 0700, path: 0600} {
+	for path, mode := range map[string]os.FileMode{dir: 0700, path: 0600, sessionDir: 0700} {
 		info, err := os.Stat(path)
 		if err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != mode {
 			t.Fatalf("%s permissions: %v, %v", path, info, err)

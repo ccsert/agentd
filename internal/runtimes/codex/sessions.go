@@ -21,7 +21,11 @@ func (d *Driver) ListSessions(ctx context.Context, workdir string, limit int, cu
 	if err != nil {
 		return nil, "", fmt.Errorf("find codex executable: %w", err)
 	}
-	s, err := d.spawn(ctx, path, spi.OpenRequest{}, nil, "")
+	env, err := sessionHomeEnvironment(d.sessionStoreDir)
+	if err != nil {
+		return nil, "", err
+	}
+	s, err := d.spawn(ctx, path, spi.OpenRequest{}, env, "")
 	if err != nil {
 		return nil, "", err
 	}
@@ -41,10 +45,11 @@ func (d *Driver) ListSessions(ctx context.Context, workdir string, limit int, cu
 		NextCursor string `json:"nextCursor"`
 	}
 	err = s.call(ctx, "thread/list", struct {
-		Limit  int    `json:"limit"`
-		Cursor string `json:"cursor,omitempty"`
-		Cwd    string `json:"cwd,omitempty"`
-	}{limit, cursor, workdir}, &page)
+		Limit          int      `json:"limit"`
+		Cursor         string   `json:"cursor,omitempty"`
+		Cwd            string   `json:"cwd,omitempty"`
+		ModelProviders []string `json:"modelProviders"`
+	}{limit, cursor, workdir, []string{}}, &page)
 	if err != nil {
 		var rejected *rpcError
 		if errors.As(err, &rejected) && rejected.Code == -32601 {

@@ -40,7 +40,7 @@ type session struct {
 	calls                    map[string]rpcCall
 	handle, nativeID, turnID string
 	seq                      uint64
-	busy, inCommand, settled bool
+	busy                     bool
 	inAgentCycle             bool
 	idle                     chan struct{}
 	outcome                  pb.RunState
@@ -95,16 +95,11 @@ func (s *session) begin(ctx context.Context) error {
 		<-s.gate
 		return io.ErrClosedPipe
 	default:
-		s.inCommand = true
 		return nil
 	}
 }
 
 func (s *session) end() {
-	s.mu.Lock()
-	s.inCommand = false
-	s.stopIfSettled()
-	s.mu.Unlock()
 	<-s.gate
 }
 
@@ -114,17 +109,10 @@ func (s *session) setBusy(busy bool) {
 	}
 	if busy {
 		s.idle = make(chan struct{})
-		s.settled = false
 	} else {
 		close(s.idle)
 	}
 	s.busy = busy
-}
-
-func (s *session) stopIfSettled() {
-	if s.settled && !s.inCommand {
-		s.stopLocked(false, nil)
-	}
 }
 
 func (s *session) stopLocked(force bool, failure *pb.FailureDetail) {
@@ -297,12 +285,6 @@ func (s *session) sendInput(ctx context.Context, id, command string, input userI
 	if command == "prompt" && (err != nil || resp.Disposition == "handled") {
 		s.mu.Lock()
 		s.setBusy(false)
-		if err == nil {
-			s.settled = true
-			if s.outcome == pb.RunState_RUN_STATE_UNSPECIFIED {
-				s.outcome = pb.RunState_RUN_STATE_SUCCEEDED
-			}
-		}
 		s.mu.Unlock()
 	}
 	return resp.Disposition, err

@@ -18,6 +18,35 @@ func writeSkillTestFile(t *testing.T, path, content string) {
 	}
 }
 
+func TestMaterializeSkillsPreservesOwnerExecute(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix execute bits")
+	}
+	source := t.TempDir()
+	script := filepath.Join(source, "scripts", "check.sh")
+	if err := os.Mkdir(filepath.Dir(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeSkillTestFile(t, filepath.Join(source, "SKILL.md"), "Run the check.")
+	writeSkillTestFile(t, script, "#!/bin/sh\nexit 0\n")
+	if err := os.Chmod(script, 0o671); err != nil {
+		t.Fatal(err)
+	}
+	result, err := MaterializeSkillsIn(t.TempDir(), []*pb.SkillSpec{{Name: "check", SourceDir: source}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = result.Cleanup() })
+	for path, mode := range map[string]os.FileMode{
+		result.Skills[0].SkillFile: 0o600, filepath.Join(result.Skills[0].Dir, "scripts", "check.sh"): 0o700,
+	} {
+		info, err := os.Stat(path)
+		if err != nil || info.Mode().Perm() != mode {
+			t.Fatalf("%s: expected mode %o, got %v (%v)", path, mode, info, err)
+		}
+	}
+}
+
 func TestMaterializeSkills(t *testing.T) {
 	got, err := MaterializeSkills(nil, nil)
 	if err != nil || got != nil {

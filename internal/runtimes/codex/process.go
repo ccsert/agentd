@@ -19,8 +19,9 @@ type stopReason struct {
 	force   bool
 }
 
-func (d *Driver) spawn(ctx context.Context, path string, req spi.OpenRequest, env []string, configDir string) (*session, error) {
-	cmd := exec.CommandContext(ctx, path, d.args("app-server", "--listen", "stdio://")...)
+func (d *Driver) spawn(ctx context.Context, path string, req spi.OpenRequest, env []string, configDir string, configArgs ...string) (*session, error) {
+	args := append(d.args("app-server", "--listen", "stdio://"), configArgs...)
+	cmd := exec.CommandContext(ctx, path, args...)
 	// The supervisor owns process-group termination after an RPC times out.
 	cmd.Cancel = nil
 	cmd.Dir = req.ResolvedWorkdir

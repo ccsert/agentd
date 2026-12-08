@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -16,18 +17,24 @@ import (
 
 var providerIDPattern = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
 
-func configureProvider(req spi.OpenRequest, params *threadParams) (dir string, env []string, err error) {
+type providerLaunch struct {
+	tempDir   string
+	env, args []string
+}
+
+func configureProvider(req spi.OpenRequest, params *threadParams) (providerLaunch, error) {
 	mp := req.Spec.GetModelProvider()
 	baseURL := strings.TrimSpace(mp.GetBaseUrl())
 	if baseURL == "" {
-		return "", nil, nil
+		env, err := sessionHomeEnvironment(req.SessionStoreDir)
+		return providerLaunch{env: env}, err
 	}
 	id := mp.GetProviderId()
 	if id == "" {
 		id = "agentd_provider"
 	}
 	if !providerIDPattern.MatchString(id) {
-		return "", nil, fmt.Errorf("%s: invalid Codex model provider ID", pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION)
+		return providerLaunch{}, fmt.Errorf("%s: invalid Codex model provider ID", pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION)
 	}
 	var wireAPI string
 	switch mp.GetWireApi() {
@@ -36,7 +43,10 @@ func configureProvider(req spi.OpenRequest, params *threadParams) (dir string, e
 	case pb.ModelWireAPI_MODEL_WIRE_API_UNSPECIFIED, pb.ModelWireAPI_MODEL_WIRE_API_OPENAI_RESPONSES:
 		wireAPI = "responses"
 	default:
-		return "", nil, fmt.Errorf("%s: Codex does not support model wire API %s", pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, mp.GetWireApi())
+		return providerLaunch{}, fmt.Errorf("%s: Codex does not support model wire API %s", pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, mp.GetWireApi())
+	}
+	if req.SessionStoreDir == "" && params.ThreadID != "" {
+		return providerLaunch{}, fmt.Errorf("%s: Codex resume or fork with a custom model provider requires a persistent session store", pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION)
 	}
 	if req.Host != nil {
 		if key := mp.GetApiKey(); key != "" {
@@ -47,6 +57,35 @@ func configureProvider(req spi.OpenRequest, params *threadParams) (dir string, e
 				req.Host.RegisterSecret(value)
 			}
 		}
+	}
+
+	params.Model = strings.TrimPrefix(params.Model, id+"/")
+	params.ModelProvider = id
+	env := []string{"AGENTD_MODEL_API_KEY=" + mp.GetApiKey()}
+	if req.SessionStoreDir != "" {
+		home, err := sessionHomeEnvironment(req.SessionStoreDir)
+		if err != nil {
+			return providerLaunch{}, err
+		}
+		prefix := "model_providers." + id + "."
+		args := []string{
+			"-c", "model_provider=" + tomlString(id),
+			"-c", prefix + "name=" + tomlString(id),
+			"-c", prefix + "base_url=" + tomlString(baseURL),
+			"-c", prefix + "env_key=" + tomlString("AGENTD_MODEL_API_KEY"),
+			"-c", prefix + "wire_api=" + tomlString(wireAPI),
+			"-c", prefix + "requires_openai_auth=false",
+		}
+		var headers []string
+		for i, key := range slices.Sorted(maps.Keys(mp.GetHeaders())) {
+			envKey := fmt.Sprintf("AGENTD_MODEL_HEADER_%d", i)
+			headers = append(headers, tomlString(key)+" = "+tomlString(envKey))
+			env = append(env, envKey+"="+mp.GetHeaders()[key])
+		}
+		if len(headers) != 0 {
+			args = append(args, "-c", prefix+"env_http_headers={"+strings.Join(headers, ", ")+"}")
+		}
+		return providerLaunch{args: args, env: append(home, env...)}, nil
 	}
 
 	var config strings.Builder
@@ -62,24 +101,45 @@ func configureProvider(req spi.OpenRequest, params *threadParams) (dir string, e
 
 	var root string
 	if req.ScratchDir != "" {
+		var err error
 		root, err = filepath.Abs(filepath.Join(req.ScratchDir, "runtime-cfg"))
 		if err != nil {
-			return "", nil, err
+			return providerLaunch{}, err
 		}
 		if err := os.MkdirAll(root, 0700); err != nil {
-			return "", nil, fmt.Errorf("create Codex provider config root: %w", err)
+			return providerLaunch{}, fmt.Errorf("create Codex provider config root: %w", err)
 		}
 	}
-	dir, err = os.MkdirTemp(root, "agentd-codex-cfg-*")
+	dir, err := os.MkdirTemp(root, "agentd-codex-cfg-*")
 	if err != nil {
-		return "", nil, fmt.Errorf("create Codex provider directory: %w", err)
+		return providerLaunch{}, fmt.Errorf("create Codex provider directory: %w", err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte(config.String()), 0600); err != nil {
 		_ = os.RemoveAll(dir)
-		return "", nil, fmt.Errorf("write Codex provider config: %w", err)
+		return providerLaunch{}, fmt.Errorf("write Codex provider config: %w", err)
 	}
-	params.Model = strings.TrimPrefix(params.Model, id+"/")
-	return dir, []string{"CODEX_HOME=" + dir, "AGENTD_MODEL_API_KEY=" + mp.GetApiKey()}, nil
+	return providerLaunch{tempDir: dir, env: append(env, "CODEX_HOME="+dir)}, nil
+}
+
+func sessionHomeEnvironment(root string) ([]string, error) {
+	if root == "" {
+		return nil, nil
+	}
+	home, err := filepath.Abs(filepath.Join(root, "codex"))
+	if err != nil {
+		return nil, fmt.Errorf("resolve Codex session directory: %w", err)
+	}
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		return nil, fmt.Errorf("create Codex session directory: %w", err)
+	}
+	info, err := os.Lstat(home)
+	if err != nil {
+		return nil, fmt.Errorf("inspect Codex session directory: %w", err)
+	}
+	if !info.IsDir() || runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
+		return nil, fmt.Errorf("Codex session directory must be a private directory")
+	}
+	return []string{"CODEX_HOME=" + home}, nil
 }
 
 func tomlString(value string) string {

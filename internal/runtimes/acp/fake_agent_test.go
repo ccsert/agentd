@@ -68,7 +68,22 @@ func (a *fakeAgent) NewSession(_ context.Context, params acpsdk.NewSessionReques
 	if err := a.checkMCP(params.McpServers); err != nil {
 		return acpsdk.NewSessionResponse{}, err
 	}
-	return acpsdk.NewSessionResponse{SessionId: "root"}, nil
+	resp := acpsdk.NewSessionResponse{SessionId: "root"}
+	if a.scenario == "model-selected" || a.scenario == "model-rejected" {
+		resp.ConfigOptions = modelOptions("default")
+	}
+	if a.scenario == "env-filter" {
+		for key, want := range map[string]string{
+			"AGENTD_TEST_ALLOW": "explicit", "AGENTD_TEST_DENY": "", "PATH": os.Getenv("AGENTD_TEST_PATH"),
+			"LC_AGENTD_TEST": "locale", "XDG_AGENTD_TEST": "xdg", "AGENTD_TEST_WORKSPACE": "workspace",
+			"OPENAI_API_KEY": "provider-key", "AGENTD_RUN_TOKEN": "scoped-token",
+		} {
+			if os.Getenv(key) != want {
+				return acpsdk.NewSessionResponse{}, fmt.Errorf("incorrect child environment for %s", key)
+			}
+		}
+	}
+	return resp, nil
 }
 
 func (a *fakeAgent) ResumeSession(ctx context.Context, params acpsdk.ResumeSessionRequest) (acpsdk.ResumeSessionResponse, error) {

@@ -21,7 +21,9 @@ func TestCodexFakeAppServer(t *testing.T) {
 	} else if slices.Equal(os.Args[i+1:], []string{"--version"}) {
 		fmt.Println("codex-cli fake")
 		os.Exit(0)
-	} else if !slices.Equal(os.Args[i+1:], []string{"app-server", "--listen", "stdio://"}) {
+	} else if !slices.Equal(os.Args[i+1:], []string{"app-server", "--listen", "stdio://"}) &&
+		!(scenario == "persistent" && len(os.Args) > i+4 &&
+			slices.Equal(os.Args[i+1:i+5], []string{"app-server", "--listen", "stdio://", "-c"})) {
 		t.Fatalf("unexpected fake server argv: %q", os.Args[i+1:])
 	}
 
@@ -83,6 +85,10 @@ func (s *fakeServer) run() {
 }
 
 func (s *fakeServer) handle(msg rpcMessage) {
+	if s.scenario == "persistent" {
+		s.persistentSession(msg)
+		return
+	}
 	switch msg.Method {
 	case "thread/start", "thread/resume":
 		s.open(msg)

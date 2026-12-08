@@ -80,6 +80,10 @@ func TestPluginLoader(t *testing.T) {
 		sess := openEcho(t, ctx, loaded.Drivers[0], &agentdv1.RunSpec{RuntimeId: "echo"}, "")
 		control(t, nextRecord(t, ctx, sess.Events()), agentdv1.ControlEventKind_CONTROL_EVENT_KIND_SESSION_OPENED)
 		closeConcurrently(t, ctx, sess, agentdv1.CleanupState_CLEANUP_STATE_CONFIRMED)
+		terminal := control(t, nextRecord(t, ctx, sess.Events()), agentdv1.ControlEventKind_CONTROL_EVENT_KIND_RUN_TERMINAL)
+		if terminal.GetRunState() != agentdv1.RunState_RUN_STATE_SUCCEEDED {
+			t.Fatalf("unexpected terminal record: %v", terminal)
+		}
 		expectClosed(t, ctx, sess.Events())
 	})
 
@@ -407,7 +411,8 @@ func assertText(t *testing.T, rec *agentdv1.RecordEnvelope, text, actor string) 
 
 type parityFixture struct {
 	agentdv1.UnimplementedDriverPluginServiceServer
-	scenario string
+	scenario     string
+	closeRecords chan struct{}
 }
 
 func TestMain(m *testing.M) {
@@ -415,7 +420,9 @@ func TestMain(m *testing.M) {
 		goplugin.Serve(&goplugin.ServeConfig{
 			HandshakeConfig: plugin.HandshakeConfig, GRPCServer: goplugin.DefaultGRPCServer,
 			Plugins: map[string]goplugin.Plugin{
-				plugin.PluginKey: &plugin.GRPCPlugin{Impl: parityFixture{scenario: os.Getenv("AGENTD_RUNTIME_TEST_SCENARIO")}},
+				plugin.PluginKey: &plugin.GRPCPlugin{Impl: parityFixture{
+					scenario: os.Getenv("AGENTD_RUNTIME_TEST_SCENARIO"), closeRecords: make(chan struct{}),
+				}},
 			},
 		})
 		os.Exit(0)
@@ -442,10 +449,68 @@ func (f parityFixture) OpenPluginSession(_ context.Context, req *agentdv1.OpenPl
 }
 
 func (f parityFixture) ClosePluginSession(_ context.Context, req *agentdv1.ClosePluginSessionRequest) (*agentdv1.ClosePluginSessionResponse, error) {
-	if req.GetPluginSessionId() != "plugin-session" || !req.GetForce() {
+	if req.GetPluginSessionId() != "plugin-session" || (!req.GetForce() && f.scenario != "close-drain") {
 		return nil, status.Error(codes.InvalidArgument, "unexpected close request")
 	}
+	if f.scenario == "close-drain" {
+		close(f.closeRecords)
+	}
 	return &agentdv1.ClosePluginSessionResponse{CleanupState: agentdv1.CleanupState_CLEANUP_STATE_CONFIRMED}, nil
+}
+
+func (f parityFixture) StreamPluginRecords(req *agentdv1.StreamPluginRecordsRequest, stream agentdv1.DriverPluginService_StreamPluginRecordsServer) error {
+	if f.scenario != "close-drain" {
+		return status.Error(codes.Unimplemented, "no fixture records")
+	}
+	if req.GetPluginSessionId() != "plugin-session" {
+		return status.Error(codes.InvalidArgument, "unexpected stream request")
+	}
+	send := func(seq uint64, event *agentdv1.ControlEvent) error {
+		return stream.Send(&agentdv1.StreamPluginRecordsResponse{Record: &agentdv1.RecordEnvelope{
+			Seq: seq, Payload: &agentdv1.RecordEnvelope_ControlEvent{ControlEvent: event},
+		}})
+	}
+	if err := send(1, &agentdv1.ControlEvent{Kind: agentdv1.ControlEventKind_CONTROL_EVENT_KIND_SESSION_OPENED}); err != nil {
+		return err
+	}
+	select {
+	case <-f.closeRecords:
+	case <-stream.Context().Done():
+		return stream.Context().Err()
+	}
+	if err := send(2, &agentdv1.ControlEvent{
+		Kind: agentdv1.ControlEventKind_CONTROL_EVENT_KIND_RUN_TERMINAL, RunState: agentdv1.RunState_RUN_STATE_SUCCEEDED,
+		Usage: &agentdv1.UsageMetrics{InputTokens: 12, OutputTokens: 7},
+	}); err != nil {
+		return err
+	}
+	return send(3, &agentdv1.ControlEvent{Kind: agentdv1.ControlEventKind_CONTROL_EVENT_KIND_SESSION_CLOSED})
+}
+
+func TestPluginCloseDrainsTerminalAndUsage(t *testing.T) {
+	t.Setenv("AGENTD_RUNTIME_TEST_SCENARIO", "close-drain")
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	bin, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := plugin.LoadFromBinary(ctx, bin, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(loaded.Close)
+	driver := loaded.Drivers[0]
+	s := openEcho(t, ctx, driver, &agentdv1.RunSpec{RuntimeId: driver.ID()}, t.TempDir())
+	control(t, nextRecord(t, ctx, s.Events()), agentdv1.ControlEventKind_CONTROL_EVENT_KIND_SESSION_OPENED)
+	closeConcurrently(t, ctx, s, agentdv1.CleanupState_CLEANUP_STATE_CONFIRMED)
+	terminal := control(t, nextRecord(t, ctx, s.Events()), agentdv1.ControlEventKind_CONTROL_EVENT_KIND_RUN_TERMINAL)
+	if terminal.GetRunState() != agentdv1.RunState_RUN_STATE_SUCCEEDED ||
+		!proto.Equal(terminal.GetUsage(), &agentdv1.UsageMetrics{InputTokens: 12, OutputTokens: 7}) {
+		t.Fatalf("final plugin record: %v", terminal)
+	}
+	control(t, nextRecord(t, ctx, s.Events()), agentdv1.ControlEventKind_CONTROL_EVENT_KIND_SESSION_CLOSED)
+	expectClosed(t, ctx, s.Events())
 }
 
 func (f parityFixture) ListPluginSessions(_ context.Context, req *agentdv1.ListPluginSessionsRequest) (*agentdv1.ListPluginSessionsResponse, error) {

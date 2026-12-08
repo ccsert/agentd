@@ -76,7 +76,7 @@ func (s *session) project(event frame, raw string) {
 	case "tool_execution_start", "tool_execution_update", "tool_execution_end":
 		s.toolProjection(event.Type, raw)
 	case "agent_end":
-		// Older Pi versions end the whole run at agent_end. Newer
+		// Older Pi versions end the agent cycle at agent_end. Newer
 		// versions include willRetry and send agent_settled separately.
 		if event.WillRetry == nil {
 			s.settle(false)
@@ -183,20 +183,17 @@ func (s *session) settle(aborted bool) {
 	if aborted {
 		s.setOutcome(assistantMessage{StopReason: "aborted"})
 	}
-	if s.inAgentCycle {
-		outcome := s.outcome
-		if outcome == pb.RunState_RUN_STATE_UNSPECIFIED {
-			outcome = pb.RunState_RUN_STATE_SUCCEEDED
+	if s.inAgentCycle || s.turnID != "" {
+		if s.outcome == pb.RunState_RUN_STATE_UNSPECIFIED {
+			s.outcome = pb.RunState_RUN_STATE_SUCCEEDED
 		}
 		s.emitControl(&pb.ControlEvent{
-			Kind: pb.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED, RunState: outcome, Failure: proto.CloneOf(s.failure),
+			Kind: pb.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED, RunState: s.outcome, Failure: proto.CloneOf(s.failure),
 		})
 		s.inAgentCycle = false
 		s.turnID = ""
 	}
 	s.setBusy(false)
-	s.settled = true
-	s.stopIfSettled()
 }
 
 func (s *session) envelope() *pb.RecordEnvelope {

@@ -9,6 +9,9 @@ import (
 
 func providerEnvironment(req spi.OpenRequest) ([]string, error) {
 	mp := req.Spec.GetModelProvider()
+	if len(mp.GetHeaders()) != 0 {
+		return nil, unsupported("cursor runtime does not support custom model_provider headers")
+	}
 	baseURL := strings.TrimSpace(mp.GetBaseUrl())
 	if baseURL == "" {
 		return nil, nil
@@ -17,11 +20,6 @@ func providerEnvironment(req spi.OpenRequest) ([]string, error) {
 	if req.Host != nil {
 		if key != "" {
 			req.Host.RegisterSecret(key)
-		}
-		for _, value := range mp.GetHeaders() {
-			if value != "" {
-				req.Host.RegisterSecret(value)
-			}
 		}
 	}
 	switch mp.GetWireApi() {

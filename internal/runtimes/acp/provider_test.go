@@ -142,6 +142,15 @@ func checkOpenCodeProvider(cwd string) error {
 
 func (a *fakeAgent) SetSessionConfigOption(_ context.Context, req acpsdk.SetSessionConfigOptionRequest) (acpsdk.SetSessionConfigOptionResponse, error) {
 	p := req.ValueId
+	if a.scenario == "model-selected" || a.scenario == "model-rejected" {
+		if p == nil || p.ConfigId != "agent-model" || p.SessionId != "root" || p.Value != "requested" {
+			return acpsdk.SetSessionConfigOptionResponse{}, acpsdk.NewInvalidParams("wrong requested model")
+		}
+		if a.scenario == "model-rejected" {
+			return acpsdk.SetSessionConfigOptionResponse{}, acpsdk.NewMethodNotFound("session/set_config_option")
+		}
+		return acpsdk.SetSessionConfigOptionResponse{ConfigOptions: modelOptions(p.Value)}, nil
+	}
 	if p == nil || p.ConfigId != "model" || p.SessionId != "root" || p.Value != "fixture/zcode/GLM-5.3-Flash" {
 		return acpsdk.SetSessionConfigOptionResponse{}, acpsdk.NewInvalidParams("wrong provider model")
 	}
@@ -160,12 +169,78 @@ func TestGenericACPAnthropicEnvironment(t *testing.T) {
 	host := &captureHost{}
 	req := spi.OpenRequest{Host: host, Spec: &pb.RunSpec{ModelProvider: &pb.ModelProviderConfig{
 		BaseUrl: "http://localhost:3425/v1/", ApiKey: "provider-secret", WireApi: pb.ModelWireAPI_MODEL_WIRE_API_ANTHROPIC_MESSAGES,
-		Headers: map[string]string{"X-Key": "header-secret"},
 	}}}
 	provider, err := d.configureProvider(req)
 	want := []string{"ANTHROPIC_BASE_URL=http://localhost:3425", "ANTHROPIC_API_KEY=provider-secret", "ANTHROPIC_AUTH_TOKEN=provider-secret"}
 	if err != nil || provider.dir != "" || provider.model != "" || !slices.Equal(provider.env, want) ||
-		!slices.Equal(host.secrets, []string{"provider-secret", "header-secret"}) {
+		!slices.Equal(host.secrets, []string{"provider-secret"}) {
 		t.Fatalf("unexpected generic ACP provider setup: %+v, %v", provider, err)
 	}
+}
+
+func TestGenericACPRejectsUnsupportedProviderOptions(t *testing.T) {
+	d := fakeDriver(t, "generic", false)
+	for _, mp := range []*pb.ModelProviderConfig{
+		{BaseUrl: "http://localhost:3425/v1", Headers: map[string]string{"X-Key": "header-secret"}},
+		{BaseUrl: "http://localhost:3425/v1", WireApi: pb.ModelWireAPI_MODEL_WIRE_API_OPENAI_RESPONSES},
+	} {
+		s, err := d.OpenSession(t.Context(), spi.OpenRequest{Spec: &pb.RunSpec{ModelProvider: mp}})
+		if s != nil || err == nil || !strings.Contains(err.Error(), "FAILURE_CODE_UNSUPPORTED_OPTION") {
+			t.Fatalf("open = %v, %v", s, err)
+		}
+	}
+}
+
+func TestOpenCodeModelWireMapping(t *testing.T) {
+	d := New(Spec{ID: "opencode"})
+	for wire, want := range map[pb.ModelWireAPI]string{
+		pb.ModelWireAPI_MODEL_WIRE_API_UNSPECIFIED:        "@ai-sdk/openai-compatible",
+		pb.ModelWireAPI_MODEL_WIRE_API_OPENAI_CHAT:        "@ai-sdk/openai-compatible",
+		pb.ModelWireAPI_MODEL_WIRE_API_OPENAI_RESPONSES:   "@ai-sdk/openai",
+		pb.ModelWireAPI_MODEL_WIRE_API_ANTHROPIC_MESSAGES: "@ai-sdk/anthropic",
+	} {
+		t.Run(wire.String(), func(t *testing.T) {
+			provider, err := d.configureProvider(spi.OpenRequest{ScratchDir: t.TempDir(), Spec: &pb.RunSpec{
+				ModelProvider: &pb.ModelProviderConfig{BaseUrl: "http://localhost:3425/v1", WireApi: wire},
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(filepath.Join(provider.dir, "opencode", "opencode.json"))
+			if err != nil || !strings.Contains(string(data), `"npm":"`+want+`"`) {
+				t.Fatalf("OpenCode adapter = %s (%v), want %s", data, err, want)
+			}
+		})
+	}
+}
+
+func TestACPExplicitModelSelection(t *testing.T) {
+	for _, scenario := range []string{"model-selected", "model-unsupported", "model-rejected"} {
+		t.Run(scenario, func(t *testing.T) {
+			d := fakeDriver(t, scenario, false)
+			s, err := d.OpenSession(t.Context(), spi.OpenRequest{
+				Spec: &pb.RunSpec{Model: "requested"}, ResolvedWorkdir: t.TempDir(),
+			})
+			if scenario == "model-selected" {
+				if err != nil || s == nil {
+					t.Fatalf("open with advertised selector = %v, %v", s, err)
+				}
+				s.Close(t.Context(), true)
+				return
+			}
+			if s != nil || err == nil || !strings.Contains(err.Error(), "FAILURE_CODE_UNSUPPORTED_OPTION") {
+				t.Fatalf("open = %v, %v", s, err)
+			}
+		})
+	}
+}
+
+func modelOptions(model acpsdk.SessionConfigValueId) []acpsdk.SessionConfigOption {
+	category := acpsdk.SessionConfigOptionCategoryModel
+	return []acpsdk.SessionConfigOption{{Select: &acpsdk.SessionConfigOptionSelect{
+		Id: "agent-model", Name: "Agent model", Type: "select", Category: &category, CurrentValue: model,
+		Options: acpsdk.SessionConfigSelectOptions{
+			Ungrouped: &acpsdk.SessionConfigSelectOptionsUngrouped{{Value: "default", Name: "Default"}, {Value: "requested", Name: "Requested"}},
+		},
+	}}}
 }

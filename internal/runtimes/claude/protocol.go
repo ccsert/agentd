@@ -251,7 +251,8 @@ func (s *session) handleResult(f frame) error {
 	if s.active != nil {
 		ended.InputId, ended.CommandId, ended.Sender = s.active.id, s.active.commandID, s.active.sender
 	}
-	s.lastFailure = ended.Failure
+	s.lastState, s.lastFailure = ended.RunState, ended.Failure
+	s.busy.Store(false)
 	s.control("", ended)
 	s.finishInteractionRequests("Claude turn ended")
 	s.turnID, s.active = "", nil

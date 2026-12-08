@@ -39,6 +39,8 @@ type session struct {
 	done      chan struct{}
 	closeOnce sync.Once
 	force     bool // published by closing stopping
+	wasBusy   bool // published by closing stopping
+	busy      atomic.Bool
 	wg        sync.WaitGroup
 	cleanup   pb.CleanupState // published by closing done
 
@@ -58,6 +60,7 @@ type session struct {
 	replacement  *interruptDelivery
 	interactions map[string]pendingInteraction
 	projection   projection
+	lastState    pb.RunState
 	lastFailure  *pb.FailureDetail
 	finished     bool
 }
@@ -158,16 +161,27 @@ func (s *session) NativeSessionHandle() string {
 	return s.nativeID
 }
 
-func (s *session) Close(_ context.Context, force bool) pb.CleanupState {
+func (s *session) Close(ctx context.Context, force bool) pb.CleanupState {
 	s.closeOnce.Do(func() {
 		s.force = force
+		s.wasBusy = s.busy.Load()
 		// Unblock an in-flight stdin write before the supervisor takes mu.
 		_ = s.stdin.SetWriteDeadline(time.Now())
 		close(s.stopping)
 	})
-	<-s.done
-	s.wg.Wait()
-	return s.cleanup
+	select {
+	case <-s.done:
+		s.wg.Wait()
+		return s.cleanup
+	default:
+	}
+	select {
+	case <-s.done:
+		s.wg.Wait()
+		return s.cleanup
+	case <-ctx.Done():
+		return pb.CleanupState_CLEANUP_STATE_TIMEOUT
+	}
 }
 
 type drainablePipe struct {
@@ -220,6 +234,7 @@ func (s *session) supervise(stdout, stderr *drainablePipe, waited, read <-chan e
 
 	// Keep Wait independent of the pipes. A descendant may still hold them
 	// open after the CLI has exited, so clean up the group before draining.
+	exitedBeforeTermination := exited
 	s.cleanup = terminateClaudeGroup(s.cmd, closeGrace)
 	if !exited {
 		waitErr = <-waited
@@ -243,12 +258,15 @@ func (s *session) supervise(stdout, stderr *drainablePipe, waited, read <-chan e
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	failure := s.lastFailure
-	state := pb.RunState_RUN_STATE_SUCCEEDED
+	state := s.lastState
+	if state == pb.RunState_RUN_STATE_UNSPECIFIED {
+		state = pb.RunState_RUN_STATE_SUCCEEDED
+	}
 	switch {
-	case requested && (!exited || s.active != nil && waitErr == nil):
+	case requested && s.wasBusy && !(exitedBeforeTermination && waitErr != nil):
 		state = pb.RunState_RUN_STATE_CANCELLED
 		failure = &pb.FailureDetail{Code: pb.FailureCode_FAILURE_CODE_CANCELLED, Message: "Claude session closed during a turn"}
-	case waitErr != nil || readErr != nil || s.active != nil && !requested:
+	case exitedBeforeTermination && waitErr != nil || !requested && (waitErr != nil || readErr != nil || s.active != nil):
 		evidence := strings.TrimSpace(diagnostic.tail)
 		failure = s.failure(evidence, pb.FailureCode_FAILURE_CODE_PROCESS_CRASHED)
 		if s.lastFailure != nil && failure.Code == pb.FailureCode_FAILURE_CODE_PROCESS_CRASHED {

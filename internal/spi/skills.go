@@ -240,7 +240,11 @@ func copySkillFile(source *os.Root, rel, target string, expected fs.FileInfo, re
 	if !info.Mode().IsRegular() || !os.SameFile(info, expected) {
 		return fmt.Errorf("skill entry %q changed during projection", rel)
 	}
-	output, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	mode := fs.FileMode(0o600)
+	if expected.Mode()&0o111 != 0 {
+		mode = 0o700
+	}
+	output, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 	if err != nil {
 		return err
 	}

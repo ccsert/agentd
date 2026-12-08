@@ -20,6 +20,7 @@ func (d *Driver) probeInitialize(ctx context.Context, path string, level agentdv
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, path, d.spec.Args...)
+	cmd.Env = d.filterEnvironment(cmd.Environ())
 	procgroup.Configure(cmd)
 	// Cancellation also needs to interrupt stdin and stdout before Wait.
 	cmd.Cancel = nil
