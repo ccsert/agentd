@@ -14,6 +14,7 @@ import (
 	"agentd.dev/agentd/internal/procgroup"
 	"agentd.dev/agentd/internal/spi"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 var _ spi.RuntimeDriver = (*Driver)(nil)
@@ -54,6 +55,8 @@ func (d *Driver) Probe(ctx context.Context, level agentdv1.ProbeLevel) (*agentdv
 		ExecutablePath: path,
 		Capabilities:   defaultCapabilities(),
 		Source:         d.Source(),
+		AuthState:      agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_NOT_PROBED,
+		ProbedAt:       timestamppb.Now(),
 	}
 	if installed && (level == agentdv1.ProbeLevel_PROBE_LEVEL_ACCOUNT || level == agentdv1.ProbeLevel_PROBE_LEVEL_MODELS) {
 		probeInitialize(ctx, path, level, desc)

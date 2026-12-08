@@ -68,6 +68,10 @@ func (s *fakeServer) run() {
 		params.ClientInfo.Name != "agentd" || !params.Capabilities.ExperimentalApi {
 		s.t.Fatalf("bad initialize parameters: %s", init.Params)
 	}
+	if s.scenario == "initialize-error" {
+		s.send(rpcMessage{ID: init.ID, Error: &rpcError{Code: -32603, Message: "raw-secret initialize error"}})
+		return
+	}
 	s.reply(init.ID, map[string]string{"userAgent": "codex-fake"})
 	if frame := s.expect("initialized"); len(frame.ID) != 0 {
 		s.t.Fatal("initialized should be a notification")
@@ -133,11 +137,18 @@ func (s *fakeServer) handle(msg rpcMessage) {
 			s.finish("interrupted")
 		}
 	case "account/read":
-		if s.scenario == "offline" {
-			s.send(rpcMessage{ID: msg.ID, Error: &rpcError{Code: -32603, Message: "offline"}})
-			return
+		switch s.scenario {
+		case "offline":
+			s.send(rpcMessage{ID: msg.ID, Error: &rpcError{Code: -32603, Message: "raw-secret account error"}})
+		case "unauthenticated":
+			s.reply(msg.ID, json.RawMessage(`{"account":null,"requiresOpenaiAuth":true}`))
+		case "quota-object":
+			s.reply(msg.ID, json.RawMessage(`{"account":{"type":"chatgpt"},"rateLimits":{"primary":{"usedPercent":0,"resetsAt":1780000000,"windowDurationMins":300},"secondary":{"usedPercent":97.5,"resetsAt":1780600000,"windowDurationMins":10080}}}`))
+		case "quota-array":
+			s.reply(msg.ID, json.RawMessage(`{"requiresOpenaiAuth":false,"quotaWindows":[null,{"usedPercent":"invalid"},{"windowId":"weekly","label":"Weekly","remaining":10,"limit":20,"unit":"requests","usedPercent":50,"resetsAt":"2026-06-01T00:00:00Z"}]}`))
+		default:
+			s.reply(msg.ID, map[string]any{"account": map[string]string{"type": "chatgpt", "email": "fake@example.invalid"}, "requiresOpenaiAuth": true})
 		}
-		s.reply(msg.ID, map[string]any{"account": map[string]string{"type": "chatgpt", "email": "fake@example.invalid"}, "requiresOpenaiAuth": true})
 	case "model/list":
 		if s.scenario == "offline" {
 			s.send(rpcMessage{ID: msg.ID, Error: &rpcError{Code: -32603, Message: "offline"}})

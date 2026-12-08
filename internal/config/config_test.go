@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"agentd.dev/agentd/internal/config"
 	"agentd.dev/agentd/internal/localnet"
@@ -63,6 +64,8 @@ func TestLoadRejectsInvalidHybridConfig(t *testing.T) {
 		{key: "local_sync_mode", value: "full"},
 		{key: "remote_dispatch_mode", value: "isolated"},
 		{key: "max_remote_concurrent_runs", value: "-1"},
+		{key: "heartbeat_probe_level", value: "remote"},
+		{key: "heartbeat_probe_interval_seconds", value: "-1"},
 	} {
 		t.Run(tc.key+"/yaml", func(t *testing.T) {
 			configPath := filepath.Join(t.TempDir(), "config.yaml")
@@ -80,6 +83,41 @@ func TestLoadRejectsInvalidHybridConfig(t *testing.T) {
 				t.Fatalf("Load error = %v, want error for %s", err, tc.key)
 			}
 		})
+	}
+}
+
+func TestHeartbeatProbeAndLogConfig(t *testing.T) {
+	defaults := config.Config{DataDir: t.TempDir()}
+	if defaults.EffectiveHeartbeatProbeLevel() != config.HeartbeatProbeLevelLocal ||
+		defaults.EffectiveHeartbeatProbeInterval() != 60*time.Second ||
+		defaults.EffectiveLogFilePath() != filepath.Join(defaults.DataDir, "logs", "agentd.log") {
+		t.Fatalf("unexpected heartbeat or log defaults: %+v", defaults)
+	}
+	for _, level := range []string{"none", "local", "account", "models"} {
+		cfg := config.Config{HeartbeatProbeLevel: " " + strings.ToUpper(level) + " ", HeartbeatProbeIntervalSeconds: 13}
+		if err := cfg.Validate(); err != nil || cfg.EffectiveHeartbeatProbeLevel() != level ||
+			cfg.EffectiveHeartbeatProbeInterval() != 13*time.Second {
+			t.Fatalf("unexpected probe config for %q: %+v, %v", level, cfg, err)
+		}
+	}
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	yaml := "heartbeat_probe_level: account\nheartbeat_probe_interval_seconds: 7\nlog_file: logs/custom.log\n"
+	if err := os.WriteFile(path, []byte(yaml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load("work", path)
+	if err != nil || cfg.EffectiveHeartbeatProbeLevel() != config.HeartbeatProbeLevelAccount ||
+		cfg.EffectiveHeartbeatProbeInterval() != 7*time.Second || cfg.EffectiveLogFilePath() != "logs/custom.log" {
+		t.Fatalf("unexpected YAML config: %+v, %v", cfg, err)
+	}
+	if err := (config.Config{LogFile: "malformed\x00path"}).Validate(); err == nil || !strings.Contains(err.Error(), "log_file") {
+		t.Fatalf("malformed log file validation: %v", err)
+	}
+	if err := os.WriteFile(path, []byte("log_file: \"malformed\\0path\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := config.Load("work", path); err == nil || !strings.Contains(err.Error(), "log_file") {
+		t.Fatalf("malformed YAML log file validation: %v", err)
 	}
 }
 

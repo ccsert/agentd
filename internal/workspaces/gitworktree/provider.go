@@ -227,6 +227,9 @@ func (p *Provider) Prepare(ctx context.Context, sessionID string, spec *agentdv1
 		if err != nil {
 			return spi.PreparedWorkspace{}, err
 		}
+		if err := touchRepoCache(bareDir); err != nil {
+			return spi.PreparedWorkspace{}, err
+		}
 		meta.ShadowGit = true
 		return p.addWorktree(ctx, bareDir, wtDir, snapshot.BaseSHA, meta, spec.GetDeleteBranchOnCleanup())
 	}
@@ -236,7 +239,7 @@ func (p *Provider) Prepare(ctx context.Context, sessionID string, spec *agentdv1
 	}
 	defer lock.Unlock()
 
-	if _, err := os.Stat(bareDir); errors.Is(err, os.ErrNotExist) {
+	if info, err := os.Lstat(bareDir); errors.Is(err, os.ErrNotExist) {
 		staging, err := os.MkdirTemp(cache, ".clone-")
 		if err != nil {
 			return spi.PreparedWorkspace{}, err
@@ -250,9 +253,16 @@ func (p *Provider) Prepare(ctx context.Context, sessionID string, spec *agentdv1
 		}
 	} else if err != nil {
 		return spi.PreparedWorkspace{}, err
+	} else if !info.IsDir() {
+		return spi.PreparedWorkspace{}, errors.New("bare repo cache path is not a directory")
 	}
-	if err := auth.run(ctx, bareDir, nil, "fetch", "--prune", "--", remote, "+refs/heads/*:refs/remotes/origin/*"); err != nil {
-		return spi.PreparedWorkspace{}, fmt.Errorf("fetch bare repo: %w", err)
+	fetchErr := auth.run(ctx, bareDir, nil, "fetch", "--prune", "--", remote, "+refs/heads/*:refs/remotes/origin/*")
+	touchErr := touchRepoCache(bareDir)
+	if fetchErr != nil {
+		return spi.PreparedWorkspace{}, fmt.Errorf("fetch bare repo: %w", fetchErr)
+	}
+	if touchErr != nil {
+		return spi.PreparedWorkspace{}, touchErr
 	}
 	if baseRef == "HEAD" {
 		var out strings.Builder

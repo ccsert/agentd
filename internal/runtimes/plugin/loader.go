@@ -238,9 +238,13 @@ func (r *remoteDriver) Probe(ctx context.Context, level agentdv1.ProbeLevel) (*a
 		RuntimeId: r.runtimeID,
 	})
 	if err != nil {
-		return nil, err
+		return nil, status.Error(status.Code(err), "plugin runtime probe failed")
 	}
-	return resp.GetRuntime(), nil
+	desc := resp.GetRuntime()
+	if desc != nil && desc.ProbedAt == nil {
+		desc.ProbedAt = timestamppb.Now()
+	}
+	return desc, nil
 }
 
 func (r *remoteDriver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.RuntimeSession, error) {

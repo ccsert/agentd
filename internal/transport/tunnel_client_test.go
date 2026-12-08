@@ -27,6 +27,7 @@ import (
 
 type tunnelDriver struct {
 	sessions chan *tunnelSession
+	probe    func(context.Context, agentdv1.ProbeLevel) (*agentdv1.RuntimeDescriptor, error)
 }
 
 func (*tunnelDriver) ID() string { return "test-runtime" }
@@ -34,7 +35,10 @@ func (*tunnelDriver) Family() agentdv1.ProtocolFamily {
 	return agentdv1.ProtocolFamily_PROTOCOL_FAMILY_PLUGIN
 }
 func (*tunnelDriver) Source() string { return "test" }
-func (d *tunnelDriver) Probe(context.Context, agentdv1.ProbeLevel) (*agentdv1.RuntimeDescriptor, error) {
+func (d *tunnelDriver) Probe(ctx context.Context, level agentdv1.ProbeLevel) (*agentdv1.RuntimeDescriptor, error) {
+	if d.probe != nil {
+		return d.probe(ctx, level)
+	}
 	return &agentdv1.RuntimeDescriptor{RuntimeId: d.ID(), Installed: true}, nil
 }
 func (d *tunnelDriver) OpenSession(_ context.Context, req spi.OpenRequest) (spi.RuntimeSession, error) {
@@ -88,6 +92,7 @@ type testPlane struct {
 	agentdv1connect.UnimplementedControlPlaneServiceHandler
 	registered atomic.Int32
 	leaseTTL   int32
+	pollOnly   bool
 	heartbeat  func(*agentdv1.HeartbeatRequest) (*agentdv1.HeartbeatResponse, error)
 	attach     func(context.Context, *connect.BidiStream[agentdv1.AttachRequest, agentdv1.AttachResponse]) error
 	claim      func(*agentdv1.ClaimRunsRequest) (*agentdv1.ClaimRunsResponse, error)
@@ -100,9 +105,13 @@ type testPlane struct {
 
 func (p *testPlane) RegisterMachine(_ context.Context, _ *connect.Request[agentdv1.RegisterMachineRequest]) (*connect.Response[agentdv1.RegisterMachineResponse], error) {
 	p.registered.Add(1)
-	return connect.NewResponse(&agentdv1.RegisterMachineResponse{
+	resp := &agentdv1.RegisterMachineResponse{
 		MachineId: "assigned-machine", HeartbeatIntervalSeconds: 1, LeaseTtlSeconds: p.leaseTTL,
-	}), nil
+	}
+	if p.pollOnly {
+		resp.ServerCapabilities = []string{"poll_only"}
+	}
+	return connect.NewResponse(resp), nil
 }
 func (p *testPlane) Heartbeat(_ context.Context, req *connect.Request[agentdv1.HeartbeatRequest]) (*connect.Response[agentdv1.HeartbeatResponse], error) {
 	if p.heartbeat == nil {
@@ -206,6 +215,10 @@ func servePlane(t *testing.T, plane *testPlane, h2 bool, wrap func(http.Handler)
 }
 
 func tunnelFixture(t *testing.T, endpoint string, providers ...spi.WorkspaceProvider) (*transport.TunnelClient, *core.Kernel, *sqlite.Store, *tunnelDriver) {
+	return tunnelFixtureWithConfig(t, config.Config{ControlPlaneEndpoint: endpoint, Profile: "test", MaxConcurrentRuns: 2}, providers...)
+}
+
+func tunnelFixtureWithConfig(t *testing.T, cfg config.Config, providers ...spi.WorkspaceProvider) (*transport.TunnelClient, *core.Kernel, *sqlite.Store, *tunnelDriver) {
 	t.Helper()
 	store, err := sqlite.Open(t.Context(), filepath.Join(t.TempDir(), "state.db"))
 	if err != nil {
@@ -227,18 +240,130 @@ func tunnelFixture(t *testing.T, endpoint string, providers ...spi.WorkspaceProv
 			t.Error(err)
 		}
 	})
-	tunnel := transport.NewTunnelClient(config.Config{
-		ControlPlaneEndpoint: endpoint, Profile: "test", MaxConcurrentRuns: 2,
-	}, "configured-machine", "test-token", kernel, store, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	tunnel := transport.NewTunnelClient(cfg, "configured-machine", "test-token", kernel, store, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	return tunnel, kernel, store, driver
 }
 
-func runTunnel(t *testing.T, tunnel *transport.TunnelClient) {
+func TestTunnelHeartbeatRuntimeReadiness(t *testing.T) {
+	const notProbed = agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_NOT_PROBED
+	const authenticated = agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED
+	for _, level := range []string{"none", "local", "account", "models"} {
+		t.Run(level, func(t *testing.T) {
+			heartbeats := make(chan *agentdv1.HeartbeatRequest, 8)
+			plane := &testPlane{pollOnly: true, heartbeat: func(req *agentdv1.HeartbeatRequest) (*agentdv1.HeartbeatResponse, error) {
+				select {
+				case heartbeats <- req:
+				default:
+				}
+				return &agentdv1.HeartbeatResponse{}, nil
+			}}
+			server := servePlane(t, plane, false, nil)
+			tunnel, _, _, driver := tunnelFixtureWithConfig(t, config.Config{
+				ControlPlaneEndpoint: server.URL, Profile: "test", MaxConcurrentRuns: 2,
+				HeartbeatProbeLevel: level, HeartbeatProbeIntervalSeconds: 3,
+			})
+			var localCalls, liveCalls atomic.Int32
+			liveStarted := make(chan agentdv1.ProbeLevel, 2)
+			releaseLive := make(chan struct{})
+			nextProbeCanceled := make(chan struct{})
+			driver.probe = func(ctx context.Context, level agentdv1.ProbeLevel) (*agentdv1.RuntimeDescriptor, error) {
+				desc := &agentdv1.RuntimeDescriptor{RuntimeId: driver.ID(), Installed: true}
+				if level == agentdv1.ProbeLevel_PROBE_LEVEL_LOCAL {
+					localCalls.Add(1)
+					return desc, nil
+				}
+				call := liveCalls.Add(1)
+				liveStarted <- level
+				if call == 1 {
+					select {
+					case <-releaseLive:
+						desc.Authenticated = true
+						return desc, nil
+					case <-ctx.Done():
+						return nil, ctx.Err()
+					}
+				}
+				<-ctx.Done()
+				close(nextProbeCanceled)
+				return nil, ctx.Err()
+			}
+			nextHeartbeat := func() []*agentdv1.RuntimeDescriptor {
+				t.Helper()
+				select {
+				case req := <-heartbeats:
+					return req.GetRuntimes()
+				case <-time.After(5 * time.Second):
+					t.Fatal("heartbeat blocked waiting for a runtime probe")
+					return nil
+				}
+			}
+			assertState := func(descs []*agentdv1.RuntimeDescriptor, state agentdv1.RuntimeAuthState) {
+				t.Helper()
+				if len(descs) != 1 || descs[0].GetRuntimeId() != driver.ID() ||
+					descs[0].GetAuthState() != state || !descs[0].GetProbedAt().IsValid() {
+					t.Fatalf("unexpected heartbeat readiness: %v", descs)
+				}
+			}
+			waitLiveStart := func(want agentdv1.ProbeLevel) {
+				t.Helper()
+				select {
+				case got := <-liveStarted:
+					if got != want {
+						t.Fatalf("probed at %v, want %v", got, want)
+					}
+				case <-time.After(5 * time.Second):
+					t.Fatal("background probe did not start")
+				}
+			}
+
+			stop := runTunnel(t, tunnel)
+			first := nextHeartbeat()
+			switch level {
+			case "none":
+				if first != nil || nextHeartbeat() != nil || localCalls.Load() != 1 || liveCalls.Load() != 0 {
+					t.Fatalf("disabled heartbeat probes: runtimes %v, local=%d live=%d", first, localCalls.Load(), liveCalls.Load())
+				}
+			case "local":
+				assertState(first, notProbed)
+				assertState(nextHeartbeat(), notProbed)
+				if localCalls.Load() != 1 || liveCalls.Load() != 0 {
+					t.Fatalf("local seed ignored the probe interval: local=%d live=%d", localCalls.Load(), liveCalls.Load())
+				}
+			default:
+				wantLevel := agentdv1.ProbeLevel_PROBE_LEVEL_ACCOUNT
+				if level == "models" {
+					wantLevel = agentdv1.ProbeLevel_PROBE_LEVEL_MODELS
+				}
+				assertState(first, notProbed)
+				waitLiveStart(wantLevel)
+				assertState(nextHeartbeat(), notProbed)
+				if liveCalls.Load() != 1 {
+					t.Fatalf("started %d concurrent live probes", liveCalls.Load())
+				}
+				close(releaseLive)
+				assertState(nextHeartbeat(), authenticated)
+				assertState(nextHeartbeat(), authenticated)
+				if liveCalls.Load() != 1 {
+					t.Fatal("live readiness was refreshed before the configured interval")
+				}
+				waitLiveStart(wantLevel)
+				stop()
+				select {
+				case <-nextProbeCanceled:
+				default:
+					t.Error("RunLoop returned before its background runtime probe stopped")
+				}
+			}
+		})
+	}
+}
+
+func runTunnel(t *testing.T, tunnel *transport.TunnelClient) func() {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() { done <- tunnel.RunLoop(ctx) }()
-	t.Cleanup(func() {
+	stop := sync.OnceFunc(func() {
 		cancel()
 		select {
 		case err := <-done:
@@ -249,6 +374,8 @@ func runTunnel(t *testing.T, tunnel *transport.TunnelClient) {
 			t.Error("tunnel goroutines did not stop")
 		}
 	})
+	t.Cleanup(stop)
+	return stop
 }
 
 func eventually(t *testing.T, description string, condition func() bool) {

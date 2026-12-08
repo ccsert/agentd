@@ -43,9 +43,10 @@ type TunnelClient struct {
 	bus       spi.EventBus
 	connected atomic.Bool
 
-	lockSeed maphash.Seed
-	runLocks [64]sync.Mutex
-	leases   sync.Map // run ID -> *agentdv1.LeaseRef
+	runtimeProbes *runtimeProbeCache
+	lockSeed      maphash.Seed
+	runLocks      [64]sync.Mutex
+	leases        sync.Map // run ID -> *agentdv1.LeaseRef
 }
 
 type registration struct {
@@ -70,9 +71,10 @@ func NewTunnelClient(cfg config.Config, machineID, token string, kernel *core.Ke
 	}
 	return &TunnelClient{
 		cfg: cfg, machineID: machineID, token: token, kernel: kernel, store: store, logger: logger,
-		unary:    agentdv1connect.NewControlPlaneServiceClient(statusHTTPClient{unaryHTTP}, cfg.ControlPlaneEndpoint, opts),
-		attach:   agentdv1connect.NewControlPlaneServiceClient(statusHTTPClient{attachHTTP}, cfg.ControlPlaneEndpoint, opts),
-		lockSeed: maphash.MakeSeed(),
+		unary:         agentdv1connect.NewControlPlaneServiceClient(statusHTTPClient{unaryHTTP}, cfg.ControlPlaneEndpoint, opts),
+		attach:        agentdv1connect.NewControlPlaneServiceClient(statusHTTPClient{attachHTTP}, cfg.ControlPlaneEndpoint, opts),
+		lockSeed:      maphash.MakeSeed(),
+		runtimeProbes: newRuntimeProbeCache(cfg, kernel.Runtimes()),
 	}
 }
 
@@ -105,7 +107,9 @@ func (t *TunnelClient) RunLoop(ctx context.Context) error {
 	group, ctx := errgroup.WithContext(ctx)
 	group.Go(func() error { return runPeriodic(ctx, syncInterval, t.expireLeases) })
 	group.Go(func() error { return t.connectLoop(ctx) })
-	return group.Wait()
+	err := group.Wait()
+	t.runtimeProbes.wg.Wait()
+	return err
 }
 
 func (t *TunnelClient) connectLoop(ctx context.Context) error {
@@ -160,6 +164,7 @@ func (t *TunnelClient) register(ctx context.Context) (*registration, error) {
 	if err != nil {
 		return nil, err
 	}
+	t.runtimeProbes.seed(runtimes, agentdv1.ProbeLevel_PROBE_LEVEL_LOCAL)
 	host, _ := os.Hostname()
 	trust := agentdv1.TrustTier_TRUST_TIER_PERSONAL
 	if t.cfg.TrustTier == "shared_isolated" {
@@ -216,6 +221,7 @@ func (t *TunnelClient) heartbeat(ctx context.Context, reg *registration) (*agent
 	return &agentdv1.HeartbeatRequest{
 		MachineId: reg.machineID, HeldRunIds: ids, Labels: t.cfg.Labels,
 		ActiveRunCount: int32(active), CapabilityBundleVersion: t.kernel.CapabilityBundleVersion(),
+		Runtimes: t.runtimeSnapshot(ctx),
 	}, nil
 }
 

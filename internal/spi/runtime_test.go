@@ -1,15 +1,27 @@
 package spi
 
 import (
+	"context"
+	"errors"
 	"testing"
+
+	pb "agentd.dev/agentd/sdk/go/agentd/v1"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 type registryDriver struct {
 	RuntimeDriver
-	id string
+	id   string
+	desc *pb.RuntimeDescriptor
+	err  error
 }
 
-func (d *registryDriver) ID() string { return d.id }
+func (d *registryDriver) ID() string              { return d.id }
+func (*registryDriver) Family() pb.ProtocolFamily { return pb.ProtocolFamily_PROTOCOL_FAMILY_PLUGIN }
+func (*registryDriver) Source() string            { return "test" }
+func (d *registryDriver) Probe(context.Context, pb.ProbeLevel) (*pb.RuntimeDescriptor, error) {
+	return d.desc, d.err
+}
 
 func TestRuntimeRegistryUpsertAndUnregister(t *testing.T) {
 	r := NewRuntimeRegistry()
@@ -32,5 +44,51 @@ func TestRuntimeRegistryUpsertAndUnregister(t *testing.T) {
 	}
 	if r.Upsert(nil) == nil || r.Upsert(&registryDriver{}) == nil {
 		t.Fatal("accepted a driver without an ID")
+	}
+}
+
+func TestProbeAllNormalizesReadiness(t *testing.T) {
+	const (
+		local           = pb.ProbeLevel_PROBE_LEVEL_LOCAL
+		account         = pb.ProbeLevel_PROBE_LEVEL_ACCOUNT
+		notProbed       = pb.RuntimeAuthState_RUNTIME_AUTH_STATE_NOT_PROBED
+		authenticated   = pb.RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED
+		unauthenticated = pb.RuntimeAuthState_RUNTIME_AUTH_STATE_UNAUTHENTICATED
+		failed          = pb.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED
+	)
+	stamped := &timestamppb.Timestamp{Seconds: 123}
+	for _, tc := range []struct {
+		name    string
+		level   pb.ProbeLevel
+		desc    *pb.RuntimeDescriptor
+		err     error
+		want    pb.RuntimeAuthState
+		message string
+	}{
+		{name: "local", level: local, desc: &pb.RuntimeDescriptor{Installed: true}, want: notProbed},
+		{name: "unspecified defaults to local", desc: &pb.RuntimeDescriptor{Installed: true}, want: notProbed},
+		{name: "missing", level: account, desc: &pb.RuntimeDescriptor{}, want: notProbed},
+		{name: "authenticated", level: account, desc: &pb.RuntimeDescriptor{Installed: true, Authenticated: true}, want: authenticated},
+		{name: "unauthenticated", level: account, desc: &pb.RuntimeDescriptor{Installed: true}, want: unauthenticated},
+		{name: "unsupported", level: account, desc: &pb.RuntimeDescriptor{Installed: true, AuthState: notProbed}, want: notProbed},
+		{name: "explicit failure", level: account, desc: &pb.RuntimeDescriptor{Installed: true, AuthState: failed, ProbeError: "handshake failed", ProbedAt: stamped}, want: failed, message: "handshake failed"},
+		{name: "error", level: account, err: errors.New("fixture failure"), want: failed, message: "fixture failure"},
+		{name: "missing descriptor", level: account, want: failed, message: "runtime probe returned no descriptor"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := NewRuntimeRegistry()
+			r.MustRegister(&registryDriver{id: "fixture", desc: tc.desc, err: tc.err})
+			descs, err := r.ProbeAll(t.Context(), tc.level, nil)
+			if err != nil || len(descs) != 1 {
+				t.Fatalf("ProbeAll = %v, %v", descs, err)
+			}
+			got := descs[0]
+			if got.GetAuthState() != tc.want || got.GetProbeError() != tc.message || !got.GetProbedAt().IsValid() {
+				t.Fatalf("unexpected readiness: %v", got)
+			}
+			if tc.desc.GetProbedAt() == stamped && got.GetProbedAt().GetSeconds() != stamped.Seconds {
+				t.Fatalf("driver timestamp replaced: %v", got)
+			}
+		})
 	}
 }

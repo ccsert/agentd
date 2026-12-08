@@ -395,7 +395,15 @@ func TestCodexProbe(t *testing.T) {
 					t.Fatalf("probe: %v, %v", desc, err)
 				}
 				account := scenario == "online" && level != v1.ProbeLevel_PROBE_LEVEL_LOCAL
-				if desc.GetAuthenticated() != account {
+				want := v1.RuntimeAuthState_RUNTIME_AUTH_STATE_NOT_PROBED
+				if account {
+					want = v1.RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED
+				} else if level != v1.ProbeLevel_PROBE_LEVEL_LOCAL {
+					want = v1.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED
+				}
+				if desc.GetAuthenticated() != account || desc.GetAuthState() != want || !desc.GetProbedAt().IsValid() ||
+					(desc.GetProbeError() != "") != (want == v1.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED) ||
+					strings.Contains(desc.GetProbeError(), "raw-secret") || len(desc.GetQuotaWindows()) != 0 {
 					t.Fatalf("probe auth: %v", desc)
 				}
 				if scenario == "online" && level == v1.ProbeLevel_PROBE_LEVEL_MODELS {
@@ -409,5 +417,47 @@ func TestCodexProbe(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestCodexAccountReadinessAndQuota(t *testing.T) {
+	for _, tc := range []struct {
+		scenario string
+		want     v1.RuntimeAuthState
+	}{
+		{"unauthenticated", v1.RuntimeAuthState_RUNTIME_AUTH_STATE_UNAUTHENTICATED},
+		{"initialize-error", v1.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED},
+		{"quota-object", v1.RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED},
+		{"quota-array", v1.RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED},
+	} {
+		t.Run(tc.scenario, func(t *testing.T) {
+			desc, err := fakeDriver(t, tc.scenario).Probe(t.Context(), v1.ProbeLevel_PROBE_LEVEL_ACCOUNT)
+			if err != nil || desc.GetAuthState() != tc.want || !desc.GetProbedAt().IsValid() ||
+				desc.GetAuthenticated() != (tc.want == v1.RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED) ||
+				(desc.GetProbeError() != "") != (tc.want == v1.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED) ||
+				strings.Contains(desc.GetProbeError(), "raw-secret") {
+				t.Fatalf("unexpected account descriptor %v, %v", desc, err)
+			}
+			windows := desc.GetQuotaWindows()
+			switch tc.scenario {
+			case "quota-object":
+				if len(windows) != 2 || windows[0].WindowId != "primary" || windows[0].UsedPercent != 0 ||
+					windows[0].Label != "300 min" || windows[0].ResetsAt.GetSeconds() != 1780000000 ||
+					windows[1].WindowId != "secondary" || windows[1].UsedPercent != 97.5 || windows[1].Label != "10080 min" {
+					t.Fatalf("unexpected quota windows %v", windows)
+				}
+			case "quota-array":
+				if len(windows) != 1 || windows[0].WindowId != "weekly" || windows[0].Label != "Weekly" ||
+					windows[0].UsedPercent != 50 || windows[0].Remaining != 10 || windows[0].Limit != 20 ||
+					windows[0].Unit != "requests" || !windows[0].ResetsAt.IsValid() ||
+					windows[0].ResetsAt.AsTime().Format(time.RFC3339) != "2026-06-01T00:00:00Z" {
+					t.Fatalf("unexpected quota windows %v", windows)
+				}
+			default:
+				if len(windows) != 0 {
+					t.Fatalf("unexpected quota windows %v", windows)
+				}
+			}
+		})
 	}
 }

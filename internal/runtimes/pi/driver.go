@@ -16,6 +16,7 @@ import (
 	"agentd.dev/agentd/internal/spi"
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
 	"github.com/google/uuid"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 const rpcTimeout = 5 * time.Second
@@ -65,6 +66,7 @@ func (d *Driver) Probe(ctx context.Context, level pb.ProbeLevel) (*pb.RuntimeDes
 	desc := &pb.RuntimeDescriptor{
 		RuntimeId: d.ID(), DisplayName: "Pi (RPC)", ProtocolFamily: d.Family(), Source: d.Source(),
 		Installed: err == nil, ExecutablePath: path, Capabilities: capabilities(),
+		AuthState: pb.RuntimeAuthState_RUNTIME_AUTH_STATE_NOT_PROBED, ProbedAt: timestamppb.Now(),
 	}
 	if err != nil {
 		return desc, nil
@@ -78,12 +80,17 @@ func (d *Driver) Probe(ctx context.Context, level pb.ProbeLevel) (*pb.RuntimeDes
 	defer cancel()
 	s, err := d.spawn(ctx, path, spi.OpenRequest{}, nil, "", false, "--mode", "rpc", "--no-session")
 	if err != nil {
+		desc.AuthState = pb.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED
+		desc.ProbeError = "could not start Pi account probe"
 		return desc, nil
 	}
 	defer s.Close(context.Background(), true)
 	state, err := s.getState(ctx)
-	if err == nil {
-		desc.Authenticated = state.ready()
+	if err != nil {
+		desc.AuthState = pb.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED
+		desc.ProbeError = "Pi get_state failed"
+	} else {
+		runtimes.SetProbeAuthentication(desc, state.ready())
 		if desc.Authenticated {
 			desc.AccountLabel = state.Model.Provider
 		}

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"agentd.dev/agentd/internal/procgroup"
+	"agentd.dev/agentd/internal/runtimes"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 	acpsdk "github.com/coder/acp-go-sdk"
 )
@@ -19,6 +20,8 @@ func (d *Driver) probeInitialize(ctx context.Context, path string, level agentdv
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
+	desc.AuthState = agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED
+	desc.ProbeError = "could not start ACP account probe"
 	cmd := exec.CommandContext(ctx, path, d.spec.Args...)
 	cmd.Env = d.filterEnvironment(cmd.Environ())
 	procgroup.Configure(cmd)
@@ -74,9 +77,11 @@ func (d *Driver) probeInitialize(ctx context.Context, path string, level agentdv
 		ClientInfo:      acpsdk.Implementation{Name: "agentd", Version: "probe"},
 	}
 	raw, err := acpsdk.SendRequest[json.RawMessage](conn, ctx, acpsdk.AgentMethodInitialize, params)
-	if err == nil && ctx.Err() == nil {
-		applyProbeResult(desc, level, raw)
+	if err != nil || ctx.Err() != nil {
+		desc.ProbeError = "ACP initialize handshake failed"
+		return
 	}
+	applyProbeResult(desc, level, raw)
 }
 
 type probeExtensions struct {
@@ -99,6 +104,7 @@ func applyProbeResult(desc *agentdv1.RuntimeDescriptor, level agentdv1.ProbeLeve
 	var extra probeExtensions
 	if json.Unmarshal(raw, &init) != nil || init.ProtocolVersion != acpsdk.ProtocolVersionNumber ||
 		json.Unmarshal(raw, &extra) != nil {
+		desc.ProbeError = "ACP initialize returned an invalid response"
 		return
 	}
 	agent := init.AgentCapabilities
@@ -106,7 +112,9 @@ func applyProbeResult(desc *agentdv1.RuntimeDescriptor, level agentdv1.ProbeLeve
 	desc.Capabilities.SupportsResume = agent.LoadSession || extra.Capabilities.LoadSession || agent.SessionCapabilities.Resume != nil
 	desc.Capabilities.SupportsMcpHttp = agent.McpCapabilities.Http
 	desc.Capabilities.SupportsSteer = advertisesSteering(init, extra.Capabilities.SessionCapabilities)
-	desc.Authenticated, desc.AccountLabel = extra.accountState()
+	authenticated, label := extra.accountState()
+	runtimes.SetProbeAuthentication(desc, authenticated)
+	desc.AccountLabel = label
 	if level == agentdv1.ProbeLevel_PROBE_LEVEL_MODELS {
 		desc.Models = probeModels(extra.Models)
 		if len(desc.Models) == 0 {

@@ -7,6 +7,8 @@ import (
 	"sync"
 
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // OpenRequest carries the normalized run spec, resolved workspace, and kernel
@@ -145,6 +147,9 @@ func (r *RuntimeRegistry) ProbeAll(ctx context.Context, level agentdv1.ProbeLeve
 			continue
 		}
 		desc, err := d.Probe(ctx, level)
+		if err == nil && desc == nil {
+			err = fmt.Errorf("runtime probe returned no descriptor")
+		}
 		if err != nil {
 			out = append(out, &agentdv1.RuntimeDescriptor{
 				RuntimeId:      id,
@@ -152,8 +157,28 @@ func (r *RuntimeRegistry) ProbeAll(ctx context.Context, level agentdv1.ProbeLeve
 				ProtocolFamily: d.Family(),
 				Installed:      false,
 				Source:         d.Source(),
+				AuthState:      agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED,
+				ProbeError:     err.Error(),
+				ProbedAt:       timestamppb.Now(),
 			})
 			continue
+		}
+		// A driver may reuse a descriptor across concurrent probes.
+		if desc.ProbedAt == nil || desc.AuthState == agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_UNSPECIFIED {
+			desc = proto.CloneOf(desc)
+			if desc.ProbedAt == nil {
+				desc.ProbedAt = timestamppb.Now()
+			}
+			if desc.AuthState == agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_UNSPECIFIED {
+				switch {
+				case level == agentdv1.ProbeLevel_PROBE_LEVEL_LOCAL || !desc.GetInstalled():
+					desc.AuthState = agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_NOT_PROBED
+				case desc.GetAuthenticated():
+					desc.AuthState = agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED
+				default:
+					desc.AuthState = agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_UNAUTHENTICATED
+				}
+			}
 		}
 		out = append(out, desc)
 	}

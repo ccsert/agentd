@@ -85,6 +85,15 @@ func TestProbe(t *testing.T) {
 	if err != nil || desc.GetInstalled() || desc.GetVersion() != "" {
 		t.Fatalf("missing probe = %v, %v", desc, err)
 	}
+	for _, driver := range []*Driver{d, missing} {
+		for _, level := range []pb.ProbeLevel{pb.ProbeLevel_PROBE_LEVEL_LOCAL, pb.ProbeLevel_PROBE_LEVEL_ACCOUNT, pb.ProbeLevel_PROBE_LEVEL_MODELS} {
+			desc, err := driver.Probe(t.Context(), level)
+			if err != nil || desc.GetAuthState() != pb.RuntimeAuthState_RUNTIME_AUTH_STATE_NOT_PROBED ||
+				!desc.GetProbedAt().IsValid() || desc.GetAuthenticated() || desc.GetProbeError() != "" {
+				t.Fatalf("probe at %v: %v, %v", level, desc, err)
+			}
+		}
+	}
 	if got := New("cursor").executable; got != "cursor-agent" {
 		t.Fatalf("default executable = %q", got)
 	}

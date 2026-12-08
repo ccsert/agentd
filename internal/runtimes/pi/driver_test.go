@@ -49,7 +49,12 @@ func TestProbe(t *testing.T) {
 				desc.GetProtocolFamily() != pb.ProtocolFamily_PROTOCOL_FAMILY_PI {
 				t.Fatalf("probe = %v, %v", desc, err)
 			}
-			if desc.GetAuthenticated() != (level != pb.ProbeLevel_PROBE_LEVEL_LOCAL) {
+			want := pb.RuntimeAuthState_RUNTIME_AUTH_STATE_NOT_PROBED
+			if level != pb.ProbeLevel_PROBE_LEVEL_LOCAL {
+				want = pb.RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED
+			}
+			if desc.GetAuthenticated() != (level != pb.ProbeLevel_PROBE_LEVEL_LOCAL) ||
+				desc.GetAuthState() != want || !desc.GetProbedAt().IsValid() || desc.GetProbeError() != "" {
 				t.Fatalf("unexpected account readiness: %v", desc)
 			}
 			if level == pb.ProbeLevel_PROBE_LEVEL_MODELS {
@@ -79,6 +84,15 @@ func TestProbeDegradesGracefully(t *testing.T) {
 			desc, err := d.Probe(t.Context(), pb.ProbeLevel_PROBE_LEVEL_ACCOUNT)
 			if err != nil || !desc.GetInstalled() || desc.GetAuthenticated() {
 				t.Fatalf("probe = %v, %v", desc, err)
+			}
+			want := pb.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED
+			if scenario == "unauthenticated" {
+				want = pb.RuntimeAuthState_RUNTIME_AUTH_STATE_UNAUTHENTICATED
+			}
+			if desc.GetAuthState() != want || !desc.GetProbedAt().IsValid() ||
+				(desc.GetProbeError() != "") != (want == pb.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED) ||
+				strings.Contains(desc.GetProbeError(), "raw-secret") {
+				t.Fatalf("unexpected readiness %v", desc)
 			}
 		})
 	}
@@ -432,7 +446,7 @@ func TestPiHelperProcess(t *testing.T) {
 				state, _ := json.Marshal(sessionInfo{ID: "pi-id", File: path})
 				fakeReply(req, string(state), "")
 			case "probe-error":
-				fakeReply(req, "", "probe unavailable")
+				fakeReply(req, "", "raw-secret probe unavailable")
 			case "unauthenticated":
 				fakeReply(req, `{"sessionId":"pi-id","model":{"id":"unknown","provider":"unknown"}}`, "")
 			default:

@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"slices"
 	"strconv"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -122,7 +123,7 @@ func runProbeAgent(pidFile string) int {
 	case "invalid":
 		fmt.Println(`{"jsonrpc":"2.0","id":1,"result":{}}`)
 	case "rpc-error":
-		fmt.Println(`{"jsonrpc":"2.0","id":1,"error":{"code":-32603,"message":"cannot initialize"}}`)
+		fmt.Println(`{"jsonrpc":"2.0","id":1,"error":{"code":-32603,"message":"raw-secret cannot initialize"}}`)
 	case "timeout":
 		fmt.Println(`{"jsonrpc":"2.0","id":2,"result":{"protocolVersion":1,"authenticated":true}}`)
 	default:
@@ -175,6 +176,20 @@ func TestProbeLevels(t *testing.T) {
 			if err != nil || !desc.GetInstalled() || desc.GetVersion() != "1.2.3 fixture" ||
 				desc.GetAuthenticated() != tc.ready || desc.GetAccountLabel() != tc.label {
 				t.Fatalf("unexpected descriptor %v, err %v", desc, err)
+			}
+			want := pb.RuntimeAuthState_RUNTIME_AUTH_STATE_NOT_PROBED
+			switch {
+			case tc.scenario != "":
+				want = pb.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED
+			case tc.ready:
+				want = pb.RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED
+			case tc.result != "":
+				want = pb.RuntimeAuthState_RUNTIME_AUTH_STATE_UNAUTHENTICATED
+			}
+			if desc.GetAuthState() != want || !desc.GetProbedAt().IsValid() ||
+				(desc.GetProbeError() != "") != (want == pb.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED) ||
+				strings.Contains(desc.GetProbeError(), "raw-secret") {
+				t.Fatalf("unexpected readiness %v", desc)
 			}
 			if tc.scenario == "timeout" && (time.Since(start) < 5*time.Second || time.Since(start) > 9*time.Second) {
 				t.Fatalf("expected bounded ACP handshake, elapsed %v", time.Since(start))

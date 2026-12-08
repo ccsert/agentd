@@ -12,8 +12,10 @@ import (
 	"time"
 
 	"agentd.dev/agentd/internal/procgroup"
+	"agentd.dev/agentd/internal/runtimes"
 	"agentd.dev/agentd/internal/spi"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 var _ spi.RuntimeDriver = (*Driver)(nil)
@@ -54,6 +56,7 @@ func (d *Driver) Probe(ctx context.Context, level agentdv1.ProbeLevel) (*agentdv
 	desc := &agentdv1.RuntimeDescriptor{
 		RuntimeId: d.ID(), DisplayName: "Codex (app-server)", ProtocolFamily: d.Family(),
 		Installed: err == nil, ExecutablePath: path, Capabilities: defaultCapabilities(), Source: d.Source(),
+		AuthState: agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_NOT_PROBED, ProbedAt: timestamppb.Now(),
 	}
 	if err != nil {
 		return desc, nil
@@ -77,25 +80,36 @@ func (d *Driver) Probe(ctx context.Context, level agentdv1.ProbeLevel) (*agentdv
 
 	probeCtx, cancelProbe := context.WithTimeout(ctx, 5*time.Second)
 	defer cancelProbe()
+	desc.AuthState = agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED
 	s, err := d.spawn(probeCtx, path, spi.OpenRequest{}, nil, "")
 	if err != nil {
+		desc.ProbeError = "could not start Codex account probe"
 		return desc, nil
 	}
 	defer s.Close(context.Background(), true)
 	if err := s.initialize(probeCtx); err != nil {
+		desc.ProbeError = "Codex initialize handshake failed"
 		return desc, nil
 	}
-	var account struct {
+	var account *struct {
 		Account *struct {
 			Type  string `json:"type"`
 			Email string `json:"email"`
 		} `json:"account"`
-		RequiresAuth *bool `json:"requiresOpenaiAuth"`
+		RequiresAuth *bool           `json:"requiresOpenaiAuth"`
+		RateLimits   json.RawMessage `json:"rateLimits"`
+		QuotaWindows json.RawMessage `json:"quotaWindows"`
 	}
 	if err := s.call(probeCtx, "account/read", struct {
 		RefreshToken bool `json:"refreshToken"`
-	}{}, &account); err == nil {
-		desc.Authenticated = account.Account != nil || (account.RequiresAuth != nil && !*account.RequiresAuth)
+	}{}, &account); err != nil || account == nil {
+		desc.ProbeError = "Codex account/read failed"
+	} else {
+		runtimes.SetProbeAuthentication(desc, account.Account != nil || (account.RequiresAuth != nil && !*account.RequiresAuth))
+		desc.QuotaWindows = probeQuotaWindows(account.QuotaWindows)
+		if len(desc.QuotaWindows) == 0 {
+			desc.QuotaWindows = probeQuotaWindows(account.RateLimits)
+		}
 		if account.Account != nil {
 			desc.AccountLabel = account.Account.Type
 			if account.Account.Email != "" {

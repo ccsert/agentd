@@ -82,8 +82,23 @@ func (p *Provider) pruneWorktree(ctx context.Context, dir string, cutoff time.Ti
 	if err != nil || !managed || restoredDirName(filepath.Base(dir)) && !meta.RestoredSnapshot {
 		return 0, false, err
 	}
+	total, err := managedDirSize(ctx, dir)
+	if err != nil || dryRun {
+		return total, err == nil, err
+	}
+	if meta.RestoredSnapshot {
+		err := removeRestoredSnapshot(ctx, dir)
+		return total, err == nil, err
+	}
+	if err := removeWorktree(ctx, repo, dir, true); err != nil {
+		return 0, false, err
+	}
+	return total, true, runGit(ctx, repo, "worktree", "prune", "--expire=now")
+}
+
+func managedDirSize(ctx context.Context, dir string) (int64, error) {
 	var total int64
-	err = filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+	err := filepath.WalkDir(dir, func(_ string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -99,17 +114,7 @@ func (p *Provider) pruneWorktree(ctx context.Context, dir string, cutoff time.Ti
 		}
 		return nil
 	})
-	if err != nil || dryRun {
-		return total, err == nil, err
-	}
-	if meta.RestoredSnapshot {
-		err := removeRestoredSnapshot(ctx, dir)
-		return total, err == nil, err
-	}
-	if err := removeWorktree(ctx, repo, dir, true); err != nil {
-		return 0, false, err
-	}
-	return total, true, runGit(ctx, repo, "worktree", "prune", "--expire=now")
+	return total, err
 }
 
 func managedDirName(name string) bool {

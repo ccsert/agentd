@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"agentd.dev/agentd/internal/procgroup"
+	"agentd.dev/agentd/internal/runtimes"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 )
 
@@ -56,6 +57,8 @@ func probeInitialize(ctx context.Context, path string, level agentdv1.ProbeLevel
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
+	desc.AuthState = agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED
+	desc.ProbeError = "could not start Claude account probe"
 	cmd := exec.CommandContext(ctx, path, "-p", "--output-format", "stream-json",
 		"--input-format", "stream-json", "--verbose", "--permission-prompts", "none")
 	procgroup.Configure(cmd)
@@ -91,6 +94,7 @@ func probeInitialize(ctx context.Context, path string, level agentdv1.ProbeLevel
 	})
 	defer stop()
 
+	desc.ProbeError = "Claude initialize handshake failed"
 	if json.NewEncoder(input).Encode(newControlRequest("initialize", probeInitializeID)) != nil {
 		return
 	}
@@ -99,7 +103,7 @@ func probeInitialize(ctx context.Context, path string, level agentdv1.ProbeLevel
 		return
 	}
 	source := strings.TrimSpace(identity.Account.TokenSource)
-	desc.Authenticated = source != "" && !strings.EqualFold(source, "none")
+	runtimes.SetProbeAuthentication(desc, source != "" && !strings.EqualFold(source, "none"))
 	if desc.Authenticated {
 		desc.AccountLabel = identity.Account.label()
 	}

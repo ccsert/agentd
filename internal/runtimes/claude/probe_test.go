@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"slices"
 	"strconv"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -50,7 +51,7 @@ func runProbeCLI(pidFile string) int {
 	case "timeout":
 		fmt.Println("malformed input")
 	case "rejected":
-		fmt.Println(`{"type":"control_response","response":{"request_id":"probe-init","subtype":"error","response":{"account":{"tokenSource":"oauth"}}}}`)
+		fmt.Println(`{"type":"control_response","response":{"request_id":"probe-init","subtype":"error","error":"raw-secret"}}`)
 	case "malformed":
 		fmt.Println(`{"type":"control_response","response":{"request_id":"probe-init","subtype":"success","response":42}}`)
 		return 0
@@ -112,6 +113,20 @@ func TestProbeLevels(t *testing.T) {
 			if err != nil || !desc.GetInstalled() || desc.GetVersion() != "2.0.0 fixture" ||
 				desc.GetAuthenticated() != tc.authenticated || desc.GetAccountLabel() != tc.label || len(desc.GetModels()) != tc.models {
 				t.Fatalf("unexpected descriptor %v, err %v", desc, err)
+			}
+			want := pb.RuntimeAuthState_RUNTIME_AUTH_STATE_NOT_PROBED
+			switch tc.scenario {
+			case "authenticated", "models":
+				want = pb.RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED
+			case "unauthenticated":
+				want = pb.RuntimeAuthState_RUNTIME_AUTH_STATE_UNAUTHENTICATED
+			case "exit", "rejected", "malformed", "timeout":
+				want = pb.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED
+			}
+			if desc.GetAuthState() != want || !desc.GetProbedAt().IsValid() ||
+				(desc.GetProbeError() != "") != (want == pb.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED) ||
+				strings.Contains(desc.GetProbeError(), "raw-secret") {
+				t.Fatalf("unexpected readiness %v", desc)
 			}
 			if tc.scenario == "timeout" && (ctx.Err() != context.DeadlineExceeded || time.Since(start) >= 4*time.Second) {
 				t.Fatalf("probe did not respect its caller deadline: %v, elapsed %v", ctx.Err(), time.Since(start))

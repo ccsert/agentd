@@ -15,6 +15,7 @@ import (
 	"agentd.dev/agentd/internal/spi"
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
 	"github.com/google/uuid"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 var _ spi.RuntimeDriver = (*Driver)(nil)
@@ -70,6 +71,8 @@ func (d *Driver) Probe(ctx context.Context, _ pb.ProbeLevel) (*pb.RuntimeDescrip
 	desc := &pb.RuntimeDescriptor{
 		RuntimeId: d.ID(), DisplayName: "Cursor Agent (stream-json)", ProtocolFamily: d.Family(),
 		Source: d.Source(), Installed: err == nil, ExecutablePath: path, Capabilities: capabilities(),
+		// Print mode provides no account probe.
+		AuthState: pb.RuntimeAuthState_RUNTIME_AUTH_STATE_NOT_PROBED, ProbedAt: timestamppb.Now(),
 	}
 	if err == nil {
 		desc.Version = d.probeVersion(ctx, path)
