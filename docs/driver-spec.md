@@ -94,3 +94,17 @@ spec:
    - `BeforeDeliverInput`（默认 `FAIL_CLOSED`）：后续投递前审核或改写。
    - `EvaluateInteraction`（默认 `FAIL_OPEN`）：在受控后台协程中评估 `InteractionRequest`，支持返回 `AUTO_ANSWER` 自动审批或 `PASS_THROUGH` 交给人/控制面，绝不阻塞主记录流。
    - `AfterRunCompleted`（默认 `FAIL_OPEN`）：终态落盘后、工作区清理前执行归档与元数据补全。
+
+---
+
+## 7. 并发 Worktree（本地 / 影子 Git）与宿主同组感知通道
+
+为支持单人多路并行与多人多 Agent 协同而不破坏宿主目录或越权泄漏：
+
+1. **本地与影子 Git Worktree（`internal/workspaces/gitworktree`）**：
+   - 本地 Git 目录直建 linked worktree，零远端克隆；
+   - 非 Git 目录仅在 `allow_shadow_git = true` 时于 Profile 私有目录构建影子仓库并快照基线提交，原目录永不生成 `.git`；
+   - 统一通过 `spi.WorkspaceDiffer` 与 `spi.WorkspaceMerger` 提供含未提交改动的 diff 视图与 `git merge-tree` 三方冲突检测，回写原目录前强制执行乐观锁基线一致性校验。
+2. **宿主 MCP Broker 与 Scoped Run Token 双通道（`internal/mcpbroker`）**：
+   - 仅在 Run 显式开启 `agent_visibility` 且通过 `PolicyGuardrails.max_agent_visibility` 审批后激活；
+   - 对支持 HTTP MCP 的 Runtime 以 `optional = true` 注入 per-run loopback MCP Broker，对非 MCP Runtime 注入同组最小权限短期 `AGENTD_RUN_TOKEN`，所有跨 Run 返回内容强制经 `Redactor` 脱敏。

@@ -137,6 +137,22 @@ RecordEnvelope {
 
 ---
 
+## 2.9 本地/影子 Worktree 并行、三方合并检测与作用域同伴感知（`v0.10.0` 增量契约）
+
+继续严格向后兼容 `agentd.v1`（所有能力均为可选字段或增量 RPC，供上层编排器与客户端按需启用）：
+
+- **本地 Git 直建 Worktree 与非 Git 目录 Shadow Git Worktree**：
+  - `WorkspaceSpec` 追加 `bool allow_shadow_git = 13` 与 `string shadow_base_id = 14`：当 `mode = WORKSPACE_MODE_GIT_WORKTREE` 且仅提供 `local_path`（无 `repo_url`）时，若 `local_path` 已是 Git 仓库则直接创建 linked worktree；若是非 Git 目录且显式声明 `allow_shadow_git = true`，则在 Profile 私有目录建立目录外影子 Git 仓库（绝不在原目录创建 `.git`），按 `(local_path, shadow_base_id)` 共享同一 `base` 快照提交并派生 worktree；
+  - `WorkspaceSummary` 追加 `bool shadow_git = 8` 与 `string base_sha = 9`（保持路径不泄漏）；
+  - `DaemonService` 追加 `GetRunDiff(GetRunDiffRequest)`（支持未提交改动快照与有界补丁）与 `CheckMergeWorkspaces(CheckMergeWorkspacesRequest)`（基于 `git merge-tree --write-tree` 内存三方合并预检，支持冲突文件详情与乐观锁保护下的显式 `apply_to_local_path` 回写）。
+- **作用域同伴感知与最小权限双通道（Host MCP Broker + Scoped Run Token）**：
+  - 新增 `enum AgentVisibility`（`OFF` / `SIBLINGS_READONLY` / `SIBLINGS_COLLABORATE`）；
+  - `RunSpec` 与 `RunSummary` 追加不透明 `string workspace_group` 与 `AgentVisibility agent_visibility`（默认 `OFF`）；`PolicyGuardrails` 追加 `AgentVisibility max_agent_visibility = 10`；`ListRunsRequest` 追加 `string workspace_group = 6`；
+  - `DaemonService` 追加 `ListSiblingRuns(ListSiblingRunsRequest)`；
+  - 当 Run 显式启用 `agent_visibility >= SIBLINGS_READONLY`（且 `workspace_group` 非空）时，守护进程自动为其挂载基于 `internal/mcpbroker` 的可选 HTTP Host MCP Server（暴露 `agentd_self_context`、`agentd_list_siblings`、`agentd_sibling_diff`、`agentd_read_sibling_tail` 及受控 `agentd_message_sibling`），并同步注入仅限同组权限的短期 **Scoped Run Token**（供不支持 HTTP MCP 的 Runtime 通过只读 CLI 感知同伴，绝不暴露 Profile 主 Token，Run 结束即吊销）。
+
+---
+
 ## 3. 诚实能力声明与 `Deliver` 投递原语
 
 ### 3.1 分层探测（`ProbeLevel`）

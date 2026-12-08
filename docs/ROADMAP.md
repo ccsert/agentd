@@ -29,6 +29,7 @@
 | **`v0.7.0`** | **Runtime Matrix Expansion, OAR Primitives & Doctor Ergonomics** | **已完成** | 新增内置 `gemini`（ACP）与 Clean-Room `pi`（`--mode rpc`）原生协议族；补齐 `claude` 与 `acp` 的 `ACCOUNT` / `MODELS` 真实探测与 `examples/runtimes.d` 官方模板集；落地 `Compact` 会话压缩原语、多模态 `InputPart`、`CapabilityBundle` 条件化 MCP 注入与 `gitworktree` 终态 `branch`/`head_sha` 自动采集；新增 `agentd doctor` / `agentd compact`、`agentd run` Docker/Worktree 标志位与 TS/Java 示例 Bearer 鉴权 |
 | **`v0.8.0`** | **Session Fork & Discovery, Multimodal Drivers & Cursor Native Family** | **已完成** | 增量扩展 `PROTOCOL_FAMILY_CURSOR`、`ForkRun` / `RunSpec.fork_session` 与 `ListRuntimeSessions`；在 `acp`、`claude`、`codex` 全面落地结构化多模态 `InputPart`（`text`/`image`/`file_ref`）消费；落地 `codex`（`thread/fork`+`thread/list`）、`claude`（`--fork-session`）、`acp`（`session/fork`+`session/list`+内置 `qwen` 预设）；新增 Clean-Room `internal/runtimes/cursor` 协议族；补齐 `agentd fork` / `agentd sessions`、TS/Java 示例与 `v0.7`/`v0.8` 跨语言黄金 Wire 夹具 |
 | **`v0.9.0`** | **Pluggable Lifecycle Hooks, External Workspace Plugins & Driver Plugin Parity** | **已完成** | 新增 `HookPluginService`（`agentd-hook-*`）与轻量声明式 ProtoJSON stdio Hook（`~/.agentd/hooks.d/*.yaml`）覆盖 5 大粗粒度生命周期切点与 `FAILURE_CODE_HOOK_REJECTED`；新增 `WORKSPACE_MODE_PLUGIN` 与 `WorkspacePluginService`（`agentd-workspace-*`）支持外部沙箱插件热挂载与回收；补齐 `DriverPluginService` 的 `CompactPluginSession` 与 `ListPluginSessions`；提供 Hook/Workspace 外置插件模板、`agentd run --workspace-plugin` / `agentd doctor` 集成与三语言黄金 Wire 夹具 |
+| **`v0.10.0`** | **Local/Shadow Worktree Parallelism, 3-Way Merge Check & Scoped Agent Visibility** | **开发中** | 扩展 `gitworktree` 支持本地 Git 直建 worktree、非 Git 目录目录外 Shadow Git 快照（零原目录 `.git` 污染）、含未提交改动的 diff 与 `git merge-tree` 三方冲突检测/乐观锁回写；对外暴露 `DaemonService.{GetRunDiff,CheckMergeWorkspaces,ListSiblingRuns}` 与 `workspace_group`/`agent_visibility` 可选契约；激活 `internal/mcpbroker` 宿主同组感知 MCP 工具与短期 Scoped Run Token 双通道；补齐 `agentd diff`/`merge-check`/`siblings`、TS/Java 示例与 18 组跨语言黄金 Wire 夹具 |
 | **`v1.0.0`** | **GA 协议稳定版** | **锁定待确认** | `agentd.v1` 协议长期向后兼容承诺与生产级长期回归矩阵（**在人工明确确认前，版本号永久锁定在 Pre-1.0 `0.x.y`**） |
 
 ---
@@ -113,3 +114,12 @@
 - [x] **外置工作区插件加载器与驱动插件能力齐平 (`internal/workspaces/plugin` + `internal/runtimes/plugin`)**：实现 `agentd-workspace-*` 加载器（支持 `Prepare`/`Inspect`/`Cleanup` 与多驱动动态路由）；升级 `DriverPluginService` 适配 `spi.CompactingSession` 与 `spi.SessionLister`（对旧插件 `Unimplemented` 优雅降级）。
 - [x] **外置插件官方模板与三语言黄金 Wire 夹具 (`examples/plugins` + `examples/hooks.d` + `testdata/wire` + `sdk/{conformance,ts,java}`)**：新增 `go-hook-policy`、`go-workspace-sandbox` 插件模板与 `examples/hooks.d/audit-hook.yaml`，升级 `go-echo` 覆盖 `Compact`/`ListSessions`/`Fork`；扩充共享黄金夹具至 15 组覆盖 `v0.9.0` 契约。
 - [x] **组合根装配与 CLI 集成 (`internal/app` + `internal/cli`)**：在组合根装配外置工作区与生命周期钩子并纳入分阶段优雅停机；`agentd run` 支持 `--workspace-plugin` / `--workspace-opt`，`agentd doctor` 展示已加载的插件工作区与钩子状态。
+
+---
+
+## 十一、`v0.10.0` 交付清单（开发中）
+
+- [ ] **并发工作区与同组感知契约、SQLite 迁移、微内核与传输 (`proto/agentd/v1` + `db/migrations/0003` + `internal/spi` + `internal/store/sqlite` + `internal/core` + `internal/transport`)**：新增 `AgentVisibility`、`workspace_group`、`allow_shadow_git`/`shadow_base_id`、`DaemonService.{GetRunDiff,CheckMergeWorkspaces,ListSiblingRuns}` 与 `PolicyGuardrails.max_agent_visibility`；落地 `spi.{WorkspaceDiffer,WorkspaceMerger,AgentBrokerFactory}`、微内核同组权限守卫、短期 Scoped Run Token 与最小权限认证中间件。
+- [ ] **本地 Git Worktree、目录外 Shadow Git 与三方合并引擎 (`internal/workspaces/gitworktree`)**：支持本地 Git 仓库直建 linked worktree 与非 Git 目录私有 Shadow Git 快照（原目录零 `.git` 污染）；实现未提交变更快照 diff、`git merge-tree --write-tree` 冲突预检与乐观锁校验回写。
+- [ ] **激活宿主 MCP Broker 同组感知工具 (`internal/mcpbroker`)**：基于 per-run loopback Bearer MCP Server 暴露只读工具（`agentd_self_context`、`agentd_list_siblings`、`agentd_sibling_diff`、`agentd_read_sibling_tail`）与显式授权下的 `agentd_message_sibling`，通过真实 MCP 客户端竞态测试。
+- [ ] **CLI、多语言示例、组合根装配与三语言黄金 Wire 夹具 (`internal/cli` + `internal/app` + `examples/{ts,java}-direct-client` + `testdata/wire`)**：新增 `agentd diff`、`agentd merge-check`、`agentd siblings` 及 `agentd run` 并发隔离/可见性标志；同步扩展 TS/Java 直连示例；在 `internal/app` 装配 MCP Broker 与本机端点；扩充共享黄金夹具至 18 组。
