@@ -57,6 +57,7 @@ func TestMicrokernelBoundaries(t *testing.T) {
 		rel, _ := filepath.Rel(repoRoot, p)
 		relSlash := filepath.ToSlash(rel)
 		pkgRel := filepath.ToSlash(filepath.Dir(rel))
+		isPluginManager := pkgRel == "internal/pluginmgr" || strings.HasPrefix(pkgRel, "internal/pluginmgr/")
 
 		// Rule 8: File size ceiling preventing god-files.
 		lines := countLines(t, p)
@@ -96,6 +97,7 @@ func TestMicrokernelBoundaries(t *testing.T) {
 					modulePrefix + "internal/transport",
 					modulePrefix + "internal/store/",
 					modulePrefix + "internal/app",
+					modulePrefix + "internal/pluginmgr",
 					modulePrefix + "internal/hooks",
 					modulePrefix + "internal/mcpbroker",
 					modulePrefix + "internal/telemetry",
@@ -117,6 +119,7 @@ func TestMicrokernelBoundaries(t *testing.T) {
 					modulePrefix + "internal/transport",
 					modulePrefix + "internal/store/",
 					modulePrefix + "internal/app",
+					modulePrefix + "internal/pluginmgr",
 					modulePrefix + "internal/hooks",
 					modulePrefix + "internal/mcpbroker",
 					modulePrefix + "internal/telemetry",
@@ -170,6 +173,7 @@ func TestMicrokernelBoundaries(t *testing.T) {
 			// Rule 5: Transport layer MUST NOT import concrete plugins or SQLite store directly.
 			if pkgRel == "internal/transport" {
 				for _, forbidden := range []string{
+					modulePrefix + "internal/pluginmgr",
 					modulePrefix + "internal/runtimes/",
 					modulePrefix + "internal/workspaces/",
 					modulePrefix + "internal/store/",
@@ -181,18 +185,40 @@ func TestMicrokernelBoundaries(t *testing.T) {
 					}
 				}
 			}
+
+			// The offline plugin manager must stay independent of the daemon and plugin implementations.
+			if isPluginManager {
+				for _, forbidden := range []string{
+					modulePrefix + "internal/core",
+					modulePrefix + "internal/transport",
+					modulePrefix + "internal/store/",
+					modulePrefix + "internal/app",
+					modulePrefix + "internal/runtimes/",
+					modulePrefix + "internal/workspaces/",
+					modulePrefix + "internal/hooks",
+					"database/sql",
+					"modernc.org/sqlite",
+					"connectrpc.com/connect",
+				} {
+					if strings.HasPrefix(target, forbidden) {
+						t.Errorf("ARCH VIOLATION in %s: pluginmgr must not import %s", relSlash, target)
+					}
+				}
+			}
 		}
 
-		// Rule 6: Zero untyped map[string]any in spi, core, or transport.
-		if pkgRel == "internal/spi" || pkgRel == "internal/core" || pkgRel == "internal/transport" {
+		// Rule 6: Zero untyped map[string]any in spi, core, transport, or pluginmgr.
+		if pkgRel == "internal/spi" || pkgRel == "internal/core" || pkgRel == "internal/transport" || isPluginManager {
 			ast.Inspect(file, func(n ast.Node) bool {
 				mt, ok := n.(*ast.MapType)
 				if !ok {
 					return true
 				}
-				k, kok := mt.Key.(*ast.Ident)
-				v, vok := mt.Value.(*ast.Ident)
-				if kok && vok && k.Name == "string" && (v.Name == "any" || v.Name == "interface{}") {
+				k, kok := ast.Unparen(mt.Key).(*ast.Ident)
+				value := ast.Unparen(mt.Value)
+				v, vok := value.(*ast.Ident)
+				iface, iok := value.(*ast.InterfaceType)
+				if kok && k.Name == "string" && ((vok && v.Name == "any") || (iok && len(iface.Methods.List) == 0)) {
 					pos := fset.Position(mt.Pos())
 					t.Errorf("TYPE DISCIPLINE VIOLATION in %s:%d: map[string]any is forbidden in %s; use a typed struct", relSlash, pos.Line, pkgRel)
 				}

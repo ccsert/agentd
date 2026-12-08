@@ -112,5 +112,23 @@
     "message": "agentd.v1.ApplyWorkspaceMergeRequest",
     "binary": "apply_workspace_merge_request.binpb",
     "json": "apply_workspace_merge_request.json"
+  },
+  {
+    "name": "list_plugins_response",
+    "message": "agentd.v1.ListPluginsResponse",
+    "binary": "list_plugins_response.binpb",
+    "json": "list_plugins_response.json"
+  },
+  {
+    "name": "reload_plugins_request",
+    "message": "agentd.v1.ReloadPluginsRequest",
+    "binary": "reload_plugins_request.binpb",
+    "json": "reload_plugins_request.json"
+  },
+  {
+    "name": "reload_plugins_response",
+    "message": "agentd.v1.ReloadPluginsResponse",
+    "binary": "reload_plugins_response.binpb",
+    "json": "reload_plugins_response.json"
   }
 ]

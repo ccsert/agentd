@@ -216,3 +216,65 @@ agentd --profile personal merge-apply run-one run-two --base "$base_ref" --expec
 ```
 
 目标目录有外部修改或合并树发生变化时，重新预演并审核差异。回写后检查返回的结果和目标目录内容。
+
+## 9. 插件生命周期运维
+
+以下命令需要包含 v0.12.0 插件运维功能的构建。以 `personal` Profile 和 `agentd-driver-example` 为例，替换为实际 Profile、插件名及发布物路径。
+
+### 9.1 离线检查与核验
+
+```sh
+agentd --profile personal plugin list
+agentd --profile personal plugin inspect agentd-driver-example
+agentd --profile personal plugin verify
+```
+
+三个命令默认离线读取磁盘上的二进制、静态清单、Profile 状态和缓存，子进程执行次数为零，也无需启动守护进程。检查安装版本、启用状态、SHA-256 和允许列表状态。缓存中的上次加载信息可能滞后，当前加载代际以 `inspect --live` 为准。
+
+### 9.2 安装、升级与摘要审批
+
+使用 `agentd plugin install <binary-or-archive> [--manifest ...] [--sha256 ...]` 显式安装本地二进制或 `.tar.gz`、`.zip` 离线包。升级时执行同一命令，安装器保留上一版本供回滚。`--sha256` 校验包内实际安装的插件二进制。除非显式传入 `--enable`，安装或升级会将插件在当前 Profile 标记为禁用。
+
+```sh
+agentd --profile personal plugin install "$plugin_artifact" --sha256 "$trusted_binary_sha256"
+```
+
+安装始终保持允许列表原样，即使传入 `--enable`。从可信发布渠道取得二进制摘要，与 `inspect` 显示的 SHA-256 比对，再手动合并到 `~/.agentd/profiles/<profile>/config.yaml`，保留其他已批准的条目。以下值需替换为由 64 个十六进制字符组成的摘要。批准后重新执行 `plugin verify`，并确认目标插件的允许列表状态为 `allowed`。
+
+```yaml
+plugin_sha256_allowlist:
+  agentd-driver-example: "<已核准的二进制 SHA-256>"
+```
+
+离线核验读取磁盘配置。若守护进程仍使用启动时读取的允许列表，按 §6 停止服务并等待 Run 排空，再用更新后的配置启动。允许列表已生效时，可按 §9.4 热重载插件或应用选项变更。
+
+### 9.3 配置类型化选项
+
+用 `options list` 查看插件声明的字符串、布尔、整数与枚举选项。写入前核对必填项、默认值及枚举允许值。示例假定插件声明了 `mode` 和敏感选项 `api_key`，并且 `mode` 允许 `safe`。
+
+```sh
+agentd --profile personal plugin options list agentd-driver-example
+agentd --profile personal plugin options set agentd-driver-example mode=safe
+agentd --profile personal plugin options set agentd-driver-example --key api_key --value-stdin
+agentd --profile personal plugin options unset agentd-driver-example mode
+```
+
+从受信凭据来源经标准输入提供敏感值，避免将其写入命令行。普通选项写入 Profile 的 `plugins-state.json`。标记 `secret: true` 的值只写入该 Profile 的私有凭据存储。查询已配置的密钥时，`is_set` 为真，`source` 为 `secret-store`，`value` 为空。`unset` 移除指定选项的覆盖值或凭据。已加载的插件在下一次加载或重载时读取配置。
+
+### 9.4 启用、停用与排空重载
+
+```sh
+agentd --profile personal plugin enable agentd-driver-example
+agentd --profile personal plugin reload agentd-driver-example --drain-timeout 30s
+agentd --profile personal plugin inspect agentd-driver-example --live
+```
+
+重载时可省略插件名以处理全部候选插件。守护进程采用 Stage-then-Swap，先校验候选插件的 SHA-256、启动新代际并完成握手，再切换入口。校验或握手失败时，旧代际继续服务。切换成功后，新 Run 进入新代际，旧代际显示 `DRAINING`，继续处理已有会话、工作区和在途钩子调用。活跃引用归零或达到排空上限后关闭旧代际。守护进程禁止自动重放旧会话。用 `inspect --live` 检查代际与活跃引用数，确认旧实例已退出。
+
+停用时先执行 `agentd --profile personal plugin disable agentd-driver-example`，再对该插件重载并读回状态。在线状态查询与重载使用该 Profile 的本机守护进程主 Bearer Token，Scoped Run Token 调用会被拒绝。
+
+### 9.5 回滚与清理
+
+执行 `agentd --profile personal plugin rollback agentd-driver-example`。回滚会先核对归档二进制的 SHA-256，核验通过后原子恢复上一安装版本。按 §9.2 核对并批准恢复版本的摘要，使更新后的允许列表生效。如当前处于禁用状态且要恢复服务，先执行 `plugin enable`。重载后用 `inspect --live` 确认预期版本已加载。
+
+清理前先完成停用与排空。若多个 Profile 共用同一个 `plugins_dir`，逐个确认该插件已经停用并退出。需要删除私有选项时，先用对应 Profile 的 `options unset` 清除。执行 `agentd --profile personal plugin remove agentd-driver-example --purge` 将删除安装和本地版本归档，随后手动清理对应的允许列表条目，并用 `plugin list` 与 `plugin verify` 复查。

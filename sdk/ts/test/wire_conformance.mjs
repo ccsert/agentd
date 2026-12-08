@@ -11,6 +11,9 @@ import {
   DeliveryMode,
   FailureCode,
   LocalSyncMode,
+  PluginKind,
+  PluginLifecycleState,
+  PluginOptionType,
   ProtocolFamily,
   RunOrigin,
   RunSpecSchema,
@@ -27,8 +30,11 @@ import {
   ForkRunRequestSchema,
   GetRunDiffResponseSchema,
   ApplyWorkspaceMergeRequestSchema,
+  ListPluginsResponseSchema,
   ListRuntimeSessionsResponseSchema,
   ProbeRuntimesResponseSchema,
+  ReloadPluginsRequestSchema,
+  ReloadPluginsResponseSchema,
 } from "../dist/gen/agentd/v1/daemon_pb.js";
 import {
   ControlEventKind,
@@ -359,6 +365,64 @@ const fixtures = {
       assert.equal(apply.idempotencyKey, "apply-docs-42-notes-43");
     },
   },
+  list_plugins_response: {
+    schema: ListPluginsResponseSchema,
+    checkGoldenEncoding: true,
+    check(response) {
+      assert.equal(response.plugins.length, 2);
+      const [driver, hook] = response.plugins;
+      assert.equal(driver.name, "agentd-driver-fixture");
+      assert.equal(driver.kind, PluginKind.DRIVER);
+      assert.equal(driver.state, PluginLifecycleState.LOADED);
+      assert.equal(driver.generation, 9007199254740993n);
+      assert.equal(driver.activeUses, 1);
+      assert.deepEqual(driver.capabilities, ["resume", "steer"]);
+      assertTimestamp(driver.loadedAt, 1735787046n, 120000000);
+      assert.deepEqual(driver.optionSchemas.map(({ key, type }) => [key, type]), [
+        ["endpoint", PluginOptionType.STRING],
+        ["streaming", PluginOptionType.BOOL],
+        ["timeout", PluginOptionType.INT],
+        ["mode", PluginOptionType.ENUM],
+        ["api_key", PluginOptionType.STRING],
+      ]);
+      assert.deepEqual(driver.optionSchemas[3].allowedValues, ["safe", "fast"]);
+      assert.equal(driver.optionSchemas[4].secret, true);
+      const [endpoint, secret] = driver.options;
+      assert.equal(endpoint.value, "https://plugin.example.test");
+      assert.equal(secret.key, "api_key");
+      assert.equal(secret.secret, true);
+      assert.equal(secret.isSet, true);
+      assert.equal(secret.source, "secret-store");
+      assert.equal(secret.value, "");
+      assert.equal(hook.name, "agentd-hook-fixture");
+      assert.equal(hook.kind, PluginKind.HOOK);
+      assert.equal(hook.state, PluginLifecycleState.DRAINING);
+      assert.equal(hook.generation, 7n);
+      assert.equal(hook.activeUses, 2);
+      assert.deepEqual(hook.capabilities, ["before_start_run"]);
+      assertTimestamp(hook.loadedAt, 1735787045n, 123456789);
+    },
+  },
+  reload_plugins_request: {
+    schema: ReloadPluginsRequestSchema,
+    checkGoldenEncoding: true,
+    check(request) {
+      assert.deepEqual(request.pluginNames, ["agentd-driver-fixture", "agentd-hook-fixture", "agentd-hook-missing"]);
+      assert.equal(request.drainTimeoutSeconds, 30);
+    },
+  },
+  reload_plugins_response: {
+    schema: ReloadPluginsResponseSchema,
+    checkGoldenEncoding: true,
+    check(response) {
+      assert.deepEqual(response.reloaded, ["agentd-driver-fixture"]);
+      assert.deepEqual(response.draining, ["agentd-hook-fixture"]);
+      assert.deepEqual(response.errors, ["agentd-hook-missing: plugin not found"]);
+      assert.deepEqual(response.plugins.map(({ state }) => state), [
+        PluginLifecycleState.LOADED, PluginLifecycleState.DRAINING,
+      ]);
+    },
+  },
 };
 
 function assertTimestamp(timestamp, seconds, nanos) {
@@ -406,7 +470,7 @@ test("wire manifest covers every expected fixture", () => {
 
 for (const { name, message, binary, json } of manifest) {
   test(`wire: ${name}`, async () => {
-    const { schema, check } = fixtures[name];
+    const { schema, check, checkGoldenEncoding } = fixtures[name];
     assert.equal(schema.typeName, message);
     const [binaryData, jsonText] = await Promise.all([
       readFile(new URL(binary, wireDir)),
@@ -416,12 +480,18 @@ for (const { name, message, binary, json } of manifest) {
     const decodedJson = fromJsonString(schema, jsonText);
     assert.ok(equals(schema, decodedBinary, decodedJson), "binary and ProtoJSON differ");
     check(decodedBinary);
+    const encodedBinary = toBinary(schema, decodedJson);
+    const encodedJson = toJsonString(schema, decodedBinary);
+    if (checkGoldenEncoding) {
+      assert.deepEqual(Buffer.from(encodedBinary), binaryData, "golden binary encoding differs");
+      assert.deepEqual(JSON.parse(encodedJson), JSON.parse(jsonText), "golden ProtoJSON differs");
+    }
     assert.ok(
-      equals(schema, fromBinary(schema, toBinary(schema, decodedJson)), decodedJson),
+      equals(schema, fromBinary(schema, encodedBinary), decodedJson),
       "binary round trip differs",
     );
     assert.ok(
-      equals(schema, fromJsonString(schema, toJsonString(schema, decodedBinary)), decodedBinary),
+      equals(schema, fromJsonString(schema, encodedJson), decodedBinary),
       "ProtoJSON round trip differs",
     );
   });

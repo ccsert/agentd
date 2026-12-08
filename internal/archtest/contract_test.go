@@ -217,8 +217,10 @@ func TestGoCodeDiscipline(t *testing.T) {
 			return true
 		})
 
-		// Ban shell-string execution (`sh -c`, `bash -c`, `cmd /c`) inside runtime, workspace, and hook plugins.
-		if strings.HasPrefix(pkgRel, "internal/runtimes/") || strings.HasPrefix(pkgRel, "internal/workspaces/") || pkgRel == "internal/hooks" || strings.HasPrefix(pkgRel, "internal/hooks/") {
+		// Ban shell-string execution inside plugins and the offline plugin manager.
+		if strings.HasPrefix(pkgRel, "internal/runtimes/") || strings.HasPrefix(pkgRel, "internal/workspaces/") ||
+			pkgRel == "internal/hooks" || strings.HasPrefix(pkgRel, "internal/hooks/") ||
+			pkgRel == "internal/pluginmgr" || strings.HasPrefix(pkgRel, "internal/pluginmgr/") {
 			ast.Inspect(file, func(n ast.Node) bool {
 				call, ok := n.(*ast.CallExpr)
 				if !ok || len(call.Args) < 2 {
@@ -239,7 +241,7 @@ func TestGoCodeDiscipline(t *testing.T) {
 				argLit, ok2 := stringLiteral(call.Args[nameIdx+1])
 				if ok1 && ok2 {
 					binLower := strings.ToLower(binLit)
-					if ((binLower == "sh" || binLower == "bash" || binLower == "/bin/sh") && argLit == "-c") ||
+					if ((binLower == "sh" || binLower == "bash" || binLower == "/bin/sh" || binLower == "/bin/bash") && argLit == "-c") ||
 						((binLower == "cmd" || binLower == "cmd.exe") && strings.EqualFold(argLit, "/c")) {
 						pos := fset.Position(call.Pos())
 						t.Errorf("SECURITY VIOLATION in %s:%d: shell invocation (%s %s) is forbidden; pass explicit argv slices", relSlash, pos.Line, binLit, argLit)

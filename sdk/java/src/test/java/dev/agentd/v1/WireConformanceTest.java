@@ -1,5 +1,6 @@
 package dev.agentd.v1;
 
+import com.google.gson.JsonParser;
 import com.google.protobuf.Message;
 import com.google.protobuf.Parser;
 import com.google.protobuf.Timestamp;
@@ -13,6 +14,7 @@ import java.util.function.Consumer;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.TestFactory;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -49,13 +51,71 @@ class WireConformanceTest {
             Map.entry("check_merge_workspaces_response",
                     new Fixture<>(CheckMergeWorkspacesResponse.parser(), WireConformanceTest::assertMergeCheck)),
             Map.entry("apply_workspace_merge_request",
-                    new Fixture<>(ApplyWorkspaceMergeRequest.parser(), WireConformanceTest::assertMergeApply)));
+                    new Fixture<>(ApplyWorkspaceMergeRequest.parser(), WireConformanceTest::assertMergeApply)),
+            Map.entry("list_plugins_response",
+                    new Fixture<>(ListPluginsResponse.parser(), WireConformanceTest::assertPlugins, true)),
+            Map.entry("reload_plugins_request",
+                    new Fixture<>(ReloadPluginsRequest.parser(), WireConformanceTest::assertReloadRequest, true)),
+            Map.entry("reload_plugins_response",
+                    new Fixture<>(ReloadPluginsResponse.parser(), WireConformanceTest::assertReloadResponse, true)));
 
     private static void assertMergeApply(ApplyWorkspaceMergeRequest request) {
         assertEquals(List.of("run-docs-42", "run-notes-43"), request.getRunIdsList());
         assertEquals("0123456789abcdef0123456789abcdef01234567", request.getExpectedMergedTreeSha());
         assertEquals("refs/heads/main", request.getTargetBaseRef());
         assertEquals("apply-docs-42-notes-43", request.getIdempotencyKey());
+    }
+
+    private static void assertPlugins(ListPluginsResponse response) {
+        assertEquals(2, response.getPluginsCount());
+        var driver = response.getPlugins(0);
+        assertEquals("agentd-driver-fixture", driver.getName());
+        assertEquals(PluginKind.PLUGIN_KIND_DRIVER, driver.getKind());
+        assertEquals(PluginLifecycleState.PLUGIN_LIFECYCLE_STATE_LOADED, driver.getState());
+        assertEquals(9007199254740993L, driver.getGeneration());
+        assertEquals(1, driver.getActiveUses());
+        assertEquals(List.of("resume", "steer"), driver.getCapabilitiesList());
+        assertTimestamp(driver.getLoadedAt(), 1735787046L, 120000000);
+        var schemas = driver.getOptionSchemasList();
+        assertEquals(List.of("endpoint", "streaming", "timeout", "mode", "api_key"),
+                schemas.stream().map(PluginOptionSchema::getKey).toList());
+        assertEquals(List.of(PluginOptionType.PLUGIN_OPTION_TYPE_STRING, PluginOptionType.PLUGIN_OPTION_TYPE_BOOL,
+                PluginOptionType.PLUGIN_OPTION_TYPE_INT, PluginOptionType.PLUGIN_OPTION_TYPE_ENUM,
+                PluginOptionType.PLUGIN_OPTION_TYPE_STRING),
+                schemas.stream().map(PluginOptionSchema::getType).toList());
+        assertEquals(List.of("safe", "fast"), schemas.get(3).getAllowedValuesList());
+        assertTrue(schemas.get(4).getSecret());
+        assertEquals("https://plugin.example.test", driver.getOptions(0).getValue());
+        var secret = driver.getOptions(1);
+        assertEquals("api_key", secret.getKey());
+        assertTrue(secret.getSecret());
+        assertTrue(secret.getIsSet());
+        assertEquals("secret-store", secret.getSource());
+        assertEquals("", secret.getValue());
+
+        var hook = response.getPlugins(1);
+        assertEquals("agentd-hook-fixture", hook.getName());
+        assertEquals(PluginKind.PLUGIN_KIND_HOOK, hook.getKind());
+        assertEquals(PluginLifecycleState.PLUGIN_LIFECYCLE_STATE_DRAINING, hook.getState());
+        assertEquals(7L, hook.getGeneration());
+        assertEquals(2, hook.getActiveUses());
+        assertEquals(List.of("before_start_run"), hook.getCapabilitiesList());
+        assertTimestamp(hook.getLoadedAt(), 1735787045L, 123456789);
+    }
+
+    private static void assertReloadRequest(ReloadPluginsRequest request) {
+        assertEquals(List.of("agentd-driver-fixture", "agentd-hook-fixture", "agentd-hook-missing"),
+                request.getPluginNamesList());
+        assertEquals(30, request.getDrainTimeoutSeconds());
+    }
+
+    private static void assertReloadResponse(ReloadPluginsResponse response) {
+        assertEquals(List.of("agentd-driver-fixture"), response.getReloadedList());
+        assertEquals(List.of("agentd-hook-fixture"), response.getDrainingList());
+        assertEquals(List.of("agentd-hook-missing: plugin not found"), response.getErrorsList());
+        assertEquals(List.of(PluginLifecycleState.PLUGIN_LIFECYCLE_STATE_LOADED,
+                PluginLifecycleState.PLUGIN_LIFECYCLE_STATE_DRAINING),
+                response.getPluginsList().stream().map(PluginRuntimeStatus::getState).toList());
     }
 
     @TestFactory
@@ -74,19 +134,31 @@ class WireConformanceTest {
                 .toList();
     }
 
-    private record Fixture<T extends Message>(Parser<T> parser, Consumer<T> assertFields) {
+    private record Fixture<T extends Message>(Parser<T> parser, Consumer<T> assertFields, boolean checkGoldenEncoding) {
+        Fixture(Parser<T> parser, Consumer<T> assertFields) {
+            this(parser, assertFields, false);
+        }
+
         void verify(String name) throws IOException {
-            T fromBinary = parser.parseFrom(Files.readAllBytes(WIRE_DIR.resolve(name + BINARY_SUFFIX)));
+            byte[] binary = Files.readAllBytes(WIRE_DIR.resolve(name + BINARY_SUFFIX));
+            String json = Files.readString(WIRE_DIR.resolve(name + ".json"));
+            T fromBinary = parser.parseFrom(binary);
             var jsonBuilder = fromBinary.newBuilderForType();
-            JsonFormat.parser().merge(Files.readString(WIRE_DIR.resolve(name + ".json")), jsonBuilder);
+            JsonFormat.parser().merge(json, jsonBuilder);
             Message fromJson = jsonBuilder.build();
 
             assertEquals(fromBinary, fromJson, "binary and ProtoJSON");
             assertFields.accept(fromBinary);
-            assertEquals(fromJson, parser.parseFrom(fromJson.toByteArray()), "binary round trip");
+            byte[] encodedBinary = fromJson.toByteArray();
+            String encodedJson = JsonFormat.printer().print(fromBinary);
+            if (checkGoldenEncoding) {
+                assertArrayEquals(binary, encodedBinary, "golden binary encoding");
+                assertEquals(JsonParser.parseString(json), JsonParser.parseString(encodedJson), "golden ProtoJSON");
+            }
+            assertEquals(fromJson, parser.parseFrom(encodedBinary), "binary round trip");
 
             var roundTrip = fromBinary.newBuilderForType();
-            JsonFormat.parser().merge(JsonFormat.printer().print(fromBinary), roundTrip);
+            JsonFormat.parser().merge(encodedJson, roundTrip);
             assertEquals(fromBinary, roundTrip.build(), "ProtoJSON round trip");
         }
     }

@@ -1,0 +1,92 @@
+{
+  "plugins": [
+    {
+      "name": "agentd-driver-fixture",
+      "kind": "PLUGIN_KIND_DRIVER",
+      "apiVersion": "1",
+      "pluginVersion": "2.1.0",
+      "installedVersion": "2.1.0",
+      "enabled": true,
+      "allowlistStatus": "allowed",
+      "state": "PLUGIN_LIFECYCLE_STATE_LOADED",
+      "generation": "9007199254740993",
+      "activeUses": 1,
+      "capabilities": [
+        "resume",
+        "steer"
+      ],
+      "optionSchemas": [
+        {
+          "key": "endpoint",
+          "type": "PLUGIN_OPTION_TYPE_STRING",
+          "description": "Service URL",
+          "required": true
+        },
+        {
+          "key": "streaming",
+          "type": "PLUGIN_OPTION_TYPE_BOOL",
+          "defaultValue": "true"
+        },
+        {
+          "key": "timeout",
+          "type": "PLUGIN_OPTION_TYPE_INT",
+          "defaultValue": "30"
+        },
+        {
+          "key": "mode",
+          "type": "PLUGIN_OPTION_TYPE_ENUM",
+          "defaultValue": "safe",
+          "allowedValues": [
+            "safe",
+            "fast"
+          ]
+        },
+        {
+          "key": "api_key",
+          "type": "PLUGIN_OPTION_TYPE_STRING",
+          "required": true,
+          "secret": true
+        }
+      ],
+      "options": [
+        {
+          "key": "endpoint",
+          "type": "PLUGIN_OPTION_TYPE_STRING",
+          "value": "https://plugin.example.test",
+          "isSet": true,
+          "source": "profile"
+        },
+        {
+          "key": "api_key",
+          "type": "PLUGIN_OPTION_TYPE_STRING",
+          "isSet": true,
+          "secret": true,
+          "source": "secret-store"
+        }
+      ],
+      "loadedAt": "2025-01-02T03:04:06.120Z"
+    },
+    {
+      "name": "agentd-hook-fixture",
+      "kind": "PLUGIN_KIND_HOOK",
+      "apiVersion": "1",
+      "pluginVersion": "1.4.0",
+      "state": "PLUGIN_LIFECYCLE_STATE_DRAINING",
+      "generation": "7",
+      "activeUses": 2,
+      "capabilities": [
+        "before_start_run"
+      ],
+      "loadedAt": "2025-01-02T03:04:05.123456789Z"
+    }
+  ],
+  "reloaded": [
+    "agentd-driver-fixture"
+  ],
+  "draining": [
+    "agentd-hook-fixture"
+  ],
+  "errors": [
+    "agentd-hook-missing: plugin not found"
+  ]
+}

@@ -185,6 +185,42 @@ func wireFixtures() []wireFixture {
 		HeadSha:        "0123456789abcdef0123456789abcdef01234567",
 		WorkspaceRef:   "sandbox-12",
 	}
+	loadedDriver := &pb.PluginRuntimeStatus{
+		Name:             "agentd-driver-fixture",
+		Kind:             pb.PluginKind_PLUGIN_KIND_DRIVER,
+		ApiVersion:       "1",
+		PluginVersion:    "2.1.0",
+		InstalledVersion: "2.1.0",
+		Enabled:          true,
+		AllowlistStatus:  "allowed",
+		State:            pb.PluginLifecycleState_PLUGIN_LIFECYCLE_STATE_LOADED,
+		Generation:       9007199254740993, // 2^53+1 requires exact 64-bit decoding.
+		ActiveUses:       1,
+		Capabilities:     []string{"resume", "steer"},
+		OptionSchemas: []*pb.PluginOptionSchema{
+			{Key: "endpoint", Type: pb.PluginOptionType_PLUGIN_OPTION_TYPE_STRING, Description: "Service URL", Required: true},
+			{Key: "streaming", Type: pb.PluginOptionType_PLUGIN_OPTION_TYPE_BOOL, DefaultValue: "true"},
+			{Key: "timeout", Type: pb.PluginOptionType_PLUGIN_OPTION_TYPE_INT, DefaultValue: "30"},
+			{Key: "mode", Type: pb.PluginOptionType_PLUGIN_OPTION_TYPE_ENUM, DefaultValue: "safe", AllowedValues: []string{"safe", "fast"}},
+			{Key: "api_key", Type: pb.PluginOptionType_PLUGIN_OPTION_TYPE_STRING, Required: true, Secret: true},
+		},
+		Options: []*pb.PluginOptionState{
+			{Key: "endpoint", Type: pb.PluginOptionType_PLUGIN_OPTION_TYPE_STRING, Value: "https://plugin.example.test", IsSet: true, Source: "profile"},
+			{Key: "api_key", Type: pb.PluginOptionType_PLUGIN_OPTION_TYPE_STRING, Value: "", IsSet: true, Secret: true, Source: "secret-store"},
+		},
+		LoadedAt: issued,
+	}
+	drainingHook := &pb.PluginRuntimeStatus{
+		Name:          "agentd-hook-fixture",
+		Kind:          pb.PluginKind_PLUGIN_KIND_HOOK,
+		ApiVersion:    "1",
+		PluginVersion: "1.4.0",
+		State:         pb.PluginLifecycleState_PLUGIN_LIFECYCLE_STATE_DRAINING,
+		Generation:    7,
+		ActiveUses:    2,
+		Capabilities:  []string{"before_start_run"},
+		LoadedAt:      observed,
+	}
 	return []wireFixture{
 		{"record_envelope_semantic", &pb.RecordEnvelope{
 			StreamId:       "stream-2",
@@ -490,6 +526,19 @@ func wireFixtures() []wireFixture {
 			ExpectedMergedTreeSha: "0123456789abcdef0123456789abcdef01234567",
 			TargetBaseRef:         "refs/heads/main",
 			IdempotencyKey:        "apply-docs-42-notes-43",
+		}},
+		{"list_plugins_response", &pb.ListPluginsResponse{
+			Plugins: []*pb.PluginRuntimeStatus{loadedDriver, drainingHook},
+		}},
+		{"reload_plugins_request", &pb.ReloadPluginsRequest{
+			PluginNames:         []string{loadedDriver.Name, drainingHook.Name, "agentd-hook-missing"},
+			DrainTimeoutSeconds: 30,
+		}},
+		{"reload_plugins_response", &pb.ReloadPluginsResponse{
+			Plugins:  []*pb.PluginRuntimeStatus{loadedDriver, drainingHook},
+			Reloaded: []string{loadedDriver.Name},
+			Draining: []string{drainingHook.Name},
+			Errors:   []string{"agentd-hook-missing: plugin not found"},
 		}},
 	}
 }

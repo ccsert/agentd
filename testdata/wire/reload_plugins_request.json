@@ -1,0 +1,8 @@
+{
+  "pluginNames": [
+    "agentd-driver-fixture",
+    "agentd-hook-fixture",
+    "agentd-hook-missing"
+  ],
+  "drainTimeoutSeconds": 30
+}
