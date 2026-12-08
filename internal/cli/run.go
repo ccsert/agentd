@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"agentd.dev/agentd/internal/config"
@@ -16,6 +17,7 @@ import (
 )
 
 type runOptions struct {
+	runExtensionOptions
 	localWorktree, shadowGit                       bool
 	shadowBaseID, workspaceGroup                   string
 	visibility                                     agentdv1.AgentVisibility
@@ -80,6 +82,9 @@ func (opts runOptions) spec() (*agentdv1.RunSpec, error) {
 		return nil, err
 	}
 	spec.Workspace = workspace
+	if err := opts.applyWorktreeOptions(spec); err != nil {
+		return nil, err
+	}
 	return spec, nil
 }
 
@@ -100,7 +105,7 @@ func (opts runOptions) workspace() (*agentdv1.WorkspaceSpec, error) {
 	if opts.localWorktree && (opts.repoURL != "" || opts.dockerImage != "" || opts.workspacePlugin != "") {
 		return nil, fmt.Errorf("--local-worktree is mutually exclusive with --repo-url, --docker-image, and --workspace-plugin")
 	}
-	if opts.localWorktree && strings.TrimSpace(opts.workdir) == "" {
+	if opts.localWorktree && strings.TrimSpace(opts.workdir) == "" && !opts.reuseWorktree {
 		return nil, fmt.Errorf("--local-worktree requires --workdir")
 	}
 	if opts.shadowGit && !opts.localWorktree {
@@ -260,7 +265,63 @@ func newRunCmd(flags *globalFlags) *cobra.Command {
 	f.StringVar(&collaboration, "collaboration", "", "collaboration mode: local_only | shared (defaults to daemon policy)")
 	f.StringVar(&syncMode, "sync-mode", "", "local sync mode: off | metadata_usage | full_redacted (defaults to daemon policy)")
 	f.BoolVar(&watch, "watch", true, "follow events for the initial turn")
+	opts.bindRunExtensions(cmd)
 	return cmd
+}
+
+func (opts *runOptions) bindRunExtensions(cmd *cobra.Command) {
+	f := cmd.Flags()
+	f.StringVar(&opts.workdir, "cwd", "", "alias for --workdir")
+	f.StringVar(&opts.repoURL, "repo", "", "alias for --repo-url")
+	f.StringVar(&opts.worktreePath, "worktree-path", "", "destination or existing path for a Git worktree")
+	f.BoolVar(&opts.reuseWorktree, "reuse-worktree", false, "use an existing Git worktree at --worktree-path or --workdir (defaults to the current directory)")
+	f.BoolVar(&opts.detachHead, "detach-head", false, "create a Git worktree with detached HEAD")
+	f.StringVar(&opts.worktreeCleanup, "worktree-cleanup", "", "worktree cleanup policy: keep (default) | on_success | always")
+	f.BoolVar(&opts.deleteBranch, "delete-branch-on-cleanup", false, "remove the managed branch when cleaning up the worktree")
+	f.StringVar(&opts.providerID, "provider-id", "", "model provider ID (defaults to custom with --provider-base-url)")
+	f.StringVar(&opts.providerBaseURL, "provider-base-url", "", "model provider base URL")
+	f.StringVar(&opts.providerWireAPI, "provider-wire-api", "", "model API: openai_chat | openai_responses | anthropic_messages")
+	f.StringVar(&opts.providerKeyEnv, "provider-api-key-env", "", "read the model API key from a local environment variable")
+	f.StringVar(&opts.providerKeySecret, "provider-api-key-secret", "", "resolve the model API key from a vault alias")
+	f.StringArrayVar(&opts.providerHeaders, "provider-header", nil, "model provider header Key=Value (repeatable)")
+	f.StringArrayVar(&opts.skills, "skill", nil, "skill directory, Markdown file, or profile skill name (repeatable)")
+	f.StringArrayVar(&opts.mcp, "mcp", nil, "MCP server name=https://host/path, name=stdio:command,arg, or @file.json (repeatable)")
+	cmd.MarkFlagsMutuallyExclusive("workdir", "cwd")
+	cmd.MarkFlagsMutuallyExclusive("repo-url", "repo")
+	cmd.MarkFlagsMutuallyExclusive("provider-api-key-env", "provider-api-key-secret")
+}
+
+func (opts runOptions) applyRunExtensions(cmd *cobra.Command, flags *globalFlags, spec *agentdv1.RunSpec) error {
+	for _, name := range []string{"worktree-path", "worktree-cleanup", "provider-base-url", "provider-wire-api", "provider-api-key-env", "provider-api-key-secret"} {
+		if value, _ := cmd.Flags().GetString(name); cmd.Flags().Changed(name) && strings.TrimSpace(value) == "" {
+			return fmt.Errorf("--%s requires a non-empty value", name)
+		}
+	}
+	provider, err := opts.modelProvider()
+	if err != nil {
+		return err
+	}
+	spec.ModelProvider = provider
+	refs := slices.Clone(opts.secrets)
+	if opts.providerKeySecret != "" {
+		refs = append(refs, opts.providerKeySecret)
+	}
+	if err := mergeRunVaultSecrets(spec, refs); err != nil {
+		return err
+	}
+	spec.McpServers, err = parseMCPOptions(opts.mcp)
+	if err != nil {
+		return err
+	}
+	if len(opts.skills) > 0 {
+		cfg, err := config.Load(flags.profile, flags.configPath)
+		if err != nil {
+			return err
+		}
+		spec.Skills, err = resolveSkills(opts.skills, cfg.SkillsDir)
+		return err
+	}
+	return nil
 }
 
 func runDirect(cmd *cobra.Command, flags *globalFlags, opts runOptions, watch bool) error {
@@ -268,7 +329,7 @@ func runDirect(cmd *cobra.Command, flags *globalFlags, opts runOptions, watch bo
 	if err != nil {
 		return err
 	}
-	if err := mergeRunVaultSecrets(spec, opts.secrets); err != nil {
+	if err := opts.applyRunExtensions(cmd, flags, spec); err != nil {
 		return err
 	}
 	client, err := flags.daemonClient()

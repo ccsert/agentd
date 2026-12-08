@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"strings"
 	"text/tabwriter"
 
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
@@ -11,14 +12,26 @@ import (
 
 func newStatusCmd(flags *globalFlags) *cobra.Command {
 	return &cobra.Command{
-		Use:          "status",
-		Short:        "Show the local daemon status",
-		Args:         cobra.NoArgs,
+		Use:          "status [run_id]",
+		Short:        "Show the local daemon or run status",
+		Args:         cobra.MaximumNArgs(1),
 		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, _ []string) error {
+		RunE: func(cmd *cobra.Command, args []string) error {
 			client, err := flags.daemonClient()
 			if err != nil {
 				return err
+			}
+			if len(args) == 1 {
+				resp, err := client.GetRun(cmd.Context(), connect.NewRequest(&agentdv1.GetRunRequest{RunId: args[0]}))
+				if err != nil {
+					return fmt.Errorf("get run status: %w", err)
+				}
+				if flags.jsonOut {
+					return writeProtoLine(cmd.OutOrStdout(), resp.Msg)
+				}
+				w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
+				writeRunStatus(w, resp.Msg)
+				return w.Flush()
 			}
 			resp, err := client.GetStatus(cmd.Context(), connect.NewRequest(&agentdv1.GetStatusRequest{}))
 			if err != nil {
@@ -57,5 +70,20 @@ func newStatusCmd(flags *globalFlags) *cobra.Command {
 			}
 			return out.Flush()
 		},
+	}
+}
+
+func writeRunStatus(w *tabwriter.Writer, run *agentdv1.GetRunResponse) {
+	fmt.Fprintf(w, "Run\t%s\nRuntime\t%s\nState\t%s\n", run.GetRunId(), run.GetRuntimeId(), run.GetState())
+	if dir := run.GetResolvedWorkdir(); dir != "" {
+		fmt.Fprintf(w, "Resolved workdir\t%s\n", dir)
+	}
+	workspace := run.GetWorkspaceSummary()
+	policy := workspace.GetCleanupPolicy()
+	if workspace.GetMode() == agentdv1.WorkspaceMode_WORKSPACE_MODE_GIT_WORKTREE || workspace.GetManagedWorktree() {
+		fmt.Fprintf(w, "Managed worktree\t%t\n", workspace.GetManagedWorktree())
+	}
+	if policy != agentdv1.WorktreeCleanupPolicy_WORKTREE_CLEANUP_POLICY_UNSPECIFIED {
+		fmt.Fprintf(w, "Cleanup policy\t%s\n", strings.ToLower(strings.TrimPrefix(policy.String(), "WORKTREE_CLEANUP_POLICY_")))
 	}
 }

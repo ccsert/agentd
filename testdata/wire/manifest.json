@@ -142,5 +142,17 @@
     "message": "agentd.v1.BeforeDeliverInputResponse",
     "binary": "hook_before_deliver_input_secret_vault_response.binpb",
     "json": "hook_before_deliver_input_secret_vault_response.json"
+  },
+  {
+    "name": "run_spec_orchestrator_v14",
+    "message": "agentd.v1.RunSpec",
+    "binary": "run_spec_orchestrator_v14.binpb",
+    "json": "run_spec_orchestrator_v14.json"
+  },
+  {
+    "name": "cleanup_run_workspace_response",
+    "message": "agentd.v1.CleanupRunWorkspaceResponse",
+    "binary": "cleanup_run_workspace_response.binpb",
+    "json": "cleanup_run_workspace_response.json"
   }
 ]

@@ -1,0 +1,52 @@
+{
+  "runId": "run-orchestrator-25",
+  "runtimeId": "codex",
+  "workspace": {
+    "mode": "WORKSPACE_MODE_GIT_WORKTREE",
+    "worktreePath": "/workspace/wt1",
+    "reuseExistingWorktree": true,
+    "detachHead": true,
+    "cleanupPolicy": "WORKTREE_CLEANUP_POLICY_ON_SUCCESS",
+    "deleteBranchOnCleanup": true
+  },
+  "mcpServers": [
+    {
+      "name": "catalog",
+      "transport": "http",
+      "endpoint": "https://mcp.example.test/catalog"
+    },
+    {
+      "name": "formatter",
+      "transport": "stdio",
+      "command": "fixture-formatter",
+      "args": [
+        "--format",
+        "text"
+      ]
+    }
+  ],
+  "metadata": {
+    "vault_refs": "magpie_key"
+  },
+  "modelProvider": {
+    "providerId": "magpie",
+    "wireApi": "MODEL_WIRE_API_OPENAI_RESPONSES",
+    "baseUrl": "http://127.0.0.1:3425/v1",
+    "apiKey": "{{agentd:secret:magpie_key}}",
+    "headers": {
+      "X-Client": "agentd-fixture"
+    }
+  },
+  "skills": [
+    {
+      "name": "review",
+      "description": "Review the patch",
+      "content": "# Review\nCheck the changed code.\n"
+    },
+    {
+      "name": "build",
+      "description": "Build the project",
+      "sourceDir": "/fixtures/skills/build"
+    }
+  ]
+}

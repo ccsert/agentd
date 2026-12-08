@@ -369,3 +369,75 @@ agentd --profile personal secret export-magpie --include-values --out "$private_
 默认导出占位符、环境变量名、Runtime 与域名规则等元数据。需要向受信本机 Magpie 提供明文映射时，显式指定 `--include-values` 与 `--out`。含值文件以 Unix `0600` 写入，存放在受限目录并避免纳入版本库。轮换后重新导出并更新网关规则。
 
 agentd 负责 Profile 密钥库、Runtime 边界注入、WAL 与同步记录的具名脱敏，以及本地客户端还原。经 Magpie 转发的 LLM HTTP 请求由网关在出站边界应用脱敏规则，包括工具输出进入模型上下文的流量。
+
+## 11. 编排 Worktree、模型供应商、Skill 与 MCP
+
+本节命令需要包含 `v0.14.0` 增量契约和驱动的构建。CLI、守护进程和 Vault 插件使用同一 Profile。
+
+### 11.1 工作区默认值与清理
+
+在 Profile 的 `config.yaml` 中设置默认工作区模式及 Skill 搜索目录。请求准备工作区时，守护进程用 `default_workspace_mode` 补足未指定的模式，默认是 `git_worktree`，也可设置为 `local_dir`。单独使用 `agentd run --workdir` 会显式选择本地目录。默认的 `skills_dir` 是 `~/.agentd/skills`，多 Profile 部署可以分别指定各自的绝对路径。
+
+```yaml
+default_workspace_mode: git_worktree
+skills_dir: /absolute/path/to/skills
+allowed_workspace_roots:
+  - /absolute/path/to/projects
+  - /absolute/path/to/worktrees
+```
+
+```sh
+agentd --profile personal run --runtime codex --local-worktree --workdir "$repo_dir" \
+  --worktree-path "$new_worktree" --detach-head --worktree-cleanup on_success \
+  '检查测试结果并汇报。'
+agentd --profile personal run --runtime codex --reuse-worktree \
+  --worktree-path "$existing_worktree" '检查当前变更。'
+agentd --profile personal status "$run_id"
+agentd --profile personal workspace-cleanup "$run_id" --delete-branch --json
+```
+
+- 本地仓库用 `--local-worktree --workdir`，远程仓库用 `--repo-url` 或 `--repo`。用 `--worktree-path` 指定目标路径，路径受 `allowed_workspace_roots` 约束。用 `--detach-head` 创建分离 HEAD 的 worktree。
+- `--reuse-worktree` 使用已有 Git worktree，按 `--worktree-path`、`--workdir`（或 `--cwd`）、CLI 当前目录的顺序选择路径，清理由外部编排方负责。
+- `--worktree-cleanup` 接受 `keep`（默认保留）、`on_success`（仅在 Run 成功终止后清理）或 `always`（Run 进入终态后尝试清理）。`--delete-branch-on-cleanup` 请求同时删除托管分支。
+- `workspace-cleanup` 使用本机主令牌，适用于已终止且由 agentd 托管的工作区。`--delete-branch` 请求一并删除托管分支，`--force` 允许清理尚有未提交改动的托管 worktree。先在 `status <run_id>` 查看实际工作目录、托管状态和策略，再读取清理结果中的 `cleaned`、`branch_deleted` 和 `message`。
+
+### 11.2 通过本机 Magpie 网关使用模型
+
+`--provider-base-url`、`--provider-wire-api` 和可重复的 `--provider-header 'Key=Value'` 组成 Run 级 `ModelProviderConfig`。提供 URL 时，`--provider-id` 默认为 `custom`。API 类型接受 `openai_chat`、`openai_responses` 和 `anthropic_messages`，也可用连字符拼写。驱动通过单次 Run 的配置或进程环境应用供应商设置。
+
+先启动 Magpie 为本机提供模型网关，从其模型目录选取可用的 `MAGPIE_MODEL`，并按 §10.2 启用 Vault Hook。以下覆盖四个驱动，可在允许的本地工作目录运行。OpenAI 兼容客户端的 base URL 带 `/v1`，Claude 使用网关根地址。[Magpie 网关接入文档](https://usemagpie.ai/docs/integrate)
+
+```sh
+gateway=${MAGPIE_GATEWAY:-http://127.0.0.1:3425}
+model=${MAGPIE_MODEL:?请先从 Magpie 模型目录设置 MAGPIE_MODEL}
+agentd --profile personal secret set magpie_key --env MAGPIE_API_KEY \
+  --allow-runtime codex --allow-runtime claude --allow-runtime pi --allow-runtime opencode \
+  --value-file "${MAGPIE_KEY_FILE:?请指定受限权限的网关密钥文件}"
+
+run_magpie() {
+  agentd --profile personal run --runtime "$1" --workdir "$PWD" --model "$model" \
+    --provider-id magpie --provider-base-url "$2" --provider-wire-api "$3" \
+    --provider-api-key-secret magpie_key '只输出 READY。'
+}
+
+run_magpie codex    "$gateway/v1" openai_responses
+run_magpie claude   "$gateway"    anthropic_messages
+run_magpie pi       "$gateway/v1" openai_chat
+run_magpie opencode "$gateway/v1" openai_chat
+```
+
+`--provider-api-key-secret magpie_key` 将别名加入 Run 的 Vault 引用，并发送 `{{agentd:secret:magpie_key}}` 供 Hook 解析。也可单独使用 `--provider-api-key-env MAGPIE_API_KEY`，CLI 会读取本地环境变量，变量未设置或为空时会在提交 Run 前结束。
+
+### 11.3 注入 Skill 与 MCP
+
+```sh
+agentd --profile personal run --runtime codex --workdir "$repo_dir" \
+  --skill review --skill "$skill_package/SKILL.md" --skill "$inline_notes" \
+  --mcp 'catalog=https://mcp.example.test/catalog' \
+  --mcp 'formatter=stdio:local-mcp,--format,json' \
+  '使用已注入的 Skill 检查当前改动。'
+```
+
+stdio 的命令使用 `name=stdio:command,arg1,arg2` 形式，例如 `--mcp 'formatter=stdio:local-mcp,--format,json'`。URL 形式用 `http://` 或 `https://` 指定服务端点。含逗号的参数可通过 `--mcp @servers.json` 传递。文件支持单条 ProtoJSON `McpServerSpec`、数组或具名配置，例如 `{"mcpServers":{"catalog":{"url":"https://mcp.example.test/catalog"},"formatter":{"command":"local-mcp","args":["--format","json"]}}}`。
+
+`--skill` 接受含 `SKILL.md` 的目录、`SKILL.md` 文件、普通 Markdown 文件或 `skills_dir` 下的包名。裸包名在 `skills_dir` 中查找，引用当前目录下的包可写 `--skill ./review`。目录包可在 YAML frontmatter 中声明 `name` 和 `description`，普通 Markdown 以内联内容提交。启用工作区目录白名单时，目录包须位于 `skills_dir` 或获准的工作区根目录内。守护进程把 Skill 投影到工作区之外的临时目录，结束会话后清理。支持原生 Skill 的驱动接收路径，其余驱动通过系统指令获得索引。

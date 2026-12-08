@@ -116,7 +116,11 @@ func readWireFile(t *testing.T, name string) []byte {
 
 func writeWireFile(t *testing.T, name string, data []byte) {
 	t.Helper()
-	if err := os.WriteFile(filepath.Join(wireDir, name), data, 0o644); err != nil {
+	path := filepath.Join(wireDir, name)
+	if existing, err := os.ReadFile(path); err == nil && bytes.Equal(existing, data) {
+		return
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -561,6 +565,36 @@ func wireFixtures() []wireFixture {
 				Mode:    pb.DeliveryMode_DELIVERY_MODE_AFTER_TURN,
 			},
 			NamedRedactions: map[string]string{vaultPlaceholder: vaultValue},
+		}},
+		{"run_spec_orchestrator_v14", &pb.RunSpec{
+			RunId: "run-orchestrator-25", RuntimeId: "codex",
+			Workspace: &pb.WorkspaceSpec{
+				Mode:                  pb.WorkspaceMode_WORKSPACE_MODE_GIT_WORKTREE,
+				WorktreePath:          "/workspace/wt1",
+				ReuseExistingWorktree: true,
+				DetachHead:            true,
+				CleanupPolicy:         pb.WorktreeCleanupPolicy_WORKTREE_CLEANUP_POLICY_ON_SUCCESS,
+				DeleteBranchOnCleanup: true,
+			},
+			ModelProvider: &pb.ModelProviderConfig{
+				ProviderId: "magpie",
+				BaseUrl:    "http://127.0.0.1:3425/v1",
+				ApiKey:     "{{agentd:secret:magpie_key}}",
+				WireApi:    pb.ModelWireAPI_MODEL_WIRE_API_OPENAI_RESPONSES,
+				Headers:    map[string]string{"X-Client": "agentd-fixture"},
+			},
+			Metadata: map[string]string{"vault_refs": "magpie_key"},
+			Skills: []*pb.SkillSpec{
+				{Name: "review", Description: "Review the patch", Content: "# Review\nCheck the changed code.\n"},
+				{Name: "build", Description: "Build the project", SourceDir: "/fixtures/skills/build"},
+			},
+			McpServers: []*pb.McpServerSpec{
+				{Name: "catalog", Transport: "http", Endpoint: "https://mcp.example.test/catalog"},
+				{Name: "formatter", Transport: "stdio", Command: "fixture-formatter", Args: []string{"--format", "text"}},
+			},
+		}},
+		{"cleanup_run_workspace_response", &pb.CleanupRunWorkspaceResponse{
+			Cleaned: true, BranchDeleted: true, Message: "removed managed worktree and branch agentd/wt1",
 		}},
 	}
 }

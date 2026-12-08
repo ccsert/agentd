@@ -11,6 +11,7 @@ import {
   DeliveryMode,
   FailureCode,
   LocalSyncMode,
+  ModelWireAPI,
   PluginKind,
   PluginLifecycleState,
   PluginOptionType,
@@ -20,10 +21,12 @@ import {
   RunState,
   WorkspaceMode,
   WorkspaceSpecSchema,
+  WorktreeCleanupPolicy,
 } from "../dist/gen/agentd/v1/common_pb.js";
 import { SyncLocalRunRequestSchema } from "../dist/gen/agentd/v1/control_plane_pb.js";
 import {
   CheckMergeWorkspacesResponseSchema,
+  CleanupRunWorkspaceResponseSchema,
   CompactRunRequestSchema,
   DaemonEventKind,
   DaemonEventSchema,
@@ -448,6 +451,43 @@ const fixtures = {
       assert.equal(response.mutatedInput.content, `Use $GITHUB_TOKEN (${vaultPlaceholder}) to check the next PR.`);
       assert.equal(response.mutatedInput.mode, DeliveryMode.AFTER_TURN);
       assert.deepEqual(response.namedRedactions, { [vaultPlaceholder]: vaultValue });
+    },
+  },
+  run_spec_orchestrator_v14: {
+    schema: RunSpecSchema,
+    checkGoldenEncoding: true,
+    check({ workspace, modelProvider, skills, mcpServers, metadata }) {
+      assert.equal(workspace.mode, WorkspaceMode.GIT_WORKTREE);
+      assert.equal(workspace.worktreePath, "/workspace/wt1");
+      assert.equal(workspace.reuseExistingWorktree, true);
+      assert.equal(workspace.detachHead, true);
+      assert.equal(workspace.cleanupPolicy, WorktreeCleanupPolicy.ON_SUCCESS);
+      assert.equal(workspace.deleteBranchOnCleanup, true);
+      assert.equal(modelProvider.providerId, "magpie");
+      assert.equal(modelProvider.baseUrl, "http://127.0.0.1:3425/v1");
+      assert.equal(modelProvider.apiKey, "{{agentd:secret:magpie_key}}");
+      assert.equal(modelProvider.wireApi, ModelWireAPI.MODEL_WIRE_API_OPENAI_RESPONSES);
+      assert.deepEqual(modelProvider.headers, { "X-Client": "agentd-fixture" });
+      assert.deepEqual(metadata, { vault_refs: "magpie_key" });
+      assert.deepEqual(skills.map(({ name }) => name), ["review", "build"]);
+      assert.equal(skills[0].description, "Review the patch");
+      assert.equal(skills[0].content, "# Review\nCheck the changed code.\n");
+      assert.equal(skills[1].description, "Build the project");
+      assert.equal(skills[1].sourceDir, "/fixtures/skills/build");
+      assert.equal(mcpServers[0].transport, "http");
+      assert.equal(mcpServers[0].endpoint, "https://mcp.example.test/catalog");
+      assert.equal(mcpServers[1].transport, "stdio");
+      assert.equal(mcpServers[1].command, "fixture-formatter");
+      assert.deepEqual(mcpServers[1].args, ["--format", "text"]);
+    },
+  },
+  cleanup_run_workspace_response: {
+    schema: CleanupRunWorkspaceResponseSchema,
+    checkGoldenEncoding: true,
+    check({ cleaned, branchDeleted, message }) {
+      assert.equal(cleaned, true);
+      assert.equal(branchDeleted, true);
+      assert.equal(message, "removed managed worktree and branch agentd/wt1");
     },
   },
 };

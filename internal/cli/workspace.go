@@ -12,6 +12,36 @@ import (
 	"github.com/spf13/cobra"
 )
 
+func newWorkspaceCleanupCmd(flags *globalFlags) *cobra.Command {
+	var deleteBranch, force bool
+	cmd := &cobra.Command{
+		Use: "workspace-cleanup <run_id>", Short: "Clean up a terminal run's managed worktree", Args: cobra.ExactArgs(1), SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			client, err := flags.daemonClient()
+			if err != nil {
+				return err
+			}
+			resp, err := client.CleanupRunWorkspace(cmd.Context(), connect.NewRequest(&agentdv1.CleanupRunWorkspaceRequest{
+				RunId: args[0], DeleteBranch: deleteBranch, Force: force,
+			}))
+			if err != nil {
+				return fmt.Errorf("clean up run workspace: %w", err)
+			}
+			out := cmd.OutOrStdout()
+			if flags.jsonOut {
+				return writeProtoLine(out, resp.Msg)
+			}
+			w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
+			fmt.Fprintf(w, "Cleaned\t%t\nBranch deleted\t%t\nMessage\t%s\n",
+				resp.Msg.GetCleaned(), resp.Msg.GetBranchDeleted(), resp.Msg.GetMessage())
+			return w.Flush()
+		},
+	}
+	cmd.Flags().BoolVar(&deleteBranch, "delete-branch", false, "also delete the managed branch")
+	cmd.Flags().BoolVar(&force, "force", false, "allow removal of a dirty managed worktree")
+	return cmd
+}
+
 func newDiffCmd(flags *globalFlags) *cobra.Command {
 	var patch bool
 	var maxPatchBytes int32

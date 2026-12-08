@@ -63,7 +63,44 @@ class WireConformanceTest {
             Map.entry("hook_before_start_run_secret_vault_response",
                     new Fixture<>(BeforeStartRunResponse.parser(), WireConformanceTest::assertVaultBeforeStartRun, true)),
             Map.entry("hook_before_deliver_input_secret_vault_response",
-                    new Fixture<>(BeforeDeliverInputResponse.parser(), WireConformanceTest::assertVaultBeforeDeliverInput, true)));
+                    new Fixture<>(BeforeDeliverInputResponse.parser(), WireConformanceTest::assertVaultBeforeDeliverInput, true)),
+            Map.entry("run_spec_orchestrator_v14",
+                    new Fixture<>(RunSpec.parser(), WireConformanceTest::assertOrchestratorRun, true)),
+            Map.entry("cleanup_run_workspace_response",
+                    new Fixture<>(CleanupRunWorkspaceResponse.parser(), WireConformanceTest::assertWorkspaceCleanup, true)));
+
+    private static void assertOrchestratorRun(RunSpec run) {
+        var workspace = run.getWorkspace();
+        assertEquals(WorkspaceMode.WORKSPACE_MODE_GIT_WORKTREE, workspace.getMode());
+        assertEquals("/workspace/wt1", workspace.getWorktreePath());
+        assertTrue(workspace.getReuseExistingWorktree());
+        assertTrue(workspace.getDetachHead());
+        assertEquals(WorktreeCleanupPolicy.WORKTREE_CLEANUP_POLICY_ON_SUCCESS, workspace.getCleanupPolicy());
+        assertTrue(workspace.getDeleteBranchOnCleanup());
+        var provider = run.getModelProvider();
+        assertEquals("magpie", provider.getProviderId());
+        assertEquals("http://127.0.0.1:3425/v1", provider.getBaseUrl());
+        assertEquals("{{agentd:secret:magpie_key}}", provider.getApiKey());
+        assertEquals(ModelWireAPI.MODEL_WIRE_API_OPENAI_RESPONSES, provider.getWireApi());
+        assertEquals(Map.of("X-Client", "agentd-fixture"), provider.getHeadersMap());
+        assertEquals(Map.of("vault_refs", "magpie_key"), run.getMetadataMap());
+        assertEquals(List.of("review", "build"), run.getSkillsList().stream().map(SkillSpec::getName).toList());
+        assertEquals("Review the patch", run.getSkills(0).getDescription());
+        assertEquals("# Review\nCheck the changed code.\n", run.getSkills(0).getContent());
+        assertEquals("Build the project", run.getSkills(1).getDescription());
+        assertEquals("/fixtures/skills/build", run.getSkills(1).getSourceDir());
+        assertEquals("http", run.getMcpServers(0).getTransport());
+        assertEquals("https://mcp.example.test/catalog", run.getMcpServers(0).getEndpoint());
+        assertEquals("stdio", run.getMcpServers(1).getTransport());
+        assertEquals("fixture-formatter", run.getMcpServers(1).getCommand());
+        assertEquals(List.of("--format", "text"), run.getMcpServers(1).getArgsList());
+    }
+
+    private static void assertWorkspaceCleanup(CleanupRunWorkspaceResponse response) {
+        assertTrue(response.getCleaned());
+        assertTrue(response.getBranchDeleted());
+        assertEquals("removed managed worktree and branch agentd/wt1", response.getMessage());
+    }
 
     private static void assertVaultBeforeStartRun(BeforeStartRunResponse response) {
         assertTrue(response.getAllow());

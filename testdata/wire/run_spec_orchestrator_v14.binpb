@@ -1,0 +1,13 @@
+
+run-orchestrator-25codexJz/workspace/wt1ÄàêòR1
+cataloghttp https://mcp.example.test/catalogR5
+	formatterstdio"fixture-formatter*--format*textj
+
+vault_refs
+magpie_key ^
+magpiehttp://127.0.0.1:3425/v1"{{agentd:secret:magpie_key}}2
+X-Clientagentd-fixture“=
+reviewReview the patch"!# Review
+Check the changed code.
+“2
+buildBuild the project/fixtures/skills/build
