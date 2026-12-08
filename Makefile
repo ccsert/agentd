@@ -18,7 +18,7 @@ help:
 	@echo "  make version-set TO=0.x.y - 设置指定 pre-1.0 版本号并同步清单"
 	@echo "  make test          - 运行 Go (-race) 单测、TS SDK typecheck 与 Java SDK 编译测试"
 	@echo "  make verify        - 全量门禁（lint-proto + version-check + check-drift + test）"
-	@echo "  make build         - 编译纯静态 Go 二进制 bin/agentd 与示例最小控制面"
+	@echo "  make build         - 编译 agentd、Secret Vault Hook 与示例最小控制面"
 	@echo "  make cross-build   - 在 bin/cross-build/ 生成五个平台的 agentd 二进制"
 
 lint-proto:
@@ -86,6 +86,7 @@ verify: lint-proto version-check check-drift test
 
 build:
 	CGO_ENABLED=0 go build -ldflags "$(LDFLAGS)" -o bin/agentd ./cmd/agentd
+	CGO_ENABLED=0 go build -ldflags "$(LDFLAGS)" -o bin/agentd-hook-secret-vault ./cmd/agentd-hook-secret-vault
 	CGO_ENABLED=0 go build -ldflags "$(LDFLAGS)" -o bin/minimal-control-plane ./examples/minimal-control-plane
 
 cross-build:
