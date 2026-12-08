@@ -61,7 +61,7 @@ type Application struct {
 // BuildRuntimes composes the runtime registry (built-in protocol families +
 // zero-code YAML ACP manifests + verified hashicorp/go-plugin external drivers).
 func BuildRuntimes(ctx context.Context, cfg config.Config) (*spi.RuntimeRegistry, []*plugin.LoadedPlugin, error) {
-	reg := buildBuiltinRuntimes()
+	reg := buildBuiltinRuntimes(cfg)
 	drivers, err := declarativeDrivers(cfg)
 	if err != nil {
 		return nil, nil, err
@@ -88,11 +88,11 @@ func BuildRuntimes(ctx context.Context, cfg config.Config) (*spi.RuntimeRegistry
 	return reg, plugins, nil
 }
 
-func buildBuiltinRuntimes() *spi.RuntimeRegistry {
+func buildBuiltinRuntimes(cfg config.Config) *spi.RuntimeRegistry {
 	reg := spi.NewRuntimeRegistry()
 
 	// Built-in protocol families (1 line each; zero kernel changes needed to extend).
-	reg.MustRegister(codex.New("codex"))
+	reg.MustRegister(codex.NewWithSessionStore("codex", cfg.RuntimeSessionsDir()))
 	reg.MustRegister(claude.New("claude"))
 	reg.MustRegister(pi.New("pi"))
 	reg.MustRegister(cursor.New("cursor"))
@@ -156,7 +156,7 @@ func Compose(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Appl
 		}
 	}
 	application.MachineID = machineID
-	application.Runtimes = buildBuiltinRuntimes()
+	application.Runtimes = buildBuiltinRuntimes(cfg)
 	application.Workspace = BuildWorkspaces(cfg)
 	bus := events.NewBus()
 	tel, err := telemetry.Setup(ctx, cfg.Telemetry, cfg.Profile, machineID, version.Version)
