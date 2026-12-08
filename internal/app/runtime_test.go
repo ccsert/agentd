@@ -179,3 +179,19 @@ func TestBuildRuntimesRegistersPi(t *testing.T) {
 		t.Fatalf("expected built-in Pi driver, got %v", driver)
 	}
 }
+
+func TestBuildRuntimesRegistersCursor(t *testing.T) {
+	dir := t.TempDir()
+	reg, plugins, err := BuildRuntimes(t.Context(), config.Config{
+		RuntimesDir: filepath.Join(dir, "runtimes.d"),
+		PluginsDir:  filepath.Join(dir, "plugins"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closePlugins(plugins)
+	driver, ok := reg.Get("cursor")
+	if !ok || driver.Family() != agentdv1.ProtocolFamily_PROTOCOL_FAMILY_CURSOR || driver.Source() != "builtin" {
+		t.Fatalf("expected built-in Cursor driver, got %v", driver)
+	}
+}

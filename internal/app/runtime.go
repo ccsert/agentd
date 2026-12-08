@@ -18,6 +18,7 @@ import (
 	"agentd.dev/agentd/internal/runtimes/acp"
 	"agentd.dev/agentd/internal/runtimes/claude"
 	"agentd.dev/agentd/internal/runtimes/codex"
+	"agentd.dev/agentd/internal/runtimes/cursor"
 	"agentd.dev/agentd/internal/runtimes/pi"
 	"agentd.dev/agentd/internal/runtimes/plugin"
 	"agentd.dev/agentd/internal/spi"
@@ -57,6 +58,7 @@ func BuildRuntimes(ctx context.Context, cfg config.Config) (*spi.RuntimeRegistry
 	reg.MustRegister(codex.New("codex"))
 	reg.MustRegister(claude.New("claude"))
 	reg.MustRegister(pi.New("pi"))
+	reg.MustRegister(cursor.New("cursor"))
 	for _, preset := range acp.BuiltinPresets() {
 		reg.MustRegister(acp.New(preset))
 	}
