@@ -10,7 +10,6 @@ import (
 
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 	acpsdk "github.com/coder/acp-go-sdk"
-	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -23,8 +22,13 @@ func (s *acpSession) Deliver(ctx context.Context, commandID string, sender *agen
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	input := promptInput{id: cmd.GetInputId(), sender: proto.CloneOf(sender), text: cmd.GetContent()}
+	input, err := newPromptInput(cmd.GetInputId(), sender, cmd.GetContent(), cmd.GetParts(), s.imageSupported)
 	result := &agentdv1.CommandResult{CommandId: commandID}
+	if err != nil {
+		reject(result, agentdv1.DeliveryStatus_DELIVERY_STATUS_REJECTED_UNSUPPORTED, agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, err.Error())
+		result.ProcessedAt = timestamppb.Now()
+		return result, nil
+	}
 	switch cmd.GetMode() {
 	case agentdv1.DeliveryMode_DELIVERY_MODE_NOW:
 		s.steer(ctx, input, result)
@@ -140,7 +144,7 @@ func (s *acpSession) steer(ctx context.Context, input promptInput, result *agent
 
 	raw, err := s.conn.CallExtension(ctx, steeringMethod, acpsdk.PromptRequest{
 		SessionId: nativeID,
-		Prompt:    []acpsdk.ContentBlock{acpsdk.TextBlock(input.text)},
+		Prompt:    input.blocks,
 		Meta:      acpsdk.Meta{"steering": json.RawMessage(`{"idleBehavior":"promptRequired"}`)},
 	})
 	if rpcErrorCode(err, -32601) {

@@ -92,13 +92,18 @@ func (s *fakeServer) handle(msg rpcMessage) {
 		s.start(msg)
 	case "turn/steer":
 		var request struct {
-			ThreadID       string      `json:"threadId"`
-			ExpectedTurnID string      `json:"expectedTurnId"`
-			Input          []textInput `json:"input"`
+			ThreadID       string                        `json:"threadId"`
+			ExpectedTurnID string                        `json:"expectedTurnId"`
+			Input          []struct{ Type, Text string } `json:"input"`
 		}
 		if json.Unmarshal(msg.Params, &request) != nil || request.ThreadID != "root" ||
-			s.active == "" || request.ExpectedTurnID != s.active || len(request.Input) != 1 {
+			s.active == "" || request.ExpectedTurnID != s.active || len(request.Input) == 0 {
 			s.t.Fatalf("bad steer parameters: %s", msg.Params)
+		}
+		if s.scenario == "multimodal" {
+			s.expectTurnInput(msg, `[{"type":"text","text":"Follow-up"},`+codexAttachmentItems+"]")
+		} else if len(request.Input) != 1 {
+			s.t.Fatalf("bad plain text steer: %s", msg.Params)
 		}
 		if request.Input[0].Text == "stale" {
 			s.send(rpcMessage{ID: msg.ID, Error: &rpcError{Code: -32600, Message: "expected turn id does not match active turn id"}})
@@ -202,12 +207,25 @@ func (s *fakeServer) open(msg rpcMessage) {
 
 func (s *fakeServer) start(msg rpcMessage) {
 	var p struct {
-		turnInput
-		Effort string
+		ThreadID string
+		Input    []struct{ Type, Text string }
+		Effort   string
 	}
 	if err := json.Unmarshal(msg.Params, &p); err != nil || p.ThreadID != "root" ||
-		len(p.Input) != 1 || p.Input[0].Type != "text" || s.active != "" || p.Input[0].Text == "withdraw-me" {
+		len(p.Input) == 0 || s.active != "" {
 		s.t.Fatalf("bad turn/start request: %s", msg.Params)
+	}
+	if s.scenario == "multimodal" {
+		s.expectTurnInput(msg, "["+codexAttachmentItems+"]")
+	} else {
+		if len(p.Input) != 1 || p.Input[0].Type != "text" || p.Input[0].Text == "withdraw-me" {
+			s.t.Fatalf("bad plain text turn: %s", msg.Params)
+		}
+		text, err := json.Marshal(p.Input[0].Text)
+		if err != nil {
+			s.t.Fatal(err)
+		}
+		s.expectTurnInput(msg, `[{"type":"text","text":`+string(text)+"}]")
 	}
 	s.turns++
 	s.active = fmt.Sprintf("turn-%d", s.turns)

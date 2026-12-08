@@ -8,16 +8,10 @@ import (
 	"time"
 
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
-	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 const interruptTimeout = 5 * time.Second
-
-type delivery struct {
-	commandID, inputID, content string
-	sender                      *agentdv1.ActorRef
-}
 
 type turnState struct {
 	id                    string
@@ -32,14 +26,9 @@ type turnInfo struct {
 	} `json:"error"`
 }
 
-type textInput struct {
-	Type string `json:"type"`
-	Text string `json:"text"`
-}
-
 type turnInput struct {
-	ThreadID string      `json:"threadId"`
-	Input    []textInput `json:"input"`
+	ThreadID string          `json:"threadId"`
+	Input    []turnInputItem `json:"input"`
 }
 
 func (s *session) reserveLocked() *turnState {
@@ -59,7 +48,7 @@ func (s *session) startTurn(ctx context.Context, turn *turnState, input delivery
 	params := struct {
 		turnInput
 		Effort string `json:"effort,omitempty"`
-	}{turnInput{s.NativeSessionHandle(), []textInput{{"text", input.content}}}, s.effort}
+	}{turnInput{s.NativeSessionHandle(), input.items}, s.effort}
 	var result struct {
 		Turn turnInfo `json:"turn"`
 	}
@@ -103,7 +92,10 @@ func (s *session) Deliver(ctx context.Context, commandID string, sender *agentdv
 	if cmd == nil {
 		return nil, errors.New("codex deliver requires input")
 	}
-	input := delivery{commandID: commandID, inputID: cmd.GetInputId(), content: cmd.GetContent(), sender: proto.CloneOf(sender)}
+	input, err := newDelivery(commandID, cmd.GetInputId(), sender, cmd.GetContent(), cmd.GetParts())
+	if err != nil {
+		return s.ack(input, "", agentdv1.DeliveryStatus_DELIVERY_STATUS_REJECTED_UNSUPPORTED, err), nil
+	}
 	turnID, status, err := s.deliver(ctx, input, cmd.GetMode())
 	if errors.Is(err, errSessionClosed) {
 		return nil, err
@@ -180,7 +172,7 @@ func (s *session) steer(ctx context.Context, turnID string, input delivery) (str
 	params := struct {
 		turnInput
 		ExpectedTurnID string `json:"expectedTurnId"`
-	}{turnInput{s.NativeSessionHandle(), []textInput{{"text", input.content}}}, turnID}
+	}{turnInput{s.NativeSessionHandle(), input.items}, turnID}
 	var result struct {
 		TurnID string `json:"turnId"`
 	}

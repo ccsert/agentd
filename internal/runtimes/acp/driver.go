@@ -205,6 +205,16 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 		}
 	}
 
+	prompt, parts := req.Spec.GetPrompt(), req.Spec.GetInputParts()
+	hasInput := strings.TrimSpace(prompt) != "" || len(parts) != 0
+	var input promptInput
+	if hasInput {
+		input, err = newPromptInput(req.Spec.GetInputId(), req.Spec.GetSender(), prompt, parts, agent.PromptCapabilities.Image)
+		if err != nil {
+			return nil, fmt.Errorf("unsupported option: %w", err)
+		}
+	}
+
 	nativeID, err := openNativeSession(ctx, sess.conn, handle, cwd, servers, agent)
 	if err != nil {
 		return nil, err
@@ -220,6 +230,7 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	}
 	sess.nativeID = nativeID
 	sess.caps = caps
+	sess.imageSupported = agent.PromptCapabilities.Image
 	sess.controlLocked(&agentdv1.ControlEvent{
 		Kind:         agentdv1.ControlEventKind_CONTROL_EVENT_KIND_SESSION_OPENED,
 		Capabilities: proto.CloneOf(caps),
@@ -228,8 +239,8 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	if !proto.Equal(caps, d.capabilities()) {
 		sess.capabilitiesUpdatedLocked()
 	}
-	if prompt := req.Spec.GetPrompt(); strings.TrimSpace(prompt) != "" {
-		sess.enqueueLocked(promptInput{id: req.Spec.GetInputId(), sender: proto.CloneOf(req.Spec.GetSender()), text: prompt})
+	if hasInput {
+		sess.enqueueLocked(input)
 	}
 	sess.lifecycle.Add(1)
 	go sess.runPrompts(runCtx)

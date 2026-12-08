@@ -152,6 +152,14 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	spec := req.Spec
+	var initial delivery
+	if spec.GetPrompt() != "" || len(spec.GetInputParts()) != 0 {
+		initial, err = newDelivery("", spec.GetInputId(), spec.GetSender(), spec.GetPrompt(), spec.GetInputParts())
+		if err != nil {
+			return nil, fmt.Errorf("unsupported option: %w", err)
+		}
+	}
 	path, err := exec.LookPath(d.executable)
 	if err != nil {
 		return nil, fmt.Errorf("find codex executable: %w", err)
@@ -162,14 +170,14 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	}
 	openCtx, cancel := context.WithTimeout(ctx, rpcTimeout)
 	defer cancel()
-	if err := s.open(openCtx, params, req.Spec); err != nil {
+	if err := s.open(openCtx, params, initial); err != nil {
 		s.Close(context.Background(), true)
 		return nil, err
 	}
 	return s, nil
 }
 
-func (s *session) open(ctx context.Context, params threadParams, spec *agentdv1.RunSpec) error {
+func (s *session) open(ctx context.Context, params threadParams, input delivery) error {
 	if err := s.initialize(ctx); err != nil {
 		return err
 	}
@@ -190,10 +198,9 @@ func (s *session) open(ctx context.Context, params threadParams, spec *agentdv1.
 	if result.Thread.ID == "" {
 		return fmt.Errorf("codex %s response did not contain a thread ID", method)
 	}
-	if spec.GetPrompt() == "" {
+	if len(input.items) == 0 {
 		return nil
 	}
-	input := delivery{inputID: spec.GetInputId(), content: spec.GetPrompt(), sender: spec.GetSender()}
 	s.mu.Lock()
 	if s.busyLocked() {
 		s.queue = append(s.queue, input)

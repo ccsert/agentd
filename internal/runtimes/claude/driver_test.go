@@ -428,13 +428,26 @@ func (c fakeCLI) run(scenario string) error {
 		return c.resume(flags)
 	}
 	c.emit(fmt.Sprintf(`{"type":"control_response","response":{"request_id":%q,"subtype":"success","response":{}}}`, init))
-	if err := c.user("initial"); err != nil {
+	initial := `"initial"`
+	if scenario == "input-multimodal" {
+		initial = claudeInitialBlocks
+	}
+	if err := c.expectUserContent(initial); err != nil {
 		return err
 	}
 	c.emit(initFrame)
 	switch scenario {
 	case "stream":
 		c.stream()
+	case "input-text", "input-multimodal":
+		c.emit(resultFrame)
+		follow := `"follow-up"`
+		if scenario == "input-multimodal" {
+			follow = claudeFollowBlocks
+		}
+		if err := c.expectUserContent(follow); err != nil {
+			return err
+		}
 	case "compact", "compact-focused", "compact-busy":
 		if err := c.compact(scenario); err != nil {
 			return err

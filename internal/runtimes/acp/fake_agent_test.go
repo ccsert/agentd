@@ -37,6 +37,8 @@ func (a *fakeAgent) Initialize(_ context.Context, params acpsdk.InitializeReques
 	result.ProtocolVersion = acpsdk.ProtocolVersionNumber
 	result.AgentCapabilities.McpCapabilities.Http = strings.HasPrefix(a.scenario, "mcp")
 	switch a.scenario {
+	case "multimodal":
+		result.AgentCapabilities.PromptCapabilities.Image = true
 	case "steer", "steer-idle", "stale-steer":
 		result.Meta = acpsdk.Meta{"steering": json.RawMessage(`{"supported":true}`)}
 	case "mcp-resume":
@@ -119,6 +121,14 @@ func (a *fakeAgent) update(ctx context.Context, id acpsdk.SessionId, update acps
 }
 
 func (a *fakeAgent) Prompt(ctx context.Context, params acpsdk.PromptRequest) (acpsdk.PromptResponse, error) {
+	if a.scenario == "multimodal" {
+		raw, err := json.Marshal(params.Prompt)
+		if err != nil {
+			return acpsdk.PromptResponse{}, err
+		}
+		err = a.update(ctx, params.SessionId, acpsdk.UpdateAgentMessageText(string(raw)), nil)
+		return acpsdk.PromptResponse{StopReason: acpsdk.StopReasonEndTurn}, err
+	}
 	if len(params.Prompt) != 1 || params.Prompt[0].Text == nil {
 		return acpsdk.PromptResponse{}, errors.New("expected text prompt")
 	}

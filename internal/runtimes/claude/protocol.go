@@ -82,7 +82,7 @@ func newControlRequest(subtype, id string) wireRequest {
 	return req
 }
 
-func makeUserMessage(nativeID, content string) any {
+func makeUserMessage(nativeID string, content any) any {
 	if nativeID == "" {
 		nativeID = "default"
 	}
@@ -92,7 +92,7 @@ func makeUserMessage(nativeID, content string) any {
 		Parent    *string `json:"parent_tool_use_id"`
 		Message   struct {
 			Role    string `json:"role"`
-			Content string `json:"content"`
+			Content any    `json:"content"`
 		} `json:"message"`
 	}{Type: "user", SessionID: nativeID}
 	msg.Message.Role, msg.Message.Content = "user", content

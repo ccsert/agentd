@@ -66,6 +66,10 @@ func startSession(ctx context.Context, cmd *exec.Cmd, spec *pb.RunSpec, config s
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	initial, err := newInput("", spec.GetInputId(), spec.GetSender(), spec.GetPrompt(), spec.GetInputParts())
+	if err != nil {
+		return nil, fmt.Errorf("unsupported option: %w", err)
+	}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, fmt.Errorf("open Claude stdin: %w", err)
@@ -122,8 +126,8 @@ func startSession(ctx context.Context, cmd *exec.Cmd, spec *pb.RunSpec, config s
 
 	s.mu.Lock()
 	err = s.write(ctx, newControlRequest("initialize", initializeID))
-	if err == nil && spec.GetPrompt() != "" {
-		err = s.startTurn(ctx, input{id: spec.GetInputId(), content: spec.GetPrompt(), sender: spec.GetSender()})
+	if err == nil && (spec.GetPrompt() != "" || len(spec.GetInputParts()) != 0) {
+		err = s.startTurn(ctx, initial)
 	}
 	s.mu.Unlock()
 	if err != nil {

@@ -12,12 +12,6 @@ import (
 
 var errSessionClosed = errors.New("ACP session is closed")
 
-type promptInput struct {
-	id     string
-	sender *agentdv1.ActorRef
-	text   string
-}
-
 type promptTurn struct {
 	promptInput
 	sent         chan struct{}
@@ -26,14 +20,15 @@ type promptTurn struct {
 }
 
 type acpSession struct {
-	conn          *acpsdk.ClientSideConnection
-	streamID      string
-	hostQuestions bool
-	records       *recordStream
-	cancel        context.CancelFunc
-	stopping      chan struct{}
-	finished      chan struct{}
-	wake          chan struct{}
+	conn           *acpsdk.ClientSideConnection
+	streamID       string
+	hostQuestions  bool
+	imageSupported bool
+	records        *recordStream
+	cancel         context.CancelFunc
+	stopping       chan struct{}
+	finished       chan struct{}
+	wake           chan struct{}
 
 	mu              sync.Mutex
 	nativeID        acpsdk.SessionId
@@ -150,7 +145,7 @@ func (s *acpSession) userInputLocked(input promptInput) {
 func (s *acpSession) runPrompt(ctx context.Context, nativeID acpsdk.SessionId, turn *promptTurn) {
 	resp, err := s.conn.Prompt(ctx, acpsdk.PromptRequest{
 		SessionId: nativeID,
-		Prompt:    []acpsdk.ContentBlock{acpsdk.TextBlock(turn.text)},
+		Prompt:    turn.blocks,
 	})
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -16,11 +16,6 @@ const interruptLimit = 2 * time.Second
 
 var errInterruptExpired = errors.New("Claude interrupt wait expired")
 
-type input struct {
-	id, content, commandID string
-	sender                 *pb.ActorRef
-}
-
 type interruptDelivery struct {
 	input     input
 	done      chan error
@@ -35,8 +30,11 @@ func (s *session) Deliver(ctx context.Context, commandID string, sender *pb.Acto
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	in := input{id: cmd.GetInputId(), content: cmd.GetContent(), commandID: commandID, sender: sender}
-	status, err := s.deliver(ctx, cmd.GetMode(), in)
+	in, err := newInput(commandID, cmd.GetInputId(), sender, cmd.GetContent(), cmd.GetParts())
+	status := pb.DeliveryStatus_DELIVERY_STATUS_REJECTED_UNSUPPORTED
+	if err == nil {
+		status, err = s.deliver(ctx, cmd.GetMode(), in)
+	}
 	result := &pb.CommandResult{
 		CommandId: commandID, RunId: s.runID, DeliveryStatus: status, ProcessedAt: timestamppb.Now(),
 	}
@@ -186,7 +184,7 @@ func (s *session) Withdraw(ctx context.Context, inputID string) error {
 }
 
 func (s *session) startTurn(ctx context.Context, in input) error {
-	if err := s.write(ctx, makeUserMessage(s.nativeID, in.content)); err != nil {
+	if err := s.write(ctx, makeUserMessage(s.nativeID, in.wireContent())); err != nil {
 		return err
 	}
 	s.active = &in
@@ -199,7 +197,7 @@ func (s *session) startTurn(ctx context.Context, in input) error {
 }
 
 func (s *session) sendInput(ctx context.Context, in input) error {
-	if err := s.write(ctx, makeUserMessage(s.nativeID, in.content)); err != nil {
+	if err := s.write(ctx, makeUserMessage(s.nativeID, in.wireContent())); err != nil {
 		return err
 	}
 	s.recordInput(in)
