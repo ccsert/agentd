@@ -176,15 +176,15 @@
 
 ---
 
-## 十七、`v0.16.0` 交付清单（开发中）
+## 十七、`v0.16.0` 交付清单（已全部完成）
 
-- [ ] **全内置与外置 Runtime P0 语义一致性加固 (`internal/runtimes/{codex,claude,pi,acp,cursor,plugin}` + `internal/spi`)**：
+- [x] **全内置与外置 Runtime P0 语义一致性加固 (`internal/runtimes/{codex,claude,pi,acp,cursor,plugin}` + `internal/spi`)**：
   - `pi` 拆分轮次结束与会话关闭（空闲保活，支持多轮 `WHEN_IDLE` 与 `Compact`），并通过持久化 `SessionStoreDir` 与临时 `PI_CODING_AGENT_DIR` 解耦避免 `Close` 误删原生会话句柄文件；
-  - `codex` 在 `ModelProviderConfig` 下改用 `-c` 进程内覆写（不改写宿主机 `config.toml`，同时保持 `thread/resume` 与 `thread/list` 可用）或持久会话隔离；
+  - `codex` 在 `ModelProviderConfig` 下改用 `-c` 进程内覆写（不改写宿主机 `config.toml`，同时保持 `thread/resume` 与 `thread/list` 可用）并由组合根共享 Profile `SessionStoreDir`；
   - `claude` 修正空闲关闭误判 `CANCELLED` 并尊重 `Close(ctx)` 超时，将 MCP 临时配置收口至 `ScratchDir`，对不可落实的 MCP `allowed_tools` 明确 fail-closed 拒绝（绝不静默丢弃锁定策略）；
   - `acp` 与 `cursor` 对不可应用的 `model` / `wire_api` / `headers` 显式 fail-closed 拒绝，OpenCode 区分 `openai_responses` 与 `openai_chat`，并让 ACP YAML 清单的 `envAllowlist` 与 `capabilitiesOverride.supportsResume` 真正生效；
   - `runtimes/plugin` 修正主动 `Close` 顺序为“先关远端 → 有界排空终态记录 → 再撤流”，消除关闭丢终态窗口；`spi.MaterializeSkillsIn` 保留源目录可执行脚本的属主执行位（`0700`）。
-- [ ] **远端安全边界、快照/GC 对账与 Docker/插件工作区清理修复 (`internal/core` + `internal/workspaces/{docker,gitworktree}` + `internal/app` + `docs/operations.md`)**：
+- [x] **远端安全边界、快照/GC 对账与 Docker/插件工作区清理修复 (`internal/core` + `internal/workspaces/{docker,gitworktree}` + `internal/app` + `docs/operations.md`)**：
   - `isolated_only` 强制拒绝空 `WorkspaceSpec` 绕过；
   - 本机 Profile `allowed_artifact_hosts` 明确为出网硬上限（Profile 未配置时禁止仅凭远端下发白名单放行，同时存在时取严格交集）；
   - `ListManagedArtifacts` 与 `RunGC` 纳入 `ArtifactStore` 未入账孤儿快照 blob、`gitworktree` 的 `restore-*` 托管目录，并确保 `RunGC` 尊重 `snapshot_before_cleanup` 保护（快照失败则保留工作区防丢代码）；
