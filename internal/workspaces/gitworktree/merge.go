@@ -11,9 +11,28 @@ import (
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 )
 
-var _ spi.WorkspaceMerger = (*Provider)(nil)
+var (
+	_ spi.WorkspaceMerger       = (*Provider)(nil)
+	_ spi.WorkspaceMergeApplier = (*Provider)(nil)
+)
 
 func (p *Provider) CheckMerge(ctx context.Context, workdirs []string, targetBaseRef string, applyToLocalPath bool) (*agentdv1.CheckMergeWorkspacesResponse, error) {
+	return p.checkMerge(ctx, workdirs, targetBaseRef, applyToLocalPath, "")
+}
+
+func (p *Provider) ApplyMerge(ctx context.Context, workdirs []string, expectedMergedTreeSHA, targetBaseRef string) (*agentdv1.ApplyWorkspaceMergeResponse, error) {
+	if strings.TrimSpace(expectedMergedTreeSHA) == "" {
+		return nil, errors.New("expected_merged_tree_sha is required")
+	}
+	result, err := p.checkMerge(ctx, workdirs, targetBaseRef, true, expectedMergedTreeSHA)
+	if err != nil {
+		return nil, err
+	}
+	return &agentdv1.ApplyWorkspaceMergeResponse{Applied: result.Applied, MergedTreeSha: result.MergedTreeSha,
+		ChangedFiles: result.ChangedFiles, ConflictFiles: result.ConflictFiles, Conflicts: result.Conflicts, Message: result.Message}, nil
+}
+
+func (p *Provider) checkMerge(ctx context.Context, workdirs []string, targetBaseRef string, applyToLocalPath bool, expected string) (*agentdv1.CheckMergeWorkspacesResponse, error) {
 	if len(workdirs) == 0 {
 		return nil, errors.New("at least one worktree is required")
 	}
@@ -33,6 +52,14 @@ func (p *Provider) CheckMerge(ctx context.Context, workdirs []string, targetBase
 			return nil, errors.New("worktrees belong to different Git repositories")
 		}
 		repo = common
+	}
+	lock := p.lockForRepo(repo)
+	lock.Lock()
+	defer lock.Unlock()
+	if err := p.recoverApplyJournal(ctx, repo); err != nil {
+		return nil, err
+	}
+	for _, dir := range workdirs {
 		summary, err := p.Inspect(ctx, dir)
 		if err != nil {
 			return nil, err
@@ -43,9 +70,6 @@ func (p *Provider) CheckMerge(ctx context.Context, workdirs []string, targetBase
 		sharedBase = sharedBase && recordedBase == summary.BaseSha
 		heads = append(heads, summary.HeadSha)
 	}
-	lock := p.lockForRepo(repo)
-	lock.Lock()
-	defer lock.Unlock()
 	base := recordedBase
 	if targetBaseRef != "" {
 		var err error
@@ -69,6 +93,13 @@ func (p *Provider) CheckMerge(ctx context.Context, workdirs []string, targetBase
 		tree, err := snapshotWorktree(ctx, dir, heads[i])
 		if err != nil {
 			return nil, err
+		}
+		head, err := resolveCommit(ctx, dir, "HEAD")
+		if err != nil {
+			return nil, err
+		}
+		if head != heads[i] {
+			return nil, fmt.Errorf("worktree HEAD changed during snapshot: %q", dir)
 		}
 		candidate, err := commitTree(ctx, repo, tree, base, "agentd workspace snapshot")
 		if err != nil {
@@ -107,6 +138,9 @@ func (p *Provider) CheckMerge(ctx context.Context, workdirs []string, targetBase
 	result := &agentdv1.CheckMergeWorkspacesResponse{Clean: true, MergedTreeSha: merged}
 	for _, path := range paths {
 		result.ChangedFiles = append(result.ChangedFiles, strings.ToValidUTF8(path, "�"))
+	}
+	if expected != "" && merged != expected {
+		return nil, fmt.Errorf("merged tree changed since pre-check: expected %s, got %s", expected, merged)
 	}
 	if !applyToLocalPath {
 		return result, nil

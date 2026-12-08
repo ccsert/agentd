@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 
 	"agentd.dev/agentd/internal/spi"
@@ -158,7 +159,7 @@ func configuresDockerProcess(key string) bool {
 	return false
 }
 
-func (p *Provider) Prepare(ctx context.Context, sessionID string, spec *agentdv1.WorkspaceSpec) (spi.PreparedWorkspace, error) {
+func (p *Provider) Prepare(ctx context.Context, sessionID string, spec *agentdv1.WorkspaceSpec) (_ spi.PreparedWorkspace, prepareErr error) {
 	var empty spi.PreparedWorkspace
 	key, err := sessionKey(sessionID)
 	if err != nil {
@@ -192,6 +193,13 @@ func (p *Provider) Prepare(ctx context.Context, sessionID string, spec *agentdv1
 		return empty, errors.New("Docker container settings differ from the session workspace")
 	}
 
+	if !current.running {
+		defer func() {
+			if prepareErr != nil {
+				prepareErr = errors.Join(prepareErr, p.cleanupFailedPrepare(ctx, name, sessionID, identity))
+			}
+		}()
+	}
 	if current.id == "" {
 		if err := p.create(ctx, name, sessionID, cfg, mount, identity, spec.GetEnvVars()); err != nil {
 			return empty, err
@@ -214,6 +222,17 @@ func (p *Provider) Prepare(ctx context.Context, sessionID string, spec *agentdv1
 	workspace.ContainerID = current.id
 	workspace.ContainerWorkdir = cfg.workdir
 	return workspace, nil
+}
+
+func (p *Provider) cleanupFailedPrepare(ctx context.Context, name, sessionID, identity string) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	state, err := p.inspect(ctx, name, sessionID)
+	if err != nil || state.id == "" || state.workspace != identity {
+		return err
+	}
+	_, _, err = p.command(ctx, nil, "rm", "-f", state.id)
+	return err
 }
 
 // Cleanup removes the session container. The host workspace remains available.

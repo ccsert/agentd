@@ -261,7 +261,7 @@ func TestPrepareAndCleanupFailClosed(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "run Docker container") || strings.Contains(err.Error(), testToken) {
 			t.Fatal("creation failure must be reported without stderr")
 		}
-		assertActions(t, readCalls(t, fake), "inspect", "run")
+		assertActions(t, readCalls(t, fake), "inspect", "run", "inspect")
 	})
 	t.Run("foreign container", func(t *testing.T) {
 		p, fake := newFakeProvider(t, Options{WorkspacesDir: t.TempDir(), DefaultImage: "alpine"})
@@ -383,6 +383,16 @@ func TestDockerFakeCLI(t *testing.T) {
 			fmt.Fprintln(os.Stderr, "Error response from daemon: No such container:", name)
 			os.Exit(1)
 		}
+		if os.Getenv(fakeCaseEnv) == "inspect once fails" {
+			marker := filepath.Join(dir, "inspect-failed")
+			if _, err := os.Stat(marker); errors.Is(err, os.ErrNotExist) {
+				if err := os.WriteFile(marker, nil, 0600); err != nil {
+					t.Fatal(err)
+				}
+				fmt.Fprintln(os.Stderr, "inspect interrupted")
+				os.Exit(1)
+			}
+		}
 		state := readStateFor(t, dir, name)
 		labels, err := json.Marshal(state.Labels)
 		if err != nil {
@@ -409,7 +419,15 @@ func TestDockerFakeCLI(t *testing.T) {
 		state.Running = true
 		writeJSON(t, fakeStatePath(dir, name), state)
 	case "rm":
-		if err := os.Remove(fakeStatePath(dir, args[2])); err != nil {
+		name := args[2]
+		if name == fakeID {
+			entries, err := filepath.Glob(filepath.Join(dir, "agentd-ws-*.json"))
+			if err != nil || len(entries) != 1 {
+				t.Fatalf("cannot resolve fake container ID: %v %v", entries, err)
+			}
+			name = strings.TrimSuffix(filepath.Base(entries[0]), ".json")
+		}
+		if err := os.Remove(fakeStatePath(dir, name)); err != nil {
 			t.Fatal(err)
 		}
 	default:
@@ -499,4 +517,20 @@ func runTestGit(t *testing.T, dir string, args ...string) string {
 		t.Fatalf("git %s: %v\n%s", args[0], err, stderr)
 	}
 	return strings.TrimSpace(out)
+}
+
+func TestPrepareRemovesOwnedContainerAfterInspectFailure(t *testing.T) {
+	p, dir := newFakeProvider(t, Options{WorkspacesDir: t.TempDir(), DefaultImage: "alpine"})
+	t.Setenv(fakeCaseEnv, "inspect once fails")
+	if _, err := p.Prepare(t.Context(), "orphan", &agentdv1.WorkspaceSpec{}); err == nil || !strings.Contains(err.Error(), "inspect Docker container") {
+		t.Fatalf("Prepare: %v", err)
+	}
+	calls := readCalls(t, dir)
+	assertActions(t, calls, "inspect", "run", "inspect", "inspect", "rm")
+	if calls[4].Args[2] != fakeID {
+		t.Fatal("cleanup did not use the inspected container ID")
+	}
+	if _, err := os.Stat(fakeStatePath(dir, "agentd-ws-"+shortHash("orphan"))); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("container remains: %v", err)
+	}
 }

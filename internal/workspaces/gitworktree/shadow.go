@@ -41,6 +41,22 @@ func inside(parent, path string) bool {
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
+func (p *Provider) shadowSource(repo string, meta shadowMeta) (string, error) {
+	cache, err := canonicalDir(p.repoCacheDir)
+	if err != nil {
+		return "", err
+	}
+	source, err := canonicalDir(meta.Source)
+	if err != nil {
+		return "", err
+	}
+	expected := filepath.Join(cache, "shadow-"+shortHash(source+"|"+meta.ID)+".git")
+	if source != meta.Source || repo != expected || inside(source, repo) {
+		return "", errors.New("shadow repository source mismatch")
+	}
+	return source, verifyNonGit(source)
+}
+
 func prepareShadow(ctx context.Context, repo, source, id string) (shadowMeta, error) {
 	var meta shadowMeta
 	if inside(source, repo) {

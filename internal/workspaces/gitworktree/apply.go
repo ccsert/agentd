@@ -1,9 +1,12 @@
 package gitworktree
 
 import (
+	"bytes"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -21,14 +24,8 @@ func (p *Provider) applyShadow(ctx context.Context, repo, base, commit string, r
 		}
 		return nil, err
 	}
-	canonical, err := canonicalDir(meta.Source)
+	canonical, err := p.shadowSource(repo, meta)
 	if err != nil {
-		return nil, err
-	}
-	if canonical != meta.Source || inside(canonical, repo) {
-		return nil, errors.New("shadow source path changed")
-	}
-	if err := verifyNonGit(canonical); err != nil {
 		return nil, err
 	}
 	lock := p.lockForRepo("source:" + canonical)
@@ -61,23 +58,22 @@ func (p *Provider) applyShadow(ctx context.Context, repo, base, commit string, r
 	if err != nil {
 		return nil, err
 	}
-	changes, err := stageChanges(ctx, repo, result.MergedTreeSha, root, paths)
+	j := applyJournal{State: "preparing", Source: canonical, Base: meta.BaseSHA, BaseTree: meta.BaseTree,
+		Commit: commit, Tree: result.MergedTreeSha, Dir: ".agentd-apply-" + rand.Text()}
+	if err := j.save(repo); err != nil {
+		return nil, err
+	}
+	defer func() {
+		if j.State == "preparing" {
+			_ = j.recover(ctx, repo, root)
+		}
+	}()
+	changes, err := stageChanges(ctx, repo, root, paths, &j)
 	if err != nil {
 		return nil, err
 	}
-	preserveBackups := false
-	defer func() {
-		if !preserveBackups {
-			root.RemoveAll(changes.dir)
-		}
-	}()
 	rollback := func(err error) error {
-		undoErr := changes.rollback(root)
-		if undoErr != nil {
-			preserveBackups = true
-			return errors.Join(err, fmt.Errorf("restore shadow source (backups at %s): %w", filepath.Join(root.Name(), changes.dir), undoErr))
-		}
-		return err
+		return errors.Join(err, j.recover(context.WithoutCancel(ctx), repo, root))
 	}
 	// Repeat the comparison after preparing replacement files.
 	current, err = snapshotSource(ctx, repo, root, changes.dir)
@@ -94,7 +90,14 @@ func (p *Provider) applyShadow(ctx context.Context, repo, base, commit string, r
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if err := changes.install(root); err != nil {
+	if err := syncSourceDirs(root, j.Dir, "."); err != nil {
+		return nil, err
+	}
+	j.State = "applying"
+	if err := j.save(repo); err != nil {
+		return nil, err
+	}
+	if err := changes.install(ctx, repo, root, &j); err != nil {
 		return nil, rollback(err)
 	}
 	installed, err := snapshotSource(ctx, repo, root, changes.dir)
@@ -104,28 +107,25 @@ func (p *Provider) applyShadow(ctx context.Context, repo, base, commit string, r
 	if installed != result.MergedTreeSha {
 		return nil, rollback(errors.New("shadow source changed during apply"))
 	}
-	oldBase := meta.BaseSHA
-	if err := runGit(ctx, repo, "update-ref", "refs/heads/agentd-base", commit, oldBase); err != nil {
-		return nil, rollback(err)
+	j.State = "committed"
+	if err := j.save(repo); err != nil {
+		return nil, err
 	}
-	meta.BaseSHA, meta.BaseTree = commit, result.MergedTreeSha
-	if err := writeJSON(metadata, meta); err != nil {
-		return nil, rollback(errors.Join(err, runGit(context.WithoutCancel(ctx), repo, "update-ref", "refs/heads/agentd-base", oldBase, commit)))
+	if err := j.recover(context.WithoutCancel(ctx), repo, root); err != nil {
+		return nil, err
 	}
 	result.Applied = true
 	return result, nil
 }
 
 type fileChange struct {
-	path, replacement, backup string
-	backedUp, installed       bool
+	Path, Replacement, Backup string
+	Blob, OldMode, NewMode    string
 }
 
 type stagedChanges struct {
-	dir         string
-	files       []fileChange
-	createdDirs []string
-	removedDirs []removedDir
+	dir   string
+	files []fileChange
 }
 
 func safePath(path string) (string, error) {
@@ -142,8 +142,8 @@ func safePath(path string) (string, error) {
 }
 
 type removedDir struct {
-	path string
-	mode fs.FileMode
+	Path string
+	Mode fs.FileMode
 }
 
 // Check ancestors before inspecting the destination itself so symlink parents
@@ -168,31 +168,32 @@ func checkParents(root *os.Root, dir string) error {
 	return nil
 }
 
-func stageChanges(ctx context.Context, repo, tree string, root *os.Root, paths []string) (*stagedChanges, error) {
-	// Use the source filesystem for atomic per-file renames.
-	temp, err := os.MkdirTemp(root.Name(), ".agentd-apply-")
-	if err != nil {
+func stageChanges(ctx context.Context, repo string, root *os.Root, paths []string, j *applyJournal) (*stagedChanges, error) {
+	temp := j.Dir
+	if err := root.Mkdir(temp, 0700); err != nil {
 		return nil, err
 	}
-	temp = filepath.Base(temp)
 	changes := &stagedChanges{dir: temp}
-	keep := false
-	defer func() {
-		if !keep {
-			root.RemoveAll(temp)
-		}
-	}()
 	var total int
 	for i, path := range paths {
 		local, err := safePath(path)
 		if err != nil {
 			return nil, err
 		}
-		entry, err := gitOutput(ctx, repo, "--literal-pathspecs", "ls-tree", "-z", tree, "--", path)
+		entry, err := gitOutput(ctx, repo, "--literal-pathspecs", "ls-tree", "-z", j.Tree, "--", path)
 		if err != nil {
 			return nil, err
 		}
-		change := fileChange{path: local, backup: filepath.Join(temp, fmt.Sprintf("old-%d", i))}
+		change := fileChange{Path: local, Backup: filepath.Join(temp, fmt.Sprintf("old-%d", i))}
+		base, err := gitOutput(ctx, repo, "--literal-pathspecs", "ls-tree", "-z", j.BaseTree, "--", path)
+		if err != nil {
+			return nil, err
+		}
+		header, _, _ := strings.Cut(string(base), "\t")
+		if fields := strings.Fields(header); len(fields) == 3 && fields[1] == "blob" {
+			change.Blob, change.OldMode = fields[2], fields[0]
+		}
+
 		if len(entry) != 0 && !strings.HasPrefix(string(entry), "040000 tree ") {
 			header, _, _ := strings.Cut(string(entry), "\t")
 			fields := strings.Fields(header)
@@ -211,74 +212,94 @@ func stageChanges(ctx context.Context, repo, tree string, root *os.Root, paths [
 			if fields[0] == "100755" {
 				mode = 0755
 			}
-			change.replacement = filepath.Join(temp, fmt.Sprintf("new-%d", i))
-			if err := root.WriteFile(change.replacement, blob.buffer.Bytes(), mode); err != nil {
+			change.Replacement = filepath.Join(temp, fmt.Sprintf("new-%d", i))
+			change.NewMode = fields[0]
+			if err := writeStaged(root, change.Replacement, blob.buffer.Bytes(), mode); err != nil {
 				return nil, err
 			}
-			if err := root.Chmod(change.replacement, mode); err != nil {
+			if err := root.Chmod(change.Replacement, mode); err != nil {
 				return nil, err
 			}
 		}
 		changes.files = append(changes.files, change)
 	}
-	keep = true
+	j.Files = changes.files
 	return changes, nil
 }
 
-func (s *stagedChanges) install(root *os.Root) error {
+func (s *stagedChanges) install(ctx context.Context, repo string, root *os.Root, j *applyJournal) error {
 	// Move original files aside first. This also clears file-to-directory
 	// transitions before installing their descendants.
 	for i := range s.files {
 		change := &s.files[i]
-		if err := checkParents(root, filepath.Dir(change.path)); err != nil {
+		if err := checkParents(root, filepath.Dir(change.Path)); err != nil {
 			return err
 		}
-		info, err := root.Lstat(change.path)
-		if errors.Is(err, fs.ErrNotExist) {
+		info, err := root.Lstat(change.Path)
+		if errors.Is(err, fs.ErrNotExist) && change.Blob == "" {
 			continue
 		}
 		if err != nil {
 			return err
 		}
-		if info.IsDir() && change.replacement != "" {
+		if info.IsDir() && change.Blob == "" {
 			continue
 		}
 		if !info.Mode().IsRegular() {
-			return fmt.Errorf("unsafe shadow destination %q", change.path)
+			return fmt.Errorf("unsafe shadow destination %q", change.Path)
 		}
-		if err := root.Rename(change.path, change.backup); err != nil {
+		if err := root.Rename(change.Path, change.Backup); err != nil {
 			return err
 		}
-		change.backedUp = true
+		if err := syncSourceDirs(root, s.dir, filepath.Dir(change.Path)); err != nil {
+			return err
+		}
+		mode, err := verifyBackup(ctx, repo, root, *change)
+		if err != nil {
+			return err
+		}
+		if change.Replacement != "" {
+			if change.NewMode != change.OldMode {
+				mode &^= 0100
+				if change.NewMode == "100755" {
+					mode |= 0100
+				}
+			}
+			if err := root.Chmod(change.Replacement, mode); err != nil {
+				return err
+			}
+		}
 	}
 	for i := range s.files {
 		change := &s.files[i]
-		if change.replacement == "" {
+		if change.Replacement == "" {
 			continue
 		}
-		if err := checkParents(root, filepath.Dir(change.path)); err != nil {
+		if err := checkParents(root, filepath.Dir(change.Path)); err != nil {
 			return err
 		}
-		info, err := root.Lstat(change.path)
+		info, err := root.Lstat(change.Path)
 		if err == nil && info.IsDir() {
-			if err := s.removeEmptyTree(root, change.path); err != nil {
+			if err := removeEmptyTree(repo, root, change.Path, j); err != nil {
 				return err
 			}
 		} else if !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("shadow destination changed during apply: %q", change.path)
+			return fmt.Errorf("shadow destination changed during apply: %q", change.Path)
 		}
-		if err := s.createParents(root, filepath.Dir(change.path)); err != nil {
+		if err := createParents(repo, root, filepath.Dir(change.Path), j); err != nil {
 			return err
 		}
-		if err := root.Rename(change.replacement, change.path); err != nil {
+		if err := root.Link(change.Replacement, change.Path); err != nil {
 			return err
 		}
-		change.installed = true
+		if err := syncSourceDirs(root, filepath.Dir(change.Path)); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
-func (s *stagedChanges) removeEmptyTree(root *os.Root, path string) error {
+func removeEmptyTree(repo string, root *os.Root, path string, j *applyJournal) error {
 	var dirs []removedDir
 	err := fs.WalkDir(root.FS(), filepath.ToSlash(path), func(name string, entry fs.DirEntry, err error) error {
 		if err != nil {
@@ -291,58 +312,79 @@ func (s *stagedChanges) removeEmptyTree(root *os.Root, path string) error {
 		if err != nil {
 			return err
 		}
-		dirs = append(dirs, removedDir{path: filepath.FromSlash(name), mode: info.Mode().Perm()})
+		dirs = append(dirs, removedDir{Path: filepath.FromSlash(name), Mode: info.Mode()})
 		return nil
 	})
 	if err != nil {
 		return err
 	}
 	for i := len(dirs) - 1; i >= 0; i-- {
-		if err := root.Remove(dirs[i].path); err != nil {
+		j.RemovedDirs = append(j.RemovedDirs, dirs[i])
+		if err := j.save(repo); err != nil {
 			return err
 		}
-		s.removedDirs = append(s.removedDirs, dirs[i])
+		if err := root.Remove(dirs[i].Path); err != nil {
+			return err
+		}
+		if err := syncSourceDirs(root, filepath.Dir(dirs[i].Path)); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
-func (s *stagedChanges) createParents(root *os.Root, dir string) error {
+func createParents(repo string, root *os.Root, dir string, j *applyJournal) error {
 	if dir == "." {
 		return nil
 	}
-	if err := s.createParents(root, filepath.Dir(dir)); err != nil {
+	if err := createParents(repo, root, filepath.Dir(dir), j); err != nil {
+		return err
+	}
+	if _, err := root.Lstat(dir); !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	j.CreatedDirs = append(j.CreatedDirs, dir)
+	if err := j.save(repo); err != nil {
 		return err
 	}
 	if err := root.Mkdir(dir, 0755); err != nil {
-		if errors.Is(err, fs.ErrExist) {
-			return nil
-		}
 		return err
 	}
-	s.createdDirs = append(s.createdDirs, dir)
-	return nil
+	return syncSourceDirs(root, filepath.Dir(dir))
 }
 
-func (s *stagedChanges) rollback(root *os.Root) error {
-	var rollbackErr error
-	for i := len(s.files) - 1; i >= 0; i-- {
-		change := s.files[i]
-		if change.installed {
-			rollbackErr = errors.Join(rollbackErr, root.Remove(change.path))
-		}
+func writeStaged(root *os.Root, path string, data []byte, mode fs.FileMode) error {
+	f, err := root.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
+	if err != nil {
+		return err
 	}
-	for i := len(s.createdDirs) - 1; i >= 0; i-- {
-		rollbackErr = errors.Join(rollbackErr, root.Remove(s.createdDirs[i]))
-	}
-	for i := len(s.removedDirs) - 1; i >= 0; i-- {
-		dir := s.removedDirs[i]
-		rollbackErr = errors.Join(rollbackErr, root.Mkdir(dir.path, dir.mode))
-	}
-	for _, change := range s.files {
-		if change.backedUp {
-			rollbackErr = errors.Join(rollbackErr, root.Rename(change.backup, change.path))
-		}
-	}
+	_, err = f.Write(data)
+	return errors.Join(err, f.Sync(), f.Close())
+}
 
-	return rollbackErr
+func verifyBackup(ctx context.Context, repo string, root *os.Root, change fileChange) (fs.FileMode, error) {
+	info, err := root.Lstat(change.Backup)
+	if err != nil {
+		return 0, err
+	}
+	if !info.Mode().IsRegular() || info.Size() > shadowFileLimit {
+		return 0, fmt.Errorf("invalid backup for %q", change.Path)
+	}
+	f, err := root.Open(change.Backup)
+	if err != nil {
+		return 0, err
+	}
+	defer f.Close()
+	var hash bytes.Buffer
+	if err := executeGit(ctx, repo, nil, io.LimitReader(f, shadowFileLimit+1), &hash, "hash-object", "--stdin"); err != nil {
+		return 0, err
+	}
+	mode := "100644"
+	if info.Mode()&0100 != 0 {
+		mode = "100755"
+	}
+	if strings.TrimSpace(hash.String()) != change.Blob || mode != change.OldMode {
+		return 0, fmt.Errorf("shadow destination changed before backup: %q", change.Path)
+	}
+	return info.Mode(), nil
 }

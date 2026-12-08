@@ -49,7 +49,11 @@ func revParse(ctx context.Context, path string, args ...string) (string, error) 
 }
 
 func executeGit(ctx context.Context, path string, env []string, stdin io.Reader, stdout io.Writer, args ...string) error {
-	cmd := exec.CommandContext(ctx, "git", args...)
+	safe, err := safeGitArgs(ctx, path)
+	if err != nil {
+		return err
+	}
+	cmd := exec.CommandContext(ctx, "git", append(safe, args...)...)
 	cmd.Dir = path
 	cmd.Env = gitEnv(env)
 	cmd.Stdin = stdin
@@ -76,7 +80,7 @@ func executeGit(ctx context.Context, path string, env []string, stdin io.Reader,
 	if assignErr != nil {
 		terminate()
 	}
-	err := errors.Join(assignErr, cmd.Wait())
+	err = errors.Join(assignErr, cmd.Wait())
 	terminate()
 	if ctx.Err() != nil {
 		return ctx.Err()
