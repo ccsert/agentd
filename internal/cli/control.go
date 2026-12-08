@@ -7,6 +7,8 @@ import (
 	"io"
 	"strings"
 
+	"agentd.dev/agentd/internal/config"
+	"agentd.dev/agentd/internal/vault"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 	"agentd.dev/agentd/sdk/go/agentd/v1/agentdv1connect"
 	"connectrpc.com/connect"
@@ -103,6 +105,7 @@ var deliveryModes = map[string]agentdv1.DeliveryMode{
 
 func newSteerCmd(flags *globalFlags) *cobra.Command {
 	var runFlag, messageFlag, modeFlag, inputID, commandID, actor string
+	var autoVaultSecrets bool
 	cmd := &cobra.Command{
 		Use:          "steer [run-id] [message...]",
 		Short:        "Deliver input to a local run",
@@ -129,6 +132,17 @@ func newSteerCmd(flags *globalFlags) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if autoVaultSecrets {
+				cfg, err := config.Load(flags.profile, flags.configPath)
+				if err != nil {
+					return err
+				}
+				tokenized, _, _, err := vault.TokenizeText(cfg, message, true)
+				if err != nil {
+					return fmt.Errorf("tokenize steer input: %w", err)
+				}
+				message = tokenized
+			}
 			controls := runControls{client: client, runID: runID, sender: cliActor(actor)}
 			result, sentInput, err := controls.deliver(cmd.Context(), message, mode, commandID, inputID)
 			if err != nil {
@@ -144,6 +158,7 @@ func newSteerCmd(flags *globalFlags) *cobra.Command {
 	f.StringVar(&inputID, "input-id", "", "input ID (default: generated UUIDv7)")
 	f.StringVar(&commandID, "command-id", "", "command ID (default: generated UUIDv7)")
 	f.StringVar(&actor, "actor", "", "actor ID for input attribution")
+	f.BoolVar(&autoVaultSecrets, "auto-vault-secrets", false, "store recognized secrets and replace them with placeholders before sending input")
 	return cmd
 }
 

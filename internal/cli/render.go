@@ -5,6 +5,8 @@ import (
 	"io"
 	"strings"
 
+	"agentd.dev/agentd/internal/config"
+	"agentd.dev/agentd/internal/vault"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
@@ -34,12 +36,19 @@ func failureLabel(failure *agentdv1.FailureDetail) string {
 }
 
 type recordRenderer struct {
-	out     io.Writer
-	jsonOut bool
-	inline  agentdv1.SemanticEventKind
+	out         io.Writer
+	jsonOut     bool
+	inline      agentdv1.SemanticEventKind
+	revealVault *config.Config
 }
 
 func (r *recordRenderer) record(rec *agentdv1.RecordEnvelope) error {
+	if r.revealVault != nil {
+		rec = proto.CloneOf(rec)
+		if err := revealRecordSecrets(*r.revealVault, rec); err != nil {
+			return err
+		}
+	}
 	if r.jsonOut {
 		return writeProtoLine(r.out, rec)
 	}
@@ -51,6 +60,38 @@ func (r *recordRenderer) record(rec *agentdv1.RecordEnvelope) error {
 	default:
 		return nil
 	}
+}
+
+func revealRecordSecrets(cfg config.Config, rec *agentdv1.RecordEnvelope) error {
+	var fields []*string
+	switch payload := rec.GetPayload().(type) {
+	case *agentdv1.RecordEnvelope_SemanticEvent:
+		if event := payload.SemanticEvent; event != nil {
+			fields = []*string{&event.Text, &event.ArgumentsJson, &event.ResultJson}
+		}
+	case *agentdv1.RecordEnvelope_ControlEvent:
+		if event := payload.ControlEvent; event != nil {
+			fields = []*string{&event.Message}
+			if failure := event.GetFailure(); failure != nil {
+				fields = append(fields, &failure.Message)
+			}
+			if interaction := event.GetInteraction(); interaction != nil {
+				fields = append(fields, &interaction.Prompt)
+			}
+		}
+	case *agentdv1.RecordEnvelope_NativeFrame:
+		if frame := payload.NativeFrame; frame != nil {
+			fields = []*string{&frame.RawJson}
+		}
+	}
+	for _, field := range fields {
+		revealed, _, err := vault.RevealText(cfg, *field)
+		if err != nil {
+			return fmt.Errorf("reveal secrets in record: %w", err)
+		}
+		*field = revealed
+	}
+	return nil
 }
 
 func (r *recordRenderer) semantic(event *agentdv1.SemanticEvent) error {

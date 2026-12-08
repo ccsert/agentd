@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"agentd.dev/agentd/internal/config"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 	"agentd.dev/agentd/sdk/go/agentd/v1/agentdv1connect"
 	"connectrpc.com/connect"
@@ -12,6 +13,7 @@ import (
 
 func newWatchCmd(flags *globalFlags) *cobra.Command {
 	var req agentdv1.SubscribeEventsRequest
+	var revealSecrets bool
 	cmd := &cobra.Command{
 		Use:          "watch [run-id]",
 		Short:        "Replay and follow records from a local run or stream",
@@ -28,6 +30,14 @@ func newWatchCmd(flags *globalFlags) *cobra.Command {
 			if (runID == "") == (req.GetStreamId() == "") {
 				return fmt.Errorf("provide exactly one run ID or --stream")
 			}
+			renderer := &recordRenderer{out: cmd.OutOrStdout(), jsonOut: flags.jsonOut}
+			if revealSecrets {
+				cfg, err := config.Load(flags.profile, flags.configPath)
+				if err != nil {
+					return err
+				}
+				renderer.revealVault = &cfg
+			}
 			client, err := flags.daemonClient()
 			if err != nil {
 				return err
@@ -36,13 +46,14 @@ func newWatchCmd(flags *globalFlags) *cobra.Command {
 			defer cancel()
 			return streamEvents(ctx, client, &agentdv1.SubscribeEventsRequest{
 				RunId: runID, StreamId: req.GetStreamId(), AfterSeq: req.GetAfterSeq(), Follow: req.GetFollow(),
-			}, &recordRenderer{out: cmd.OutOrStdout(), jsonOut: flags.jsonOut}, "", false)
+			}, renderer, "", false)
 		},
 	}
 	cmd.Flags().StringVar(&req.RunId, "run", "", "run ID")
 	cmd.Flags().StringVar(&req.StreamId, "stream", "", "stream ID")
 	cmd.Flags().Uint64Var(&req.AfterSeq, "after-seq", 0, "start after this sequence number")
 	cmd.Flags().BoolVar(&req.Follow, "follow", true, "follow live records after replay")
+	cmd.Flags().BoolVar(&revealSecrets, "reveal-secrets", false, "reveal locally stored secret values in the output")
 	return cmd
 }
 

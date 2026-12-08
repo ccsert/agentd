@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"agentd.dev/agentd/internal/config"
+	"agentd.dev/agentd/internal/vault"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 	"agentd.dev/agentd/sdk/go/agentd/v1/agentdv1connect"
 	"connectrpc.com/connect"
@@ -24,6 +26,8 @@ type runOptions struct {
 	workspacePlugin                                string
 	workspaceOptions                               []string
 	attachments                                    []string
+	secrets                                        []string
+	autoVaultSecrets                               bool
 	collaboration                                  agentdv1.CollaborationMode
 	syncMode                                       agentdv1.LocalSyncMode
 }
@@ -251,6 +255,8 @@ func newRunCmd(flags *globalFlags) *cobra.Command {
 	f.StringVar(&opts.dockerNetwork, "docker-network", "", "Docker workspace network mode: none | bridge")
 	f.StringVar(&opts.dockerWorkdir, "docker-workdir", "", "working directory inside the Docker container")
 	f.StringArrayVar(&opts.attachments, "attach", nil, "attach a file reference (repeatable)")
+	f.StringArrayVar(&opts.secrets, "secret", nil, "request a vault secret by name (repeatable)")
+	f.BoolVar(&opts.autoVaultSecrets, "auto-vault-secrets", false, "store recognized secrets and replace them with placeholders before sending input")
 	f.StringVar(&collaboration, "collaboration", "", "collaboration mode: local_only | shared (defaults to daemon policy)")
 	f.StringVar(&syncMode, "sync-mode", "", "local sync mode: off | metadata_usage | full_redacted (defaults to daemon policy)")
 	f.BoolVar(&watch, "watch", true, "follow events for the initial turn")
@@ -262,9 +268,21 @@ func runDirect(cmd *cobra.Command, flags *globalFlags, opts runOptions, watch bo
 	if err != nil {
 		return err
 	}
+	if err := mergeRunVaultSecrets(spec, opts.secrets); err != nil {
+		return err
+	}
 	client, err := flags.daemonClient()
 	if err != nil {
 		return err
+	}
+	if opts.autoVaultSecrets {
+		cfg, err := config.Load(flags.profile, flags.configPath)
+		if err != nil {
+			return err
+		}
+		if err := tokenizeRunSecrets(cfg, spec); err != nil {
+			return err
+		}
 	}
 	ctx, cancel := interruptContext(cmd)
 	defer cancel()
@@ -287,6 +305,26 @@ func runDirect(cmd *cobra.Command, flags *globalFlags, opts runOptions, watch bo
 	}
 	return streamEvents(ctx, client, &agentdv1.SubscribeEventsRequest{RunId: started.GetRunId(), Follow: true},
 		&recordRenderer{out: cmd.OutOrStdout(), jsonOut: flags.jsonOut}, initialInput, true)
+}
+
+func tokenizeRunSecrets(cfg config.Config, spec *agentdv1.RunSpec) error {
+	prompt, refs, _, err := vault.TokenizeText(cfg, spec.GetPrompt(), true)
+	if err != nil {
+		return fmt.Errorf("tokenize run prompt: %w", err)
+	}
+	spec.Prompt = prompt
+	for _, part := range spec.GetInputParts() {
+		if part.GetKind() != "text" {
+			continue
+		}
+		tokenized, partRefs, _, err := vault.TokenizeText(cfg, part.GetText(), true)
+		if err != nil {
+			return fmt.Errorf("tokenize run text input: %w", err)
+		}
+		part.Text = tokenized
+		refs = append(refs, partRefs...)
+	}
+	return mergeRunVaultSecrets(spec, refs)
 }
 
 func startRun(ctx context.Context, client agentdv1connect.DaemonServiceClient, spec *agentdv1.RunSpec) (*agentdv1.StartRunResponse, error) {

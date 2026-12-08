@@ -50,6 +50,7 @@ func NewRootCmd() *cobra.Command {
 		newMergeApplyCmd(flags),
 		newGCCmd(flags),
 		newPluginCmd(flags),
+		newSecretCmd(flags),
 		newStatusCmd(flags),
 		newDoctorCmd(flags),
 		newRunCmd(flags),
