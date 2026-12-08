@@ -3,6 +3,7 @@ package spi
 import (
 	"context"
 	"fmt"
+	"io"
 	"slices"
 	"sort"
 	"sync"
@@ -37,6 +38,13 @@ type WorkspaceProvider interface {
 
 type WorkspaceDiffer interface {
 	Diff(ctx context.Context, workdir string, includePatch bool, maxPatchBytes int) (*agentdv1.GetRunDiffResponse, error)
+}
+
+// WorkspaceSnapshottable is optionally implemented by workspace providers
+// that can export and restore their workspace state as a stream.
+type WorkspaceSnapshottable interface {
+	ExportSnapshot(ctx context.Context, workdir string, w io.Writer) (SnapshotManifest, error)
+	RestoreSnapshot(ctx context.Context, dstDir string, r io.Reader, manifest SnapshotManifest, opts SnapshotRestoreOptions) (PreparedWorkspace, error)
 }
 
 type WorkspaceMerger interface {

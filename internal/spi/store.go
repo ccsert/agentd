@@ -104,6 +104,8 @@ type TerminalRunMetadata struct {
 }
 
 type Store interface {
+	ArtifactInventoryStore
+
 	ReserveRunCreation(ctx context.Context, key, fingerprint, runID string) (bool, error)
 	GetWorkspaceMergeReceipt(ctx context.Context, key string) (string, *agentdv1.ApplyWorkspaceMergeResponse, error)
 	SaveWorkspaceMergeReceipt(ctx context.Context, key, fingerprint string, response *agentdv1.ApplyWorkspaceMergeResponse) error

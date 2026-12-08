@@ -100,6 +100,24 @@ const (
 	// DaemonServiceListSiblingRunsProcedure is the fully-qualified name of the DaemonService's
 	// ListSiblingRuns RPC.
 	DaemonServiceListSiblingRunsProcedure = "/agentd.v1.DaemonService/ListSiblingRuns"
+	// DaemonServiceListManagedArtifactsProcedure is the fully-qualified name of the DaemonService's
+	// ListManagedArtifacts RPC.
+	DaemonServiceListManagedArtifactsProcedure = "/agentd.v1.DaemonService/ListManagedArtifacts"
+	// DaemonServiceCreateWorkspaceSnapshotProcedure is the fully-qualified name of the DaemonService's
+	// CreateWorkspaceSnapshot RPC.
+	DaemonServiceCreateWorkspaceSnapshotProcedure = "/agentd.v1.DaemonService/CreateWorkspaceSnapshot"
+	// DaemonServiceRestoreWorkspaceSnapshotProcedure is the fully-qualified name of the DaemonService's
+	// RestoreWorkspaceSnapshot RPC.
+	DaemonServiceRestoreWorkspaceSnapshotProcedure = "/agentd.v1.DaemonService/RestoreWorkspaceSnapshot"
+	// DaemonServiceListWorkspaceSnapshotsProcedure is the fully-qualified name of the DaemonService's
+	// ListWorkspaceSnapshots RPC.
+	DaemonServiceListWorkspaceSnapshotsProcedure = "/agentd.v1.DaemonService/ListWorkspaceSnapshots"
+	// DaemonServiceExportWorkspaceSnapshotProcedure is the fully-qualified name of the DaemonService's
+	// ExportWorkspaceSnapshot RPC.
+	DaemonServiceExportWorkspaceSnapshotProcedure = "/agentd.v1.DaemonService/ExportWorkspaceSnapshot"
+	// DaemonServiceImportWorkspaceSnapshotProcedure is the fully-qualified name of the DaemonService's
+	// ImportWorkspaceSnapshot RPC.
+	DaemonServiceImportWorkspaceSnapshotProcedure = "/agentd.v1.DaemonService/ImportWorkspaceSnapshot"
 )
 
 // DaemonServiceClient is a client for the agentd.v1.DaemonService service.
@@ -129,6 +147,12 @@ type DaemonServiceClient interface {
 	GetRunDiff(context.Context, *connect.Request[v1.GetRunDiffRequest]) (*connect.Response[v1.GetRunDiffResponse], error)
 	CheckMergeWorkspaces(context.Context, *connect.Request[v1.CheckMergeWorkspacesRequest]) (*connect.Response[v1.CheckMergeWorkspacesResponse], error)
 	ListSiblingRuns(context.Context, *connect.Request[v1.ListSiblingRunsRequest]) (*connect.Response[v1.ListSiblingRunsResponse], error)
+	ListManagedArtifacts(context.Context, *connect.Request[v1.ListManagedArtifactsRequest]) (*connect.Response[v1.ListManagedArtifactsResponse], error)
+	CreateWorkspaceSnapshot(context.Context, *connect.Request[v1.CreateWorkspaceSnapshotRequest]) (*connect.Response[v1.CreateWorkspaceSnapshotResponse], error)
+	RestoreWorkspaceSnapshot(context.Context, *connect.Request[v1.RestoreWorkspaceSnapshotRequest]) (*connect.Response[v1.RestoreWorkspaceSnapshotResponse], error)
+	ListWorkspaceSnapshots(context.Context, *connect.Request[v1.ListWorkspaceSnapshotsRequest]) (*connect.Response[v1.ListWorkspaceSnapshotsResponse], error)
+	ExportWorkspaceSnapshot(context.Context, *connect.Request[v1.ExportWorkspaceSnapshotRequest]) (*connect.ServerStreamForClient[v1.ExportWorkspaceSnapshotResponse], error)
+	ImportWorkspaceSnapshot(context.Context, *connect.Request[v1.ImportWorkspaceSnapshotRequest]) (*connect.Response[v1.ImportWorkspaceSnapshotResponse], error)
 }
 
 // NewDaemonServiceClient constructs a client for the agentd.v1.DaemonService service. By default,
@@ -292,6 +316,42 @@ func NewDaemonServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			connect.WithSchema(daemonServiceMethods.ByName("ListSiblingRuns")),
 			connect.WithClientOptions(opts...),
 		),
+		listManagedArtifacts: connect.NewClient[v1.ListManagedArtifactsRequest, v1.ListManagedArtifactsResponse](
+			httpClient,
+			baseURL+DaemonServiceListManagedArtifactsProcedure,
+			connect.WithSchema(daemonServiceMethods.ByName("ListManagedArtifacts")),
+			connect.WithClientOptions(opts...),
+		),
+		createWorkspaceSnapshot: connect.NewClient[v1.CreateWorkspaceSnapshotRequest, v1.CreateWorkspaceSnapshotResponse](
+			httpClient,
+			baseURL+DaemonServiceCreateWorkspaceSnapshotProcedure,
+			connect.WithSchema(daemonServiceMethods.ByName("CreateWorkspaceSnapshot")),
+			connect.WithClientOptions(opts...),
+		),
+		restoreWorkspaceSnapshot: connect.NewClient[v1.RestoreWorkspaceSnapshotRequest, v1.RestoreWorkspaceSnapshotResponse](
+			httpClient,
+			baseURL+DaemonServiceRestoreWorkspaceSnapshotProcedure,
+			connect.WithSchema(daemonServiceMethods.ByName("RestoreWorkspaceSnapshot")),
+			connect.WithClientOptions(opts...),
+		),
+		listWorkspaceSnapshots: connect.NewClient[v1.ListWorkspaceSnapshotsRequest, v1.ListWorkspaceSnapshotsResponse](
+			httpClient,
+			baseURL+DaemonServiceListWorkspaceSnapshotsProcedure,
+			connect.WithSchema(daemonServiceMethods.ByName("ListWorkspaceSnapshots")),
+			connect.WithClientOptions(opts...),
+		),
+		exportWorkspaceSnapshot: connect.NewClient[v1.ExportWorkspaceSnapshotRequest, v1.ExportWorkspaceSnapshotResponse](
+			httpClient,
+			baseURL+DaemonServiceExportWorkspaceSnapshotProcedure,
+			connect.WithSchema(daemonServiceMethods.ByName("ExportWorkspaceSnapshot")),
+			connect.WithClientOptions(opts...),
+		),
+		importWorkspaceSnapshot: connect.NewClient[v1.ImportWorkspaceSnapshotRequest, v1.ImportWorkspaceSnapshotResponse](
+			httpClient,
+			baseURL+DaemonServiceImportWorkspaceSnapshotProcedure,
+			connect.WithSchema(daemonServiceMethods.ByName("ImportWorkspaceSnapshot")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -322,6 +382,12 @@ type daemonServiceClient struct {
 	getRunDiff               *connect.Client[v1.GetRunDiffRequest, v1.GetRunDiffResponse]
 	checkMergeWorkspaces     *connect.Client[v1.CheckMergeWorkspacesRequest, v1.CheckMergeWorkspacesResponse]
 	listSiblingRuns          *connect.Client[v1.ListSiblingRunsRequest, v1.ListSiblingRunsResponse]
+	listManagedArtifacts     *connect.Client[v1.ListManagedArtifactsRequest, v1.ListManagedArtifactsResponse]
+	createWorkspaceSnapshot  *connect.Client[v1.CreateWorkspaceSnapshotRequest, v1.CreateWorkspaceSnapshotResponse]
+	restoreWorkspaceSnapshot *connect.Client[v1.RestoreWorkspaceSnapshotRequest, v1.RestoreWorkspaceSnapshotResponse]
+	listWorkspaceSnapshots   *connect.Client[v1.ListWorkspaceSnapshotsRequest, v1.ListWorkspaceSnapshotsResponse]
+	exportWorkspaceSnapshot  *connect.Client[v1.ExportWorkspaceSnapshotRequest, v1.ExportWorkspaceSnapshotResponse]
+	importWorkspaceSnapshot  *connect.Client[v1.ImportWorkspaceSnapshotRequest, v1.ImportWorkspaceSnapshotResponse]
 }
 
 // ListPlugins calls agentd.v1.DaemonService.ListPlugins.
@@ -449,6 +515,36 @@ func (c *daemonServiceClient) ListSiblingRuns(ctx context.Context, req *connect.
 	return c.listSiblingRuns.CallUnary(ctx, req)
 }
 
+// ListManagedArtifacts calls agentd.v1.DaemonService.ListManagedArtifacts.
+func (c *daemonServiceClient) ListManagedArtifacts(ctx context.Context, req *connect.Request[v1.ListManagedArtifactsRequest]) (*connect.Response[v1.ListManagedArtifactsResponse], error) {
+	return c.listManagedArtifacts.CallUnary(ctx, req)
+}
+
+// CreateWorkspaceSnapshot calls agentd.v1.DaemonService.CreateWorkspaceSnapshot.
+func (c *daemonServiceClient) CreateWorkspaceSnapshot(ctx context.Context, req *connect.Request[v1.CreateWorkspaceSnapshotRequest]) (*connect.Response[v1.CreateWorkspaceSnapshotResponse], error) {
+	return c.createWorkspaceSnapshot.CallUnary(ctx, req)
+}
+
+// RestoreWorkspaceSnapshot calls agentd.v1.DaemonService.RestoreWorkspaceSnapshot.
+func (c *daemonServiceClient) RestoreWorkspaceSnapshot(ctx context.Context, req *connect.Request[v1.RestoreWorkspaceSnapshotRequest]) (*connect.Response[v1.RestoreWorkspaceSnapshotResponse], error) {
+	return c.restoreWorkspaceSnapshot.CallUnary(ctx, req)
+}
+
+// ListWorkspaceSnapshots calls agentd.v1.DaemonService.ListWorkspaceSnapshots.
+func (c *daemonServiceClient) ListWorkspaceSnapshots(ctx context.Context, req *connect.Request[v1.ListWorkspaceSnapshotsRequest]) (*connect.Response[v1.ListWorkspaceSnapshotsResponse], error) {
+	return c.listWorkspaceSnapshots.CallUnary(ctx, req)
+}
+
+// ExportWorkspaceSnapshot calls agentd.v1.DaemonService.ExportWorkspaceSnapshot.
+func (c *daemonServiceClient) ExportWorkspaceSnapshot(ctx context.Context, req *connect.Request[v1.ExportWorkspaceSnapshotRequest]) (*connect.ServerStreamForClient[v1.ExportWorkspaceSnapshotResponse], error) {
+	return c.exportWorkspaceSnapshot.CallServerStream(ctx, req)
+}
+
+// ImportWorkspaceSnapshot calls agentd.v1.DaemonService.ImportWorkspaceSnapshot.
+func (c *daemonServiceClient) ImportWorkspaceSnapshot(ctx context.Context, req *connect.Request[v1.ImportWorkspaceSnapshotRequest]) (*connect.Response[v1.ImportWorkspaceSnapshotResponse], error) {
+	return c.importWorkspaceSnapshot.CallUnary(ctx, req)
+}
+
 // DaemonServiceHandler is an implementation of the agentd.v1.DaemonService service.
 type DaemonServiceHandler interface {
 	ListPlugins(context.Context, *connect.Request[v1.ListPluginsRequest]) (*connect.Response[v1.ListPluginsResponse], error)
@@ -476,6 +572,12 @@ type DaemonServiceHandler interface {
 	GetRunDiff(context.Context, *connect.Request[v1.GetRunDiffRequest]) (*connect.Response[v1.GetRunDiffResponse], error)
 	CheckMergeWorkspaces(context.Context, *connect.Request[v1.CheckMergeWorkspacesRequest]) (*connect.Response[v1.CheckMergeWorkspacesResponse], error)
 	ListSiblingRuns(context.Context, *connect.Request[v1.ListSiblingRunsRequest]) (*connect.Response[v1.ListSiblingRunsResponse], error)
+	ListManagedArtifacts(context.Context, *connect.Request[v1.ListManagedArtifactsRequest]) (*connect.Response[v1.ListManagedArtifactsResponse], error)
+	CreateWorkspaceSnapshot(context.Context, *connect.Request[v1.CreateWorkspaceSnapshotRequest]) (*connect.Response[v1.CreateWorkspaceSnapshotResponse], error)
+	RestoreWorkspaceSnapshot(context.Context, *connect.Request[v1.RestoreWorkspaceSnapshotRequest]) (*connect.Response[v1.RestoreWorkspaceSnapshotResponse], error)
+	ListWorkspaceSnapshots(context.Context, *connect.Request[v1.ListWorkspaceSnapshotsRequest]) (*connect.Response[v1.ListWorkspaceSnapshotsResponse], error)
+	ExportWorkspaceSnapshot(context.Context, *connect.Request[v1.ExportWorkspaceSnapshotRequest], *connect.ServerStream[v1.ExportWorkspaceSnapshotResponse]) error
+	ImportWorkspaceSnapshot(context.Context, *connect.Request[v1.ImportWorkspaceSnapshotRequest]) (*connect.Response[v1.ImportWorkspaceSnapshotResponse], error)
 }
 
 // NewDaemonServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -635,6 +737,42 @@ func NewDaemonServiceHandler(svc DaemonServiceHandler, opts ...connect.HandlerOp
 		connect.WithSchema(daemonServiceMethods.ByName("ListSiblingRuns")),
 		connect.WithHandlerOptions(opts...),
 	)
+	daemonServiceListManagedArtifactsHandler := connect.NewUnaryHandler(
+		DaemonServiceListManagedArtifactsProcedure,
+		svc.ListManagedArtifacts,
+		connect.WithSchema(daemonServiceMethods.ByName("ListManagedArtifacts")),
+		connect.WithHandlerOptions(opts...),
+	)
+	daemonServiceCreateWorkspaceSnapshotHandler := connect.NewUnaryHandler(
+		DaemonServiceCreateWorkspaceSnapshotProcedure,
+		svc.CreateWorkspaceSnapshot,
+		connect.WithSchema(daemonServiceMethods.ByName("CreateWorkspaceSnapshot")),
+		connect.WithHandlerOptions(opts...),
+	)
+	daemonServiceRestoreWorkspaceSnapshotHandler := connect.NewUnaryHandler(
+		DaemonServiceRestoreWorkspaceSnapshotProcedure,
+		svc.RestoreWorkspaceSnapshot,
+		connect.WithSchema(daemonServiceMethods.ByName("RestoreWorkspaceSnapshot")),
+		connect.WithHandlerOptions(opts...),
+	)
+	daemonServiceListWorkspaceSnapshotsHandler := connect.NewUnaryHandler(
+		DaemonServiceListWorkspaceSnapshotsProcedure,
+		svc.ListWorkspaceSnapshots,
+		connect.WithSchema(daemonServiceMethods.ByName("ListWorkspaceSnapshots")),
+		connect.WithHandlerOptions(opts...),
+	)
+	daemonServiceExportWorkspaceSnapshotHandler := connect.NewServerStreamHandler(
+		DaemonServiceExportWorkspaceSnapshotProcedure,
+		svc.ExportWorkspaceSnapshot,
+		connect.WithSchema(daemonServiceMethods.ByName("ExportWorkspaceSnapshot")),
+		connect.WithHandlerOptions(opts...),
+	)
+	daemonServiceImportWorkspaceSnapshotHandler := connect.NewUnaryHandler(
+		DaemonServiceImportWorkspaceSnapshotProcedure,
+		svc.ImportWorkspaceSnapshot,
+		connect.WithSchema(daemonServiceMethods.ByName("ImportWorkspaceSnapshot")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/agentd.v1.DaemonService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case DaemonServiceListPluginsProcedure:
@@ -687,6 +825,18 @@ func NewDaemonServiceHandler(svc DaemonServiceHandler, opts ...connect.HandlerOp
 			daemonServiceCheckMergeWorkspacesHandler.ServeHTTP(w, r)
 		case DaemonServiceListSiblingRunsProcedure:
 			daemonServiceListSiblingRunsHandler.ServeHTTP(w, r)
+		case DaemonServiceListManagedArtifactsProcedure:
+			daemonServiceListManagedArtifactsHandler.ServeHTTP(w, r)
+		case DaemonServiceCreateWorkspaceSnapshotProcedure:
+			daemonServiceCreateWorkspaceSnapshotHandler.ServeHTTP(w, r)
+		case DaemonServiceRestoreWorkspaceSnapshotProcedure:
+			daemonServiceRestoreWorkspaceSnapshotHandler.ServeHTTP(w, r)
+		case DaemonServiceListWorkspaceSnapshotsProcedure:
+			daemonServiceListWorkspaceSnapshotsHandler.ServeHTTP(w, r)
+		case DaemonServiceExportWorkspaceSnapshotProcedure:
+			daemonServiceExportWorkspaceSnapshotHandler.ServeHTTP(w, r)
+		case DaemonServiceImportWorkspaceSnapshotProcedure:
+			daemonServiceImportWorkspaceSnapshotHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -794,4 +944,28 @@ func (UnimplementedDaemonServiceHandler) CheckMergeWorkspaces(context.Context, *
 
 func (UnimplementedDaemonServiceHandler) ListSiblingRuns(context.Context, *connect.Request[v1.ListSiblingRunsRequest]) (*connect.Response[v1.ListSiblingRunsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.DaemonService.ListSiblingRuns is not implemented"))
+}
+
+func (UnimplementedDaemonServiceHandler) ListManagedArtifacts(context.Context, *connect.Request[v1.ListManagedArtifactsRequest]) (*connect.Response[v1.ListManagedArtifactsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.DaemonService.ListManagedArtifacts is not implemented"))
+}
+
+func (UnimplementedDaemonServiceHandler) CreateWorkspaceSnapshot(context.Context, *connect.Request[v1.CreateWorkspaceSnapshotRequest]) (*connect.Response[v1.CreateWorkspaceSnapshotResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.DaemonService.CreateWorkspaceSnapshot is not implemented"))
+}
+
+func (UnimplementedDaemonServiceHandler) RestoreWorkspaceSnapshot(context.Context, *connect.Request[v1.RestoreWorkspaceSnapshotRequest]) (*connect.Response[v1.RestoreWorkspaceSnapshotResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.DaemonService.RestoreWorkspaceSnapshot is not implemented"))
+}
+
+func (UnimplementedDaemonServiceHandler) ListWorkspaceSnapshots(context.Context, *connect.Request[v1.ListWorkspaceSnapshotsRequest]) (*connect.Response[v1.ListWorkspaceSnapshotsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.DaemonService.ListWorkspaceSnapshots is not implemented"))
+}
+
+func (UnimplementedDaemonServiceHandler) ExportWorkspaceSnapshot(context.Context, *connect.Request[v1.ExportWorkspaceSnapshotRequest], *connect.ServerStream[v1.ExportWorkspaceSnapshotResponse]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.DaemonService.ExportWorkspaceSnapshot is not implemented"))
+}
+
+func (UnimplementedDaemonServiceHandler) ImportWorkspaceSnapshot(context.Context, *connect.Request[v1.ImportWorkspaceSnapshotRequest]) (*connect.Response[v1.ImportWorkspaceSnapshotResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.DaemonService.ImportWorkspaceSnapshot is not implemented"))
 }

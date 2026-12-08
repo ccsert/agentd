@@ -1,0 +1,31 @@
+package config
+
+import "path/filepath"
+
+func (c Config) EffectiveScratchDir() string {
+	if c.ScratchDir == "" {
+		return filepath.Join(c.DataDir, "tmp")
+	}
+	return c.ScratchDir
+}
+
+func (c Config) EffectiveArtifactsDir() string {
+	if c.ArtifactsDir == "" {
+		return filepath.Join(c.DataDir, "artifacts")
+	}
+	return c.ArtifactsDir
+}
+
+func (c Config) EffectiveMaxSnapshotBytes() int64 {
+	if c.MaxSnapshotBytes <= 0 {
+		return 128 << 20
+	}
+	return c.MaxSnapshotBytes
+}
+
+func (c Config) EffectiveDefaultStorageDriver() string {
+	if c.DefaultStorageDriver == "" {
+		return "localfs"
+	}
+	return c.DefaultStorageDriver
+}

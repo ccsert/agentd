@@ -119,3 +119,29 @@ func TestMaterializeSkillsRejectsUnsafeOrIncompletePackages(t *testing.T) {
 	}
 	reject(&pb.SkillSpec{Name: "count", SourceDir: source, Content: "content"}, nil)
 }
+
+func TestMaterializeSkillsInProfileScratch(t *testing.T) {
+	scratch := filepath.Join(t.TempDir(), "profile-tmp")
+	skills := []*pb.SkillSpec{{Name: "inline", Content: "instructions"}}
+	result, err := MaterializeSkillsIn(scratch, skills, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parent := filepath.Dir(result.RootDir); parent != filepath.Join(scratch, "skills") {
+		t.Fatalf("projection parent = %q", parent)
+	}
+	info, err := os.Stat(filepath.Dir(result.RootDir))
+	if err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o700 {
+		t.Fatalf("projection parent mode = %v, %v", info, err)
+	}
+	if err := result.Cleanup(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := MaterializeSkillsIn(scratch, append(skills, skills[0]), nil); err == nil {
+		t.Fatal("accepted duplicate skill")
+	}
+	entries, err := os.ReadDir(filepath.Join(scratch, "skills"))
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("incomplete skill projection remains: %v, %v", entries, err)
+	}
+}

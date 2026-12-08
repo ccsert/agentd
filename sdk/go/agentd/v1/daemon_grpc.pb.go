@@ -44,6 +44,12 @@ const (
 	DaemonService_GetRunDiff_FullMethodName               = "/agentd.v1.DaemonService/GetRunDiff"
 	DaemonService_CheckMergeWorkspaces_FullMethodName     = "/agentd.v1.DaemonService/CheckMergeWorkspaces"
 	DaemonService_ListSiblingRuns_FullMethodName          = "/agentd.v1.DaemonService/ListSiblingRuns"
+	DaemonService_ListManagedArtifacts_FullMethodName     = "/agentd.v1.DaemonService/ListManagedArtifacts"
+	DaemonService_CreateWorkspaceSnapshot_FullMethodName  = "/agentd.v1.DaemonService/CreateWorkspaceSnapshot"
+	DaemonService_RestoreWorkspaceSnapshot_FullMethodName = "/agentd.v1.DaemonService/RestoreWorkspaceSnapshot"
+	DaemonService_ListWorkspaceSnapshots_FullMethodName   = "/agentd.v1.DaemonService/ListWorkspaceSnapshots"
+	DaemonService_ExportWorkspaceSnapshot_FullMethodName  = "/agentd.v1.DaemonService/ExportWorkspaceSnapshot"
+	DaemonService_ImportWorkspaceSnapshot_FullMethodName  = "/agentd.v1.DaemonService/ImportWorkspaceSnapshot"
 )
 
 // DaemonServiceClient is the client API for DaemonService service.
@@ -75,6 +81,12 @@ type DaemonServiceClient interface {
 	GetRunDiff(ctx context.Context, in *GetRunDiffRequest, opts ...grpc.CallOption) (*GetRunDiffResponse, error)
 	CheckMergeWorkspaces(ctx context.Context, in *CheckMergeWorkspacesRequest, opts ...grpc.CallOption) (*CheckMergeWorkspacesResponse, error)
 	ListSiblingRuns(ctx context.Context, in *ListSiblingRunsRequest, opts ...grpc.CallOption) (*ListSiblingRunsResponse, error)
+	ListManagedArtifacts(ctx context.Context, in *ListManagedArtifactsRequest, opts ...grpc.CallOption) (*ListManagedArtifactsResponse, error)
+	CreateWorkspaceSnapshot(ctx context.Context, in *CreateWorkspaceSnapshotRequest, opts ...grpc.CallOption) (*CreateWorkspaceSnapshotResponse, error)
+	RestoreWorkspaceSnapshot(ctx context.Context, in *RestoreWorkspaceSnapshotRequest, opts ...grpc.CallOption) (*RestoreWorkspaceSnapshotResponse, error)
+	ListWorkspaceSnapshots(ctx context.Context, in *ListWorkspaceSnapshotsRequest, opts ...grpc.CallOption) (*ListWorkspaceSnapshotsResponse, error)
+	ExportWorkspaceSnapshot(ctx context.Context, in *ExportWorkspaceSnapshotRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[ExportWorkspaceSnapshotResponse], error)
+	ImportWorkspaceSnapshot(ctx context.Context, in *ImportWorkspaceSnapshotRequest, opts ...grpc.CallOption) (*ImportWorkspaceSnapshotResponse, error)
 }
 
 type daemonServiceClient struct {
@@ -353,6 +365,75 @@ func (c *daemonServiceClient) ListSiblingRuns(ctx context.Context, in *ListSibli
 	return out, nil
 }
 
+func (c *daemonServiceClient) ListManagedArtifacts(ctx context.Context, in *ListManagedArtifactsRequest, opts ...grpc.CallOption) (*ListManagedArtifactsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListManagedArtifactsResponse)
+	err := c.cc.Invoke(ctx, DaemonService_ListManagedArtifacts_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *daemonServiceClient) CreateWorkspaceSnapshot(ctx context.Context, in *CreateWorkspaceSnapshotRequest, opts ...grpc.CallOption) (*CreateWorkspaceSnapshotResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CreateWorkspaceSnapshotResponse)
+	err := c.cc.Invoke(ctx, DaemonService_CreateWorkspaceSnapshot_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *daemonServiceClient) RestoreWorkspaceSnapshot(ctx context.Context, in *RestoreWorkspaceSnapshotRequest, opts ...grpc.CallOption) (*RestoreWorkspaceSnapshotResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RestoreWorkspaceSnapshotResponse)
+	err := c.cc.Invoke(ctx, DaemonService_RestoreWorkspaceSnapshot_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *daemonServiceClient) ListWorkspaceSnapshots(ctx context.Context, in *ListWorkspaceSnapshotsRequest, opts ...grpc.CallOption) (*ListWorkspaceSnapshotsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListWorkspaceSnapshotsResponse)
+	err := c.cc.Invoke(ctx, DaemonService_ListWorkspaceSnapshots_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *daemonServiceClient) ExportWorkspaceSnapshot(ctx context.Context, in *ExportWorkspaceSnapshotRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[ExportWorkspaceSnapshotResponse], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &DaemonService_ServiceDesc.Streams[2], DaemonService_ExportWorkspaceSnapshot_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[ExportWorkspaceSnapshotRequest, ExportWorkspaceSnapshotResponse]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type DaemonService_ExportWorkspaceSnapshotClient = grpc.ServerStreamingClient[ExportWorkspaceSnapshotResponse]
+
+func (c *daemonServiceClient) ImportWorkspaceSnapshot(ctx context.Context, in *ImportWorkspaceSnapshotRequest, opts ...grpc.CallOption) (*ImportWorkspaceSnapshotResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ImportWorkspaceSnapshotResponse)
+	err := c.cc.Invoke(ctx, DaemonService_ImportWorkspaceSnapshot_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // DaemonServiceServer is the server API for DaemonService service.
 // All implementations must embed UnimplementedDaemonServiceServer
 // for forward compatibility.
@@ -382,6 +463,12 @@ type DaemonServiceServer interface {
 	GetRunDiff(context.Context, *GetRunDiffRequest) (*GetRunDiffResponse, error)
 	CheckMergeWorkspaces(context.Context, *CheckMergeWorkspacesRequest) (*CheckMergeWorkspacesResponse, error)
 	ListSiblingRuns(context.Context, *ListSiblingRunsRequest) (*ListSiblingRunsResponse, error)
+	ListManagedArtifacts(context.Context, *ListManagedArtifactsRequest) (*ListManagedArtifactsResponse, error)
+	CreateWorkspaceSnapshot(context.Context, *CreateWorkspaceSnapshotRequest) (*CreateWorkspaceSnapshotResponse, error)
+	RestoreWorkspaceSnapshot(context.Context, *RestoreWorkspaceSnapshotRequest) (*RestoreWorkspaceSnapshotResponse, error)
+	ListWorkspaceSnapshots(context.Context, *ListWorkspaceSnapshotsRequest) (*ListWorkspaceSnapshotsResponse, error)
+	ExportWorkspaceSnapshot(*ExportWorkspaceSnapshotRequest, grpc.ServerStreamingServer[ExportWorkspaceSnapshotResponse]) error
+	ImportWorkspaceSnapshot(context.Context, *ImportWorkspaceSnapshotRequest) (*ImportWorkspaceSnapshotResponse, error)
 	mustEmbedUnimplementedDaemonServiceServer()
 }
 
@@ -466,6 +553,24 @@ func (UnimplementedDaemonServiceServer) CheckMergeWorkspaces(context.Context, *C
 }
 func (UnimplementedDaemonServiceServer) ListSiblingRuns(context.Context, *ListSiblingRunsRequest) (*ListSiblingRunsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListSiblingRuns not implemented")
+}
+func (UnimplementedDaemonServiceServer) ListManagedArtifacts(context.Context, *ListManagedArtifactsRequest) (*ListManagedArtifactsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListManagedArtifacts not implemented")
+}
+func (UnimplementedDaemonServiceServer) CreateWorkspaceSnapshot(context.Context, *CreateWorkspaceSnapshotRequest) (*CreateWorkspaceSnapshotResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CreateWorkspaceSnapshot not implemented")
+}
+func (UnimplementedDaemonServiceServer) RestoreWorkspaceSnapshot(context.Context, *RestoreWorkspaceSnapshotRequest) (*RestoreWorkspaceSnapshotResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RestoreWorkspaceSnapshot not implemented")
+}
+func (UnimplementedDaemonServiceServer) ListWorkspaceSnapshots(context.Context, *ListWorkspaceSnapshotsRequest) (*ListWorkspaceSnapshotsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListWorkspaceSnapshots not implemented")
+}
+func (UnimplementedDaemonServiceServer) ExportWorkspaceSnapshot(*ExportWorkspaceSnapshotRequest, grpc.ServerStreamingServer[ExportWorkspaceSnapshotResponse]) error {
+	return status.Error(codes.Unimplemented, "method ExportWorkspaceSnapshot not implemented")
+}
+func (UnimplementedDaemonServiceServer) ImportWorkspaceSnapshot(context.Context, *ImportWorkspaceSnapshotRequest) (*ImportWorkspaceSnapshotResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ImportWorkspaceSnapshot not implemented")
 }
 func (UnimplementedDaemonServiceServer) mustEmbedUnimplementedDaemonServiceServer() {}
 func (UnimplementedDaemonServiceServer) testEmbeddedByValue()                       {}
@@ -924,6 +1029,107 @@ func _DaemonService_ListSiblingRuns_Handler(srv interface{}, ctx context.Context
 	return interceptor(ctx, in, info, handler)
 }
 
+func _DaemonService_ListManagedArtifacts_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListManagedArtifactsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DaemonServiceServer).ListManagedArtifacts(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DaemonService_ListManagedArtifacts_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DaemonServiceServer).ListManagedArtifacts(ctx, req.(*ListManagedArtifactsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _DaemonService_CreateWorkspaceSnapshot_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CreateWorkspaceSnapshotRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DaemonServiceServer).CreateWorkspaceSnapshot(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DaemonService_CreateWorkspaceSnapshot_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DaemonServiceServer).CreateWorkspaceSnapshot(ctx, req.(*CreateWorkspaceSnapshotRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _DaemonService_RestoreWorkspaceSnapshot_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RestoreWorkspaceSnapshotRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DaemonServiceServer).RestoreWorkspaceSnapshot(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DaemonService_RestoreWorkspaceSnapshot_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DaemonServiceServer).RestoreWorkspaceSnapshot(ctx, req.(*RestoreWorkspaceSnapshotRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _DaemonService_ListWorkspaceSnapshots_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListWorkspaceSnapshotsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DaemonServiceServer).ListWorkspaceSnapshots(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DaemonService_ListWorkspaceSnapshots_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DaemonServiceServer).ListWorkspaceSnapshots(ctx, req.(*ListWorkspaceSnapshotsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _DaemonService_ExportWorkspaceSnapshot_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(ExportWorkspaceSnapshotRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(DaemonServiceServer).ExportWorkspaceSnapshot(m, &grpc.GenericServerStream[ExportWorkspaceSnapshotRequest, ExportWorkspaceSnapshotResponse]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type DaemonService_ExportWorkspaceSnapshotServer = grpc.ServerStreamingServer[ExportWorkspaceSnapshotResponse]
+
+func _DaemonService_ImportWorkspaceSnapshot_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ImportWorkspaceSnapshotRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DaemonServiceServer).ImportWorkspaceSnapshot(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DaemonService_ImportWorkspaceSnapshot_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DaemonServiceServer).ImportWorkspaceSnapshot(ctx, req.(*ImportWorkspaceSnapshotRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // DaemonService_ServiceDesc is the grpc.ServiceDesc for DaemonService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -1023,6 +1229,26 @@ var DaemonService_ServiceDesc = grpc.ServiceDesc{
 			MethodName: "ListSiblingRuns",
 			Handler:    _DaemonService_ListSiblingRuns_Handler,
 		},
+		{
+			MethodName: "ListManagedArtifacts",
+			Handler:    _DaemonService_ListManagedArtifacts_Handler,
+		},
+		{
+			MethodName: "CreateWorkspaceSnapshot",
+			Handler:    _DaemonService_CreateWorkspaceSnapshot_Handler,
+		},
+		{
+			MethodName: "RestoreWorkspaceSnapshot",
+			Handler:    _DaemonService_RestoreWorkspaceSnapshot_Handler,
+		},
+		{
+			MethodName: "ListWorkspaceSnapshots",
+			Handler:    _DaemonService_ListWorkspaceSnapshots_Handler,
+		},
+		{
+			MethodName: "ImportWorkspaceSnapshot",
+			Handler:    _DaemonService_ImportWorkspaceSnapshot_Handler,
+		},
 	},
 	Streams: []grpc.StreamDesc{
 		{
@@ -1033,6 +1259,11 @@ var DaemonService_ServiceDesc = grpc.ServiceDesc{
 		{
 			StreamName:    "WatchDaemonEvents",
 			Handler:       _DaemonService_WatchDaemonEvents_Handler,
+			ServerStreams: true,
+		},
+		{
+			StreamName:    "ExportWorkspaceSnapshot",
+			Handler:       _DaemonService_ExportWorkspaceSnapshot_Handler,
 			ServerStreams: true,
 		},
 	},

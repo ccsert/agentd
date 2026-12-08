@@ -132,6 +132,70 @@ enum WorktreeCleanupPolicy {
   WORKTREE_CLEANUP_POLICY_ALWAYS = 3;
 }
 
+enum ManagedArtifactKind {
+  MANAGED_ARTIFACT_KIND_UNSPECIFIED = 0;
+  MANAGED_ARTIFACT_KIND_WORKTREE = 1;
+  MANAGED_ARTIFACT_KIND_SHADOW_REPO = 2;
+  MANAGED_ARTIFACT_KIND_SKILL_PROJECTION = 3;
+  MANAGED_ARTIFACT_KIND_RUNTIME_CONFIG = 4;
+  MANAGED_ARTIFACT_KIND_STAGING = 5;
+  MANAGED_ARTIFACT_KIND_SNAPSHOT = 6;
+}
+
+enum ManagedArtifactStatus {
+  MANAGED_ARTIFACT_STATUS_UNSPECIFIED = 0;
+  MANAGED_ARTIFACT_STATUS_ACTIVE = 1;
+  MANAGED_ARTIFACT_STATUS_RETAINED = 2;
+  MANAGED_ARTIFACT_STATUS_ARCHIVED = 3;
+  MANAGED_ARTIFACT_STATUS_CLEANED = 4;
+  MANAGED_ARTIFACT_STATUS_ORPHAN = 5;
+}
+
+message ManagedArtifact {
+  string artifact_id = 1;
+  ManagedArtifactKind kind = 2;
+  ManagedArtifactStatus status = 3;
+  string run_id = 4;
+  string session_id = 5;
+  string driver = 6;
+  string path = 7;
+  bool managed = 8;
+  int64 size_bytes = 9;
+  string sha256 = 10;
+  bool exists_on_disk = 11;
+  google.protobuf.Timestamp created_at = 12;
+  google.protobuf.Timestamp updated_at = 13;
+  google.protobuf.Timestamp cleaned_at = 14;
+  map<string, string> metadata = 15;
+}
+
+message ArtifactTransferTarget {
+  string upload_url = 1;
+  string download_url = 2;
+  map<string, string> headers = 3;
+  string expected_sha256 = 4;
+  string logical_uri = 5;
+  int64 max_bytes = 6;
+}
+
+message WorkspaceSnapshotRef {
+  string snapshot_id = 1;
+  string run_id = 2;
+  string session_id = 3;
+  string workspace_driver = 4;
+  string storage_driver = 5;
+  string artifact_uri = 6;
+  string sha256 = 7;
+  int64 size_bytes = 8;
+  string base_sha = 9;
+  string head_sha = 10;
+  string branch = 11;
+  bool shadow_git = 12;
+  bool has_uncommitted = 13;
+  google.protobuf.Timestamp created_at = 14;
+  google.protobuf.Timestamp expires_at = 15;
+}
+
 message WorkspaceSpec {
   WorkspaceMode mode = 1;
   string repo_url = 2;
@@ -152,6 +216,10 @@ message WorkspaceSpec {
   bool detach_head = 17;
   WorktreeCleanupPolicy cleanup_policy = 18;
   bool delete_branch_on_cleanup = 19;
+  bool snapshot_before_cleanup = 20;
+  string restore_snapshot_id = 21;
+  ArtifactTransferTarget restore_transfer = 22;
+  string storage_driver = 23;
 }
 
 message McpServerSpec {
@@ -409,6 +477,10 @@ message PolicyGuardrails {
   LocalSyncMode max_local_sync_mode = 8;
   bool allow_shared_local_collaboration = 9;
   AgentVisibility max_agent_visibility = 10;
+  repeated string allowed_artifact_hosts = 11;
+  bool default_snapshot_before_cleanup = 12;
+  int64 max_snapshot_bytes = 13;
+  string default_storage_driver = 14;
 }
 
 message CapabilityBundle {

@@ -51,6 +51,24 @@ type MachineState struct {
 	UpdatedAt            string `json:"updated_at"`
 }
 
+type ManagedArtifact struct {
+	ArtifactID   string        `json:"artifact_id"`
+	Kind         int64         `json:"kind"`
+	Status       int64         `json:"status"`
+	RunID        string        `json:"run_id"`
+	SessionID    string        `json:"session_id"`
+	Driver       string        `json:"driver"`
+	Path         string        `json:"path"`
+	Managed      bool          `json:"managed"`
+	SizeBytes    int64         `json:"size_bytes"`
+	Sha256       string        `json:"sha256"`
+	ExistsOnDisk bool          `json:"exists_on_disk"`
+	CreatedAtMs  int64         `json:"created_at_ms"`
+	UpdatedAtMs  int64         `json:"updated_at_ms"`
+	CleanedAtMs  sql.NullInt64 `json:"cleaned_at_ms"`
+	MetadataJson string        `json:"metadata_json"`
+}
+
 type Run struct {
 	RunID               string         `json:"run_id"`
 	SessionID           string         `json:"session_id"`
@@ -105,4 +123,24 @@ type WorkspaceMergeReceipt struct {
 	RequestKey         string `json:"request_key"`
 	RequestFingerprint string `json:"request_fingerprint"`
 	ResponseProto      []byte `json:"response_proto"`
+}
+
+type WorkspaceSnapshot struct {
+	SnapshotID      string        `json:"snapshot_id"`
+	RunID           string        `json:"run_id"`
+	SessionID       string        `json:"session_id"`
+	WorkspaceDriver string        `json:"workspace_driver"`
+	StorageDriver   string        `json:"storage_driver"`
+	ArtifactKey     string        `json:"artifact_key"`
+	ArtifactUri     string        `json:"artifact_uri"`
+	Sha256          string        `json:"sha256"`
+	SizeBytes       int64         `json:"size_bytes"`
+	BaseSha         string        `json:"base_sha"`
+	HeadSha         string        `json:"head_sha"`
+	Branch          string        `json:"branch"`
+	ShadowGit       bool          `json:"shadow_git"`
+	HasUncommitted  bool          `json:"has_uncommitted"`
+	CreatedAtMs     int64         `json:"created_at_ms"`
+	ExpiresAtMs     sql.NullInt64 `json:"expires_at_ms"`
+	MetadataJson    string        `json:"metadata_json"`
 }

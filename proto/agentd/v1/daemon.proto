@@ -123,12 +123,16 @@ message CleanupRunWorkspaceRequest {
   string run_id = 1;
   bool delete_branch = 2;
   bool force = 3;
+  bool snapshot_before_cleanup = 4;
+  ArtifactTransferTarget snapshot_transfer = 5;
+  string storage_driver = 6;
 }
 
 message CleanupRunWorkspaceResponse {
   bool cleaned = 1;
   bool branch_deleted = 2;
   string message = 3;
+  WorkspaceSnapshotRef snapshot = 4;
 }
 
 message SubscribeEventsRequest {
@@ -367,6 +371,92 @@ message ReloadPluginsResponse {
   repeated string errors = 4;
 }
 
+message ListManagedArtifactsRequest {
+  optional ManagedArtifactKind kind = 1;
+  optional ManagedArtifactStatus status = 2;
+  optional string run_id = 3;
+  bool include_cleaned = 4;
+  int32 limit = 5;
+}
+
+message ListManagedArtifactsResponse {
+  repeated ManagedArtifact artifacts = 1;
+  int64 total_size_bytes = 2;
+  string scratch_dir = 3;
+  string artifacts_dir = 4;
+  repeated string warnings = 5;
+}
+
+message CreateWorkspaceSnapshotRequest {
+  string run_id = 1;
+  string storage_driver = 2;
+  ArtifactTransferTarget transfer = 3;
+  int64 ttl_seconds = 4;
+}
+
+message CreateWorkspaceSnapshotResponse {
+  WorkspaceSnapshotRef snapshot = 1;
+}
+
+message RestoreWorkspaceSnapshotRequest {
+  string snapshot_id = 1;
+  ArtifactTransferTarget transfer = 2;
+  string destination_path = 3;
+  string branch = 4;
+  bool detach_head = 5;
+  string workspace_driver = 6;
+}
+
+message RestoreWorkspaceSnapshotResponse {
+  string resolved_workdir = 1;
+  WorkspaceSummary workspace_summary = 2;
+  WorkspaceSnapshotRef snapshot = 3;
+}
+
+message ListWorkspaceSnapshotsRequest {
+  string run_id = 1;
+  int32 limit = 2;
+}
+
+message ListWorkspaceSnapshotsResponse {
+  repeated WorkspaceSnapshotRef snapshots = 1;
+}
+
+message ExportWorkspaceSnapshotRequest {
+  // Supply either an existing snapshot_id or a run_id to snapshot on demand.
+  string snapshot_id = 1;
+  string run_id = 2;
+  int32 chunk_size = 3;
+}
+
+message ExportWorkspaceSnapshotResponse {
+  // Snapshot metadata is sent on the first or final chunk.
+  WorkspaceSnapshotRef snapshot = 1;
+  bytes data = 2;
+  int64 offset = 3;
+  bool eof = 4;
+}
+
+message ImportWorkspaceSnapshotRequest {
+  // Omit for the first chunk, then reuse the response upload_id.
+  string upload_id = 1;
+  string snapshot_id = 2;
+  string storage_driver = 3;
+  string run_id = 4;
+  int64 offset = 5;
+  bytes data = 6;
+  bool final = 7;
+  string expected_sha256 = 8;
+  int64 ttl_seconds = 9;
+}
+
+message ImportWorkspaceSnapshotResponse {
+  string upload_id = 1;
+  int64 received_bytes = 2;
+  bool completed = 3;
+  WorkspaceSnapshotRef snapshot = 4;
+}
+
 service DaemonService {
   rpc ListPlugins(ListPluginsRequest) returns (ListPluginsResponse);
   rpc ReloadPlugins(ReloadPluginsRequest) returns (ReloadPluginsResponse);
@@ -393,4 +483,10 @@ service DaemonService {
   rpc GetRunDiff(GetRunDiffRequest) returns (GetRunDiffResponse);
   rpc CheckMergeWorkspaces(CheckMergeWorkspacesRequest) returns (CheckMergeWorkspacesResponse);
   rpc ListSiblingRuns(ListSiblingRunsRequest) returns (ListSiblingRunsResponse);
+  rpc ListManagedArtifacts(ListManagedArtifactsRequest) returns (ListManagedArtifactsResponse);
+  rpc CreateWorkspaceSnapshot(CreateWorkspaceSnapshotRequest) returns (CreateWorkspaceSnapshotResponse);
+  rpc RestoreWorkspaceSnapshot(RestoreWorkspaceSnapshotRequest) returns (RestoreWorkspaceSnapshotResponse);
+  rpc ListWorkspaceSnapshots(ListWorkspaceSnapshotsRequest) returns (ListWorkspaceSnapshotsResponse);
+  rpc ExportWorkspaceSnapshot(ExportWorkspaceSnapshotRequest) returns (stream ExportWorkspaceSnapshotResponse);
+  rpc ImportWorkspaceSnapshot(ImportWorkspaceSnapshotRequest) returns (ImportWorkspaceSnapshotResponse);
 }

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
@@ -65,11 +66,31 @@ func (m *MaterializedSkills) PromptSection() string {
 
 // MaterializeSkills copies standard skill packages into a private directory
 // outside the worktree. The caller cleans up the directory after the session.
-func MaterializeSkills(skills []*agentdv1.SkillSpec, allowedRoots []string) (_ *MaterializedSkills, err error) {
+func MaterializeSkills(skills []*agentdv1.SkillSpec, allowedRoots []string) (*MaterializedSkills, error) {
+	return MaterializeSkillsIn("", skills, allowedRoots)
+}
+
+// MaterializeSkillsIn projects skills below the profile's private scratch root
+// when configured. An empty scratch root uses the OS temporary directory.
+func MaterializeSkillsIn(scratchRoot string, skills []*agentdv1.SkillSpec, allowedRoots []string) (_ *MaterializedSkills, err error) {
 	if len(skills) == 0 {
 		return nil, nil
 	}
-	root, err := os.MkdirTemp("", "agentd-skills-*")
+	var parent string
+	if scratchRoot != "" {
+		parent = filepath.Join(scratchRoot, "skills")
+		if err := os.MkdirAll(parent, 0o700); err != nil {
+			return nil, fmt.Errorf("create skill projection root: %w", err)
+		}
+		info, err := os.Lstat(parent)
+		if err != nil {
+			return nil, fmt.Errorf("inspect skill projection root: %w", err)
+		}
+		if !info.IsDir() || info.Mode().Perm()&0o077 != 0 && runtime.GOOS != "windows" {
+			return nil, errors.New("skill projection root must be a private directory")
+		}
+	}
+	root, err := os.MkdirTemp(parent, "agentd-skills-*")
 	if err != nil {
 		return nil, fmt.Errorf("create skills directory: %w", err)
 	}

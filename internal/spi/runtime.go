@@ -14,6 +14,7 @@ import (
 type OpenRequest struct {
 	Spec            *agentdv1.RunSpec
 	ResolvedWorkdir string
+	ScratchDir      string
 	Host            HostRuntime
 	Skills          *MaterializedSkills
 }

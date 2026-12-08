@@ -28,6 +28,11 @@ type Config struct {
 	MaxConcurrentRuns    int               `koanf:"max_concurrent_runs"`
 	Labels               map[string]string `koanf:"labels"`
 	DefaultWorkspaceMode string            `koanf:"default_workspace_mode"`
+	ScratchDir           string            `koanf:"scratch_dir" yaml:"scratch_dir"`
+	ArtifactsDir         string            `koanf:"artifacts_dir" yaml:"artifacts_dir"`
+	AllowedArtifactHosts []string          `koanf:"allowed_artifact_hosts" yaml:"allowed_artifact_hosts"`
+	MaxSnapshotBytes     int64             `koanf:"max_snapshot_bytes" yaml:"max_snapshot_bytes"`
+	DefaultStorageDriver string            `koanf:"default_storage_driver" yaml:"default_storage_driver"`
 	SkillsDir            string            `koanf:"skills_dir"`
 	AllowedWorkspaceRoot []string          `koanf:"allowed_workspace_roots"`
 	RuntimesDir          string            `koanf:"runtimes_dir"`
