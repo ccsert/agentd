@@ -16,6 +16,7 @@ import (
 	"agentd.dev/agentd/internal/events"
 	"agentd.dev/agentd/internal/hooks"
 	"agentd.dev/agentd/internal/localnet"
+	"agentd.dev/agentd/internal/mcpbroker"
 	"agentd.dev/agentd/internal/runtimes/acp"
 	"agentd.dev/agentd/internal/runtimes/claude"
 	"agentd.dev/agentd/internal/runtimes/codex"
@@ -159,7 +160,9 @@ func Compose(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Appl
 	application.Bus, application.Telemetry = bus, tel
 
 	tel.Attach(bus)
-	kernel := core.NewKernel(application.Runtimes, application.Workspace, st, bus, tel.RecordHook()).WithLifecycleHooks(application.Hooks...)
+	kernel := core.NewKernel(application.Runtimes, application.Workspace, st, bus, tel.RecordHook()).
+		WithLifecycleHooks(application.Hooks...).
+		WithAgentBroker(mcpbroker.NewAgentBrokerFactory())
 	kernel.SetHybridPolicy(core.HybridPolicy{
 		Profile: cfg.Profile, LocalSyncMode: localSyncMode(cfg),
 		RemoteDispatchMode: cfg.EffectiveRemoteDispatchMode(), MaxConcurrentRuns: cfg.MaxConcurrentRuns,
@@ -216,6 +219,11 @@ func (a *Application) Run(ctx context.Context, localOnly bool) error {
 		return fmt.Errorf("listen for local daemon API: %w", err)
 	}
 	defer ln.Close()
+	localEndpoint := addr
+	if endpoint.Network == "tcp" {
+		localEndpoint = endpoint.Scheme + "://" + ln.Addr().String()
+	}
+	a.Kernel.WithLocalEndpoint(localEndpoint)
 
 	daemonSrv := transport.NewDaemonServer(a.Config, a.MachineID, a.Kernel).WithEventBus(a.Bus)
 	if a.Config.LocalAuth {
