@@ -44,7 +44,7 @@ func TestWireConformance(t *testing.T) {
 		wantManifest = append(wantManifest, fixture.entry())
 	}
 
-	// Regenerate explicitly with AGENTD_UPDATE_WIRE_FIXTURES=1 go test ./sdk/go -run '^TestWireConformance$'.
+	// Regenerate explicitly with AGENTD_UPDATE_WIRE_FIXTURES=1 go test ./sdk/conformance -run '^TestWireConformance$' -count=1.
 	if os.Getenv("AGENTD_UPDATE_WIRE_FIXTURES") == "1" {
 		for _, fixture := range fixtures {
 			entry := fixture.entry()
@@ -333,6 +333,83 @@ func wireFixtures() []wireFixture {
 				WorkspaceSummary:  workspace,
 				StartedAt:         observed,
 				UpdatedAt:         issued,
+			},
+		}},
+		{"compact_run_request", &pb.CompactRunRequest{
+			RunId:        "run-7",
+			CommandId:    "compact-1",
+			Instructions: "Keep decisions and open questions.",
+		}},
+		{"multimodal_run_spec", &pb.RunSpec{
+			RunId:               "run-multimodal",
+			RuntimeId:           "codex",
+			NativeSessionHandle: "native-session-7",
+			ForkSession:         true,
+			InputParts: []*pb.InputPart{
+				{Kind: "text", Text: "Compare the screenshot with the code."},
+				{
+					Kind:       "image",
+					MimeType:   "image/png",
+					DataBase64: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAX+XDSwAAAABJRU5ErkJggg==",
+				},
+				{Kind: "file_ref", Path: "src/render.go", StartLine: 12, EndLine: 24, Label: "Render entry point"},
+			},
+			McpServers: []*pb.McpServerSpec{{
+				Name:           "preview",
+				Transport:      "http",
+				Endpoint:       "https://mcp.example.test/preview",
+				Optional:       true,
+				TargetRuntimes: []string{"claude", "codex"},
+			}},
+		}},
+		{"fork_run_request", &pb.ForkRunRequest{
+			SourceRunId: "run-7",
+			OverrideSpec: &pb.RunSpec{
+				ForkSession: true,
+				InputParts:  []*pb.InputPart{{Kind: "text", Text: "Explore the fallback design."}},
+			},
+		}},
+		{"list_runtime_sessions_response", &pb.ListRuntimeSessionsResponse{
+			Sessions: []*pb.RuntimeSessionInfo{
+				{
+					RuntimeId:           "codex",
+					NativeSessionHandle: "native-session-8",
+					Title:               "Review screenshot",
+					Workdir:             "/workspace/review",
+					UpdatedAt:           finished,
+					Metadata:            map[string]string{"model": "fixture-model", "source": "terminal"},
+				},
+				{
+					RuntimeId:           "codex",
+					NativeSessionHandle: "native-session-7",
+					Title:               "Inspect renderer",
+					Workdir:             "/workspace/review",
+					UpdatedAt:           observed,
+					Metadata:            map[string]string{"source": "desktop"},
+				},
+			},
+			NextCursor: "next-page:fixture-2",
+		}},
+		{"probe_runtimes_response", &pb.ProbeRuntimesResponse{
+			Runtimes: []*pb.RuntimeDescriptor{
+				{
+					RuntimeId:      "pi",
+					ProtocolFamily: pb.ProtocolFamily_PROTOCOL_FAMILY_PI,
+					Capabilities:   &pb.RuntimeCapabilities{SupportsCompact: true},
+				},
+				{
+					RuntimeId:      "cursor",
+					ProtocolFamily: pb.ProtocolFamily_PROTOCOL_FAMILY_CURSOR,
+				},
+				{
+					RuntimeId:      "codex",
+					ProtocolFamily: pb.ProtocolFamily_PROTOCOL_FAMILY_CODEX,
+					Capabilities: &pb.RuntimeCapabilities{
+						SupportsFork:        true,
+						SupportsSessionList: true,
+						SupportsImageInput:  true,
+					},
+				},
 			},
 		}},
 	}

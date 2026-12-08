@@ -1,0 +1,24 @@
+{
+  "runtimes": [
+    {
+      "runtimeId": "pi",
+      "protocolFamily": "PROTOCOL_FAMILY_PI",
+      "capabilities": {
+        "supportsCompact": true
+      }
+    },
+    {
+      "runtimeId": "cursor",
+      "protocolFamily": "PROTOCOL_FAMILY_CURSOR"
+    },
+    {
+      "runtimeId": "codex",
+      "protocolFamily": "PROTOCOL_FAMILY_CODEX",
+      "capabilities": {
+        "supportsFork": true,
+        "supportsSessionList": true,
+        "supportsImageInput": true
+      }
+    }
+  ]
+}

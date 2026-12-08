@@ -1,0 +1,26 @@
+{
+  "sessions": [
+    {
+      "runtimeId": "codex",
+      "nativeSessionHandle": "native-session-8",
+      "title": "Review screenshot",
+      "workdir": "/workspace/review",
+      "updatedAt": "2025-01-02T03:04:07.654321Z",
+      "metadata": {
+        "model": "fixture-model",
+        "source": "terminal"
+      }
+    },
+    {
+      "runtimeId": "codex",
+      "nativeSessionHandle": "native-session-7",
+      "title": "Inspect renderer",
+      "workdir": "/workspace/review",
+      "updatedAt": "2025-01-02T03:04:05.123456789Z",
+      "metadata": {
+        "source": "desktop"
+      }
+    }
+  ],
+  "nextCursor": "next-page:fixture-2"
+}

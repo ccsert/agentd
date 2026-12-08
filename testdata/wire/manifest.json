@@ -40,5 +40,35 @@
     "message": "agentd.v1.DaemonEvent",
     "binary": "daemon_event.binpb",
     "json": "daemon_event.json"
+  },
+  {
+    "name": "compact_run_request",
+    "message": "agentd.v1.CompactRunRequest",
+    "binary": "compact_run_request.binpb",
+    "json": "compact_run_request.json"
+  },
+  {
+    "name": "multimodal_run_spec",
+    "message": "agentd.v1.RunSpec",
+    "binary": "multimodal_run_spec.binpb",
+    "json": "multimodal_run_spec.json"
+  },
+  {
+    "name": "fork_run_request",
+    "message": "agentd.v1.ForkRunRequest",
+    "binary": "fork_run_request.binpb",
+    "json": "fork_run_request.json"
+  },
+  {
+    "name": "list_runtime_sessions_response",
+    "message": "agentd.v1.ListRuntimeSessionsResponse",
+    "binary": "list_runtime_sessions_response.binpb",
+    "json": "list_runtime_sessions_response.json"
+  },
+  {
+    "name": "probe_runtimes_response",
+    "message": "agentd.v1.ProbeRuntimesResponse",
+    "binary": "probe_runtimes_response.binpb",
+    "json": "probe_runtimes_response.json"
   }
 ]

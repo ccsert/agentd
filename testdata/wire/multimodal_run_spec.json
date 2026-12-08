@@ -1,0 +1,36 @@
+{
+  "runId": "run-multimodal",
+  "runtimeId": "codex",
+  "nativeSessionHandle": "native-session-7",
+  "mcpServers": [
+    {
+      "name": "preview",
+      "transport": "http",
+      "endpoint": "https://mcp.example.test/preview",
+      "optional": true,
+      "targetRuntimes": [
+        "claude",
+        "codex"
+      ]
+    }
+  ],
+  "inputParts": [
+    {
+      "kind": "text",
+      "text": "Compare the screenshot with the code."
+    },
+    {
+      "kind": "image",
+      "mimeType": "image/png",
+      "dataBase64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAX+XDSwAAAABJRU5ErkJggg=="
+    },
+    {
+      "kind": "file_ref",
+      "path": "src/render.go",
+      "startLine": 12,
+      "endLine": 24,
+      "label": "Render entry point"
+    }
+  ],
+  "forkSession": true
+}

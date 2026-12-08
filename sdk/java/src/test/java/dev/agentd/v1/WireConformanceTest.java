@@ -22,14 +22,21 @@ class WireConformanceTest {
     private static final Path WIRE_DIR = Path.of("..", "..", "testdata", "wire");
     private static final String BINARY_SUFFIX = ".binpb";
 
-    private static final Map<String, Fixture<?>> FIXTURES = Map.of(
-            "record_envelope_semantic", new Fixture<>(RecordEnvelope.parser(), WireConformanceTest::assertSemantic),
-            "record_envelope_control", new Fixture<>(RecordEnvelope.parser(), WireConformanceTest::assertControl),
-            "run_spec_hybrid", new Fixture<>(RunSpec.parser(), WireConformanceTest::assertHybridRun),
-            "command_envelope_deliver", new Fixture<>(CommandEnvelope.parser(), WireConformanceTest::assertDeliver),
-            "capability_bundle", new Fixture<>(CapabilityBundle.parser(), WireConformanceTest::assertBundle),
-            "sync_local_run_request", new Fixture<>(SyncLocalRunRequest.parser(), WireConformanceTest::assertSync),
-            "daemon_event", new Fixture<>(DaemonEvent.parser(), WireConformanceTest::assertDaemonEvent));
+    private static final Map<String, Fixture<?>> FIXTURES = Map.ofEntries(
+            Map.entry("record_envelope_semantic", new Fixture<>(RecordEnvelope.parser(), WireConformanceTest::assertSemantic)),
+            Map.entry("record_envelope_control", new Fixture<>(RecordEnvelope.parser(), WireConformanceTest::assertControl)),
+            Map.entry("run_spec_hybrid", new Fixture<>(RunSpec.parser(), WireConformanceTest::assertHybridRun)),
+            Map.entry("command_envelope_deliver", new Fixture<>(CommandEnvelope.parser(), WireConformanceTest::assertDeliver)),
+            Map.entry("capability_bundle", new Fixture<>(CapabilityBundle.parser(), WireConformanceTest::assertBundle)),
+            Map.entry("sync_local_run_request", new Fixture<>(SyncLocalRunRequest.parser(), WireConformanceTest::assertSync)),
+            Map.entry("daemon_event", new Fixture<>(DaemonEvent.parser(), WireConformanceTest::assertDaemonEvent)),
+            Map.entry("compact_run_request", new Fixture<>(CompactRunRequest.parser(), WireConformanceTest::assertCompact)),
+            Map.entry("multimodal_run_spec", new Fixture<>(RunSpec.parser(), WireConformanceTest::assertMultimodalRun)),
+            Map.entry("fork_run_request", new Fixture<>(ForkRunRequest.parser(), WireConformanceTest::assertFork)),
+            Map.entry("list_runtime_sessions_response",
+                    new Fixture<>(ListRuntimeSessionsResponse.parser(), WireConformanceTest::assertRuntimeSessions)),
+            Map.entry("probe_runtimes_response",
+                    new Fixture<>(ProbeRuntimesResponse.parser(), WireConformanceTest::assertRuntimes)));
 
     @TestFactory
     List<DynamicTest> wireFixtures() throws IOException {
@@ -179,6 +186,82 @@ class WireConformanceTest {
         assertLocalSharedRun(event.getRun());
         assertEquals(RunState.RUN_STATE_RUNNING, event.getRun().getState());
         assertTimestamp(event.getRun().getUpdatedAt(), 1735787046L, 120000000);
+    }
+
+    private static void assertCompact(CompactRunRequest request) {
+        assertEquals("run-7", request.getRunId());
+        assertEquals("compact-1", request.getCommandId());
+        assertEquals("Keep decisions and open questions.", request.getInstructions());
+    }
+
+    private static void assertMultimodalRun(RunSpec run) {
+        assertEquals("run-multimodal", run.getRunId());
+        assertEquals("codex", run.getRuntimeId());
+        assertEquals("native-session-7", run.getNativeSessionHandle());
+        assertTrue(run.getForkSession());
+        assertEquals(List.of("text", "image", "file_ref"),
+                run.getInputPartsList().stream().map(InputPart::getKind).toList());
+        assertEquals("Compare the screenshot with the code.", run.getInputParts(0).getText());
+        var image = run.getInputParts(1);
+        assertEquals("image/png", image.getMimeType());
+        assertEquals("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAX+XDSwAAAABJRU5ErkJggg==",
+                image.getDataBase64());
+        var file = run.getInputParts(2);
+        assertEquals("src/render.go", file.getPath());
+        assertEquals(12, file.getStartLine());
+        assertEquals(24, file.getEndLine());
+        assertEquals("Render entry point", file.getLabel());
+
+        assertEquals(1, run.getMcpServersCount());
+        var server = run.getMcpServers(0);
+        assertEquals("preview", server.getName());
+        assertEquals("http", server.getTransport());
+        assertEquals("https://mcp.example.test/preview", server.getEndpoint());
+        assertTrue(server.getOptional());
+        assertEquals(List.of("claude", "codex"), server.getTargetRuntimesList());
+    }
+
+    private static void assertFork(ForkRunRequest request) {
+        assertEquals("run-7", request.getSourceRunId());
+        assertTrue(request.hasOverrideSpec());
+        var spec = request.getOverrideSpec();
+        assertTrue(spec.getForkSession());
+        assertEquals(1, spec.getInputPartsCount());
+        assertEquals("text", spec.getInputParts(0).getKind());
+        assertEquals("Explore the fallback design.", spec.getInputParts(0).getText());
+    }
+
+    private static void assertRuntimeSessions(ListRuntimeSessionsResponse response) {
+        assertEquals("next-page:fixture-2", response.getNextCursor());
+        assertEquals(List.of("native-session-8", "native-session-7"),
+                response.getSessionsList().stream().map(RuntimeSessionInfo::getNativeSessionHandle).toList());
+        for (var session : response.getSessionsList()) {
+            assertEquals("codex", session.getRuntimeId());
+            assertEquals("/workspace/review", session.getWorkdir());
+        }
+        var recent = response.getSessions(0);
+        assertEquals("Review screenshot", recent.getTitle());
+        assertEquals(Map.of("model", "fixture-model", "source", "terminal"), recent.getMetadataMap());
+        assertTimestamp(recent.getUpdatedAt(), 1735787047L, 654321000);
+        var older = response.getSessions(1);
+        assertEquals("Inspect renderer", older.getTitle());
+        assertEquals(Map.of("source", "desktop"), older.getMetadataMap());
+        assertTimestamp(older.getUpdatedAt(), 1735787045L, 123456789);
+    }
+
+    private static void assertRuntimes(ProbeRuntimesResponse response) {
+        assertEquals(List.of("pi", "cursor", "codex"),
+                response.getRuntimesList().stream().map(RuntimeDescriptor::getRuntimeId).toList());
+        var pi = response.getRuntimes(0);
+        assertEquals(ProtocolFamily.PROTOCOL_FAMILY_PI, pi.getProtocolFamily());
+        assertTrue(pi.getCapabilities().getSupportsCompact());
+        assertEquals(ProtocolFamily.PROTOCOL_FAMILY_CURSOR, response.getRuntimes(1).getProtocolFamily());
+        var codex = response.getRuntimes(2);
+        assertEquals(ProtocolFamily.PROTOCOL_FAMILY_CODEX, codex.getProtocolFamily());
+        var capabilities = codex.getCapabilities();
+        assertTrue(capabilities.getSupportsFork());
+        assertTrue(capabilities.getSupportsSessionList());
+        assertTrue(capabilities.getSupportsImageInput());
     }
 
     private static void assertTimestamp(Timestamp timestamp, long seconds, int nanos) {

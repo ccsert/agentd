@@ -10,13 +10,21 @@ import {
   DeliveryMode,
   FailureCode,
   LocalSyncMode,
+  ProtocolFamily,
   RunOrigin,
   RunSpecSchema,
   RunState,
   WorkspaceMode,
 } from "../dist/gen/agentd/v1/common_pb.js";
 import { SyncLocalRunRequestSchema } from "../dist/gen/agentd/v1/control_plane_pb.js";
-import { DaemonEventKind, DaemonEventSchema } from "../dist/gen/agentd/v1/daemon_pb.js";
+import {
+  CompactRunRequestSchema,
+  DaemonEventKind,
+  DaemonEventSchema,
+  ForkRunRequestSchema,
+  ListRuntimeSessionsResponseSchema,
+  ProbeRuntimesResponseSchema,
+} from "../dist/gen/agentd/v1/daemon_pb.js";
 import {
   ControlEventKind,
   RecordEnvelopeSchema,
@@ -151,6 +159,91 @@ const fixtures = {
       assertLocalSharedRun(event.run);
       assert.equal(event.run.state, RunState.RUNNING);
       assertTimestamp(event.run.updatedAt, 1735787046n, 120000000);
+    },
+  },
+  compact_run_request: {
+    schema: CompactRunRequestSchema,
+    check(request) {
+      assert.equal(request.runId, "run-7");
+      assert.equal(request.commandId, "compact-1");
+      assert.equal(request.instructions, "Keep decisions and open questions.");
+    },
+  },
+  multimodal_run_spec: {
+    schema: RunSpecSchema,
+    check(run) {
+      assert.equal(run.runId, "run-multimodal");
+      assert.equal(run.runtimeId, "codex");
+      assert.equal(run.nativeSessionHandle, "native-session-7");
+      assert.equal(run.forkSession, true);
+      assert.deepEqual(run.inputParts.map((part) => part.kind), ["text", "image", "file_ref"]);
+      const [text, image, file] = run.inputParts;
+      assert.equal(text.text, "Compare the screenshot with the code.");
+      assert.equal(image.mimeType, "image/png");
+      assert.equal(image.dataBase64,
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAX+XDSwAAAABJRU5ErkJggg==");
+      assert.equal(file.path, "src/render.go");
+      assert.equal(file.startLine, 12);
+      assert.equal(file.endLine, 24);
+      assert.equal(file.label, "Render entry point");
+
+      assert.equal(run.mcpServers.length, 1);
+      const [server] = run.mcpServers;
+      assert.equal(server.name, "preview");
+      assert.equal(server.transport, "http");
+      assert.equal(server.endpoint, "https://mcp.example.test/preview");
+      assert.equal(server.optional, true);
+      assert.deepEqual(server.targetRuntimes, ["claude", "codex"]);
+    },
+  },
+  fork_run_request: {
+    schema: ForkRunRequestSchema,
+    check(request) {
+      assert.equal(request.sourceRunId, "run-7");
+      const { overrideSpec } = request;
+      assert.equal(overrideSpec.forkSession, true);
+      assert.equal(overrideSpec.inputParts.length, 1);
+      assert.equal(overrideSpec.inputParts[0].kind, "text");
+      assert.equal(overrideSpec.inputParts[0].text, "Explore the fallback design.");
+    },
+  },
+  list_runtime_sessions_response: {
+    schema: ListRuntimeSessionsResponseSchema,
+    check(response) {
+      assert.equal(response.nextCursor, "next-page:fixture-2");
+      assert.deepEqual(response.sessions.map(({ runtimeId, nativeSessionHandle, title, workdir, metadata }) =>
+        ({ runtimeId, nativeSessionHandle, title, workdir, metadata })), [
+        {
+          runtimeId: "codex",
+          nativeSessionHandle: "native-session-8",
+          title: "Review screenshot",
+          workdir: "/workspace/review",
+          metadata: { model: "fixture-model", source: "terminal" },
+        },
+        {
+          runtimeId: "codex",
+          nativeSessionHandle: "native-session-7",
+          title: "Inspect renderer",
+          workdir: "/workspace/review",
+          metadata: { source: "desktop" },
+        },
+      ]);
+      assertTimestamp(response.sessions[0].updatedAt, 1735787047n, 654321000);
+      assertTimestamp(response.sessions[1].updatedAt, 1735787045n, 123456789);
+    },
+  },
+  probe_runtimes_response: {
+    schema: ProbeRuntimesResponseSchema,
+    check(response) {
+      assert.deepEqual(response.runtimes.map((runtime) => runtime.runtimeId), ["pi", "cursor", "codex"]);
+      const [pi, cursor, codex] = response.runtimes;
+      assert.equal(pi.protocolFamily, ProtocolFamily.PI);
+      assert.equal(pi.capabilities.supportsCompact, true);
+      assert.equal(cursor.protocolFamily, ProtocolFamily.CURSOR);
+      assert.equal(codex.protocolFamily, ProtocolFamily.CODEX);
+      assert.equal(codex.capabilities.supportsFork, true);
+      assert.equal(codex.capabilities.supportsSessionList, true);
+      assert.equal(codex.capabilities.supportsImageInput, true);
     },
   },
 };
