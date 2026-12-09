@@ -1,0 +1,98 @@
+# Runtime compatibility matrix
+
+> **Last verified against**: `agentd v0.18.1`  
+> Upstream AI coding CLIs (Codex, Claude Code, Pi, OpenCode, Cursor, and ACP clients) evolve their protocols, event payloads, authentication flows, and provider flags frequently. This matrix explicitly separates **live-verified** combinations from **protocol-simulated** coverage so orchestrators can assess compatibility risks upfront.
+
+---
+
+## Status taxonomy
+
+| Status | Meaning | Guidance |
+| --- | --- | --- |
+| **`Verified`** | Passed end-to-end tests with a real CLI binary and real model inference | Verified on the listed OS and CLI version for live sessions, workspace/tool flows, gateway routing, and failure classification |
+| **`Simulated`** | Passed fake-process protocol suites and `-race` unit tests | Wire framing, handshake, concurrency races, process-group reaping, and error mapping are CI-tested, but the real CLI binary has not yet been live-verified on this OS |
+| **`Experimental`** | Basic adapter implemented against moving upstream behavior | Event fields or capability negotiation may drift across CLI versions; pin and test your target CLI release before production rollout |
+| **`Unsupported`** | Not supported natively by the upstream CLI or explicitly disallowed | `agentd` fails fast before launch with `FAILURE_CODE_UNSUPPORTED_OPTION` (declared in `RuntimeCapabilities.refused_options`) instead of silently ignoring options |
+
+---
+
+## Built-in runtime & OS matrix
+
+| Runtime ID | Protocol family | Command | macOS | Linux | Windows | Live-verified CLI version & scope |
+| --- | --- | --- | --- | --- | --- | --- |
+| **`codex`** | `codex` | `codex app-server` | **`Verified`** | `Simulated` | `Simulated` | `codex-cli 0.174.0-alpha.17`: host login, Bifrost `/openai/v1/responses`, isolated worktree edits & `diff_stats`, host interactive approval, strict `output_schema`, skill receipts |
+| **`claude`** | `claude` | `claude -p --output-format stream-json` | **`Verified`** | `Simulated` | `Simulated` | `Claude Code 2.1.331`: Bifrost `/anthropic/v1/messages`, real `Read` tool call, strict `output_schema`, bounded `401` fast-fail convergence, `402` budget classification |
+| **`pi`** | `pi` | `pi --mode rpc` | **`Verified`** | `Simulated` | `Simulated` | `Pi 0.84.1`: Bifrost `/openai/v1/chat/completions`, two-turn `when_idle` keep-alive & idle close, env-ref zero-plaintext config, `401`/`402`/`429` classification |
+| **`opencode`** | `acp` | `opencode acp` | **`Verified`** | `Simulated` | `Simulated` | `OpenCode 1.17.18`: Bifrost `/openai/v1/chat/completions`, live ACP inference, `{env:...}` zero-plaintext config |
+| **`cursor`** | `cursor` | `cursor-agent -p --output-format stream-json` | `Simulated` | `Simulated` | `Simulated` | Fake-process protocol suite covers streaming output, `--resume`, lossless `NativeFrame`, and `procgroup` reaping |
+| **`antigravity`** | `acp` | `agy acp` | `Simulated` | `Simulated` | `Simulated` | Shared ACP protocol test suite; effective capabilities are negotiated during ACP `initialize` |
+| **`gemini`** | `acp` | `gemini --acp` | `Simulated` | `Simulated` | `Simulated` | Shared ACP protocol test suite; relies on upstream `--acp` flag and handshake capabilities |
+| **`qwen`** | `acp` | `qwen --acp` | `Simulated` | `Simulated` | `Simulated` | Shared ACP protocol test suite; relies on upstream `--acp` flag and handshake capabilities |
+| **`kimi`** | `acp` | `kimi acp` | `Simulated` | `Simulated` | `Simulated` | Shared ACP protocol test suite |
+| **`grok`** | `acp` | `grok agent stdio` | `Simulated` | `Simulated` | `Simulated` | Shared ACP protocol test suite |
+| **`devin`** | `acp` | `devin acp` | `Simulated` | `Simulated` | `Simulated` | Shared ACP protocol test suite |
+| **`codebuddy`** | `acp` | `codebuddy acp` | `Simulated` | `Simulated` | `Simulated` | Shared ACP protocol test suite |
+
+> **Extensions**:
+> - `~/.agentd/runtimes.d/*.yaml` (declarative ACP manifests): loader and ACP transport are `Simulated`; runtime behavior depends on the external ACP CLI.
+> - `~/.agentd/plugins/agentd-driver-*` (`hashicorp/go-plugin` gRPC plugins): discovery, health checks, fail-closed SHA-256 allowlist enforcement, and drain-safe reload are `Simulated` with polyglot examples; exact session capabilities come from the plugin's manifest.
+
+---
+
+## Core primitive capability matrix
+
+Each cell reflects what the driver actually implements and advertises via `Probe` and `OpenSession`. Options marked `Unsupported` fail explicitly with `FAILURE_CODE_UNSUPPORTED_OPTION`.
+
+| Capability | `codex` | `claude` | `pi` | `opencode` (ACP) | Other ACP presets | `cursor` |
+| --- | --- | --- | --- | --- | --- | --- |
+| **Session resume (`Resume`)** | `Verified` | `Verified` | `Verified` | ACP handshake | ACP handshake | `Simulated` |
+| **Mid-turn steer (`NOW`)** | `Verified` | `Simulated` | `Simulated` | ACP handshake | ACP handshake | `Unsupported` |
+| **Withdraw queued input** | `Simulated` | `Simulated` | `Unsupported` | `Unsupported` | `Unsupported` | `Unsupported` |
+| **Session fork (`Fork`)** | `Simulated` | `Simulated` | `Unsupported` | ACP handshake | ACP handshake | `Unsupported` |
+| **Native session list** | `Simulated` | `Unsupported` | `Unsupported` | ACP handshake | ACP handshake | `Unsupported` |
+| **Context compaction (`Compact`)** | `Simulated` | `Simulated` | `Simulated` | `Unsupported` | `Unsupported` | `Unsupported` |
+| **Image input (`InputPart`)** | `Simulated` | `Simulated` | `Simulated` | ACP handshake | ACP handshake | `Unsupported` |
+| **Host interaction / approvals** | `Verified` | `Simulated` | `Unsupported` | ACP protocol | ACP protocol | `Unsupported` |
+| **MCP injection (HTTP / stdio)** | `Simulated` (HTTP+stdio) | `Simulated` (HTTP+stdio, no per-server `allowed_tools`) | `Unsupported` | ACP handshake | ACP handshake | `Unsupported` |
+| **Account / auth probe (`ACCOUNT`)** | `Simulated` (with optional `QuotaWindows`) | `Simulated` | `Simulated` | `Simulated` | `Simulated` | `Unsupported` (reports `NOT_PROBED`) |
+| **Model catalog probe (`MODELS`)** | `Simulated` | `Simulated` | `Simulated` | `Simulated` | `Simulated` | `Unsupported` |
+| **Subagent attribution tier** | `nested` | `attributed` | `opaque` | `nested` | `opaque` / `nested` (Grok) | `opaque` |
+| **Exclude host config (`exclude`)** | `Unsupported` | `Simulated` | `Unsupported` | `Unsupported` | `Unsupported` | `Unsupported` |
+
+---
+
+## `ModelProviderConfig` & gateway governance matrix
+
+`ModelProviderConfig` injects per-run model gateway endpoints and short-lived keys into isolated subprocess state without overwriting the host user's default login.
+
+| Runtime | Supported `ModelWireAPI` | Secret delivery mechanism | Live governance evidence (macOS × Bifrost v2.8.0) |
+| --- | --- | --- | --- |
+| **`codex`** | `OPENAI_RESPONSES`, `OPENAI_CHAT` | Isolated `CODEX_HOME` + `AGENTD_CODEX_API_KEY` env var (preserves host `~/.codex` when `base_url` is unset) | `Verified`: `/openai/v1/responses` live inference, worktree edits, strict JSON schema |
+| **`claude`** | `ANTHROPIC_MESSAGES` | Subprocess env vars `ANTHROPIC_BASE_URL` / `ANTHROPIC_API_KEY` / `ANTHROPIC_AUTH_TOKEN` | `Verified`: `401` fast-fail convergence to `AUTH_EXPIRED` in 0.91s, `402` → `BUDGET_EXCEEDED`, live `Read` tool call |
+| **`pi`** | `OPENAI_CHAT`, `OPENAI_RESPONSES`, `ANTHROPIC_MESSAGES` | Temp `models.json` references `${AGENTD_PI_API_KEY}` and `${AGENTD_PI_HEADER_*}` (zero plaintext on disk) | `Verified`: live file audit confirmed no plaintext secrets; `401` → `AUTH_EXPIRED`, `402` → `BUDGET_EXCEEDED`, `429` → `RATE_LIMITED` |
+| **`opencode`** | `OPENAI_CHAT`, `OPENAI_RESPONSES`, `ANTHROPIC_MESSAGES` | Temp `opencode.json` references `{env:AGENTD_OPENCODE_API_KEY}` and `{env:AGENTD_OPENCODE_HEADER_*}` (zero plaintext on disk) | `Verified`: live file audit confirmed no plaintext secrets; live ACP inference succeeded |
+| **Other ACP presets** | `OPENAI_CHAT`, `ANTHROPIC_MESSAGES` (no custom headers / `OPENAI_RESPONSES`) | Standard subprocess env vars (`OPENAI_*` / `ANTHROPIC_*`) | `Simulated` |
+| **`cursor`** | Subprocess env passthrough | Subprocess env vars | `Simulated` |
+
+> For cached-token accounting semantics across CLIs and gateway billing reconciliation on cancelled streams, see [Operations and hardening](operations.md).
+
+---
+
+## Promotion checklist (`Simulated` → `Verified`)
+
+A Runtime × OS pair is promoted to `Verified` only after passing all six checks against a real CLI binary (with the tested CLI version recorded):
+
+1. **Honest probing**: `agentd runtime list --probe account` reports accurate version, capabilities, and `RuntimeAuthState`.
+2. **Live execution & keep-alive**: First turn, follow-up or `--complete-if-idle` close, and lossless `RecordEnvelope` replay succeed.
+3. **Workspace isolation**: Isolated `git_worktree` run executes real file inspection or edits and captures redacted `diff_stats` without polluting the source checkout.
+4. **Zero-plaintext provider isolation**: Live `ModelProviderConfig` run writes no plaintext `api_key` or sensitive headers to disk and leaves host CLI auth untouched.
+5. **Governance failure mapping**: Real invalid/revoked key (`401` → `AUTH_EXPIRED`), exhausted budget (`402` → `BUDGET_EXCEEDED`), and rate limit (`429` → `RATE_LIMITED`) converge cleanly with accurate `retryable` flags.
+6. **Process-tree cleanup**: Cancel or close confirms descendant process reaping (`CLEANUP_STATE_CONFIRMED`).
+
+---
+
+## Related documentation
+
+- [Runtime drivers and extensions](driver-spec.md)
+- [Operations and hardening](operations.md)
+- [Roadmap & non-goals](ROADMAP.md)

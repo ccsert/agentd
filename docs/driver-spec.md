@@ -1,6 +1,6 @@
 # agentd Runtime Driver 开放扩展与协议族规范
 
-> 本文档定义 `agentd` 的三层 Runtime 接入体系：**5 大内置原生 Go 协议族（12 个内置 Runtime）** + **零代码声明式 ACP 清单** + **多语言 `hashicorp/go-plugin` 外置插件 SPI**（覆盖 Driver / Workspace / Lifecycle Hook 三类插件）。
+> 本文档定义 `agentd` 的三层 Runtime 接入体系：**5 大内置原生 Go 协议族（12 个内置 Runtime）** + **零代码声明式 ACP 清单** + **多语言 `hashicorp/go-plugin` 外置插件 SPI**（覆盖 Driver / Workspace / Lifecycle Hook 三类插件）。各 Runtime 与 OS 组合的实测状态请参阅 [Runtime 兼容性矩阵](runtime-compatibility.md)。
 
 ---
 

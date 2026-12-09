@@ -50,6 +50,7 @@ const groups = [
       ['/architecture', '系统架构规格', 'System architecture'],
       ['/protocol-v1', '协议规格 agentd.v1', 'agentd.v1 protocol specification'],
       ['/driver-spec', 'Runtime Driver 与扩展规范', 'Runtime drivers & extensions'],
+      ['/runtime-compatibility', 'Runtime 兼容性矩阵', 'Runtime compatibility matrix'],
       ['/protocol-reference', 'Protobuf RPC 契约参考', 'Protobuf RPC reference'],
     ],
   },

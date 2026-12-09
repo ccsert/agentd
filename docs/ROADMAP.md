@@ -6,13 +6,18 @@
 
 ## 一、明确 Non-Goals（严禁越界塞入的功能）
 
-为了保证 `agentd` 长期保持轻盈、开放、单二进制与零业务耦合，以下能力**永久不属于 `agentd` 仓库**：
+为了保证 `agentd` 长期保持轻盈、开放、单二进制与零业务耦合，判断某项能力是否允许进入 `agentd`（尤其是 `internal/core`）的唯一准则是：**该能力是否必须由执行节点本地负责，才能保证执行过程的正确性、可恢复性与安全性**。
 
-1. **严禁塞入任何特定控制面业务逻辑**：不建 WorkItem / PR / Sprint / Release / 组织 RBAC / 项目权限模型（这些属于上层业务控制面）。
-2. **严禁内置 Node.js / Python 运行时**：核心二进制永远保持 `CGO_ENABLED=0` 纯原生 Go 单文件；纯 Node/Python SDK 驱动一律通过 `hashicorp/go-plugin` 作为可选外置插件接入。
-3. **严禁引入外部服务端中间件**：不依赖 Redis、Kafka、RabbitMQ、PostgreSQL、Elasticsearch 或 etcd；本机持久化只用纯 Go SQLite WAL。
-4. **严禁内置 Web 控制台或中心代理服务（`agent-hub`）**：多项目集成完全靠 `proto/agentd/v1` + Go/Java/TS 多语言 SDK 驱动，不额外引入中心中转进程。
-5. **严禁伪造操作系统级租户沙箱**：明确 OS 用户 / 容器 / VM 是真实安全边界，不把 CLI 命令行参数包装成租户安全隔离承诺。
+以下能力**永久不属于 `agentd` 仓库**：
+
+1. **严禁塞入任何特定控制面业务逻辑**：不建 WorkItem / PR / Sprint / Release / 组织 RBAC / 项目权限模型 / 业务审批工作流（这些属于上层业务控制面）。
+2. **严禁演变为全栈 Agent Framework**：不内置 Skills 市场、长期业务记忆（Long-Term Memory）、多 Agent 编排策略、任务规划与自动拆解引擎；`agentd` 仅提供执行级原语（进程生命周期、事件 WAL、工作区管理、执行级权限回调、Skills 挂载注入）。
+3. **严禁内置 Node.js / Python 运行时**：核心二进制永远保持 `CGO_ENABLED=0` 纯原生 Go 单文件；纯 Node/Python SDK 驱动一律通过 `hashicorp/go-plugin` 作为可选外置插件接入。
+4. **严禁引入外部服务端中间件**：不依赖 Redis、Kafka、RabbitMQ、PostgreSQL、Elasticsearch 或 etcd；本机持久化只用纯 Go SQLite WAL。
+5. **严禁内置 Web 控制台或中心代理服务（`agent-hub`）**：多项目集成完全靠 `proto/agentd/v1` + Go/Java/TS 多语言 SDK 驱动，不额外引入中心中转进程；如需降低第三方控制面接入成本，可在独立 SDK 包或外部伴生仓库提供薄封装 Control Plane Kit，绝不塞入 `agentd` 守护进程。
+6. **严禁伪造操作系统级租户沙箱**：明确 OS 用户 / 容器 / VM 是真实安全边界，不把 CLI 命令行参数包装成租户安全隔离承诺；更强多租户沙箱（如 gVisor、Kata Containers、Firecracker、独立 VM）一律通过外置 `WorkspacePluginService` 扩展，不内嵌进内核。
+
+> **微内核边界冻结原则（自 `v0.18.x` 起）**：`internal/core` 已覆盖执行可靠性所需的完整原语闭环，原则上进入**功能范围冻结**。后续演进优先推进 [Runtime 兼容性矩阵](runtime-compatibility.md) 的跨 OS 实机验证、外置沙箱/驱动插件生态与独立控制面 SDK，严控核心包膨胀。
 
 ---
 
