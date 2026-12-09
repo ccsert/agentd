@@ -128,7 +128,7 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	}
 	path, err := exec.LookPath(d.executable)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", pb.FailureCode_FAILURE_CODE_RUNTIME_NOT_INSTALLED, err)
+		return nil, fmt.Errorf("%w: %w", &spi.StartupError{Code: pb.FailureCode_FAILURE_CODE_RUNTIME_NOT_INSTALLED, Message: "Cursor executable was not found"}, err)
 	}
 	env, err := runEnvironment(req)
 	if err != nil {
@@ -182,7 +182,7 @@ func validateSpec(spec *pb.RunSpec) error {
 }
 
 func unsupported(message string) error {
-	return fmt.Errorf("%s: %s", pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, message)
+	return &spi.StartupError{Code: pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: message}
 }
 
 func runEnvironment(req spi.OpenRequest) ([]string, error) {

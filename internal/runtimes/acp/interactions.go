@@ -10,8 +10,6 @@ import (
 	"github.com/google/uuid"
 )
 
-var _ acpsdk.Client = (*acpSession)(nil)
-
 type interactionReply struct {
 	accepted   bool
 	permission acpsdk.PermissionOptionId
@@ -186,32 +184,4 @@ func (s *acpSession) AnswerInteraction(ctx context.Context, cmd *agentdv1.Answer
 
 func (s *acpSession) CompleteElicitation(_ context.Context, _ acpsdk.CompleteElicitationNotification) error {
 	return nil
-}
-
-func (s *acpSession) ReadTextFile(_ context.Context, _ acpsdk.ReadTextFileRequest) (acpsdk.ReadTextFileResponse, error) {
-	return acpsdk.ReadTextFileResponse{}, errors.New("client fs.readTextFile disabled by host policy")
-}
-
-func (s *acpSession) WriteTextFile(_ context.Context, _ acpsdk.WriteTextFileRequest) (acpsdk.WriteTextFileResponse, error) {
-	return acpsdk.WriteTextFileResponse{}, errors.New("client fs.writeTextFile disabled by host policy")
-}
-
-func (s *acpSession) CreateTerminal(_ context.Context, _ acpsdk.CreateTerminalRequest) (acpsdk.CreateTerminalResponse, error) {
-	return acpsdk.CreateTerminalResponse{}, errors.New("client terminal capability disabled by host policy")
-}
-
-func (s *acpSession) KillTerminal(_ context.Context, _ acpsdk.KillTerminalRequest) (acpsdk.KillTerminalResponse, error) {
-	return acpsdk.KillTerminalResponse{}, errors.New("client terminal capability disabled")
-}
-
-func (s *acpSession) TerminalOutput(_ context.Context, _ acpsdk.TerminalOutputRequest) (acpsdk.TerminalOutputResponse, error) {
-	return acpsdk.TerminalOutputResponse{}, errors.New("client terminal capability disabled")
-}
-
-func (s *acpSession) ReleaseTerminal(_ context.Context, _ acpsdk.ReleaseTerminalRequest) (acpsdk.ReleaseTerminalResponse, error) {
-	return acpsdk.ReleaseTerminalResponse{}, errors.New("client terminal capability disabled")
-}
-
-func (s *acpSession) WaitForTerminalExit(_ context.Context, _ acpsdk.WaitForTerminalExitRequest) (acpsdk.WaitForTerminalExitResponse, error) {
-	return acpsdk.WaitForTerminalExitResponse{}, errors.New("client terminal capability disabled")
 }

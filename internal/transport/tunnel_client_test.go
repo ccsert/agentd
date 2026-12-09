@@ -27,6 +27,7 @@ import (
 )
 
 type tunnelDriver struct {
+	openErr  error
 	sessions chan *tunnelSession
 	probe    func(context.Context, agentdv1.ProbeLevel) (*agentdv1.RuntimeDescriptor, error)
 }
@@ -43,6 +44,9 @@ func (d *tunnelDriver) Probe(ctx context.Context, level agentdv1.ProbeLevel) (*a
 	return &agentdv1.RuntimeDescriptor{RuntimeId: d.ID(), Installed: true}, nil
 }
 func (d *tunnelDriver) OpenSession(_ context.Context, req spi.OpenRequest) (spi.RuntimeSession, error) {
+	if d.openErr != nil {
+		return nil, d.openErr
+	}
 	s := &tunnelSession{runID: req.Spec.GetRunId(), events: make(chan *agentdv1.RecordEnvelope, 512)}
 	d.sessions <- s
 	return s, nil

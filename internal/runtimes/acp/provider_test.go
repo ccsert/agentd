@@ -144,6 +144,16 @@ func checkOpenCodeProvider(cwd string) error {
 
 func (a *fakeAgent) SetSessionConfigOption(_ context.Context, req acpsdk.SetSessionConfigOptionRequest) (acpsdk.SetSessionConfigOptionResponse, error) {
 	p := req.ValueId
+	if strings.HasPrefix(a.scenario, "model-composite") {
+		if p == nil || p.ConfigId != "agent-model" || p.SessionId != "root" || p.Value != "gemini-4-neon-high" {
+			return acpsdk.SetSessionConfigOptionResponse{}, acpsdk.NewInvalidParams("wrong requested composite model")
+		}
+		effort := acpsdk.SessionConfigValueId("high")
+		if a.scenario == "model-composite-mismatch" {
+			effort = "low"
+		}
+		return acpsdk.SetSessionConfigOptionResponse{ConfigOptions: append(modelOptions("gemini-4-neon"), dshEffortOptions(effort)...)}, nil
+	}
 	if a.scenario == "mcp-resume" {
 		if p == nil || p.ConfigId != "reasoning_effort" || p.SessionId != "retained" || p.Value != "low" {
 			return acpsdk.SetSessionConfigOptionResponse{}, acpsdk.NewInvalidParams("wrong DSH effort")
@@ -272,6 +282,26 @@ func TestACPExplicitModelSelection(t *testing.T) {
 			if s != nil || err == nil || !strings.Contains(err.Error(), "FAILURE_CODE_UNSUPPORTED_OPTION") {
 				t.Fatalf("open = %v, %v", s, err)
 			}
+		})
+	}
+}
+
+func TestACPCompositeModelSelection(t *testing.T) {
+	for _, scenario := range []string{"model-composite", "model-composite-mismatch"} {
+		t.Run(scenario, func(t *testing.T) {
+			s, err := fakeDriver(t, scenario, false).OpenSession(t.Context(), spi.OpenRequest{
+				Spec: &pb.RunSpec{Model: "gemini-4-neon-high"}, ResolvedWorkdir: t.TempDir(),
+			})
+			if scenario == "model-composite-mismatch" {
+				if s != nil || err == nil || !strings.Contains(err.Error(), "FAILURE_CODE_UNSUPPORTED_OPTION") {
+					t.Fatalf("open with mismatched thought level = %v, %v", s, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.Close(t.Context(), true)
 		})
 	}
 }

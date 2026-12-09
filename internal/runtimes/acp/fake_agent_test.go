@@ -45,7 +45,7 @@ func (a *fakeAgent) Initialize(_ context.Context, params acpsdk.InitializeReques
 		result.AgentCapabilities.PromptCapabilities.Image = true
 	case "steer", "steer-idle", "stale-steer":
 		result.Meta = acpsdk.Meta{"steering": json.RawMessage(`{"supported":true}`)}
-	case "mcp-resume":
+	case "slow-resume", "mcp-resume":
 		result.AgentCapabilities.SessionCapabilities.Resume = &acpsdk.SessionResumeCapabilities{}
 	case "mcp-fallback", "mcp-resume-rejected":
 		result.AgentCapabilities.SessionCapabilities.Resume = &acpsdk.SessionResumeCapabilities{}
@@ -65,10 +65,16 @@ func (a *fakeAgent) NewSession(_ context.Context, params acpsdk.NewSessionReques
 			return acpsdk.NewSessionResponse{}, acpsdk.NewInvalidParams(err.Error())
 		}
 	}
+	if a.scenario == "auth-required" {
+		return acpsdk.NewSessionResponse{}, acpsdk.NewAuthRequired("fixture-token-should-never-escape")
+	}
 	if err := a.checkMCP(params.McpServers); err != nil {
 		return acpsdk.NewSessionResponse{}, err
 	}
 	resp := acpsdk.NewSessionResponse{SessionId: "root"}
+	if strings.HasPrefix(a.scenario, "model-composite") {
+		resp.ConfigOptions = append(modelOptions("default"), dshEffortOptions("low")...)
+	}
 	if a.scenario == "model-selected" || a.scenario == "model-rejected" {
 		resp.ConfigOptions = modelOptions("default")
 	}
@@ -88,6 +94,9 @@ func (a *fakeAgent) NewSession(_ context.Context, params acpsdk.NewSessionReques
 
 func (a *fakeAgent) ResumeSession(ctx context.Context, params acpsdk.ResumeSessionRequest) (acpsdk.ResumeSessionResponse, error) {
 	switch a.scenario {
+	case "slow-resume":
+		<-ctx.Done()
+		return acpsdk.ResumeSessionResponse{}, ctx.Err()
 	case "mcp-fallback":
 		return acpsdk.ResumeSessionResponse{}, acpsdk.NewMethodNotFound("session/resume")
 	case "mcp-resume-rejected":

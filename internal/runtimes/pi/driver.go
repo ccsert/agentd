@@ -216,7 +216,7 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 }
 
 func unsupported(message string) error {
-	return fmt.Errorf("%s: %s", pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, message)
+	return &spi.StartupError{Code: pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: message}
 }
 
 func runEnvironment(req spi.OpenRequest) ([]string, error) {

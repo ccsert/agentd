@@ -326,7 +326,7 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 		SessionStoreDir: k.sessionStoreDir(),
 	})
 	if err != nil {
-		return nil, scrubAgentOpenError(redactor, err)
+		return nil, runtimeOpenError(redactor, err)
 	}
 
 	streamID := sess.StreamID()

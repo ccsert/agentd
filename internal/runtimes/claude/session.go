@@ -77,7 +77,7 @@ func startSession(ctx context.Context, cmd *exec.Cmd, spec *pb.RunSpec, config s
 	}
 	initial, err := newInput("", spec.GetInputId(), spec.GetSender(), spec.GetPrompt(), spec.GetInputParts())
 	if err != nil {
-		return nil, fmt.Errorf("unsupported option: %w", err)
+		return nil, &spi.StartupError{Code: pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: err.Error()}
 	}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {

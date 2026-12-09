@@ -35,7 +35,7 @@ func configureProvider(req spi.OpenRequest, params *threadParams) (providerLaunc
 		id = "agentd_provider"
 	}
 	if !providerIDPattern.MatchString(id) {
-		return providerLaunch{}, fmt.Errorf("%s: invalid Codex model provider ID", pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION)
+		return providerLaunch{}, &spi.StartupError{Code: pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: "invalid Codex model provider ID"}
 	}
 	var wireAPI string
 	switch mp.GetWireApi() {
@@ -44,10 +44,10 @@ func configureProvider(req spi.OpenRequest, params *threadParams) (providerLaunc
 	case pb.ModelWireAPI_MODEL_WIRE_API_UNSPECIFIED, pb.ModelWireAPI_MODEL_WIRE_API_OPENAI_RESPONSES:
 		wireAPI = "responses"
 	default:
-		return providerLaunch{}, fmt.Errorf("%s: Codex does not support model wire API %s", pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, mp.GetWireApi())
+		return providerLaunch{}, &spi.StartupError{Code: pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: fmt.Sprintf("Codex does not support model wire API %s", mp.GetWireApi())}
 	}
 	if req.SessionStoreDir == "" && params.ThreadID != "" {
-		return providerLaunch{}, fmt.Errorf("%s: Codex resume or fork with a custom model provider requires a persistent session store", pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION)
+		return providerLaunch{}, &spi.StartupError{Code: pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: "Codex resume or fork with a custom model provider requires a persistent session store"}
 	}
 	if req.Host != nil {
 		if key := mp.GetApiKey(); key != "" {

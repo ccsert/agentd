@@ -2,39 +2,43 @@ package acp
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
+	"agentd.dev/agentd/internal/spi"
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
 	acpsdk "github.com/coder/acp-go-sdk"
 )
 
-func selectSessionModel(ctx context.Context, conn *acpsdk.ClientSideConnection, sessionID acpsdk.SessionId, model, openCodeModel string, options []acpsdk.SessionConfigOption) ([]acpsdk.SessionConfigOption, error) {
+type legacyModelState struct {
+	Current string `json:"currentModelId"`
+}
+
+func selectSessionModel(ctx context.Context, conn sessionConn, setup sessionSetup, model, openCodeModel string) ([]acpsdk.SessionConfigOption, error) {
 	if openCodeModel != "" {
 		model = openCodeModel
 	}
+	options := setup.options
 	if model == "" {
 		return options, nil
 	}
-	var configID acpsdk.SessionConfigId
-	for _, option := range options {
-		choice := option.Select
-		if choice != nil && (choice.Id == "model" || choice.Category != nil && *choice.Category == acpsdk.SessionConfigOptionCategoryModel) {
-			if choice.CurrentValue == acpsdk.SessionConfigValueId(model) {
-				return options, nil
-			}
-			configID = choice.Id
-			break
-		}
+	selector := modelSelector(options)
+	if selector != nil && string(selector.CurrentValue) == model {
+		return options, nil
 	}
-	if configID == "" {
-		if openCodeModel == "" {
+	if selector == nil && openCodeModel == "" {
+		if setup.models == nil {
 			return nil, unsupportedSessionMethod("model selection")
 		}
-		configID = "model"
+		return options, selectLegacyModel(ctx, conn, setup, model)
+	}
+	configID := acpsdk.SessionConfigId("model")
+	if selector != nil {
+		configID = selector.Id
 	}
 	result, err := conn.SetSessionConfigOption(ctx, acpsdk.SetSessionConfigOptionRequest{
 		ValueId: &acpsdk.SetSessionConfigOptionValueId{
-			ConfigId: configID, SessionId: sessionID, Value: acpsdk.SessionConfigValueId(model),
+			ConfigId: configID, SessionId: setup.id, Value: acpsdk.SessionConfigValueId(model),
 		},
 	})
 	if rpcErrorCode(err, -32601) && openCodeModel != "" {
@@ -42,42 +46,101 @@ func selectSessionModel(ctx context.Context, conn *acpsdk.ClientSideConnection, 
 		return options, nil
 	}
 	if err != nil {
+		action := "apply model selection"
 		if openCodeModel != "" {
-			return nil, fmt.Errorf("%s: select OpenCode provider model: %w", pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, safeRPCError(err))
+			action = "select OpenCode provider model"
 		}
-		return nil, fmt.Errorf("%s: ACP agent rejected model selection: %w", pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, safeRPCError(err))
+		return nil, optionSelectionError(action, err)
 	}
 	for _, option := range result.ConfigOptions {
-		if choice := option.Select; choice != nil && choice.Id == configID && choice.CurrentValue != acpsdk.SessionConfigValueId(model) {
-			return nil, fmt.Errorf("%s: ACP agent did not apply the requested model", pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION)
+		if choice := option.Select; choice != nil && choice.Id == configID {
+			applied := string(choice.CurrentValue)
+			if applied == model || compositeModelApplied(applied, model, result.ConfigOptions) {
+				return result.ConfigOptions, nil
+			}
+			return nil, unsupportedSelection("ACP agent did not apply the requested model")
 		}
 	}
-	return result.ConfigOptions, nil
+	// Older OpenCode can apply the injected model without returning a selector.
+	if openCodeModel != "" {
+		return result.ConfigOptions, nil
+	}
+	return nil, unsupportedSelection("ACP agent did not confirm the requested model")
 }
 
-func selectSessionEffort(ctx context.Context, conn *acpsdk.ClientSideConnection, sessionID acpsdk.SessionId, effort string, options []acpsdk.SessionConfigOption) error {
+func selectLegacyModel(ctx context.Context, conn sessionConn, setup sessionSetup, model string) error {
+	if setup.models.Current == model {
+		return nil
+	}
+	params := struct {
+		SessionID acpsdk.SessionId `json:"sessionId"`
+		ModelID   string           `json:"modelId"`
+	}{SessionID: setup.id, ModelID: model}
+	// This legacy method confirms the requested model by success, with no state in the response.
+	_, err := callSession[struct{}](ctx, conn, "session/set_model", params)
+	if err != nil {
+		return optionSelectionError("select model", err)
+	}
+	return nil
+}
+
+func modelSelector(options []acpsdk.SessionConfigOption) *acpsdk.SessionConfigOptionSelect {
 	for _, option := range options {
 		choice := option.Select
-		if choice == nil || (choice.Id != "reasoning_effort" &&
-			(choice.Category == nil || *choice.Category != acpsdk.SessionConfigOptionCategoryThoughtLevel)) {
-			continue
+		if choice != nil && (choice.Id == "model" || choice.Category != nil && *choice.Category == acpsdk.SessionConfigOptionCategoryModel) {
+			return choice
 		}
-		value := acpsdk.SessionConfigValueId(effort)
-		if choice.CurrentValue == value {
+	}
+	return nil
+}
+
+func compositeModelApplied(applied, requested string, options []acpsdk.SessionConfigOption) bool {
+	// Some ACP peers normalize a model variant into separate model and thought-level selectors.
+	effort := effortSelector(options)
+	return applied != "" && effort != nil && effort.CurrentValue != "" && applied+"-"+string(effort.CurrentValue) == requested
+}
+
+func effortSelector(options []acpsdk.SessionConfigOption) *acpsdk.SessionConfigOptionSelect {
+	for _, option := range options {
+		choice := option.Select
+		if choice != nil && (choice.Id == "reasoning_effort" || choice.Id == "thought_level" ||
+			choice.Category != nil && *choice.Category == acpsdk.SessionConfigOptionCategoryThoughtLevel) {
+			return choice
+		}
+	}
+	return nil
+}
+
+func selectSessionEffort(ctx context.Context, conn sessionConn, sessionID acpsdk.SessionId, effort string, options []acpsdk.SessionConfigOption) error {
+	choice := effortSelector(options)
+	if choice == nil {
+		return unsupportedSessionMethod("reasoning effort")
+	}
+	value := acpsdk.SessionConfigValueId(effort)
+	if choice.CurrentValue == value {
+		return nil
+	}
+	result, err := conn.SetSessionConfigOption(ctx, acpsdk.SetSessionConfigOptionRequest{
+		ValueId: &acpsdk.SetSessionConfigOptionValueId{ConfigId: choice.Id, SessionId: sessionID, Value: value},
+	})
+	if err != nil {
+		return optionSelectionError("set reasoning effort", err)
+	}
+	for _, option := range result.ConfigOptions {
+		if option.Select != nil && option.Select.Id == choice.Id && option.Select.CurrentValue == value {
 			return nil
 		}
-		result, err := conn.SetSessionConfigOption(ctx, acpsdk.SetSessionConfigOptionRequest{
-			ValueId: &acpsdk.SetSessionConfigOptionValueId{ConfigId: choice.Id, SessionId: sessionID, Value: value},
-		})
-		if err != nil {
-			return fmt.Errorf("%s: ACP agent rejected reasoning effort: %w", pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, safeRPCError(err))
-		}
-		for _, updated := range result.ConfigOptions {
-			if updated.Select != nil && updated.Select.Id == choice.Id && updated.Select.CurrentValue == value {
-				return nil
-			}
-		}
-		return fmt.Errorf("%s: ACP agent did not apply the requested reasoning effort", pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION)
 	}
-	return unsupportedSessionMethod("reasoning effort")
+	return unsupportedSelection("ACP agent did not apply the requested reasoning effort")
+}
+
+func optionSelectionError(option string, err error) error {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || rpcErrorCode(err, -32000) {
+		return sessionStartupError(option, err)
+	}
+	return fmt.Errorf("%w: %w", unsupportedSelection("ACP could not "+option), safeRPCError(err))
+}
+
+func unsupportedSelection(reason string) error {
+	return &spi.StartupError{Code: pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: reason}
 }

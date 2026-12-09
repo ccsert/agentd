@@ -22,7 +22,7 @@ type promptTurn struct {
 }
 
 type acpSession struct {
-	conn           *acpsdk.ClientSideConnection
+	conn           sessionConn
 	streamID       string
 	hostQuestions  bool
 	imageSupported bool

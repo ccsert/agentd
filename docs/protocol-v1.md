@@ -268,6 +268,8 @@ RecordEnvelope {
 | `DELIVERY_MODE_WHEN_IDLE` | 仅当会话空闲时开启新 Turn，忙碌直接返回 `REJECTED_BUSY` | `STARTED` / `REJECTED_BUSY` |
 | `DELIVERY_MODE_INTERRUPT` | 先发送原生 `abort` 并等待原生 Turn 终态证据（或超时回退），确认结束后再开启新 Turn | `INTERRUPTED_AND_STARTED` / `ABORT_PENDING` / `FAILED` |
 
+`RUN_STATE_RUNNING` 表示会话仍然活跃，轮间空闲也属于该状态。普通续聊使用 `AFTER_TURN` 即可覆盖空闲起新轮与忙碌排队。调用方可根据投递回执的 `delivery_status` 处理拒绝。
+
 ---
 
 ## 4. 错误分类契约（Error Taxonomy）

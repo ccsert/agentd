@@ -25,23 +25,96 @@ func applySessionCapabilities(caps *agentdv1.RuntimeCapabilities, agent acpsdk.A
 	caps.SupportsImageInput = agent.PromptCapabilities.Image
 }
 
-func forkNativeSession(ctx context.Context, conn *acpsdk.ClientSideConnection, handle acpsdk.SessionId, cwd string, servers []acpsdk.McpServer, supported bool) (acpsdk.SessionId, []acpsdk.SessionConfigOption, error) {
-	if !supported {
-		return "", nil, unsupportedSessionMethod("session/fork")
+type sessionSetup struct {
+	id      acpsdk.SessionId
+	options []acpsdk.SessionConfigOption
+	models  *legacyModelState
+}
+
+const resumeTimeout = 5 * time.Second
+
+func openNativeSession(ctx context.Context, conn sessionConn, handle acpsdk.SessionId, cwd string, servers []acpsdk.McpServer, caps acpsdk.AgentCapabilities) (sessionSetup, error) {
+	if handle == "" {
+		result, err := conn.open(ctx, acpsdk.AgentMethodSessionNew, acpsdk.NewSessionRequest{Cwd: cwd, McpServers: servers})
+		return result, sessionStartupError("create session", err)
 	}
-	resp, err := conn.UnstableForkSession(ctx, acpsdk.UnstableForkSessionRequest{
+
+	restoreCtx, cancel := context.WithTimeout(ctx, resumeTimeout)
+	defer cancel()
+	if caps.SessionCapabilities.Resume != nil {
+		result, err := conn.open(restoreCtx, acpsdk.AgentMethodSessionResume, acpsdk.ResumeSessionRequest{
+			SessionId: handle, Cwd: cwd, McpServers: servers,
+		})
+		if err == nil || !caps.LoadSession || !rpcErrorCode(err, -32601) {
+			return restoredSession(ctx, handle, result, err)
+		}
+	}
+	if caps.LoadSession {
+		result, err := conn.open(restoreCtx, acpsdk.AgentMethodSessionLoad, acpsdk.LoadSessionRequest{
+			SessionId: handle, Cwd: cwd, McpServers: servers,
+		})
+		return restoredSession(ctx, handle, result, err)
+	}
+	return sessionSetup{}, &spi.StartupError{Code: agentdv1.FailureCode_FAILURE_CODE_RESUME_REJECTED,
+		Message: "ACP agent does not advertise session resume or load"}
+}
+
+func forkNativeSession(ctx context.Context, conn sessionConn, handle acpsdk.SessionId, cwd string, servers []acpsdk.McpServer, supported bool) (sessionSetup, error) {
+	if !supported {
+		return sessionSetup{}, unsupportedSessionMethod("session/fork")
+	}
+	result, err := conn.open(ctx, acpsdk.AgentMethodSessionFork, acpsdk.UnstableForkSessionRequest{
 		SessionId: handle, Cwd: cwd, McpServers: servers,
 	})
 	if rpcErrorCode(err, -32601) {
-		return "", nil, unsupportedSessionMethod("session/fork")
+		return sessionSetup{}, unsupportedSessionMethod("session/fork")
 	}
 	if err != nil {
-		return "", nil, fmt.Errorf("ACP fork session: %w", safeRPCError(err))
+		return sessionSetup{}, sessionStartupError("fork session", err)
 	}
-	if resp.SessionId == handle {
-		return "", nil, errors.New("ACP session/fork returned the source session ID")
+	if result.id == handle {
+		return sessionSetup{}, errors.New("ACP session/fork returned the source session ID")
 	}
-	return resp.SessionId, resp.ConfigOptions, nil
+	return result, nil
+}
+
+func restoredSession(ctx context.Context, handle acpsdk.SessionId, result sessionSetup, err error) (sessionSetup, error) {
+	if err != nil {
+		return sessionSetup{}, sessionResumeError(ctx, err)
+	}
+	if result.id != "" && result.id != handle {
+		return sessionSetup{}, &spi.StartupError{Code: agentdv1.FailureCode_FAILURE_CODE_RESUME_REJECTED,
+			Message: "ACP returned a different native session handle"}
+	}
+	result.id = handle
+	return result, nil
+}
+
+func sessionResumeError(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if rpcErrorCode(err, -32000) {
+		return sessionStartupError("resume session", err)
+	}
+	const code = agentdv1.FailureCode_FAILURE_CODE_RESUME_REJECTED
+	if errors.Is(err, context.DeadlineExceeded) {
+		return &spi.StartupError{Code: code, Message: "ACP exceeded the native-session restore deadline"}
+	}
+	return fmt.Errorf("%w: %w", &spi.StartupError{
+		Code: code, Message: "ACP rejected the native session handle",
+	}, safeRPCError(err))
+}
+
+func sessionStartupError(action string, err error) error {
+	if err == nil {
+		return nil
+	}
+	if rpcErrorCode(err, -32000) {
+		return &spi.StartupError{Code: agentdv1.FailureCode_FAILURE_CODE_AUTH_EXPIRED,
+			Message: "ACP authentication is required to " + action}
+	}
+	return fmt.Errorf("ACP could not %s: %w", action, safeRPCError(err))
 }
 
 func (d *Driver) ListSessions(ctx context.Context, workdir string, limit int, cursor string) ([]*agentdv1.RuntimeSessionInfo, string, error) {
@@ -128,7 +201,7 @@ func (d *Driver) ListSessions(ctx context.Context, workdir string, limit int, cu
 }
 
 func unsupportedSessionMethod(method string) error {
-	return fmt.Errorf("%s: ACP agent does not support %s", agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, method)
+	return &spi.StartupError{Code: agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: "ACP agent does not support " + method}
 }
 
 // ACP chooses the native page size. Preserve the offset within a partially

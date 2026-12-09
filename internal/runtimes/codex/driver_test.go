@@ -223,6 +223,12 @@ func deliver(t *testing.T, s spi.RuntimeSession, mode v1.DeliveryMode, id string
 		result.GetAccepted() != accepted(wanted) {
 		t.Fatalf("deliver %s/%s: got %v (%v), want %s", id, mode, result, err, wanted)
 	}
+	if wanted == v1.DeliveryStatus_DELIVERY_STATUS_REJECTED_NO_ACTIVE_TURN {
+		if f := result.GetFailure(); f.GetCode() != v1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION ||
+			f.GetMessage() != "No active turn to steer. Send a new turn or queue the input." {
+			t.Fatalf("unhelpful steering rejection: %v", f)
+		}
+	}
 }
 
 func TestCodexDeliveryModes(t *testing.T) {
@@ -230,6 +236,14 @@ func TestCodexDeliveryModes(t *testing.T) {
 	r := &eventReader{t: t, ch: s.Events()}
 	deliver(t, s, v1.DeliveryMode_DELIVERY_MODE_NOW, "steer", v1.DeliveryStatus_DELIVERY_STATUS_INJECTED)
 	deliver(t, s, v1.DeliveryMode_DELIVERY_MODE_NOW, "stale", v1.DeliveryStatus_DELIVERY_STATUS_REJECTED_NO_ACTIVE_TURN)
+	ack := r.find(func(record *v1.RecordEnvelope) bool {
+		event := record.GetControlEvent()
+		return event.GetKind() == v1.ControlEventKind_CONTROL_EVENT_KIND_DELIVERY_ACK && event.GetInputId() == "stale"
+	}).GetControlEvent()
+	if ack.GetDeliveryStatus() != v1.DeliveryStatus_DELIVERY_STATUS_REJECTED_NO_ACTIVE_TURN ||
+		ack.GetFailure().GetCode() != v1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION {
+		t.Fatalf("unexpected stale-turn acknowledgement: %v", ack)
+	}
 	deliver(t, s, v1.DeliveryMode_DELIVERY_MODE_WHEN_IDLE, "busy", v1.DeliveryStatus_DELIVERY_STATUS_REJECTED_BUSY)
 	deliver(t, s, v1.DeliveryMode_DELIVERY_MODE_AFTER_TURN, "next", v1.DeliveryStatus_DELIVERY_STATUS_QUEUED_LOCAL_WAL)
 	deliver(t, s, v1.DeliveryMode_DELIVERY_MODE_UNSPECIFIED, "withdraw-me", v1.DeliveryStatus_DELIVERY_STATUS_QUEUED_LOCAL_WAL)

@@ -240,7 +240,7 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	if spec.GetPrompt() != "" || len(spec.GetInputParts()) != 0 {
 		initial, err = newDelivery("", spec.GetInputId(), spec.GetSender(), spec.GetPrompt(), spec.GetInputParts())
 		if err != nil {
-			return nil, fmt.Errorf("unsupported option: %w", err)
+			return nil, &spi.StartupError{Code: agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: err.Error()}
 		}
 	}
 	path, err := exec.LookPath(d.executable)
@@ -263,6 +263,14 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	defer cancel()
 	if err := s.open(openCtx, params, initial, spec.GetForkSession()); err != nil {
 		s.Close(context.Background(), true)
+		var rejected *rpcError
+		if errors.As(err, &rejected) {
+			const fallback = agentdv1.FailureCode_FAILURE_CODE_INTERNAL
+			failure := classifyCodexError(rejected.Message, rejected.Code, fallback, rejected.Data)
+			if failure.GetCode() != fallback {
+				return nil, &spi.StartupError{Code: failure.GetCode(), Message: "Codex request failed during startup"}
+			}
+		}
 		return nil, err
 	}
 	return s, nil
@@ -287,10 +295,10 @@ func (s *session) open(ctx context.Context, params threadParams, input delivery,
 		var rejected *rpcError
 		if errors.As(err, &rejected) {
 			if fork && rejected.Code == -32601 {
-				return fmt.Errorf("%s: Codex server does not support thread/fork", agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION)
+				return &spi.StartupError{Code: agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: "Codex server does not support thread/fork"}
 			}
 			if method == "thread/resume" && explicitResumeRejection(rejected) {
-				return fmt.Errorf("%s: %w", agentdv1.FailureCode_FAILURE_CODE_RESUME_REJECTED, err)
+				return &spi.StartupError{Code: agentdv1.FailureCode_FAILURE_CODE_RESUME_REJECTED, Message: "Codex thread could not be resumed"}
 			}
 		}
 		return err
@@ -381,9 +389,9 @@ func sessionConfig(req spi.OpenRequest) ([]string, threadParams, error) {
 	switch spec.GetUserConfigurationMode() {
 	case "", "include":
 	case "exclude":
-		return nil, threadParams{}, errors.New("unsupported option user_configuration=exclude on codex: temporary-home exclusion corrupts shared rollout indexes")
+		return nil, threadParams{}, &spi.StartupError{Code: agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: "unsupported option user_configuration=exclude on codex: temporary-home exclusion corrupts shared rollout indexes"}
 	default:
-		return nil, threadParams{}, fmt.Errorf("unsupported option user_configuration=%q on codex", spec.GetUserConfigurationMode())
+		return nil, threadParams{}, &spi.StartupError{Code: agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: fmt.Sprintf("unsupported option user_configuration=%q on codex", spec.GetUserConfigurationMode())}
 	}
 	params := threadParams{
 		ThreadID: spec.GetNativeSessionHandle(), Model: spec.GetModel(), Cwd: req.ResolvedWorkdir,
@@ -400,7 +408,7 @@ func sessionConfig(req spi.OpenRequest) ([]string, threadParams, error) {
 	case "host":
 		params.ApprovalPolicy = "on-request"
 	default:
-		return nil, threadParams{}, fmt.Errorf("unsupported option user_questions_mode=%q on codex", spec.GetUserQuestionsMode())
+		return nil, threadParams{}, &spi.StartupError{Code: agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: fmt.Sprintf("unsupported option user_questions_mode=%q on codex", spec.GetUserQuestionsMode())}
 	}
 
 	env := make(map[string]string)
