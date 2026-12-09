@@ -102,6 +102,10 @@ agentd cancel "$run_id" --complete-if-idle     # 空闲时以成功态收口 Run
 agentd chat --runtime codex --workdir "$PWD"
 ```
 
+输入 `/help` 查看会话命令。`/quit` 或 `/exit` 会退出会话并结束任务。使用 `/detach` 可以退出并保留后台任务，随后用 `agentd watch <run_id>` 继续查看。启动时加上 `--keep-alive`，退出或输入结束时也会保留任务。
+
+用 `agentd --lang zh --help` 或 `agentd --lang en --help` 切换显示语言。可设置 `AGENTD_LANG=zh` 让各命令默认使用中文，或用 `--lang auto` 跟随系统区域设置。终端颜色可用 `--color auto|always|never` 控制，`NO_COLOR=1` 禁用 ANSI，`CLICOLOR_FORCE=1` 可为符合条件的终端启用 ANSI。
+
 ---
 
 ## 5. 常用进阶场景

@@ -384,7 +384,7 @@ func runDirect(cmd *cobra.Command, flags *globalFlags, opts runOptions, watch bo
 		initialInput = spec.GetInputId()
 	}
 	ended, streamErr := streamRunEvents(ctx, client, &agentdv1.SubscribeEventsRequest{RunId: started.GetRunId(), Follow: true},
-		&recordRenderer{out: cmd.OutOrStdout(), jsonOut: flags.jsonOut}, initialInput, true)
+		&recordRenderer{out: cmd.OutOrStdout(), jsonOut: flags.jsonOut, ui: flags.outputUI(cmd)}, initialInput, true)
 	if !opts.closeAfterTurn || !ended || ctx.Err() != nil {
 		return streamErr
 	}
@@ -421,12 +421,6 @@ func tokenizeRunSecrets(cfg config.Config, spec *agentdv1.RunSpec) error {
 func startRun(ctx context.Context, client agentdv1connect.DaemonServiceClient, spec *agentdv1.RunSpec) (*agentdv1.StartRunResponse, error) {
 	resp, err := client.StartRun(ctx, connect.NewRequest(&agentdv1.StartRunRequest{Spec: spec}))
 	if err != nil {
-		if connect.CodeOf(err) == connect.CodePermissionDenied && strings.Contains(err.Error(), "unresolved model provider credential placeholder") {
-			return nil, fmt.Errorf("start run: %w\nhint: check that the Secret Vault hook is enabled for this daemon and the alias permits the selected runtime", err)
-		}
-		if connect.CodeOf(err) == connect.CodeResourceExhausted && strings.Contains(err.Error(), "workspace write lease") {
-			return nil, fmt.Errorf("start run: %w\nhint: run 'agentd runs' to inspect active runs, 'agentd cancel <run_id> --complete-if-idle' to release the directory lease, or pass --local-worktree for an isolated copy", err)
-		}
 		return nil, fmt.Errorf("start run: %w", err)
 	}
 	return resp.Msg, nil

@@ -13,6 +13,12 @@
 | `--addr <endpoint>` | `AGENTD_ENDPOINT` 或 Profile 配置 | 守护进程地址（支持 `host:port`、`http(s)://`、`unix://`、`npipe://` 或 `auto`） |
 | `--token <token>` | `AGENTD_LOCAL_TOKEN` / `AGENTD_RUN_TOKEN` / `daemon.token` | 本机 API 鉴权 Bearer Token，仅自动读取与目标端点匹配的 Profile 令牌 |
 | `--json` | `false` | 以机器可读的 JSON 格式输出结果 |
+| `--lang auto\|zh\|en` | `auto` | 设置人类可读输出、帮助和错误提示的语言 |
+| `--color auto\|always\|never` | `auto` | 控制终端的 ANSI 颜色 |
+
+显式指定 `--lang` 时优先于 `AGENTD_LANG`。选择 `auto` 时，依次读取 `LC_ALL`、`LC_MESSAGES`、`LANG` 中首个非空值。以 `zh` 开头时使用中文，其余使用英文。
+
+可用 `--color` 指定颜色模式（`auto` / `always` / `never`）。省略该标志时，非空 `NO_COLOR` 选择 `never`，否则非空且非 `0` 的 `CLICOLOR_FORCE` 选择 `always`。`--json` 始终禁用 ANSI 且保留原有键名和枚举值；`auto` 模式下非 TTY 重定向流、`NO_COLOR` 与 `TERM=dumb` 自动禁用 ANSI，`--color always` 可用于 `less -R` 等支持色彩的管道查看。
 
 ---
 
@@ -48,7 +54,7 @@
 | 命令 | 说明 |
 |---|---|
 | `agentd run [flags] <prompt>` | 发起新 Run（支持 `--runtime`、`--model`、`--workdir`、Worktree/Docker/Plugin 工作区、模型供应商 `--provider-*`、`--skill`、`--skill-bundle`、`--mcp`、`--secret`、`--auto-vault-secrets`、超时看门狗 `--idle-timeout`/`--tool-idle-timeout`/`--interaction-timeout`、`--output-schema`/`--strict-output-schema`、`--close-after-turn`、`--sync-mode` 等） |
-| `agentd chat [flags]` | 启动多轮交互式终端对话会话 |
+| `agentd chat --runtime <runtime> [--keep-alive]` | 启动多轮会话。用 `/help` 查看会话命令，`/detach` 退出并保留后台任务。`--keep-alive` 在聊天退出时保留任务 |
 | `agentd watch <run_id> [--after-seq <n>] [--follow=false] [--reveal-secrets]` | 从 SQLite WAL 游标持续流式观看或回放 Run 事件（`--reveal-secrets` 仅在受信本地终端显式还原 Vault 占位符） |
 | `agentd steer <run_id> <message> [--mode now\|after_turn\|when_idle\|interrupt]` | 向活跃或排队中的 Run 投递输入（支持投递模式与 `--auto-vault-secrets`） |
 | `agentd abort <run_id>` | 中止当前正在执行的 Turn（保持会话可继续交互） |
@@ -83,7 +89,7 @@
 
 | 命令 | 说明 |
 |---|---|
-| `agentd storage list [--status orphan] [--include-cleaned]` | 结合 SQLite 台账与磁盘实测盘点全部托管工作区、临时目录、快照与孤儿制品 |
+| `agentd storage list [--status orphan] [--include-cleaned]` | 结合 SQLite 台账与磁盘实测盘点全部托管工作区、临时目录、快照与孤儿制品。也可用别名 `storage inventory`。 |
 | `agentd storage snapshots [--run <run_id>]` | 列出已存档的工作区快照及摘要元数据 |
 | `agentd storage snapshot <run_id> [--out <file.tar.gz> \| --upload-url <url>]` | 保存工作区快照。`--out` 直接导出归档且不保留快照记录，`--upload-url` 上传到预签名 URL |
 | `agentd storage export <snapshot_id> --out <file.tar.gz>` | 流式导出已有快照为 `.tar.gz`（完成后校验 SHA-256） |

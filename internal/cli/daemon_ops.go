@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"text/tabwriter"
 	"time"
 
 	"agentd.dev/agentd/internal/config"
@@ -160,17 +159,26 @@ func newDaemonStatusCmd(flags *globalFlags) *cobra.Command {
 			if flags.jsonOut {
 				return json.NewEncoder(cmd.OutOrStdout()).Encode(report)
 			}
-			w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
-			fmt.Fprintf(w, "Profile\t%s\nOS service\t%s\nReachable\t%t\nEndpoint\t%s\nData dir\t%s\nLog file\t%s\n",
-				report.Profile, report.ServiceStatus, report.Reachable, report.Endpoint, report.DataDir, report.LogFile)
+			ui := flags.outputUI(cmd)
+			t := uiTable{ui: ui}
+			t.field(ui.text("Profile", "配置档"), textCell(report.Profile))
+			t.field(ui.text("OS service", "后台服务"), ui.status(report.ServiceStatus))
+			t.field(ui.text("Reachable", "可达"), ui.health(report.Reachable))
+			t.field(ui.text("Endpoint", "监听地址"), textCell(report.Endpoint))
+			t.field(ui.text("Data dir", "数据目录"), textCell(report.DataDir))
+			t.field(ui.text("Log file", "日志文件"), textCell(report.LogFile))
 			if report.statusRead {
-				fmt.Fprintf(w, "Machine\t%s\nVersion\t%s\nStarted at\t%s\nConnected to control plane\t%t\nControl plane endpoint\t%s\nActive runs\t%d\n",
-					report.MachineID, report.Version, report.StartedAt, report.ConnectedToControlPlane, report.ControlPlaneEndpoint, report.ActiveRunCount)
+				t.field(ui.text("Machine", "机器"), ui.paint(dim, textCell(report.MachineID)))
+				t.field(ui.text("Version", "版本"), textCell(report.Version))
+				t.field(ui.text("Started at", "启动时间"), ui.paint(dim, textCell(report.StartedAt)))
+				t.field(ui.text("Connected to control plane", "已连接控制面"), ui.connection(report.ConnectedToControlPlane))
+				t.field(ui.text("Control plane endpoint", "控制面地址"), textCell(report.ControlPlaneEndpoint))
+				t.field(ui.text("Active runs", "活跃任务"), fmt.Sprintf("%d", report.ActiveRunCount))
 			}
 			if report.Error != "" {
-				fmt.Fprintf(w, "Error\t%s\n", report.Error)
+				t.field(ui.paint(red, ui.text("Error", "错误")), textCell(report.Error))
 			}
-			return w.Flush()
+			return t.writeTo(cmd.OutOrStdout())
 		},
 	}
 }

@@ -76,28 +76,25 @@ func newConnectCmd(flags *globalFlags) *cobra.Command {
 				enc.SetIndent("", "  ")
 				return enc.Encode(res)
 			}
-			mode := "direct token binding"
+			ui := flags.outputUI(cmd)
+			mode := ui.text("direct token binding", "直接绑定机器令牌")
 			if res.EnrolledViaRPC {
 				mode = "EnrollMachine RPC"
 			}
-			_, err = fmt.Fprintf(
-				cmd.OutOrStdout(),
-				"connected profile %q (%s)\n  machine_id:           %s\n  endpoint:             %s\n  config:               %s\n  local_sync_mode:      %s\n  remote_dispatch_mode: %s\n",
-				res.Profile,
-				mode,
-				res.MachineID,
-				res.Endpoint,
-				res.ConfigPath,
-				res.LocalSyncMode,
-				res.RemoteDispatchMode,
-			)
-			if err == nil && res.BundleVersion != "" {
-				_, err = fmt.Fprintf(cmd.OutOrStdout(), "  capability_bundle:    %s\n", res.BundleVersion)
+			t := uiTable{ui: ui}
+			t.row(ui.status("connected") + fmt.Sprintf(ui.text(" profile %q (%s)", "配置档 %q（%s）"), res.Profile, mode))
+			t.field(ui.text("machine_id:", "机器 ID"), ui.paint(dim, textCell(res.MachineID)))
+			t.field(ui.text("endpoint:", "控制面地址"), textCell(res.Endpoint))
+			t.field(ui.text("config:", "配置文件"), textCell(res.ConfigPath))
+			t.field(ui.text("local_sync_mode:", "本地同步模式"), textCell(res.LocalSyncMode))
+			t.field(ui.text("remote_dispatch_mode:", "远程派发模式"), textCell(res.RemoteDispatchMode))
+			if res.BundleVersion != "" {
+				t.field(ui.text("capability_bundle:", "能力包版本"), textCell(res.BundleVersion))
 			}
-			if err == nil && installService {
-				_, err = fmt.Fprintf(cmd.OutOrStdout(), "  os_service:           installed\n")
+			if installService {
+				t.field(ui.text("os_service:", "后台服务"), ui.status("installed"))
 			}
-			return err
+			return t.writeTo(cmd.OutOrStdout())
 		},
 	}
 
@@ -139,7 +136,8 @@ func newDisconnectCmd(flags *globalFlags) *cobra.Command {
 					KeptConfig:   keepConfig,
 				})
 			}
-			_, err = fmt.Fprintf(cmd.OutOrStdout(), "disconnected profile %q from control plane\n", cfg.Profile)
+			ui := flags.outputUI(cmd)
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s"+ui.text(" profile %q from control plane\n", "配置档 %q 与控制面的连接\n"), ui.status("disconnected"), cfg.Profile)
 			return err
 		},
 	}

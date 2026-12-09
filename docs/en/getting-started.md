@@ -68,6 +68,10 @@ For a multi-turn terminal session, use:
 agentd chat --runtime codex --workdir "$PWD"
 ```
 
+Enter `/help` to see the chat commands. `/quit` or `/exit` closes the session and ends the Run. Use `/detach` to leave the Run active and follow it again with `agentd watch <run_id>`. Start chat with `--keep-alive` to preserve the Run on quit or end of input.
+
+Try `agentd --lang zh --help` or `agentd --lang en --help`. Set `AGENTD_LANG=en` to prefer English across commands, or use `--lang auto` to follow the system locale. Terminal colors use `--color auto|always|never`. `NO_COLOR=1` disables ANSI and `CLICOLOR_FORCE=1` requests it for an eligible terminal.
+
 On an active Run, `agentd steer "$run_id" --mode after_turn "Focus on internal/"` schedules another turn. `agentd compact "$run_id" --instructions "Keep the conclusions"` requests native context compaction where supported. `agentd abort "$run_id"` aborts the current turn and `agentd cancel "$run_id" --complete-if-idle` closes an idle Run successfully.
 
 ## 5. Worktrees, Docker, providers, and integrations

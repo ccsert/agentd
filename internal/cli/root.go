@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
-	"text/tabwriter"
 
 	"agentd.dev/agentd/internal/app"
 	"agentd.dev/agentd/internal/config"
@@ -22,26 +21,33 @@ import (
 )
 
 type globalFlags struct {
-	profile    string
-	configPath string
-	addr       string
-	token      string
-	jsonOut    bool
+	profile           string
+	configPath        string
+	addr              string
+	token             string
+	jsonOut           bool
+	lang, color       string
+	langSet, colorSet bool
 }
 
 // NewRootCmd builds the thin Cobra CLI delegating assembly to internal/app.
-func NewRootCmd() *cobra.Command {
-	flags := &globalFlags{}
+func NewRootCmd() *RootCommand {
+	flags := &globalFlags{lang: "auto", color: "auto"}
 	root := &cobra.Command{
-		Use:   "agentd",
-		Short: "Open universal AI Agent execution micro-kernel daemon & CLI (pure native Go)",
-		Long:  "agentd connects local and shared coding-agent CLIs (Codex, Claude Code, OpenCode, ACP runtimes, and polyglot gRPC plugins) to arbitrary control planes or local SDKs.",
+		Use:           "agentd",
+		SilenceErrors: true,
+		SilenceUsage:  true,
+		Short:         "Open universal AI Agent execution micro-kernel daemon & CLI (pure native Go)",
+		Long:          "agentd connects local and shared coding-agent CLIs (Codex, Claude Code, OpenCode, ACP runtimes, and polyglot gRPC plugins) to arbitrary control planes or local SDKs.",
 	}
 	root.PersistentFlags().StringVar(&flags.profile, "profile", "default", "isolated profile name")
 	root.PersistentFlags().StringVar(&flags.configPath, "config", "", "optional config.yaml override path")
 	root.PersistentFlags().StringVar(&flags.addr, "addr", "", "daemon endpoint (host:port, HTTP(S), unix://, npipe://, or auto, defaults to AGENTD_ENDPOINT or profile)")
 	root.PersistentFlags().StringVar(&flags.token, "token", "", "daemon Bearer token (defaults to AGENTD_LOCAL_TOKEN, AGENTD_RUN_TOKEN, or the local profile token)")
 	root.PersistentFlags().BoolVar(&flags.jsonOut, "json", false, "output machine-readable JSON")
+
+	root.PersistentFlags().Var(choiceFlag{&flags.lang, &flags.langSet, []string{"auto", "zh", "en"}}, "lang", "display language: auto | zh | en (AGENTD_LANG)")
+	root.PersistentFlags().Var(choiceFlag{&flags.color, &flags.colorSet, []string{"auto", "always", "never"}}, "color", "terminal color: auto | always | never")
 
 	root.AddCommand(
 		newDaemonCmd(flags),
@@ -78,8 +84,9 @@ func NewRootCmd() *cobra.Command {
 		newAnswerCmd(flags),
 		newChatCmd(flags),
 	)
+	configureHelp(root, flags)
 	silenceRuntimeUsage(root)
-	return root
+	return &RootCommand{root, flags}
 }
 
 // Cobra performs argument, required-flag, and flag-group validation before RunE.
@@ -208,21 +215,18 @@ func newRuntimeCmd(flags *globalFlags) *cobra.Command {
 				enc.SetIndent("", "  ")
 				return enc.Encode(runtimes)
 			}
-			w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
-			_, _ = fmt.Fprintln(w, "RUNTIME\tFAMILY\tSOURCE\tINSTALLED\tVERSION\tSTEER\tATTRIBUTION\tAUTH")
+			ui := flags.outputUI(cmd)
+			t := uiTable{ui: ui}
+			t.header(ui.text("RUNTIME", "运行时"), ui.text("FAMILY", "协议族"), ui.text("SOURCE", "来源"),
+				ui.text("INSTALLED", "已安装"), ui.text("VERSION", "版本"), ui.text("STEER", "即时输入"),
+				ui.text("ATTRIBUTION", "归属级别"), ui.text("AUTH", "认证"))
 			for _, rt := range runtimes {
-				_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%v\t%s\t%v\t%s\t%s\n",
-					rt.GetRuntimeId(),
-					rt.GetProtocolFamily().String(),
-					rt.GetSource(),
-					rt.GetInstalled(),
-					rt.GetVersion(),
-					rt.GetCapabilities().GetSupportsSteer(),
-					rt.GetCapabilities().GetAttributionTier().String(),
-					runtimeAuthLabel(rt.GetAuthState()),
-				)
+				t.row(textCell(rt.GetRuntimeId()), rt.GetProtocolFamily().String(), textCell(rt.GetSource()),
+					ui.boolean(rt.GetInstalled()), ui.paint(dim, textCell(rt.GetVersion())),
+					ui.boolean(rt.GetCapabilities().GetSupportsSteer()),
+					rt.GetCapabilities().GetAttributionTier().String(), ui.status(runtimeAuthLabel(rt.GetAuthState())))
 			}
-			return w.Flush()
+			return t.writeTo(cmd.OutOrStdout())
 		},
 	}
 	listCmd.Flags().StringVar(&levelStr, "level", "local", "probe depth: local | account | models")

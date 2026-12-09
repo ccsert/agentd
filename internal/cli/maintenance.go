@@ -3,7 +3,6 @@ package cli
 import (
 	"fmt"
 	"strings"
-	"text/tabwriter"
 	"time"
 
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
@@ -38,11 +37,15 @@ func newMergeApplyCmd(flags *globalFlags) *cobra.Command {
 			if flags.jsonOut {
 				err = writeProtoLine(cmd.OutOrStdout(), result)
 			} else {
-				w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
-				fmt.Fprintln(w, "APPLIED\tMERGED TREE SHA")
-				fmt.Fprintf(w, "%t\t%s\n", result.GetApplied(), result.GetMergedTreeSha())
-				writeMergeDetails(w, result.GetChangedFiles(), result.GetConflictFiles(), result.GetConflicts(), result.GetMessage())
-				err = w.Flush()
+				ui := flags.outputUI(cmd)
+				out := cmd.OutOrStdout()
+				t := uiTable{ui: ui}
+				t.header(ui.text("APPLIED", "已应用"), ui.text("MERGED TREE SHA", "合并树 SHA"))
+				t.row(ui.boolean(result.GetApplied()), ui.paint(dim, textCell(result.GetMergedTreeSha())))
+				err = t.writeTo(out)
+				if err == nil {
+					err = writeMergeDetails(out, ui, result.GetChangedFiles(), result.GetConflictFiles(), result.GetConflicts(), result.GetMessage())
+				}
 			}
 			if err != nil {
 				return err
@@ -83,14 +86,24 @@ func newGCCmd(flags *globalFlags) *cobra.Command {
 			if flags.jsonOut {
 				return writeProtoLine(cmd.OutOrStdout(), result)
 			}
-			w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
-			fmt.Fprintln(w, "DRY RUN\tRUNS\tRECORDS\tWORKTREES\tPRUNED REPO CACHES\tPRUNED SKILL CACHES\tBYTES")
-			fmt.Fprintf(w, "%t\t%d\t%d\t%d\t%d\t%d\t%d\n", dryRun, result.GetDeletedRuns(), result.GetDeletedRecords(),
-				result.GetPrunedWorktrees(), result.GetPrunedRepoCaches(), result.GetPrunedSkillCaches(), result.GetFreedBytes())
-			for _, warning := range result.GetWarnings() {
-				fmt.Fprintf(w, "WARNING\t%q\n", warning)
+			ui := flags.outputUI(cmd)
+			out := cmd.OutOrStdout()
+			t := uiTable{ui: ui}
+			t.header(ui.text("DRY RUN", "预览"), ui.text("RUNS", "任务"), ui.text("RECORDS", "记录"),
+				ui.text("WORKTREES", "工作树"), ui.text("PRUNED REPO CACHES", "清理的仓库缓存"),
+				ui.text("PRUNED SKILL CACHES", "清理的技能缓存"), ui.text("BYTES", "字节数"))
+			t.row(ui.boolean(dryRun), fmt.Sprintf("%d", result.GetDeletedRuns()), fmt.Sprintf("%d", result.GetDeletedRecords()),
+				fmt.Sprintf("%d", result.GetPrunedWorktrees()), fmt.Sprintf("%d", result.GetPrunedRepoCaches()),
+				fmt.Sprintf("%d", result.GetPrunedSkillCaches()), fmt.Sprintf("%d", result.GetFreedBytes()))
+			if err := t.writeTo(out); err != nil {
+				return err
 			}
-			return w.Flush()
+			for _, warning := range result.GetWarnings() {
+				if _, err := fmt.Fprintf(out, "%s  %q\n", ui.paint(yellow, ui.text("WARNING", "警告")), warning); err != nil {
+					return err
+				}
+			}
+			return nil
 		},
 	}
 	cmd.Flags().DurationVar(&age, "older-than", 0, "minimum run age (0 uses the daemon default)")

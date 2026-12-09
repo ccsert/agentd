@@ -11,6 +11,12 @@ These commands apply to agentd v0.18.1. Run `agentd <command> --help` for the co
 | `--addr <endpoint>` | `AGENTD_ENDPOINT` or Profile listener | Accepts `host:port`, `http(s)://`, `unix://`, `npipe://`, or `auto`. |
 | `--token <token>` | `AGENTD_LOCAL_TOKEN`, `AGENTD_RUN_TOKEN`, or the matching local Profile token | Provide the bearer token for the local daemon. |
 | `--json` | `false` | Use machine-readable JSON output where supported. |
+| `--lang auto\|zh\|en` | `auto` | Language for human-readable output, help, and hints. |
+| `--color auto\|always\|never` | `auto` | ANSI color for terminal output. |
+
+An explicit `--lang` overrides `AGENTD_LANG`. With `auto`, the first non-empty value of `LC_ALL`, `LC_MESSAGES`, and `LANG` determines the language. Locales starting with `zh` use Chinese, and all others use English.
+
+For terminal color, `--color` selects `auto`, `always`, or `never`. Without the flag, a non-empty `NO_COLOR` selects `never`, otherwise a non-empty `CLICOLOR_FORCE` other than `0` selects `always`. `--json` always suppresses ANSI and keeps its original keys and enum values. Under `auto`, redirected streams, `NO_COLOR`, and `TERM=dumb` suppress ANSI; `--color always` forces ANSI even over pipes such as `less -R`.
 
 When overriding the listener with `daemon run --listen`, use the matching endpoint in the Profile configuration or pass both `--addr` and `--token` to clients.
 
@@ -34,7 +40,7 @@ When overriding the listener with `daemon run --listen`, use the matching endpoi
 | Command | Purpose |
 |---|---|
 | `agentd run [flags] <prompt>` | Start a Run. Select a runtime, model, workspace, model provider, Skill, MCP server, or sync mode. Run `agentd run --help` for all flags. |
-| `agentd chat [flags]` | Open an interactive, multi-turn terminal session. |
+| `agentd chat --runtime <runtime> [--keep-alive]` | Open a multi-turn session. Use `/help` to list commands and `/detach` to leave the Run active. `--keep-alive` preserves the Run when chat exits. |
 | `agentd watch [run-id] [--after-seq <n>] [--follow=false] [--reveal-secrets]` | Replay and follow WAL records. Use `--stream <id>` to address a stream directly. The reveal flag substitutes locally stored plaintext, so use it only in a trusted terminal. |
 | `agentd steer <run_id> <message> [--mode now\|after_turn\|when_idle\|interrupt]` | Deliver input to a Run and return its delivery receipt. |
 | `agentd abort <run_id>` | Abort the current turn and leave the session available for further interaction. |
@@ -60,7 +66,7 @@ Common `run` flags include `--workdir`, `--local-worktree`, `--shadow-git`, `--w
 | `agentd siblings --run-id <run_id>` | List visible Runs in the same workspace group. |
 | `agentd workspace-cleanup <run_id> [--snapshot] [--delete-branch] [--force]` | Clean a daemon-managed worktree after its Run is terminal. External worktrees retain external ownership. |
 | `agentd workspace-restore <snapshot_id> --to <path>` | Restore a local snapshot. For a remote transfer, use `--download-url <url> --sha256 <digest>` in place of a local snapshot ID. |
-| `agentd storage list [--status orphan] [--include-cleaned]` | Compare the artifact ledger with the managed filesystem. |
+| `agentd storage list [--status orphan] [--include-cleaned]` | Compare the artifact ledger with the managed filesystem. `storage inventory` is an alias for `storage list`. |
 | `agentd storage snapshots [--run <run_id>]` | List workspace snapshots and summary metadata. |
 | `agentd storage snapshot <run_id> [--out <file.tar.gz> \| --upload-url <url>]` | Save a workspace snapshot. `--out` exports an archive directly without retaining a snapshot. `--upload-url` uploads to a presigned URL. |
 | `agentd storage export <snapshot_id> --out <file.tar.gz>` | Export a saved snapshot and verify its SHA-256. |

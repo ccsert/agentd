@@ -4,9 +4,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
-	"text/tabwriter"
 	"time"
-	"unicode"
 
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 	"connectrpc.com/connect"
@@ -118,7 +116,7 @@ func forkDirect(cmd *cobra.Command, flags *globalFlags, req *agentdv1.ForkRunReq
 	}
 	return streamEvents(ctx, client, &agentdv1.SubscribeEventsRequest{
 		RunId: started.GetRunId(), StreamId: started.GetStreamId(), Follow: true,
-	}, &recordRenderer{out: out, jsonOut: flags.jsonOut}, req.GetOverrideSpec().GetInputId(), true)
+	}, &recordRenderer{out: out, jsonOut: flags.jsonOut, ui: flags.ui(out)}, req.GetOverrideSpec().GetInputId(), true)
 }
 
 func newSessionsCmd(flags *globalFlags) *cobra.Command {
@@ -148,7 +146,7 @@ func newSessionsCmd(flags *globalFlags) *cobra.Command {
 			if flags.jsonOut {
 				return writeProtoLine(out, resp.Msg)
 			}
-			return writeRuntimeSessions(out, resp.Msg)
+			return writeRuntimeSessions(out, flags.outputUI(cmd), resp.Msg)
 		},
 	}
 	f := cmd.Flags()
@@ -160,37 +158,17 @@ func newSessionsCmd(flags *globalFlags) *cobra.Command {
 	return cmd
 }
 
-func writeRuntimeSessions(out io.Writer, page *agentdv1.ListRuntimeSessionsResponse) error {
-	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
-	if _, err := fmt.Fprintln(w, "RUNTIME\tNATIVE_HANDLE\tTITLE\tWORKDIR\tUPDATED_AT"); err != nil {
-		return err
-	}
+func writeRuntimeSessions(out io.Writer, ui terminalUI, page *agentdv1.ListRuntimeSessionsResponse) error {
+	t := uiTable{ui: ui}
+	t.header(ui.text("RUNTIME", "运行时"), ui.text("NATIVE_HANDLE", "原生会话标识"), ui.text("TITLE", "标题"),
+		ui.text("WORKDIR", "工作目录"), ui.text("UPDATED_AT", "更新时间"))
 	for _, session := range page.GetSessions() {
 		var updatedAt string
 		if at := session.GetUpdatedAt(); at.IsValid() {
 			updatedAt = at.AsTime().Format(time.RFC3339Nano)
 		}
-		if _, err := fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", sessionTableCell(session.GetRuntimeId()),
-			sessionTableCell(session.GetNativeSessionHandle()), sessionTableCell(session.GetTitle()),
-			sessionTableCell(session.GetWorkdir()), updatedAt); err != nil {
-			return err
-		}
+		t.row(textCell(session.GetRuntimeId()), ui.paint(dim, textCell(session.GetNativeSessionHandle())),
+			textCell(session.GetTitle()), textCell(session.GetWorkdir()), ui.paint(dim, updatedAt))
 	}
-	if err := w.Flush(); err != nil {
-		return err
-	}
-	if cursor := page.GetNextCursor(); cursor != "" {
-		_, err := fmt.Fprintf(out, "Next cursor: %s\n", cursor)
-		return err
-	}
-	return nil
-}
-
-func sessionTableCell(value string) string {
-	return strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return ' '
-		}
-		return r
-	}, value)
+	return writeTablePage(out, &t, page.GetNextCursor())
 }

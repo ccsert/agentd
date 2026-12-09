@@ -40,6 +40,8 @@ type recordRenderer struct {
 	jsonOut     bool
 	inline      agentdv1.SemanticEventKind
 	revealVault *config.Config
+	ui          terminalUI
+	afterBlock  func() error
 }
 
 func (r *recordRenderer) record(rec *agentdv1.RecordEnvelope) error {
@@ -100,16 +102,24 @@ func (r *recordRenderer) semantic(event *agentdv1.SemanticEvent) error {
 		agentdv1.SemanticEventKind_SEMANTIC_EVENT_KIND_REASONING_DELTA:
 		return r.delta(event.GetKind(), event.GetText())
 	case agentdv1.SemanticEventKind_SEMANTIC_EVENT_KIND_TOOL_CALL_STARTED:
-		return r.line("[tool started] %s", toolLabel(event))
+		return r.tool(cyan, "▸", "[tool started]", "[工具已启动]", event)
 	case agentdv1.SemanticEventKind_SEMANTIC_EVENT_KIND_TOOL_CALL_COMPLETED:
-		outcome := "completed"
 		if event.GetIsError() {
-			outcome = "failed"
+			return r.tool(red, "✖", "[tool failed]", "[工具失败]", event)
 		}
-		return r.line("[tool %s] %s", outcome, toolLabel(event))
+		return r.tool(green, "✓", "[tool completed]", "[工具已完成]", event)
 	default:
 		return nil
 	}
+}
+
+func (r *recordRenderer) tool(style uiStyle, mark, en, zh string, event *agentdv1.SemanticEvent) error {
+	label := r.ui.text(en, zh)
+	if r.ui.interactive {
+		label = mark + " " + strings.Trim(label, "[]")
+	}
+	name := r.ui.paint(bold, textCell(toolLabel(event)))
+	return r.line("%s %s", r.ui.paint(style, label), name)
 }
 
 func toolLabel(event *agentdv1.SemanticEvent) string {
@@ -125,6 +135,11 @@ func toolLabel(event *agentdv1.SemanticEvent) string {
 
 func (r *recordRenderer) control(event *agentdv1.ControlEvent, turnID string) error {
 	switch event.GetKind() {
+	case agentdv1.ControlEventKind_CONTROL_EVENT_KIND_TURN_STARTED:
+		if r.ui.interactive {
+			return r.line("%s %s", r.ui.paint(cyan, r.ui.text("◉ Turn started", "◉ 轮次开始")), r.ui.paint(dim, textCell(turnID)))
+		}
+		return nil
 	case agentdv1.ControlEventKind_CONTROL_EVENT_KIND_INTERACTION_REQUESTED:
 		req := event.GetInteraction()
 		if req == nil {
@@ -132,39 +147,83 @@ func (r *recordRenderer) control(event *agentdv1.ControlEvent, turnID string) er
 		}
 		options := ""
 		if len(req.GetOptions()) > 0 {
-			options = " (options: " + strings.Join(req.GetOptions(), ", ") + ")"
+			options = r.ui.text(" (options: ", "（选项：") + textCell(strings.Join(req.GetOptions(), ", ")) + r.ui.text(")", "）")
 		}
-		return r.line("[%s request_id=%s] %s%s", req.GetKind(), req.GetRequestId(), req.GetPrompt(), options)
+		prompt := plainTerminalText(req.GetPrompt())
+		id := textCell(req.GetRequestId())
+		if !r.ui.interactive {
+			return r.line("[%s request_id=%s] %s%s", textCell(req.GetKind()), id, prompt, options)
+		}
+		title := r.ui.paint(yellow, r.ui.text("◆ Interaction requested", "◆ 等待交互"))
+		approve := r.ui.paint(bold, "/answer "+id+" approve")
+		deny := r.ui.paint(bold, "/answer "+id+" deny")
+		return r.block("%s  %s\n  %s%s\n  %s\n    %s\n    %s", title, r.ui.paint(dim, "request_id="+id), prompt, options,
+			r.ui.text("Reply in chat:", "在聊天中回复："), approve, deny)
 	case agentdv1.ControlEventKind_CONTROL_EVENT_KIND_USAGE_REPORTED:
 		u := event.GetUsage()
 		if u == nil {
 			return nil
 		}
-		return r.line("[usage] input=%d output=%d cache_read=%d cache_write=%d estimated_cost_usd=%g",
-			u.GetInputTokens(), u.GetOutputTokens(), u.GetCacheReadTokens(), u.GetCacheWriteTokens(), u.GetEstimatedCostUsd())
-	case agentdv1.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED:
-		label := "[turn ended]"
-		if turnID != "" {
-			label += " " + turnID
+		format := r.ui.text("[usage] input=%d output=%d cache_read=%d cache_write=%d estimated_cost_usd=%g",
+			"[用量] 输入=%d 输出=%d 缓存读取=%d 缓存写入=%d 预估费用（美元）=%g")
+		if r.ui.interactive {
+			format = r.ui.text("Tokens  in %d · out %d · cache read %d / write %d · estimated $%g",
+				"Token  输入 %d · 输出 %d · 缓存读取 %d / 写入 %d · 预估 $%g")
 		}
-		return r.outcome(label, event.GetFailure())
+		summary := fmt.Sprintf(format, u.GetInputTokens(), u.GetOutputTokens(), u.GetCacheReadTokens(),
+			u.GetCacheWriteTokens(), u.GetEstimatedCostUsd())
+		return r.line("%s", r.ui.paint(dim, summary))
+	case agentdv1.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED:
+		label := r.ui.text("[turn ended]", "[轮次结束]")
+		if turnID != "" {
+			label += " " + r.ui.paint(dim, textCell(turnID))
+		}
+		if r.ui.interactive {
+			state := event.GetRunState()
+			if state != agentdv1.RunState_RUN_STATE_UNSPECIFIED {
+				label += "  " + r.ui.status(strings.TrimPrefix(state.String(), "RUN_STATE_"))
+			}
+		}
+		if err := r.outcome(label, event.GetFailure()); err != nil {
+			return err
+		}
+		return r.redraw()
 	case agentdv1.ControlEventKind_CONTROL_EVENT_KIND_RUN_TERMINAL:
-		state := strings.TrimPrefix(event.GetRunState().String(), "RUN_STATE_")
+		state := r.ui.status(strings.TrimPrefix(event.GetRunState().String(), "RUN_STATE_"))
 		cleanup := strings.TrimPrefix(event.GetCleanupState().String(), "CLEANUP_STATE_")
-		return r.outcome(fmt.Sprintf("[run ended] %s cleanup=%s", state, cleanup), event.GetFailure())
+		return r.outcome(fmt.Sprintf(r.ui.text("[run ended] %s cleanup=%s", "[任务结束] %s 清理=%s"),
+			state, r.ui.paint(dim, cleanup)), event.GetFailure())
 	default:
 		return nil
 	}
 }
 
+func (r *recordRenderer) block(format string, args ...any) error {
+	if err := r.line(format, args...); err != nil {
+		return err
+	}
+	return r.redraw()
+}
+
+func (r *recordRenderer) redraw() error {
+	if r.afterBlock != nil {
+		return r.afterBlock()
+	}
+	return nil
+}
+
 func (r *recordRenderer) outcome(label string, failure *agentdv1.FailureDetail) error {
 	if failure != nil {
-		label += " " + failureLabel(failure)
+		label += " " + r.ui.status(failure.GetCode().String())
+		if message := failure.GetMessage(); message != "" {
+			label += ": " + plainTerminalText(message)
+		}
 	}
 	return r.line("%s", label)
 }
 
 func (r *recordRenderer) delta(kind agentdv1.SemanticEventKind, s string) error {
+	s = plainTerminalText(s)
 	if s == "" {
 		return nil
 	}
@@ -173,14 +232,22 @@ func (r *recordRenderer) delta(kind agentdv1.SemanticEventKind, s string) error 
 			return err
 		}
 		if kind == agentdv1.SemanticEventKind_SEMANTIC_EVENT_KIND_REASONING_DELTA {
-			s = "[reasoning] " + s
+			label := r.ui.text("[reasoning] ", "[思考] ")
+			if r.ui.interactive {
+				label = r.ui.text("💭 thinking  ", "💭 思考  ")
+			}
+			s = label + s
 		}
+	}
+	raw := s
+	if kind == agentdv1.SemanticEventKind_SEMANTIC_EVENT_KIND_REASONING_DELTA {
+		s = r.ui.paint(dim, s)
 	}
 	if _, err := io.WriteString(r.out, s); err != nil {
 		return err
 	}
 	r.inline = kind
-	if strings.HasSuffix(s, "\n") {
+	if strings.HasSuffix(raw, "\n") {
 		r.inline = 0
 	}
 	return nil

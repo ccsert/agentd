@@ -10,7 +10,6 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
-	"text/tabwriter"
 	"time"
 
 	"agentd.dev/agentd/internal/app"
@@ -75,7 +74,7 @@ func newDoctorCmd(flags *globalFlags) *cobra.Command {
 				enc.SetIndent("", "  ")
 				return errors.Join(configErr, enc.Encode(report))
 			}
-			return errors.Join(configErr, report.writeTable(out))
+			return errors.Join(configErr, report.writeTable(out, flags.outputUI(cmd)))
 		},
 	}
 	cmd.Flags().BoolVar(&deep, "deep", false, "probe runtime account and handshake health")
@@ -275,18 +274,79 @@ func (r *doctorReport) checkDaemon(ctx context.Context, flags *globalFlags) {
 	r.add(doctorCheck{Name: "daemon", Status: doctorWarn, Detail: fmt.Sprintf("unreachable: %v", err)})
 }
 
-func (r doctorReport) writeTable(out io.Writer) error {
-	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
-	fmt.Fprintf(w, "Profile\t%s\n", r.Profile)
+func (r doctorReport) writeTable(out io.Writer, ui terminalUI) error {
+	info := uiTable{ui: ui}
+	info.field(ui.text("Profile", "配置档"), textCell(r.Profile))
 	if r.Status != doctorFail {
-		fmt.Fprintf(w, "Data directory\t%s\nLocal sync mode\t%s\nRemote dispatch mode\t%s\n"+
-			"Max concurrent runs\t%d\nMax remote concurrent runs\t%d\nRuntime probe level\t%s\n",
-			r.DataDir, r.LocalSyncMode, r.RemoteDispatchMode, r.MaxConcurrentRuns, r.MaxRemoteConcurrentRuns, r.ProbeLevel)
+		info.field(ui.text("Data directory", "数据目录"), textCell(r.DataDir))
+		info.field(ui.text("Local sync mode", "本地同步模式"), textCell(r.LocalSyncMode))
+		info.field(ui.text("Remote dispatch mode", "远程派发模式"), textCell(r.RemoteDispatchMode))
+		info.field(ui.text("Max concurrent runs", "最大并行任务数"), fmt.Sprintf("%d", r.MaxConcurrentRuns))
+		info.field(ui.text("Max remote concurrent runs", "最大远程并行任务数"), fmt.Sprintf("%d", r.MaxRemoteConcurrentRuns))
+		info.field(ui.text("Runtime probe level", "运行时探测深度"), textCell(r.ProbeLevel))
 	}
-	fmt.Fprintln(w, "\nCHECK\tSTATUS\tDETAIL")
+	info.row()
+	if err := info.writeTo(out); err != nil {
+		return err
+	}
+	checks := uiTable{ui: ui}
+	checks.header(ui.text("CHECK", "检查项"), ui.text("STATUS", "状态"), ui.text("DETAIL", "详情"))
 	for _, check := range r.Checks {
-		fmt.Fprintf(w, "%s\t%s\t%s\n", check.Name, check.Status, check.Detail)
+		checks.row(textCell(ui.doctorName(check.Name)), ui.status(check.Status), textCell(ui.doctorDetail(check)))
 	}
-	fmt.Fprintf(w, "Summary\t%s\n", r.Status)
-	return w.Flush()
+	checks.field(ui.text("Summary", "汇总"), ui.status(r.Status))
+	return checks.writeTo(out)
+}
+
+func (ui terminalUI) doctorName(name string) string {
+	switch name {
+	case "profile config":
+		return ui.text(name, "配置档")
+	case "docker CLI":
+		return ui.text(name, "Docker 命令行")
+	case "docker daemon":
+		return ui.text(name, "Docker 守护进程")
+	case "runtime inventory":
+		return ui.text(name, "运行时清单")
+	case "workspace inventory":
+		return ui.text(name, "工作区清单")
+	case "lifecycle hooks":
+		return ui.text(name, "生命周期钩子")
+	case "daemon":
+		return ui.text(name, "守护进程")
+	default:
+		if runtime, ok := strings.CutPrefix(name, "runtime/"); ok {
+			return ui.text(name, "运行时/"+runtime)
+		}
+		return name
+	}
+}
+
+func (ui terminalUI) doctorDetail(check doctorCheck) string {
+	detail := check.Detail
+	if ui.language != chinese {
+		return detail
+	}
+	if detail == "loaded and validated" {
+		return "已加载并校验"
+	}
+	for _, prefix := range []struct{ en, zh string }{
+		{"unreachable: ", "不可达: "}, {"version check failed: ", "版本检查失败: "},
+		{"reachable; connected_to_control_plane=", "可达，控制面已连接="},
+	} {
+		if rest, ok := strings.CutPrefix(detail, prefix.en); ok {
+			return prefix.zh + rest
+		}
+	}
+	switch check.Name {
+	case "runtime inventory":
+		return strings.Replace(detail, " registered", " 项已注册", 1)
+	case "lifecycle hooks":
+		return strings.Replace(detail, " configured", " 项已配置", 1)
+	}
+	if check.Runtime != nil {
+		return strings.NewReplacer("; unavailable", "；不可用", "; authenticated", "；已认证",
+			"; authentication unconfirmed", "；认证状态未确认").Replace(detail)
+	}
+	return detail
 }

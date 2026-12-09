@@ -3,7 +3,6 @@ package cli
 import (
 	"fmt"
 	"strings"
-	"text/tabwriter"
 
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 	"connectrpc.com/connect"
@@ -28,9 +27,7 @@ func newStatusCmd(flags *globalFlags) *cobra.Command {
 				if flags.jsonOut {
 					return writeProtoLine(cmd.OutOrStdout(), resp.Msg)
 				}
-				w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
-				writeRunStatus(w, resp.Msg)
-				return w.Flush()
+				return writeRunStatus(cmd, flags.outputUI(cmd), resp.Msg)
 			}
 			resp, err := client.GetStatus(cmd.Context(), connect.NewRequest(&agentdv1.GetStatusRequest{}))
 			if err != nil {
@@ -40,77 +37,81 @@ func newStatusCmd(flags *globalFlags) *cobra.Command {
 				return writeProtoLine(cmd.OutOrStdout(), resp.Msg)
 			}
 
+			ui := flags.outputUI(cmd)
+			t := uiTable{ui: ui}
 			machine := resp.Msg.GetMachine()
-			out := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
 			control := "disconnected"
 			if resp.Msg.GetConnectedToControlPlane() {
 				control = "connected"
 			}
+			connection := ui.status(control)
 			if endpoint := resp.Msg.GetControlPlaneEndpoint(); endpoint != "" {
-				control += " (" + endpoint + ")"
+				connection += " (" + textCell(endpoint) + ")"
 			}
-			if _, err := fmt.Fprintf(out, "Machine\t%s\nProfile\t%s\nVersion\t%s\nControl plane\t%s\nActive runs\t%d\n",
-				machine.GetMachineId(), machine.GetProfileName(), machine.GetAgentdVersion(), control, resp.Msg.GetActiveRunCount()); err != nil {
-				return err
-			}
+			t.field(ui.text("Machine", "机器"), ui.paint(dim, textCell(machine.GetMachineId())))
+			t.field(ui.text("Profile", "配置档"), textCell(machine.GetProfileName()))
+			t.field(ui.text("Version", "版本"), textCell(machine.GetAgentdVersion()))
+			t.field(ui.text("Control plane", "控制面"), connection)
+			t.field(ui.text("Active runs", "活跃任务"), fmt.Sprintf("%d", resp.Msg.GetActiveRunCount()))
 			var installed bool
 			for _, rt := range machine.GetRuntimes() {
 				if rt.GetInstalled() {
 					installed = true
-					if _, err := fmt.Fprintf(out, "Runtime\t%s %s\n", rt.GetRuntimeId(), rt.GetVersion()); err != nil {
-						return err
-					}
+					t.field(ui.text("Runtime", "运行时"), textCell(rt.GetRuntimeId()+" "+rt.GetVersion()))
 				}
 			}
 			if !installed {
-				if _, err := fmt.Fprintln(out, "Installed runtimes\tnone"); err != nil {
-					return err
-				}
+				t.field(ui.text("Installed runtimes", "已安装运行时"), ui.text("none", "无"))
 			}
-			return out.Flush()
+			return t.writeTo(cmd.OutOrStdout())
 		},
 	}
 }
 
-func writeRunStatus(w *tabwriter.Writer, run *agentdv1.GetRunResponse) {
-	fmt.Fprintf(w, "Run\t%s\nRuntime\t%s\nState\t%s\n", run.GetRunId(), run.GetRuntimeId(), run.GetState())
+func writeRunStatus(cmd *cobra.Command, ui terminalUI, run *agentdv1.GetRunResponse) error {
+	t := uiTable{ui: ui}
+	t.field(ui.text("Run", "任务"), ui.paint(dim, textCell(run.GetRunId())))
+	t.field(ui.text("Runtime", "运行时"), textCell(run.GetRuntimeId()))
+	t.field(ui.text("State", "状态"), ui.status(run.GetState().String()))
 	if dir := run.GetResolvedWorkdir(); dir != "" {
-		fmt.Fprintf(w, "Resolved workdir\t%s\n", dir)
+		t.field(ui.text("Resolved workdir", "实际工作目录"), textCell(dir))
 	}
 	workspace := run.GetWorkspaceSummary()
 	policy := workspace.GetCleanupPolicy()
 	if workspace.GetMode() == agentdv1.WorkspaceMode_WORKSPACE_MODE_GIT_WORKTREE || workspace.GetManagedWorktree() {
-		fmt.Fprintf(w, "Managed worktree\t%t\n", workspace.GetManagedWorktree())
+		t.field(ui.text("Managed worktree", "托管工作树"), ui.boolean(workspace.GetManagedWorktree()))
 	}
 	if policy != agentdv1.WorktreeCleanupPolicy_WORKTREE_CLEANUP_POLICY_UNSPECIFIED {
-		fmt.Fprintf(w, "Cleanup policy\t%s\n", strings.ToLower(strings.TrimPrefix(policy.String(), "WORKTREE_CLEANUP_POLICY_")))
+		t.field(ui.text("Cleanup policy", "清理策略"), strings.ToLower(strings.TrimPrefix(policy.String(), "WORKTREE_CLEANUP_POLICY_")))
 	}
 	if diff := workspace.GetDiffStats(); diff != nil {
-		fmt.Fprintf(w, "Diff stats\t%d files, +%d/-%d, dirty=%t\n",
-			diff.GetFilesChanged(), diff.GetAdditions(), diff.GetDeletions(), diff.GetDirty())
+		stats := fmt.Sprintf(ui.text("%d files, +%d/-%d, dirty=%s", "%d 个文件，+%d/-%d，存在未提交更改：%s"),
+			diff.GetFilesChanged(), diff.GetAdditions(), diff.GetDeletions(), ui.dirty(diff.GetDirty()))
+		t.field(ui.text("Diff stats", "变更统计"), stats)
 	}
 	if skills := run.GetAppliedSkills(); len(skills) > 0 {
 		names := make([]string, 0, len(skills))
 		for _, skill := range skills {
 			names = append(names, skill.GetName())
 		}
-		fmt.Fprintf(w, "Applied skills\t%d (%s)\n", len(skills), strings.Join(names, ", "))
+		t.field(ui.text("Applied skills", "已应用技能"), fmt.Sprintf("%d (%s)", len(skills), textCell(strings.Join(names, ", "))))
 	}
 	if result := run.GetStructuredOutput(); result.GetValidated() {
-		status := "valid"
+		status := ui.status("valid")
 		if !result.GetValid() {
-			status = "invalid"
+			status = ui.status("invalid")
 			if detail := result.GetValidationError(); detail != "" {
-				status += " (" + detail + ")"
+				status += " (" + textCell(detail) + ")"
 			}
 		}
-		fmt.Fprintf(w, "Structured output\t%s\n", status)
+		t.field(ui.text("Structured output", "结构化输出"), status)
 	}
 	if handoff := run.GetRecoveryHandoff(); handoff != nil {
 		class := strings.ToLower(strings.TrimPrefix(handoff.GetClassification().String(), "RECOVERY_CLASSIFICATION_"))
-		fmt.Fprintf(w, "Recovery handoff\t%s\n", class)
+		t.field(ui.text("Recovery handoff", "恢复交接"), class)
 		if recommendation := handoff.GetRecommendation(); recommendation != "" {
-			fmt.Fprintf(w, "Recommendation\t%s\n", recommendation)
+			t.field(ui.text("Recommendation", "建议"), textCell(recommendation))
 		}
 	}
+	return t.writeTo(cmd.OutOrStdout())
 }
