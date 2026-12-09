@@ -53,7 +53,7 @@ allowed_workspace_roots:
 agentd daemon run --local
 ```
 
-> 如需作为系统后台服务常驻运行，请执行 `agentd daemon install`（支持 macOS `launchd`、Linux `systemd` 与 Windows Service），详见 [运维手册 §6](operations.md#6-安装和维护系统服务)。
+> 如需作为系统后台服务常驻运行，请执行 `agentd daemon install`（支持 macOS `launchd`、Linux `systemd` 与 Windows Service），详见 [运维手册 §6](operations.md#system-services)。
 
 ---
 

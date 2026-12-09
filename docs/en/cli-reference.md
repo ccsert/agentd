@@ -1,0 +1,101 @@
+# agentd CLI command reference
+
+These commands apply to agentd v0.18.1. Run `agentd <command> --help` for the command's complete flags. Run `agentd completion --help` for shell completions.
+
+## Global flags
+
+| Flag | Default | Purpose |
+|---|---|---|
+| `--profile <name>` | `default` | Choose the Profile, with its own configuration, SQLite state, endpoint, and credentials. |
+| `--config <path>` | Profile's `config.yaml` | Load a custom configuration file. |
+| `--addr <endpoint>` | `AGENTD_ENDPOINT` or Profile listener | Accepts `host:port`, `http(s)://`, `unix://`, `npipe://`, or `auto`. |
+| `--token <token>` | `AGENTD_LOCAL_TOKEN`, `AGENTD_RUN_TOKEN`, or the Profile token | Provide the bearer token for the local daemon. |
+| `--json` | `false` | Use machine-readable JSON output where supported. |
+
+## Daemon and diagnostics
+
+| Command | Purpose |
+|---|---|
+| `agentd daemon run [--local] [--listen <addr>] [--local-auth]` | Start a foreground daemon. `--local` disables the outbound control-plane connection. |
+| `agentd daemon install` / `agentd daemon uninstall` | Register or remove the current Profile's OS background service. |
+| `agentd daemon status` | Inspect the OS service, local RPC, version, active Runs, and tunnel status. |
+| `agentd daemon logs [-n 100] [-f]` | Read or follow Profile logs. The default file is `<data_dir>/logs/agentd.log`. |
+| `agentd version` | Print the binary version and build commit. |
+| `agentd doctor [--deep]` | Check Profile configuration, paths, local RPC, plugins, and runtimes. `--deep` includes account and handshake checks. Failed checks return a nonzero exit code. |
+| `agentd profile show` | Print the resolved Profile configuration as JSON. |
+| `agentd runtime list [--level local\|account\|models]` | Discover built-in, manifest, and plugin runtimes and probe capabilities at the selected level. |
+| `agentd status [run_id]` | Show daemon status or details of a Run, including workspace, Skill application, and recovery handoff. |
+| `agentd capabilities` | Show the effective capabilities, policy, sync and dispatch settings, and control-plane bundle version. |
+
+## Runs and native sessions
+
+| Command | Purpose |
+|---|---|
+| `agentd run [flags] <prompt>` | Start a Run. Select a runtime, model, workspace, model provider, Skill, MCP server, or sync mode. Run `agentd run --help` for all flags. |
+| `agentd chat [flags]` | Open an interactive, multi-turn terminal session. |
+| `agentd watch [run-id] [--after-seq <n>] [--follow=false] [--reveal-secrets]` | Replay and follow WAL records. Use `--stream <id>` to address a stream directly. The reveal flag substitutes locally stored plaintext, so use it only in a trusted terminal. |
+| `agentd steer <run_id> <message> [--mode now\|after_turn\|when_idle\|interrupt]` | Deliver input to a Run and return its delivery receipt. |
+| `agentd abort <run_id>` | Abort the current turn and leave the session available for further interaction. |
+| `agentd cancel <run_id> [--complete-if-idle] [--force]` | Close the Run. Complete an idle Run successfully, or force process-tree cleanup. |
+| `agentd compact <run_id> [instructions]` | Request native context compaction. |
+| `agentd withdraw <run_id> <input_id>` | Withdraw an input that is still queued. |
+| `agentd answer <run_id> <request_id>` | Answer a user question or permission request. Use `--text`, `--option`, `--approve`, or `--deny` as appropriate. |
+| `agentd fork <source_run_id> [prompt]` | Create an independent Run from a native session that supports forking. |
+| `agentd sessions --runtime <runtime> [--workdir <dir>] [--limit 20] [--cursor <cursor>]` | Page through a runtime's discoverable native session history. |
+| `agentd runs [--origin local\|control_plane] [--limit 20] [--cursor <cursor>]` | Page through active and historical Runs known to the daemon. |
+
+Common `run` flags include `--workdir`, `--local-worktree`, `--shadow-git`, `--worktree-cleanup keep|on_success|always`, `--docker-image`, `--workspace-plugin`, `--provider-api-key-env`, `--provider-api-key-secret`, `--skill`, `--skill-bundle`, `--mcp`, `--secret`, and `--auto-vault-secrets`. Use `--idle-timeout`, `--tool-idle-timeout`, or `--interaction-timeout` for watchdog overrides, `--output-schema` and `--strict-output-schema` for structured results, and `--close-after-turn` for single-turn execution with cleanup.
+
+## Workspaces and storage
+
+| Command | Purpose |
+|---|---|
+| `agentd diff <run_id>` | Get a redacted patch including uncommitted workspace changes. |
+| `agentd merge-check <run_id...> [--base <ref>]` | Calculate a three-way merge without applying it. A successful check returns `merged_tree_sha`. |
+| `agentd merge-apply <run_id...> --expected-tree <sha>` | Apply the verified tree with optimistic concurrency protection. |
+| `agentd siblings <run_id>` | List visible Runs in the same workspace group. |
+| `agentd workspace-cleanup <run_id> [--snapshot] [--delete-branch] [--force]` | Clean a daemon-managed worktree after its Run is terminal. External worktrees retain external ownership. |
+| `agentd workspace-restore <snapshot_id> --to <path>` | Restore a local snapshot. For a remote transfer, use `--download-url <url> --sha256 <digest>` in place of a local snapshot ID. |
+| `agentd storage list [--status orphan] [--include-cleaned]` | Compare the artifact ledger with the managed filesystem. |
+| `agentd storage snapshots [--run <run_id>]` | List workspace snapshots and summary metadata. |
+| `agentd storage snapshot <run_id> [--out <file.tar.gz> \| --upload-url <url>]` | Archive a Run workspace locally, export it, or upload it to a presigned URL. |
+| `agentd storage export <snapshot_id> --out <file.tar.gz>` | Export a saved snapshot and verify its SHA-256. |
+| `agentd storage import <file.tar.gz>` | Import a snapshot archive into the Profile's storage in chunks. |
+| `agentd gc [--older-than 168h] [--prune-worktrees] [--dry-run]` | Preview or reclaim eligible terminal records, managed worktrees, caches, and orphaned artifacts. The age here is an example. |
+
+## Hybrid sync and collaboration
+
+| Command | Purpose |
+|---|---|
+| `agentd share <run_id> [--off]` | Toggle collaboration for a local Run. Sharing requires `full_redacted` sync. |
+| `agentd events` | Subscribe to daemon-level events such as lifecycle updates, policy changes, plugin reloads, and tunnel state. |
+
+## Plugins
+
+| Command | Purpose |
+|---|---|
+| `agentd plugin list` | List installed driver, workspace, and hook plugins offline. |
+| `agentd plugin inspect <name> [--live]` | Read the manifest, SHA-256, and option schema. `--live` includes online generation and reference counts. |
+| `agentd plugin verify` | Compare installed binary hashes against `plugin_sha256_allowlist` offline. |
+| `agentd plugin install <source-path> [--manifest <yaml>] [--sha256 <hex>] [--enable]` | Install or replace a binary atomically. New installs start disabled by default and installation leaves the allowlist alone. |
+| `agentd plugin rollback <name>` | Verify and restore the previous archived binary. |
+| `agentd plugin enable <name>` / `agentd plugin disable <name>` | Update the current Profile's desired plugin state. |
+| `agentd plugin options list <name>` | Read options and their configured state. |
+| `agentd plugin options set <name> <key>=<value>` | Set a regular option. For secrets, use `options set <name> --key <key> --value-stdin`. |
+| `agentd plugin options unset <name> <key>` | Remove a Profile option override. |
+| `agentd plugin reload [name] [--drain-timeout 30s]` | Stage the new generation and drain affected references before swapping. |
+| `agentd plugin remove <name> [--purge]` | Remove the installed plugin and optionally its version archive. |
+
+## Profile Secret Vault
+
+| Command | Purpose |
+|---|---|
+| `agentd secret set <alias> [--env <VAR>] [--allow-runtime <id>] [--allow-host <host>] (--value-stdin \| --value-file <path>)` | Add a secret with an optional environment name and injection policy. |
+| `agentd secret list` / `agentd secret inspect <alias>` | Inspect aliases, policy, version, and fingerprints without printing values. |
+| `agentd secret rotate <alias> (--value-stdin \| --value-file <path>)` | Replace a value atomically and increment its version. |
+| `agentd secret reveal <alias>` | Print an explicitly selected value in a trusted local terminal. |
+| `agentd secret rm <alias>` | Remove the locally stored value and its registration. |
+| `agentd secret tokenize` | Replace known or recognized credentials in input with `{{agentd:secret:<alias>}}` placeholders. |
+| `agentd secret export-magpie [--include-values] [--out <file>]` | Export gateway redaction rules. By default, the rules omit values. |
+
+See [Profile configuration](configuration.md) and [the operations guide](operations.md) for deployment examples.

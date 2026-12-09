@@ -1,0 +1,106 @@
+# Runtime drivers and extension specification
+
+agentd v0.18.1 provides five built-in protocol families and twelve built-in Runtime registrations. Register more ACP-compatible CLIs with YAML or implement a gRPC plugin in Go, TypeScript, Python, or Rust. Each driver advertises what its actual native protocol and installed version can do.
+
+## Driver and session primitives
+
+- `Probe` reports local installation and version, capabilities, and optional account and model discovery at `LOCAL`, `ACCOUNT`, or `MODELS` depth.
+- `OpenSession` creates or resumes an isolated session and returns its native handle, effective capabilities, and stream identity. Unsupported options and incompatible resume requirements fail explicitly before executing the request.
+- `Deliver` implements `NOW`, `AFTER_TURN`, `WHEN_IDLE`, and `INTERRUPT` with explicit receipts. `Abort` stops the active turn. `Withdraw` operates on queued input. `AnswerInteraction` handles questions and authorization requests.
+- `Events` projects control and semantic events while retaining native frames in one lossless stream. Closing a session reports process cleanup separately from turn completion.
+- Native compaction, session discovery, and forking are capability-gated. A driver reports only the attribution tier supported by native evidence.
+
+Run each session in a dedicated native process. Use explicit arguments, host-approved environment, and the `procgroup` abstraction to reap descendants. Process-level `HOME`, working directory, credentials, or MCP tools must remain scoped to the intended session.
+
+## Built-in protocol families
+
+| Family | Native transport | Capabilities and runtime coverage |
+|---|---|---|
+| `codex` | Codex app-server JSON-RPC over stdio | Native thread start, resume, fork, list, and compaction. Multimodal turns, steer, nested attribution, and account and model probes. |
+| `claude` | Claude Code bidirectional stream-json over stdio | Resume and fork, multimodal content, control messages for account/model discovery, permissions, steering, cancellation, and compaction where supported. |
+| `pi` | Pi `--mode rpc` over stdio | `get_state` and `get_available_models`, prompt, steer, follow-up, abort, compact, and preserved native frames. An idle turn leaves the session available for another turn. |
+| `cursor` | Cursor Agent `-p --output-format stream-json --stream-partial-output` | Native resume and model selection, incremental text and tool events, and process-group cleanup. Auth probe reports `NOT_PROBED` when reliable auth evidence is unavailable. |
+| `acp` | Agent Client Protocol, JSON-RPC over stdio | OpenCode, Antigravity, Gemini CLI, Qwen Code, Kimi, Grok, Devin, and CodeBuddy presets, plus declarative third-party ACP clients. Discovery, fork, resume, and multimodal content depend on the ACP handshake and native capabilities. |
+
+## Register a Runtime with runtimes.d
+
+Put a YAML file in `~/.agentd/runtimes.d/` or the Profile's `runtimes_dir`. The manifest selects an executable and its actual ACP subcommand and arguments.
+
+```yaml
+apiVersion: agentd.dev/v1
+kind: RuntimeManifest
+metadata:
+  id: custom-acp
+  displayName: Custom ACP Agent
+spec:
+  protocolFamily: acp
+  executable: my-agent
+  args: ["acp"]
+  versionArgs: ["--version"]
+  envAllowlist:
+    - MY_AGENT_API_KEY
+  capabilitiesOverride:
+    supportsResume: true
+    supportsSteer: false
+    attributionTier: opaque
+```
+
+Confirm the capabilities and auth state with `agentd runtime list --level local` and, when appropriate, `--level account` or `--level models`. Use only overrides that match actual behavior. See [manifest examples](../../examples/runtimes.d/README.md).
+
+## External gRPC plugin SPIs
+
+Plugins implement the standard `grpc.health.v1.Health` service, declare `api_version = "1"`, and complete the `hashicorp/go-plugin` handshake. Install them in the Profile's `plugins_dir`. Use a SHA-256 allowlist to approve installed binaries and control activation with the Profile's plugin lifecycle.
+
+| Kind | Binary prefix | Cookie environment | Contract |
+|---|---|---|---|
+| Runtime driver | `agentd-driver-` | `AGENTD_DRIVER_PLUGIN=agentd-v1-driver-spi` | [`DriverPluginService`](../../proto/agentd/v1/driver_plugin.proto) |
+| Workspace | `agentd-workspace-` | `AGENTD_WORKSPACE_PLUGIN=agentd-v1-workspace-spi` | [`WorkspacePluginService`](../../proto/agentd/v1/workspace_plugin.proto) |
+| Lifecycle hook | `agentd-hook-` | `AGENTD_HOOK_PLUGIN=agentd-v1-hook-spi` | [`HookPluginService`](../../proto/agentd/v1/hook_plugin.proto) |
+
+Driver plugins can implement `CompactPluginSession` and `ListPluginSessions`. The host detects older plugins without these RPCs. Workspace plugins route via `WORKSPACE_MODE_PLUGIN` and `WorkspaceSpec.plugin_driver`, with options in `WorkspaceSpec.plugin_options`. They prepare workspaces and may implement final-state inspection and cleanup. External failures are bounded by the adapter and process boundary.
+
+The [plugin examples](../../examples/plugins/README.md) cover templates and language-specific dependencies. `PluginOptionSchema` defines types, enum values, defaults, and required options. Plain settings are Profile-scoped, while secret values live in the credential store and enter the approved plugin environment as `AGENTD_PLUGIN_OPT_*`. The daemon registers those secrets for redaction. On reload, the application stages and verifies an incoming generation, swaps registry entries, and drains existing references before closing the old generation.
+
+## Lifecycle hooks and hooks.d
+
+Use a persistent hook plugin or register a declarative hook in `~/.agentd/hooks.d/*.yaml`. Declarative hooks declare an executable, argument array, stage, timeout, and failure policy. The daemon sends a bounded ProtoJSON request on stdin and reads the bounded response on stdout. Hooks execute as scoped child processes.
+
+| Stage | Default behavior and purpose |
+|---|---|
+| `BeforeStartRun` | Fail closed. Admit or patch the Run. The daemon revalidates hard policy after the patch and registers new secrets for the Redactor. |
+| `AfterWorkspacePrepare` | Fail closed. Prepare environment or metadata. A rejected workspace is rolled back when a cleanup provider exists. |
+| `BeforeDeliverInput` | Fail closed. Review or amend subsequent input. |
+| `EvaluateInteraction` | Fail open. Evaluate the interaction asynchronously, auto-answer when allowed, or forward to a human or control plane. |
+| `AfterRunCompleted` | Fail open. Perform final metadata and archival work after terminal persistence and before workspace cleanup. |
+
+The [official Secret Vault hook](../../cmd/agentd-hook-secret-vault/README.md) resolves authorized credential placeholders, annotates the prompt with environment names when configured, injects values into the child environment, and supplies named placeholders for record redaction. The standalone Profile vault keeps protected values separate from its metadata index.
+
+## Model providers, Skills, and native session state
+
+`ModelProviderConfig` describes provider identity, wire API and base URL, model defaults, headers, and a Run-scoped credential. Drivers apply supported overrides within the session and leave the host's normal sign-in and CLI configuration intact.
+
+| Family | Provider configuration |
+|---|---|
+| Codex | Per-process `-c` overrides for supported provider settings. Profile session storage remains available for native resume. |
+| Claude | Child environment such as `ANTHROPIC_BASE_URL` and `ANTHROPIC_API_KEY`. Temporary MCP configuration is scoped to scratch storage. |
+| Pi | A temporary `PI_CODING_AGENT_DIR` holds configuration with environment references like `${AGENTD_PI_API_KEY}` and `${AGENTD_PI_HEADER_<N>}`. Use a Pi version that supports those references. The native session store lives separately. |
+| ACP / OpenCode | Generated temporary configuration and inline overrides use `{env:AGENTD_OPENCODE_API_KEY}` and matching header environment references. |
+| Other runtimes | Only accept provider fields and credential transports that the driver can apply. Explicitly reject unsupported model, wire API, or header overrides. |
+
+Temporary provider configuration must not contain plaintext credentials. When the Vault hook supplies a key, the host resolves the placeholder before launch and applies named redaction to output. The Run scope also applies to Skill and MCP injection. Skill packages are validated, projected outside the checkout, and cleaned up when the session closes. Remote bundles require an allowed host and a digest. Conditional MCP injection respects the runtime's supported transports and available tool restrictions.
+
+## Workspace adapters and same-group visibility
+
+The linked and Shadow Git providers support separate checkouts, safe merge previews, diffing uncommitted changes, and explicit optimistic merge apply. Shadow Git stores its baseline outside the original directory. `WorkspaceSpec` controls the target, detached HEAD, ownership, cleanup policy, and a bounded writer wait. The provider preserves externally managed worktrees and uses a recovery journal when applying shadow changes.
+
+Enable same-group visibility explicitly within policy. The daemon can expose scoped Host MCP Broker tools or issue a short-lived `AGENTD_RUN_TOKEN` for the supported local calls. Return data is redacted and a terminal Run's token is revoked.
+
+`spi.ArtifactStore` routes snapshot storage through the registry. The default `localfs` backend persists archives by snapshot key under the Profile's artifact root and records their SHA-256 digests. `WorkspaceSnapshottable` provides portable Git bundle and file snapshots, including eligible uncommitted files, with bounded export/import and authorized restores. Startup reconciles ephemeral files under `scratch_dir` while durable native session state stays in the session store.
+
+## Readiness and upstream failures in v0.18.1
+
+`RuntimeAuthState` distinguishes `AUTHENTICATED`, `UNAUTHENTICATED`, `NOT_PROBED`, and `PROBE_FAILED`. The readiness descriptor can include `probed_at`, a sanitized `probe_error`, and Runtime-provided `quota_windows`. The runtime registry probes drivers in parallel and heartbeat reporting reads the asynchronously refreshed cache.
+
+The drivers use structured upstream failure classification so the control plane can respond to authorization expiry, exhausted budget, policy rejection, transient rate limits, and server errors. Preserve the observed HTTP status, upstream request ID, retry delay, and error type where available. Claude Code converges quickly after two consecutive non-retryable `401` or authentication failures without stream progress, then collects the child process. Transient `429` and `503` retain recovery behavior. Usage reports preserve source, scope, and completeness for accounting.
+
+See [the protocol](protocol-v1.md) for errors and delivery receipts or [operations](operations.md) for deployment workflows.

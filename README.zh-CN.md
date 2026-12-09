@@ -82,6 +82,8 @@ agentd chat --runtime codex --workdir "$PWD"
 
 ## 文档索引
 
+访问[中文文档站](https://ccsert.github.io/agentd/)，或在仓库中浏览[中文文档首页](docs/index.md)。
+
 ### 入门与参考文档
 - [快速上手指南](docs/getting-started.md)：安装、本地启动、首条任务、Worktree 隔离、自定义模型网关与 Skill/MCP
 - [CLI 命令参考](docs/cli-reference.md)：全部 `agentd` 子命令、全局标志与常用示例
@@ -93,6 +95,7 @@ agentd chat --runtime codex --workdir "$PWD"
 - [系统架构规格](docs/architecture.md)：微内核分层、三类拓扑、SQLite WAL 状态机与安全边界
 - [协议规格（`agentd.v1`）](docs/protocol-v1.md)：`ControlPlaneService`、`DaemonService`、插件 SPI、`RecordEnvelope` 与错误分类
 - [Runtime Driver 与扩展规范](docs/driver-spec.md)：5 大内置协议族、声明式 YAML 清单与多语言外置插件 SPI
+- [Protobuf RPC 契约参考](https://ccsert.github.io/agentd/protocol-reference)：由源文件生成的 RPC 索引与原始契约下载
 - [演进路线图与 Non-Goals](docs/ROADMAP.md)：`v0.1` -> `v1.0` 里程碑与严守边界
 - [工程规范](docs/CONVENTIONS.md) 与 [AGENTS.md](AGENTS.md)：框架白名单、微内核 AST 护栏（`internal/archtest`）与扩展 Playbooks
 - [变更日志](CHANGELOG.md)：`v0.1.0` 至 `v0.18.1` 完整发布记录

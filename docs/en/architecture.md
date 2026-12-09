@@ -1,0 +1,75 @@
+# System architecture
+
+agentd is a general-purpose, pure-Go execution microkernel. The daemon and CLI ship as one `CGO_ENABLED=0` binary for macOS and Linux on amd64 and arm64, and Windows on amd64. Go, TypeScript, and Java clients share the [`agentd.v1` Protobuf contract](../../proto/agentd/v1). Integrators carry their own identifiers in opaque `correlation_ref` and `metadata` fields.
+
+## Microkernel boundaries
+
+| Layer | Responsibility |
+|---|---|
+| `internal/spi` | Interfaces and registries for runtimes, workspaces, storage, events, record hooks, and host services. |
+| `internal/core` | Run and turn state, delivery, the mandatory Redactor, watchdogs, and recovery. Uses the SPI, generated messages, and the Go standard library. |
+| `internal/runtimes`, `internal/workspaces`, `internal/storage` | Isolated adapters for Runtime protocols, workspaces, and artifacts. They dispatch through registries. |
+| `internal/store/sqlite` | The sole production implementation of `spi.Store`. SQLite WAL persists records, state, sync cursors, and the terminal outbox. |
+| `internal/transport` | Local Connect/gRPC handlers and the outbound tunnel client. |
+| `internal/events`, `internal/telemetry` | In-process events and optional OpenTelemetry metrics and traces. |
+| `internal/hooks`, `internal/pluginmgr`, `internal/vault` | Lifecycle hook adapters, plugin installation and Profile state, and named credential storage. |
+| `internal/procgroup`, `internal/mcpbroker` | OS-specific process-tree cleanup and the loopback Host MCP Broker. |
+| `internal/app` | The composition root. It assembles registries, owns runtime lifecycle, and manages staged plugin reload and shutdown. |
+| `internal/cli` | Cobra commands that call the local SDK or application layer. |
+| `internal/archtest` | Go AST checks for dependencies, typing rules, isolation, and other architecture constraints. |
+
+Read [AGENTS.md](../../AGENTS.md) for extension playbooks and [engineering conventions](../CONVENTIONS.md) for the framework and dependency rules.
+
+## Frameworks
+
+| Responsibility | Framework or library |
+|---|---|
+| Contract, generation, and validation | Protobuf, Buf v2, and `protovalidate` |
+| RPC | `connect-go`, `grpc-java`, and the TypeScript Connect and Protobuf packages |
+| ACP and MCP | `acp-go-sdk` and the official MCP Go SDK |
+| External plugins | `hashicorp/go-plugin` in local gRPC mode |
+| Durable state | Pure-Go `modernc.org/sqlite`, WAL journaling, and `sqlc` |
+| CLI and configuration | Cobra and `koanf/v2` |
+| OS services and credentials | `kardianos/service` and `go-keyring` |
+| Operations and release | `log/slog`, `backoff/v4`, optional OpenTelemetry, and GoReleaser |
+
+Built-in drivers are independent implementations of public Runtime protocols. See the [runtime driver specification](driver-spec.md) for support and extension points.
+
+## Connection topologies
+
+| Topology | Client path | Ownership and synchronization |
+|---|---|---|
+| Local direct | CLI or SDK → `DaemonService` via Unix socket, Windows named pipe, or TCP with a per-Profile bearer token. | The local client owns the Run. It can work without a control plane. |
+| Outbound tunnel | agentd → `ControlPlaneService`; `Attach` over HTTP/2 or HTTP/1.1 claim, push, poll, and heartbeat calls. | The control plane manages dispatch, lease authority, and authenticated cross-host routing. The daemon initiates the connection. |
+| Local-first hybrid | Local clients use `DaemonService` while the same daemon keeps an outbound connection. | Local Runs use `lease_epoch = 0` and can continue during a network outage. Eligible metadata or credential-redacted records sync from SQLite. Remote Runs use leased authority and independent isolation policy. |
+
+Local Runs remain `LOCAL_ONLY` unless the local client explicitly enables collaboration. Sharing requires `full_redacted` and policy approval. `metadata_usage` exposes metadata and usage without the conversation. `off` disables local Run sync. The Profile and control-plane guardrails cap the maximum effective sync level. Remote dispatch defaults to isolated workspaces, and a remote concurrency cap can reserve execution slots for local work.
+
+Capability policy is layered in priority order: hard guardrails, per-Run overrides from the local orchestrator, control-plane defaults, and Profile defaults. The daemon caches the current versioned bundle for offline use and protects locked entries from overrides. Dynamic tools may be exposed to the Runtime by the local-only Host MCP Broker.
+
+## Durable state and recovery
+
+Each `machine_id` identifies a Profile instance across restarts. `session_id` belongs to a logical conversation and can refer to a native session handle. `run_id` identifies an execution attempt. A native process opens its own `stream_id`, and records within that stream have strictly increasing `seq` values starting at 1. `parent_stream_id` connects streams opened during native resume. `command_id` deduplicates commands, while `input_id` tracks a logical input.
+
+1. The runtime driver emits lossless envelopes. The mandatory Redactor masks recognized and registered secrets before they can be persisted, observed by downstream record hooks, or sent to clients.
+2. SQLite commits events keyed by `(stream_id, seq)` and persists command deduplication, Run state, and terminal reporting state. Local subscribers can replay and follow by cursor.
+3. The tunnel publishes only eligible events and advances `acked_seq` on contiguous acknowledgements. A lost response can lead to retransmission, so control-plane writes are idempotent.
+4. `held_run_ids` reconciles a claim whose response was lost. A stale `lease_epoch` fences late event and terminal writes for remotely dispatched Runs. Local sync uses its own revisions and cursors, outside remote lease fencing.
+5. The durable `terminal_outbox` retries terminal state across daemon restarts, with quarantine handling for permanent rejection. Process cleanup state records confirmed, timed-out, or unknown cleanup independently of the last completed turn.
+6. On startup, the daemon reconciles interrupted Runs and can emit a `RecoveryHandoff` describing the last known session, workspace, and side effects. The watchdog differentiates application inactivity, an active tool budget, and time spent waiting for interaction.
+
+Native resume restores runtime conversation context. Historical replay comes from the durable record stream. An alternate host can use synchronized records and workspace artifacts for a deliberate handoff.
+
+## Phased shutdown
+
+On SIGTERM, the composition root stops the local listener and outbound tunnel, then calls `Kernel.Shutdown` to stop active sessions and drain record pumps. It closes external plugin processes after the kernel drains and closes SQLite last. The daemon tracks long-running workers with cancel functions and wait groups. The [operations guide](operations.md#system-services-and-logs) covers the corresponding OS service lifecycle.
+
+## Security boundaries
+
+- A Profile separates configuration, SQLite, endpoint, logs, workspaces, and credential namespaces. An OS user, container, or VM provides the process and filesystem security boundary. For hostile workloads, run the daemon and its Runtime inside that boundary.
+- Local paths are checked against allowed roots after symlink resolution. Managed linked and Shadow Git worktrees support concurrent Runs with separate checkouts and explicit merge/apply. Workspace write leases serialize conflicting writers. A Docker workspace alone does not relocate every host-side runtime process.
+- Built-in drivers start child processes with argument vectors. On Unix, process groups support a graceful signal followed by forced group cleanup. Windows uses Job Objects to collect descendants.
+- Runtime credentials remain scoped to the host or are injected through the child process boundary. The Redactor filters serialized records by value and structured key, with named placeholders for registered Vault secrets. The Vault's protected local credential store is separate from record and provider configuration files.
+- For an external binary, a nonempty SHA-256 allowlist fails closed on missing or mismatched entries. The main local bearer token authorizes privileged calls. Scoped Run tokens limit same-group calls and are revoked at terminal cleanup.
+
+The repository's chaos suite covers lost claim responses, stale lease writes, reconnect replay, crash recovery, delivery races, descendant cleanup, Profile isolation, hybrid sync, and later plugin, credential, storage, and long-Run recovery cases. See the [protocol specification](protocol-v1.md) and [operations guide](operations.md).

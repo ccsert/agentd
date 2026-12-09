@@ -58,22 +58,20 @@ func main() {
 		"http://127.0.0.1:17420",
 	)
 
-	req := connect.NewRequest(&agentdv1.GetDaemonStatusRequest{})
+	req := connect.NewRequest(&agentdv1.GetStatusRequest{})
 	req.Header().Set("Authorization", "Bearer "+os.Getenv("AGENTD_LOCAL_TOKEN"))
 
-	resp, err := client.GetDaemonStatus(context.Background(), req)
+	resp, err := client.GetStatus(context.Background(), req)
 	if err != nil {
 		panic(err)
 	}
+	machine := resp.Msg.GetMachine()
 	fmt.Printf("machine=%s version=%s active_runs=%d\n",
-		resp.Msg.GetMachineId(),
-		resp.Msg.GetVersion(),
-		resp.Msg.GetActiveRuns(),
-	)
+		machine.GetMachineId(), machine.GetAgentdVersion(), resp.Msg.GetActiveRunCount())
 }
 ```
 
-完整 Go 客户端示例见 [`examples/minimal-control-plane/go-direct-client`](../examples/minimal-control-plane)。
+完整 Go 客户端示例见 [`examples/minimal-control-plane/go-direct-client`](../examples/minimal-control-plane/go-direct-client)。
 
 ### 2.2 TypeScript (`sdk/ts` · `@agentd/sdk`)
 
@@ -103,8 +101,8 @@ const transport = createConnectTransport({
 });
 
 const client = createClient(DaemonService, transport);
-const status = await client.getDaemonStatus({});
-console.log(status.machineId, status.version, status.activeRuns);
+const status = await client.getStatus({});
+console.log(status.machine?.machineId, status.machine?.agentdVersion, status.activeRunCount);
 ```
 
 完整示例（含 `run`、`watch`、`steer`、`compact`、`fork`、`sessions`、`diff`、`merge-check`、`siblings`）见 [`examples/ts-direct-client/README.md`](../examples/ts-direct-client/README.md)。
@@ -121,7 +119,7 @@ mvn -f sdk/java/pom.xml -B install -DskipTests
 
 ```java
 import dev.agentd.v1.DaemonServiceGrpc;
-import dev.agentd.v1.GetDaemonStatusRequest;
+import dev.agentd.v1.GetStatusRequest;
 import io.grpc.ManagedChannel;
 import io.grpc.ManagedChannelBuilder;
 import io.grpc.Metadata;
@@ -142,8 +140,8 @@ DaemonServiceGrpc.DaemonServiceBlockingStub stub =
     DaemonServiceGrpc.newBlockingStub(channel)
         .withInterceptors(MetadataUtils.newAttachHeadersInterceptor(headers));
 
-var status = stub.getDaemonStatus(GetDaemonStatusRequest.getDefaultInstance());
-System.out.println(status.getMachineId() + " " + status.getVersion());
+var status = stub.getStatus(GetStatusRequest.getDefaultInstance());
+System.out.println(status.getMachine().getMachineId() + " " + status.getMachine().getAgentdVersion());
 channel.shutdownNow();
 ```
 

@@ -24,6 +24,14 @@ updates:
     commit-message:
       prefix: "chore(deps-ts)"
 
+  - package-ecosystem: npm
+    directory: /docs-site
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(deps-docs)"
+
   - package-ecosystem: maven
     directory: /sdk/java
     schedule:

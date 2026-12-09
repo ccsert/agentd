@@ -82,19 +82,22 @@ See [docs/getting-started.md](docs/getting-started.md) for a step-by-step walkth
 
 ## Documentation
 
+Read the [English documentation site](https://ccsert.github.io/agentd/en/) or browse the [English guides in this repository](docs/en/index.md).
+
 ### Getting Started & Reference
-- [Getting Started Guide](docs/getting-started.md) — installation, local daemon setup, first runs, worktrees, model providers, Skills & MCP
-- [CLI Reference](docs/cli-reference.md) — complete guide to all `agentd` commands and flags
-- [Configuration Reference](docs/configuration.md) — `config.yaml` schema, defaults, `AGENTD_*` environment overrides, and templates
-- [Multi-Language SDK Guide](docs/sdk-guide.md) — Go, TypeScript, and Java direct clients & control-plane integration
-- [Operations & Hardening Manual](docs/operations.md) — Multi-Profile deployment, hybrid sync, OS services, GC/backups, snapshots, secret vault, and pre-1.0 releases
+- [Getting Started Guide](docs/en/getting-started.md) — installation, local daemon setup, first runs, worktrees, model providers, Skills & MCP
+- [CLI Reference](docs/en/cli-reference.md) — complete guide to all `agentd` commands and flags
+- [Configuration Reference](docs/en/configuration.md) — `config.yaml` schema, defaults, `AGENTD_*` environment overrides, and templates
+- [Multi-Language SDK Guide](docs/en/sdk-guide.md) — Go, TypeScript, and Java direct clients & control-plane integration
+- [Operations & Hardening Manual](docs/en/operations.md) — Multi-Profile deployment, hybrid sync, OS services, GC/backups, snapshots, secret vault, and pre-1.0 releases
 
 ### Specifications & Engineering
-- [System Architecture](docs/architecture.md) — micro-kernel layering, topologies, SQLite WAL state machine, and security boundaries
-- [Protocol v1 Specification (`agentd.v1`)](docs/protocol-v1.md) — `ControlPlaneService`, `DaemonService`, plugin SPIs, `RecordEnvelope`, and error taxonomy
-- [Runtime Driver & Extension Spec](docs/driver-spec.md) — 5 protocol families, declarative YAML manifests, and polyglot plugin SPIs
-- [Roadmap & Non-Goals](docs/ROADMAP.md) — `v0.1` -> `v1.0` milestones and explicit architectural boundaries
-- [Engineering Conventions](docs/CONVENTIONS.md) & [AGENTS.md](AGENTS.md) — framework whitelist, micro-kernel guardrails (`internal/archtest`), and extension playbooks
+- [System Architecture](docs/en/architecture.md) — micro-kernel layering, topologies, SQLite WAL state machine, and security boundaries
+- [Protocol v1 Specification (`agentd.v1`)](docs/en/protocol-v1.md) — `ControlPlaneService`, `DaemonService`, plugin SPIs, `RecordEnvelope`, and error taxonomy
+- [Runtime Driver & Extension Spec](docs/en/driver-spec.md) — 5 protocol families, declarative YAML manifests, and polyglot plugin SPIs
+- [Protobuf RPC Reference](https://ccsert.github.io/agentd/en/protocol-reference) — generated method and streaming index with raw contract downloads
+- [Roadmap & Non-Goals (Chinese)](docs/ROADMAP.md) — `v0.1` -> `v1.0` milestones and explicit architectural boundaries
+- [Engineering Conventions (Chinese)](docs/CONVENTIONS.md) & [AGENTS.md](AGENTS.md) — framework whitelist, micro-kernel guardrails (`internal/archtest`), and extension playbooks
 - [Changelog](CHANGELOG.md) — version history from `v0.1.0` to `v0.18.1`
 
 ## Development & Contributing

@@ -1,0 +1,82 @@
+# agentd.v1 protocol specification
+
+The [Protobuf source](../../proto/agentd/v1) defines messages, RPCs, and wire compatibility. The [SDK guide](sdk-guide.md) describes generated packages and connection setup.
+
+## Service boundaries
+
+| Service | Direction and transport |
+|---|---|
+| [`DaemonService`](../../proto/agentd/v1/daemon.proto) | A local CLI or SDK calls the daemon via a platform socket or TCP and authenticates with the Profile bearer token. |
+| [`ControlPlaneService`](../../proto/agentd/v1/control_plane.proto) | The daemon calls a control plane over an outbound connection. Prefer bidirectional HTTP/2 `Attach`; HTTP/1.1 supports fallback claim, heartbeat, command polling, and event pushes. |
+| [`DriverPluginService`](../../proto/agentd/v1/driver_plugin.proto) | The daemon calls an external Runtime driver via local gRPC. |
+| [`WorkspacePluginService`](../../proto/agentd/v1/workspace_plugin.proto) | The daemon calls external workspace providers for preparation, inspection, and cleanup. |
+| [`HookPluginService`](../../proto/agentd/v1/hook_plugin.proto) | The daemon calls external lifecycle hooks. |
+
+The local server accepts Connect, gRPC, and gRPC-Web. External plugin services use `hashicorp/go-plugin` with gRPC and a standard health service. See [driver and extension integration](driver-spec.md) for handshake and capability requirements.
+
+## Lossless RecordEnvelope
+
+| Field | Meaning |
+|---|---|
+| `stream_id`, `seq` | Unique native process stream and a sequence strictly increasing from 1. Together they are the idempotency key. |
+| `observed_at` | Observation time recorded by agentd. |
+| `session_id`, `run_id`, `turn_id` | Logical conversation, execution attempt, and current turn when known. |
+| `native_session_id` | Optional upstream session handle. |
+| `agent_path`, `span_id` | Child-agent attribution and optional tool or operation span. An empty agent path represents the root. |
+| `redacted` | Indicates that credential redaction changed the record. |
+| `payload` | Exactly one of `control_event`, `semantic_event`, and `native_frame`. |
+
+Control events describe lifecycle transitions, delivery, usage, and failures. Semantic events give a normalized view of text, reasoning, tools, interactions, and user inputs. Native frames preserve the upstream protocol evidence alongside the projection. All three share one sequence. Preserve upstream frames after mandatory credential redaction, and declare opaque attribution when the native evidence cannot identify a child agent.
+
+The daemon records initial prompts, accepted subsequent input, and resolved interactions in the WAL, with idempotent handling for logical input and interaction IDs. `SubscribeEvents` replays after a cursor and can follow live events. Consumers acknowledge only the highest contiguous sequence they have persisted. Native resume can preserve context without replaying any historical records. A reopened process has a new stream tied to its predecessor by `parent_stream_id`.
+
+## Lease fencing and hybrid sync
+
+Remote Runs have `lease_epoch > 0`. Control-plane event and terminal writes carry the Run's lease reference. Reject a stale epoch and reconcile held claims on reconnect using `held_run_ids` and `release_run_ids`. Maintain idempotent command identity and event keys. The terminal outbox retries final state. It carries explicit process cleanup evidence, which is separate from a completed turn.
+
+Local Runs have `lease_epoch = 0`. `SyncLocalRun` reports eligible metadata and `PushLocalEvents` carries WAL frames for `FULL_REDACTED` Runs. `OFF` disables upload, and `METADATA_USAGE` limits it to metadata, status, usage, and a terminal summary. Delayed acknowledgements advance only the revision or cursor acknowledged. A local Run starts `LOCAL_ONLY` and accepts remote collaboration only when explicitly `SHARED` with full redacted sync and policy approval. The actor of an input is carried as an opaque `ActorRef`.
+
+`SyncCapabilityBundle` distributes the current defaults and hard policy. Heartbeats advertise bundle changes. The daemon keeps the last accepted bundle for offline application. Per-Run overlays may customize permitted values while locked entries, hard policy, and host artifact allowlists remain enforced.
+
+## Delivery modes and capability probes
+
+| Mode | Contract |
+|---|---|
+| `NOW` | Inject into the active turn when supported. Replies distinguish successful injection, no active turn, and unsupported steer. |
+| `AFTER_TURN` | Start now when idle, or queue for the next turn with a receipt that distinguishes native and local WAL queues. |
+| `WHEN_IDLE` | Start only when idle and return busy if a turn is active. |
+| `INTERRUPT` | Abort the current turn, wait for terminal evidence, then start another turn. The receipt can report pending abort or failure. |
+
+Supply `command_id` for command idempotency, `input_id` for logical input attribution, and the applicable actor reference. Withdrawal applies only to an input still queued. `CompactRun`, `ForkRun`, and `ListRuntimeSessions` expose native features conditionally. `InputPart` can carry text, an image, or a file reference. A runtime reports unsupported capabilities explicitly.
+
+- `LOCAL` checks installed binaries, version information, and local capability baselines.
+- `ACCOUNT` checks authentication and may report quota or contact services.
+- `MODELS` can start a bounded probe to discover models and effort options.
+
+Drivers advertise `RuntimeAuthState`, `probed_at`, and a redacted `probe_error`, where applicable. Readiness snapshots in heartbeats are cached and refreshed in the background.
+
+## Error taxonomy and recovery
+
+| Representative `FailureCode` suffix | Caller action |
+|---|---|
+| `RUNTIME_NOT_INSTALLED`, `UNSUPPORTED_OPTION` | Fix runtime installation or requested options. |
+| `AUTH_EXPIRED`, `BUDGET_EXCEEDED`, `RATE_LIMITED` | Renew credentials, check the quota ledger, or back off if transient. |
+| `POLICY_REJECTED`, `HOOK_REJECTED`, `COLLABORATION_DISABLED` | Check caller authority, Run sharing, and applied policy or hook decisions. |
+| `WORKSPACE_BUSY`, `WORKSPACE_ERROR` | Respect the workspace write lease and inspect the workspace or Git error. Busy responses can be retryable. |
+| `RESUME_REJECTED`, `RESUME_UNSAFE` | Use explicit native refusal or recovery evidence to decide whether to start a new session. |
+| `LEASE_EXPIRED`, `FENCING_REJECTED` | Stop writing under the stale lease and reconcile state. |
+| `TIMEOUT`, `IDLE_TIMEOUT`, `PROCESS_CRASHED`, `CANCELLED` | Inspect terminal classification, cleanup evidence, and any recovery handoff. |
+
+`FailureDetail` provides structured causes and retryability, with optional upstream HTTP status, request ID, error type, and retry delay. A `RecoveryHandoff` is a payload associated with interrupted Runs and terminal sync. Its classifications distinguish clean retry, resumable session, dirty workspace, and unknown side effects. An interaction receipt can also carry an explicit expiry and timeout action. Clients should use these fields to choose recovery behavior.
+
+## Workspaces, plugin lifecycle, and usage
+
+`WorkspaceSpec` carries provider routing, managed Worktree options, one optional workspace write-lease wait budget, and snapshot restoration. `GetRunDiff`, `CheckMergeWorkspaces`, and `ApplyWorkspaceMerge` support review and explicit merge apply. A checked tree SHA and idempotency key protect retry and apply behavior. Snapshot export is server-streaming. Snapshot import sends chunks using successive unary requests. Archive transfer requires configured hosts and digest checks.
+
+`ListPlugins` and `ReloadPlugins` surface plugin generations and drain state. Typed plugin options separate credentials from ordinary values. Lifecycle patch messages allow constrained settings and named redaction registration. The daemon revalidates effective policy after applying a patch. `ModelProviderConfig` describes modern provider endpoints and wire modes generically. A locked provider permits a per-Run ephemeral key only when explicitly authorized. Remote Skill content is fetched under host and digest restrictions, with receipts in `applied_skills`.
+
+`UsageMetrics` identify source and whether samples are cumulative or delta. Completeness, model, provider, and caching semantics matter when aggregating. A gateway-authoritative value and a runtime report can describe the same operation. Keep the original source and avoid double counting.
+
+## Wire compatibility
+
+Use additive changes to published messages and enum values, and preserve released field numbers and semantics. [Buf](../../buf.yaml) enforces lint and breaking-change checks. `make check-drift` regenerates client and store code and checks for differences. The 34 shared golden [wire fixtures](../../testdata/wire) exercise generated Go, TypeScript, and Java SDKs against common binary Protobuf and ProtoJSON data. Run `make verify` before changing the contract.

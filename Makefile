@@ -1,4 +1,6 @@
-.PHONY: help lint-proto check-breaking generate generate-proto generate-sqlc check-drift version-check release-tag-check version-sync version-bump version-set test test-go test-ts test-java verify build cross-build
+.PHONY: help lint-proto check-breaking generate generate-proto generate-sqlc check-drift version-check release-tag-check version-sync version-bump version-set test test-go test-ts test-java verify build docs-build cross-build
+
+DOCS_OUT ?= bin/docs-site
 
 VERSION := $(shell tr -d ' \n\r' < VERSION)
 COMMIT  := $(shell git rev-parse --short HEAD 2>/dev/null || echo none)
@@ -19,6 +21,7 @@ help:
 	@echo "  make test          - 运行 Go (-race) 单测、TS SDK typecheck 与 Java SDK 编译测试"
 	@echo "  make verify        - 全量门禁（lint-proto + version-check + check-drift + test）"
 	@echo "  make build         - 编译 agentd、Secret Vault Hook 与示例最小控制面"
+	@echo "  make docs-build    - 安装锁定依赖并构建双语文档站（DOCS_OUT 可指定空目录）"
 	@echo "  make cross-build   - 在 bin/cross-build/ 生成五个平台的 agentd 二进制"
 
 lint-proto:
@@ -88,6 +91,10 @@ build:
 	CGO_ENABLED=0 go build -ldflags "$(LDFLAGS)" -o bin/agentd ./cmd/agentd
 	CGO_ENABLED=0 go build -ldflags "$(LDFLAGS)" -o bin/agentd-hook-secret-vault ./cmd/agentd-hook-secret-vault
 	CGO_ENABLED=0 go build -ldflags "$(LDFLAGS)" -o bin/minimal-control-plane ./examples/minimal-control-plane
+
+docs-build:
+	pnpm --dir docs-site install --frozen-lockfile
+	./scripts/build-docs.sh "$(DOCS_OUT)"
 
 cross-build:
 	@set -e; \

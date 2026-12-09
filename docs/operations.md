@@ -167,6 +167,8 @@ Docker 工作区通过 `StartRun.spec.workspace` 选择 `mode: WORKSPACE_MODE_DO
      "$archive.sbom.json"
    ```
 
+<a id="system-services"></a>
+
 ## 6. 安装和维护系统服务
 
 将发布二进制放到服务账户可执行的固定绝对路径。先将监听、认证、工作区白名单和数据目录写入服务账户的 `~/.agentd/profiles/personal/config.yaml`。使用同一 Profile 安装和卸载。

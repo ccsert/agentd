@@ -1,0 +1,105 @@
+# Profile configuration reference
+
+agentd uses `koanf/v2` to load settings. The default configuration file is `~/.agentd/profiles/<profile>/config.yaml`. The precedence from lowest to highest is built-in defaults, the configuration file (which `--config` can override), `AGENTD_*` environment variables, and command-specific flags.
+
+## Profile and listener
+
+| Key | Type | Default | Behavior |
+|---|---|---|---|
+| `profile` | String | `default` | Profile name. |
+| `data_dir` | Path | `~/.agentd/profiles/<profile>` | Directory for SQLite, local token, workspaces, logs, and caches. |
+| `listen_addr` | String | `127.0.0.1:17420` | Daemon endpoint. Accepts `auto` for a platform-local socket or pipe, explicit `unix://` or `npipe://` addresses, or `host:port`. |
+| `local_auth` | Boolean | `true` | Require the Profile bearer token. With auth disabled, non-loopback TCP is rejected. |
+| `trust_tier` | String | `personal` | Trust label, `personal` or `shared_isolated`. Use an OS account, container, or VM to enforce isolation. |
+| `max_concurrent_runs` | Integer | `4` | Total concurrent Runs, at least 1. |
+| `labels` | String map | `{}` | Machine and Profile labels sent to the control plane. |
+| `log_level` | String | `info` | `debug`, `info`, `warn`, or `error`. |
+| `log_file` | Path | `<data_dir>/logs/agentd.log` | Daemon log. Rotates at 10 MiB and retains `.1` and `.2`. |
+
+## Workspaces, storage, and Git
+
+| Key | Type | Default | Behavior |
+|---|---|---|---|
+| `default_workspace_mode` | String | `git_worktree` | Fallback workspace mode for eligible Runs. Values are `git_worktree` and `local_dir`. |
+| `allowed_workspace_roots` | Path list | `[]` | Absolute roots for requested local directories, worktrees, and directory Skills. Paths are checked after resolving symlinks. |
+| `scratch_dir` | Path | `<data_dir>/tmp` | Short-lived provider files, Skill projections, and transfer staging. Startup reconciles leftovers. |
+| `artifacts_dir` | Path | `<data_dir>/artifacts` | Root of the default `localfs` artifact backend. |
+| `default_storage_driver` | String | `localfs` | Default snapshot backend. |
+| `max_snapshot_bytes` | Integer | `134217728` (128 MiB) | Maximum compressed snapshot size. |
+| `allowed_artifact_hosts` | Host list | `[]` | Hard allowlist for presigned snapshot transfers and remote Skill packages. An empty list denies these transfers. |
+| `repo_ca_bundle_path` | Path | Empty | Custom CA bundle for Git remotes. |
+
+## Extension directories
+
+| Key | Default | Behavior |
+|---|---|---|
+| `runtimes_dir` | `~/.agentd/runtimes.d` | Declarative ACP runtime YAML manifests. |
+| `plugins_dir` | `~/.agentd/plugins` | External `agentd-driver-*`, `agentd-workspace-*`, and `agentd-hook-*` executables. |
+| `hooks_dir` | `~/.agentd/hooks.d` | Declarative ProtoJSON stdio lifecycle hooks. |
+| `skills_dir` | `~/.agentd/skills` | Default search directory for bare Skill names. |
+| `plugin_sha256_allowlist` | `{}` | Map from binary filename to a 64-character hexadecimal SHA-256. When configured, unknown entries and mismatches are rejected. |
+
+## Control plane and hybrid sync
+
+| Key | Default | Behavior |
+|---|---|---|
+| `control_plane_endpoint` | Empty | Control-plane URL. An empty endpoint or `daemon run --local` keeps the daemon in local-only mode. |
+| `local_sync_mode` | `off` | `off`, `metadata_usage`, or `full_redacted`. A Run may choose a lower sync level within Profile and cached policy limits. |
+| `remote_dispatch_mode` | `isolated_only` | `disabled`, `isolated_only`, or `allow_all`. The default requires an isolated workspace for remote dispatch. |
+| `max_remote_concurrent_runs` | `0` | Remote dispatch cap. Zero inherits the total concurrency limit. |
+| `heartbeat_probe_level` | `local` | `none`, `local`, `account`, or `models`. Controls the readiness snapshot sent on heartbeat. |
+| `heartbeat_probe_interval_seconds` | `60` | Minimum interval for refreshing the readiness cache. |
+
+## OpenTelemetry
+
+| Key | Default | Behavior |
+|---|---|---|
+| `telemetry.enabled` | `false` | Enable optional structured metrics and traces over OTLP/HTTP. |
+| `telemetry.otlp_endpoint` | Empty | Collector endpoint. |
+| `telemetry.otlp_insecure` | `false` | Permit HTTP for a trusted local or private collector. |
+| `telemetry.service_name` | `agentd` | OpenTelemetry `service.name`. |
+| `telemetry.export_interval_seconds` | `15` | Export interval in seconds. |
+
+## Examples
+
+Local daemon, using the platform-local listener:
+
+```yaml
+listen_addr: auto
+local_auth: true
+default_workspace_mode: git_worktree
+allowed_workspace_roots:
+  - /absolute/path/to/your-workspaces
+```
+
+Hybrid operation with metadata and usage sync and reserved local capacity:
+
+```yaml
+listen_addr: auto
+local_auth: true
+control_plane_endpoint: https://control-plane.example.com
+local_sync_mode: metadata_usage
+remote_dispatch_mode: isolated_only
+max_concurrent_runs: 4
+max_remote_concurrent_runs: 2
+heartbeat_probe_level: account
+heartbeat_probe_interval_seconds: 60
+allowed_workspace_roots:
+  - /srv/workspaces
+allowed_artifact_hosts:
+  - snapshots.example.com
+```
+
+## Environment overrides
+
+| Variable | Purpose |
+|---|---|
+| `AGENTD_ENDPOINT` | Default daemon endpoint for the CLI and supported client examples. |
+| `AGENTD_ADDR` | Preferred TCP endpoint in the TypeScript and Java examples. They fall back to `AGENTD_ENDPOINT`. |
+| `AGENTD_LOCAL_TOKEN` | Overrides automatic reading of the local daemon token. |
+| `AGENTD_RUN_TOKEN` | Scoped Run token for permitted same-group calls. |
+| `AGENTD_CONTROL_PLANE_ENDPOINT` | Overrides `control_plane_endpoint`. |
+| `AGENTD_LISTEN_ADDR` | Overrides `listen_addr`. |
+| `AGENTD_LOG_LEVEL` | Overrides `log_level`. |
+
+See [operations and hardening](operations.md) for Profile separation, deployment, and credential lifecycle.

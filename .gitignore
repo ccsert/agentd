@@ -16,6 +16,12 @@ sdk/ts/dist/
 sdk/ts/.turbo/
 *.tsbuildinfo
 
+# Documentation site
+/docs-site/.source.*
+/docs-site/.vitepress/cache/
+/docs-site/.vitepress/dist/
+/bin/docs-site/
+
 # Java SDK
 sdk/java/target/
 sdk/java/.gradle/

@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="460" viewBox="0 0 1280 460" role="img" aria-labelledby="title desc" font-family="Inter, -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Segoe UI', Arial, sans-serif">
+  <title id="title">Lossless stream, WAL resumption &amp; credential boundary</title>
+  <desc id="desc">An isolated CLI subprocess receives environment references. Drivers project native frames and normalized events. Mandatory redaction comes before WAL persistence. Local clients replay by cursor and control planes resume authorized sync.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 8 8" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M1 1 7 4 1 7" fill="none" stroke="#79A9FF" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+  <style>
+    .card, .blue-card, .cyan-card { stroke: #2C3E5C; }
+    .card { fill: #0F172A; }
+    .blue-card { fill: #121E36; }
+    .cyan-card { fill: #102434; }
+    .title { fill: #F8FAFC; font-size: 34px; font-weight: 730; letter-spacing: -.7px; }
+    .card-title { fill: #F8FAFC; font-size: 17px; font-weight: 700; }
+    .text { fill: #BECBE0; font-size: 14px; }
+    .eyebrow, .mono, .mono-cyan { font-family: SFMono-Regular, Menlo, Consolas, monospace; font-weight: 600; }
+    .eyebrow { fill: #79A9FF; font-size: 11px; letter-spacing: 1.45px; }
+    .mono, .mono-cyan { fill: #79A9FF; font-size: 12px; }
+    .mono-cyan { fill: #64CEF8; }
+    .wire, .dashed, .rule { fill: none; stroke: #6689B7; stroke-width: 1.3; }
+    .dashed { stroke-dasharray: 4 4; }
+    .rule { stroke: #2C3E5C; stroke-width: 1; }
+  </style>
+  <rect width="1280" height="460" rx="10" fill="#090E1A"/>
+  <rect x=".5" y=".5" width="1279" height="459" rx="10" fill="none" stroke="#2C3E5C"/>
+  <text class="eyebrow" x="44" y="32">AGENTD  /  RECORD STREAM</text>
+  <text class="title" x="44" y="68">Lossless stream, WAL resumption &amp; credential boundary</text>
+  <text class="text" x="45" y="92">Project native events, redact before persistence, then resume local and remote consumers by cursor.</text>
+  <path class="wire" d="M325 211H343" marker-end="url(#arrow)"/>
+  <path class="wire" d="M629 211H647" marker-end="url(#arrow)"/>
+  <path class="wire" d="M933 211H951" marker-end="url(#arrow)"/>
+  <path class="wire" d="M1096 312V337H324V357" marker-end="url(#arrow)"/>
+  <path class="wire" d="M956 337V357" marker-end="url(#arrow)"/>
+  <rect class="card" x="44" y="123" width="280" height="189" rx="8"/>
+  <text class="card-title" x="60" y="151">Isolated CLI subprocess</text>
+  <text class="text" x="60" y="174">One process group per session</text>
+  <text class="text" x="60" y="193">Credentials injected by env reference</text>
+  <path class="rule" d="M60 218H308"/>
+  <text class="mono" x="60" y="247">procgroup</text>
+  <text class="text" x="60" y="270">No plaintext in provider config</text>
+  <rect class="card" x="348" y="123" width="280" height="189" rx="8"/>
+  <text class="card-title" x="364" y="151">Driver projection</text>
+  <text class="text" x="364" y="174">Keep native frames alongside</text>
+  <text class="text" x="364" y="193">normalized events and control frames.</text>
+  <path class="rule" d="M364 218H612"/>
+  <text class="mono" x="364" y="247">RecordEnvelope</text>
+  <text class="text" x="364" y="270">One monotonic sequence</text>
+  <rect class="cyan-card" x="652" y="123" width="280" height="189" rx="8"/>
+  <text class="card-title" x="668" y="151">core.Redactor</text>
+  <text class="text" x="668" y="174">Mandatory first hook</text>
+  <text class="text" x="668" y="193">Redact before writes or export.</text>
+  <path class="rule" d="M668 218H916"/>
+  <text class="mono-cyan" x="668" y="247">{{agentd:secret:&lt;name&gt;}}</text>
+  <text class="text" x="668" y="270">Value + structured-key filtering</text>
+  <rect class="blue-card" x="956" y="123" width="280" height="189" rx="8"/>
+  <text class="card-title" x="972" y="151">SQLite WAL</text>
+  <text class="text" x="972" y="174">Commit records and terminal state.</text>
+  <text class="text" x="972" y="193">Resume from acknowledged cursors.</text>
+  <path class="rule" d="M972 218H1220"/>
+  <text class="mono" x="972" y="247">(stream_id, seq) · terminal_outbox</text>
+  <text class="text" x="972" y="270">lease_epoch fences remote writes</text>
+  <rect class="card" x="44" y="358" width="560" height="70" rx="8"/>
+  <text class="card-title" x="60" y="386">Local subscribers</text>
+  <text class="mono" x="60" y="409">watch / SDK · replay and follow by cursor</text>
+  <rect class="card" x="676" y="358" width="560" height="70" rx="8"/>
+  <text class="card-title" x="692" y="386">Durable control-plane sync</text>
+  <text class="mono" x="692" y="409">PushEvents / SyncLocalRun · RecoveryHandoff payload</text>
+</svg>

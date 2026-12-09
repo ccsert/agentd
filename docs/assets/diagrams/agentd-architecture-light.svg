@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="680" viewBox="0 0 1280 680" role="img" aria-labelledby="title desc" font-family="Inter, -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Segoe UI', Arial, sans-serif">
+  <title id="title">Microkernel &amp; three topologies</title>
+  <desc id="desc">Local CLI and SDK calls reach DaemonService. The daemon connects outbound to ControlPlaneService. The pure-Go microkernel coordinates the redactor, watchdog, recovery and SQLite through contracts, and dispatches to runtime, workspace, and hook plugins.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 8 8" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M1 1 7 4 1 7" fill="none" stroke="#1D4ED8" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+  <style>
+    .card, .blue-card, .cyan-card { stroke: #CBD8EB; }
+    .card { fill: #FFFFFF; }
+    .blue-card { fill: #EEF4FF; }
+    .cyan-card { fill: #F0F9FF; }
+    .title { fill: #0F172A; font-size: 34px; font-weight: 730; letter-spacing: -.7px; }
+    .card-title { fill: #0F172A; font-size: 17px; font-weight: 700; }
+    .text { fill: #364760; font-size: 14px; }
+    .eyebrow, .mono, .mono-cyan { font-family: SFMono-Regular, Menlo, Consolas, monospace; font-weight: 600; }
+    .eyebrow { fill: #1D4ED8; font-size: 11px; letter-spacing: 1.45px; }
+    .mono, .mono-cyan { fill: #1D4ED8; font-size: 12px; }
+    .mono-cyan { fill: #036789; }
+    .wire, .dashed, .rule { fill: none; stroke: #6689B7; stroke-width: 1.3; }
+    .dashed { stroke-dasharray: 4 4; }
+    .rule { stroke: #CBD8EB; stroke-width: 1; }
+  </style>
+  <rect width="1280" height="680" rx="10" fill="#F8FAFC"/>
+  <rect x=".5" y=".5" width="1279" height="679" rx="10" fill="none" stroke="#CBD8EB"/>
+  <text class="eyebrow" x="44" y="32">AGENTD  /  SYSTEM ARCHITECTURE</text>
+  <text class="title" x="44" y="68">Microkernel &amp; three topologies</text>
+  <text class="text" x="45" y="92">Local clients and outbound control-plane connectivity share a pure-Go execution core.</text>
+  <rect class="card" x="44" y="116" width="384" height="69" rx="8"/>
+  <text class="card-title" x="60" y="144">01 · Local direct</text>
+  <text class="text" x="60" y="167">CLI and SDKs connect to the local daemon.</text>
+  <rect class="card" x="448" y="116" width="384" height="69" rx="8"/>
+  <text class="card-title" x="464" y="144">02 · Outbound tunnel</text>
+  <text class="text" x="464" y="167">The daemon connects to a remote control plane.</text>
+  <rect class="card" x="852" y="116" width="384" height="69" rx="8"/>
+  <text class="card-title" x="868" y="144">03 · Local-first hybrid</text>
+  <text class="text" x="868" y="167">The local daemon runs and syncs asynchronously.</text>
+  <path class="wire" d="M327 295V321" marker-end="url(#arrow)"/>
+  <path class="dashed" d="M953 321V295" marker-end="url(#arrow)"/>
+  <path class="dashed" d="M640 507V530H186V550M640 530H1094V550M490 530V550M792 530V550"/>
+  <rect class="card" x="44" y="205" width="566" height="90" rx="8"/>
+  <text class="card-title" x="60" y="233">Local clients &amp; SDKs</text>
+  <text class="mono" x="60" y="256">CLI / Go / TypeScript / Java → DaemonService</text>
+  <text class="text" x="60" y="275">Unix domain socket · Named Pipe · Loopback + Bearer Token</text>
+  <rect class="card" x="670" y="205" width="566" height="90" rx="8"/>
+  <text class="card-title" x="686" y="233">Control plane</text>
+  <text class="mono" x="686" y="256">ControlPlaneService · outbound HTTP/2 Connect / gRPC</text>
+  <text class="text" x="686" y="275">HTTP/1.1 fallback · claim, push, poll, and heartbeat</text>
+  <rect class="blue-card" x="44" y="321" width="1192" height="186" rx="8"/>
+  <text class="card-title" x="64" y="353">agentd pure-Go microkernel</text>
+  <text class="mono" x="64" y="377">spi + core  ·  registry dispatch, run lifecycle, and first-hook redaction</text>
+  <rect class="card" x="64" y="398" width="279" height="83" rx="8"/>
+  <text class="card-title" x="80" y="426">Redactor</text>
+  <text class="text" x="80" y="449">Mandatory first record hook</text>
+  <rect class="card" x="355" y="398" width="279" height="83" rx="8"/>
+  <text class="card-title" x="371" y="426">Stall watchdog</text>
+  <text class="text" x="371" y="449">Activity and interaction timeouts</text>
+  <rect class="card" x="646" y="398" width="279" height="83" rx="8"/>
+  <text class="card-title" x="662" y="426">Recovery handoff</text>
+  <text class="text" x="662" y="449">Interrupted run reconciliation</text>
+  <rect class="card" x="937" y="398" width="279" height="83" rx="8"/>
+  <text class="card-title" x="953" y="426">SQLite WAL</text>
+  <text class="text" x="953" y="449">Durable store behind spi.Store</text>
+  <rect class="card" x="44" y="550" width="280" height="91" rx="8"/>
+  <text class="card-title" x="60" y="578">Pluggable drivers</text>
+  <text class="mono" x="60" y="601">codex / claude / pi / cursor / acp</text>
+  <text class="text" x="60" y="620">runtimes.d + go-plugin</text>
+  <rect class="card" x="348" y="550" width="280" height="91" rx="8"/>
+  <text class="card-title" x="364" y="578">Workspaces</text>
+  <text class="mono" x="364" y="601">localdir / gitworktree / docker</text>
+  <text class="text" x="364" y="620">Shadow Git · workspace-plugin</text>
+  <rect class="card" x="652" y="550" width="280" height="91" rx="8"/>
+  <text class="card-title" x="668" y="578">Hooks &amp; Secret Vault</text>
+  <text class="mono" x="668" y="601">agentd-hook-secret-vault</text>
+  <text class="text" x="668" y="620">Lifecycle policy · env-ref credentials</text>
+  <rect class="card" x="956" y="550" width="280" height="91" rx="8"/>
+  <text class="card-title" x="972" y="578">Optional OTel</text>
+  <text class="mono" x="972" y="601">OTLP/HTTP</text>
+  <text class="text" x="972" y="620">EventBus metrics and traces</text>
+</svg>

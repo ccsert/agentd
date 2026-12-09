@@ -1,0 +1,15 @@
+---
+layout: home
+title: agentd Documentation
+titleTemplate: false
+description: A pure-Go execution microkernel, daemon, and polyglot SDK for AI agents.
+---
+
+## Quick navigation
+
+- [Getting started](getting-started.md)
+- [CLI reference](cli-reference.md) · [Profile configuration](configuration.md)
+- [SDKs and control plane integration](sdk-guide.md) · [Operations and hardening](operations.md)
+- [System architecture](architecture.md) · [Protocol specification](protocol-v1.md) · [Runtime drivers and extensions](driver-spec.md)
+- [Changelog](../../CHANGELOG.md) · [Contributing](../../CONTRIBUTING.md)
+- [简体中文文档](../index.md)

@@ -1,0 +1,22 @@
+{
+  "name": "@agentd/docs",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.32.1",
+  "engines": {
+    "node": ">=22 <25",
+    "pnpm": ">=10 <11"
+  },
+  "scripts": {
+    "build": "../scripts/build-docs.sh"
+  },
+  "devDependencies": {
+    "lucide-vue-next": "0.577.0",
+    "parse5": "7.3.0",
+    "vitepress": "1.6.4",
+    "vue": "3.5.31"
+  },
+  "pnpm": {
+    "ignoredBuiltDependencies": ["esbuild"]
+  }
+}
