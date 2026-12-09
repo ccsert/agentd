@@ -185,16 +185,20 @@ func (c *logCursor) poll(path string, emit func(string) error) error {
 	return c.read(info.Size(), emit)
 }
 
+const logMarkerBytes = 64
+
 func (c *logCursor) read(size int64, emit func(string) error) error {
-	marker, err := readLogMarker(c.file, c.offset)
-	if err != nil {
-		return err
-	}
-	if size < c.offset || !bytes.Equal(marker, c.marker) {
-		if err := c.flush(emit); err != nil {
+	if c.offset > 0 {
+		marker, err := readLogMarker(c.file, c.offset)
+		if err != nil {
 			return err
 		}
-		c.offset, c.marker = 0, nil
+		if size < c.offset || !bytes.Equal(marker, c.marker) {
+			if err := c.flush(emit); err != nil {
+				return err
+			}
+			c.offset, c.marker = 0, nil
+		}
 	}
 	if size == c.offset {
 		return nil
@@ -204,18 +208,33 @@ func (c *logCursor) read(size int64, emit func(string) error) error {
 		part, err := reader.ReadSlice('\n')
 		c.offset += int64(len(part))
 		c.pending.Write(part)
+		c.appendMarker(part)
 		switch {
 		case err == nil:
 			if err := c.flush(emit); err != nil {
 				return err
 			}
 		case errors.Is(err, io.EOF):
-			c.marker, err = readLogMarker(c.file, c.offset)
-			return err
+			return nil
 		case !errors.Is(err, bufio.ErrBufferFull):
 			return err
 		}
 	}
+}
+
+func (c *logCursor) appendMarker(part []byte) {
+	if len(part) == 0 {
+		return
+	}
+	if len(part) >= logMarkerBytes {
+		c.marker = append(c.marker[:0], part[len(part)-logMarkerBytes:]...)
+		return
+	}
+	if keep := logMarkerBytes - len(part); len(c.marker) > keep {
+		copy(c.marker, c.marker[len(c.marker)-keep:])
+		c.marker = c.marker[:keep]
+	}
+	c.marker = append(c.marker, part...)
 }
 
 func (c *logCursor) flush(emit func(string) error) error {
@@ -230,7 +249,7 @@ func (c *logCursor) flush(emit func(string) error) error {
 // Compare the end of the already-read region to detect in-place truncation
 // even when the replacement grew past the old offset between polls.
 func readLogMarker(file *os.File, offset int64) ([]byte, error) {
-	marker := make([]byte, min(offset, 64))
+	marker := make([]byte, min(offset, logMarkerBytes))
 	n, err := file.ReadAt(marker, offset-int64(len(marker)))
 	if errors.Is(err, io.EOF) {
 		err = nil

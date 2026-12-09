@@ -282,6 +282,71 @@ func TestDaemonLogsFollowCLI(t *testing.T) {
 	}
 }
 
+func TestLogCursorDetectsTruncationDuringEmit(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "agentd.log")
+	if err := os.WriteFile(path, []byte("after rotation\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	file, _, err := openDaemonLog(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cursor := logCursor{file: file}
+	defer func() { cursor.file.Close() }()
+	var lines []string
+	truncated := false
+	emit := func(line string) error {
+		lines = append(lines, strings.TrimSuffix(line, "\n"))
+		if !truncated {
+			truncated = true
+			// Simulate in-place truncation + regrowth racing right after emit
+			// (before cursor.read reaches EOF).
+			if err := os.WriteFile(path, []byte("after truncation\n"), 0o600); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if err := cursor.poll(path, emit); err != nil {
+		t.Fatalf("first poll: %v", err)
+	}
+	if err := cursor.poll(path, emit); err != nil {
+		t.Fatalf("second poll: %v", err)
+	}
+	want := []string{"after rotation", "after truncation"}
+	if !slices.Equal(lines, want) {
+		t.Fatalf("emitted lines = %q; want %q", lines, want)
+	}
+	// Verify rolling 64-byte marker across >64B reads and subsequent truncation.
+	longLine := strings.Repeat("a", 80)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(longLine + "\n"); err != nil {
+		f.Close()
+		t.Fatal(err)
+	}
+	f.Close()
+	if err := cursor.poll(path, emit); err != nil {
+		t.Fatalf("third poll: %v", err)
+	}
+	if len(cursor.marker) != logMarkerBytes {
+		t.Fatalf("marker len = %d; want %d", len(cursor.marker), logMarkerBytes)
+	}
+	replacement := strings.Repeat("b", 120)
+	if err := os.WriteFile(path, []byte(replacement+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := cursor.poll(path, emit); err != nil {
+		t.Fatalf("fourth poll: %v", err)
+	}
+	want = append(want, longLine, replacement)
+	if !slices.Equal(lines, want) {
+		t.Fatalf("emitted lines after long rewrite = %q; want %q", lines, want)
+	}
+}
+
 func writeDaemonOpsConfig(t *testing.T, content string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "config.yaml")
