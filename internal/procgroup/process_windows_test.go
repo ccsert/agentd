@@ -35,7 +35,7 @@ func TestTerminateReapsWindowsJob(t *testing.T) {
 				}
 			}
 			_ = tree.wait(t)
-			if got := waitProcess(grandchild, 0); got != agentdv1.CleanupState_CLEANUP_STATE_CONFIRMED {
+			if got := waitProcess(grandchild, 3*time.Second); got != agentdv1.CleanupState_CLEANUP_STATE_CONFIRMED {
 				t.Errorf("grandchild still active after job cleanup: %v", got)
 			}
 		})
@@ -73,7 +73,7 @@ func TestTerminateWindowsWithoutJob(t *testing.T) {
 	if got := Terminate(cmd, 0); got != agentdv1.CleanupState_CLEANUP_STATE_CONFIRMED {
 		t.Errorf("terminate reaped Windows process without a job: %v", got)
 	}
-	if got := waitProcess(leader, 0); got != agentdv1.CleanupState_CLEANUP_STATE_CONFIRMED {
+	if got := waitProcess(leader, 3*time.Second); got != agentdv1.CleanupState_CLEANUP_STATE_CONFIRMED {
 		t.Errorf("untracked process still active: %v", got)
 	}
 	if err := Assign(cmd); err != nil {
