@@ -79,7 +79,7 @@ func (d *Driver) Probe(ctx context.Context, level agentdv1.ProbeLevel) (*agentdv
 		return desc, nil
 	}
 
-	probeCtx, cancelProbe := context.WithTimeout(ctx, 5*time.Second)
+	probeCtx, cancelProbe := context.WithTimeout(ctx, 10*time.Second)
 	defer cancelProbe()
 	desc.AuthState = agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED
 	s, err := d.spawn(probeCtx, path, spi.OpenRequest{}, nil, "")
