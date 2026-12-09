@@ -23,6 +23,7 @@ import {
   RunSpecSchema,
   RunState,
   RuntimeAuthState,
+  TrustTier,
   UsageScope,
   UsageSource,
   WorkspaceMode,
@@ -31,6 +32,8 @@ import {
 } from "../dist/gen/agentd/v1/common_pb.js";
 import {
   CompleteRunRequestSchema,
+  EnrollMachineRequestSchema,
+  EnrollMachineResponseSchema,
   HeartbeatRequestSchema,
   SyncLocalRunRequestSchema,
 } from "../dist/gen/agentd/v1/control_plane_pb.js";
@@ -646,6 +649,44 @@ const fixtures = {
       assert.equal(interaction.timeoutSeconds, 90);
       assert.equal(interaction.timeoutAction, "abort_run");
       assertTimestamp(interaction.expiresAt, 1735787135n, 123456789);
+    },
+  },
+  enroll_machine_request: {
+    schema: EnrollMachineRequestSchema,
+    checkGoldenEncoding: true,
+    check({ enrollmentToken, requestedMachineId, displayName, machine }) {
+      assert.equal(enrollmentToken, "enroll-token-35");
+      assert.equal(requestedMachineId, "machine-35");
+      assert.equal(displayName, "Workstation 35");
+      assert.equal(machine.machineId, "machine-35");
+      assert.equal(machine.profileName, "work");
+      assert.equal(machine.hostname, "ws-35.local");
+      assert.equal(machine.os, "darwin");
+      assert.equal(machine.arch, "arm64");
+      assert.equal(machine.agentdVersion, "0.18.1");
+      assert.equal(machine.trustTier, TrustTier.PERSONAL);
+      assert.deepEqual(machine.labels, { env: "dev", gpu: "apple" });
+      assert.equal(machine.maxConcurrentRuns, 4);
+    },
+  },
+  enroll_machine_response: {
+    schema: EnrollMachineResponseSchema,
+    checkGoldenEncoding: true,
+    check({
+      machineId,
+      controlPlaneToken,
+      controlPlaneEndpoint,
+      recommendedLocalSyncMode,
+      recommendedRemoteDispatchMode,
+      capabilityBundle,
+    }) {
+      assert.equal(machineId, "machine-35");
+      assert.equal(controlPlaneToken, "machine-token-36");
+      assert.equal(controlPlaneEndpoint, "https://cp.example.test/api/v1/agent-rpc");
+      assert.equal(recommendedLocalSyncMode, LocalSyncMode.FULL_REDACTED);
+      assert.equal(recommendedRemoteDispatchMode, "isolated_only");
+      assert.equal(capabilityBundle.bundleVersion, "bundle-36");
+      assertTimestamp(capabilityBundle.updatedAt, 1735787045n, 123456789);
     },
   },
 };

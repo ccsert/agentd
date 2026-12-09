@@ -107,28 +107,6 @@ func applyMigration(ctx context.Context, sqlDB *sql.DB, name string, raw []byte)
 	return tx.Commit()
 }
 
-func (s *Store) UpsertMachineState(ctx context.Context, profile, machineID, endpoint string) error {
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-	return s.queries.UpsertMachineState(ctx, sqlcgen.UpsertMachineStateParams{
-		ProfileName:          profile,
-		MachineID:            machineID,
-		ControlPlaneEndpoint: endpoint,
-		RegisteredAt:         now,
-		UpdatedAt:            now,
-	})
-}
-
-func (s *Store) GetMachineID(ctx context.Context, profile string) (string, bool, error) {
-	row, err := s.queries.GetMachineState(ctx, profile)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", false, nil
-	}
-	if err != nil {
-		return "", false, err
-	}
-	return row.MachineID, true, nil
-}
-
 func (s *Store) UpsertRun(ctx context.Context, rec spi.RunRecord) error {
 	return upsertRun(ctx, s.queries, rec)
 }

@@ -13,6 +13,10 @@ import (
 )
 
 func (s *Store) UpsertCapabilityBundle(ctx context.Context, profile string, bundle *agentdv1.CapabilityBundle) error {
+	return upsertCapabilityBundle(ctx, s.queries, profile, bundle)
+}
+
+func upsertCapabilityBundle(ctx context.Context, q *sqlcgen.Queries, profile string, bundle *agentdv1.CapabilityBundle) error {
 	if bundle == nil {
 		return errors.New("capability bundle is nil")
 	}
@@ -20,7 +24,7 @@ func (s *Store) UpsertCapabilityBundle(ctx context.Context, profile string, bund
 	if err != nil {
 		return fmt.Errorf("marshal capability bundle: %w", err)
 	}
-	return s.queries.UpsertCapabilityBundle(ctx, sqlcgen.UpsertCapabilityBundleParams{
+	return q.UpsertCapabilityBundle(ctx, sqlcgen.UpsertCapabilityBundleParams{
 		ProfileName:   profile,
 		BundleVersion: bundle.GetBundleVersion(),
 		PayloadProto:  raw,

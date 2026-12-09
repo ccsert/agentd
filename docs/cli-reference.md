@@ -88,6 +88,28 @@
 
 ## 6. 混合同步与跨端协作
 
+### 控制面绑定
+
+| 命令 | 说明 |
+|---|---|
+| `agentd connect <control-plane-url> (--enroll-token <token> 或 --machine-token <token>)` | 为当前 Profile 建立控制面绑定，保存非密配置及机器身份，令牌存入系统凭据存储或权限为 `0600` 的本地凭据文件。 |
+| `agentd disconnect [--keep-config]` | 删除当前 Profile 保存的机器令牌，默认同时清除配置文件中的控制面地址。使用 `--keep-config` 时保留地址。 |
+
+`--enroll-token` 调用 `EnrollMachine` 交换一次性令牌。控制面返回的地址留空时沿用已校验的命令行地址，合法的非空地址覆盖命令行地址，非法的非空地址会使入网失败。`--machine-token` 默认调用 `RegisterMachine` 校验已有机器凭据，可附加 `--skip-verify` 离线保存。
+
+`connect` 还支持 `--name`、可重复的 `--label key=value` 和以下选项。
+
+| 标志 | 可用值或行为 |
+|---|---|
+| `--trust-tier` | `personal`、`shared_isolated` |
+| `--local-sync` | `off`、`metadata_usage`、`full_redacted` |
+| `--remote-dispatch` | `disabled`、`isolated_only`、`allow_all` |
+| `--install-service` | 注册系统后台服务 |
+
+显式同步和派单选项优先于控制面的建议。已有守护进程需重启以加载绑定变更。服务端吊销机器令牌由控制面处理。用法示例见[接入模式与一键入网](integration-modes.md)。
+
+### 本地协作与事件
+
 | 命令 | 说明 |
 |---|---|
 | `agentd share <run_id> [--off]` | 显式切换本机 Run 的跨端协作状态（`LOCAL_ONLY` <-> `SHARED`，开启协作需 `full_redacted` 同步） |

@@ -714,5 +714,32 @@ func wireFixtures() []wireFixture {
 				},
 			}},
 		}},
+		{"enroll_machine_request", &pb.EnrollMachineRequest{
+			EnrollmentToken:    "enroll-token-35",
+			RequestedMachineId: "machine-35",
+			DisplayName:        "Workstation 35",
+			Machine: &pb.MachineDescriptor{
+				MachineId:         "machine-35",
+				ProfileName:       "work",
+				Hostname:          "ws-35.local",
+				Os:                "darwin",
+				Arch:              "arm64",
+				AgentdVersion:     "0.18.1",
+				TrustTier:         pb.TrustTier_TRUST_TIER_PERSONAL,
+				Labels:            map[string]string{"env": "dev", "gpu": "apple"},
+				MaxConcurrentRuns: 4,
+			},
+		}},
+		{"enroll_machine_response", &pb.EnrollMachineResponse{
+			MachineId:                     "machine-35",
+			ControlPlaneToken:             "machine-token-36",
+			ControlPlaneEndpoint:          "https://cp.example.test/api/v1/agent-rpc",
+			RecommendedLocalSyncMode:      pb.LocalSyncMode_LOCAL_SYNC_MODE_FULL_REDACTED,
+			RecommendedRemoteDispatchMode: "isolated_only",
+			CapabilityBundle: &pb.CapabilityBundle{
+				BundleVersion: "bundle-36",
+				UpdatedAt:     observed,
+			},
+		}},
 	}
 }

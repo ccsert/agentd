@@ -17,7 +17,7 @@ English | [简体中文](README.zh-CN.md) | [Docs (中文)](https://ccsert.githu
   - Lossless `RecordEnvelope` stream (control, semantic, and raw native frames sharing a monotonic `(stream_id, seq)`), honest capability probing, subagent attribution (`agent_path`), and explicit delivery primitives (`now` / `after_turn` / `when_idle` / `interrupt`).
   - Pure-Go `modernc.org/sqlite` (WAL mode) for local event persistence, disconnect cursor resumption, terminal outbox retries, idempotent commands, lease fencing (`lease_epoch`), stall watchdogs, and structured crash recovery handoff (`RecoveryHandoff`).
 - **Open Protobuf contract & first-class Go / TypeScript / Java SDKs**:
-  - `proto/agentd/v1` + Buf v2 is the single source of truth, verified across all 3 languages by 34 shared golden wire fixtures.
+  - `proto/agentd/v1` + Buf v2 is the single source of truth, verified across all 3 languages by 36 shared golden wire fixtures.
   - Single-port `connect-go` server natively speaks **Connect (HTTP/1.1 + HTTP/2)**, standard **gRPC**, and **gRPC-Web**.
 - **Flexible topologies, pluggable workspaces & built-in secret hygiene**:
   - **Local-only**: Unix Domain Socket / Windows Named Pipe / Loopback TCP + per-profile high-entropy Bearer token.
@@ -89,6 +89,7 @@ Read the [English documentation site](https://ccsert.github.io/agentd/en/) or br
 - [CLI Reference](docs/en/cli-reference.md) — complete guide to all `agentd` commands and flags
 - [Configuration Reference](docs/en/configuration.md) — `config.yaml` schema, defaults, `AGENTD_*` environment overrides, and templates
 - [Multi-Language SDK Guide](docs/en/sdk-guide.md) — Go, TypeScript, and Java direct clients & control-plane integration
+- [Integration Modes & Onboarding Guide (Chinese)](docs/integration-modes.md) — four integration patterns, one-click `EnrollMachine` / `agentd connect` enrollment, and hybrid sync playbooks
 - [Operations & Hardening Manual](docs/en/operations.md) — Multi-Profile deployment, hybrid sync, OS services, GC/backups, snapshots, secret vault, and pre-1.0 releases
 
 ### Specifications & Engineering

@@ -49,6 +49,9 @@ type Config struct {
 	MaxRemoteConcurrentRuns       int    `koanf:"max_remote_concurrent_runs"` // 0 inherits MaxConcurrentRuns.
 	HeartbeatProbeLevel           string `koanf:"heartbeat_probe_level" yaml:"heartbeat_probe_level"`
 	HeartbeatProbeIntervalSeconds int    `koanf:"heartbeat_probe_interval_seconds" yaml:"heartbeat_probe_interval_seconds"`
+
+	loadedProfile string
+	loadedPath    string
 }
 
 const (
@@ -160,7 +163,28 @@ func Load(profile, configPath string) (Config, error) {
 	if err := cfg.Validate(); err != nil {
 		return Config{}, fmt.Errorf("invalid config: %w", err)
 	}
+	cfg.loadedProfile, cfg.loadedPath = defaults.Profile, configPath
 	return cfg, nil
+}
+
+// ConfigFile returns the profile selector and path used for file operations.
+// DataDir may be overridden independently of the path selected by Load.
+func (c Config) ConfigFile(path string) (profile, configPath string, err error) {
+	profile = c.loadedProfile
+	if profile == "" {
+		profile = c.Profile
+	}
+	if path != "" {
+		return profile, path, nil
+	}
+	if c.loadedPath != "" {
+		return profile, c.loadedPath, nil
+	}
+	defaults, err := DefaultConfig(profile)
+	if err != nil {
+		return "", "", err
+	}
+	return defaults.Profile, filepath.Join(defaults.DataDir, "config.yaml"), nil
 }
 
 const (

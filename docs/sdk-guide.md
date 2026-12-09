@@ -1,6 +1,6 @@
 # agentd 多语言 SDK 与控制面接入指南
 
-`agentd` 以 [`proto/agentd/v1`](../proto/agentd/v1) 为唯一契约事实源，官方生成 **Go (`connect-go`)**、**TypeScript (`@agentd/sdk`)** 与 **Java 17+ (`dev.agentd:agentd-sdk-java`)** 三套强类型 SDK，并在每次 CI 中通过 34 组共享黄金 Wire 夹具（`testdata/wire/`）保证跨语言 100% 互通。
+`agentd` 以 [`proto/agentd/v1`](../proto/agentd/v1) 为唯一契约事实源，官方生成 **Go (`connect-go`)**、**TypeScript (`@agentd/sdk`)** 与 **Java 17+ (`dev.agentd:agentd-sdk-java`)** 三套强类型 SDK，并在 CI 中通过 36 组共享黄金 Wire 夹具（`testdata/wire/`）验证二进制 Protobuf 和 ProtoJSON 的跨语言互通。
 
 ---
 

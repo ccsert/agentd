@@ -43,10 +43,7 @@ func (s *Store) Set(key, secret string) error {
 	if err := keyring.Set(service, key, secret); err == nil {
 		return nil
 	}
-	if err := os.MkdirAll(s.fallbackDir, 0o700); err != nil {
-		return fmt.Errorf("create credential fallback dir: %w", err)
-	}
-	return os.WriteFile(s.fallbackPath(key), []byte(secret), 0o600)
+	return writePrivateCredential(s.fallbackPath(key), secret)
 }
 
 func (s *Store) Get(key string) (string, error) {

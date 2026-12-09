@@ -45,6 +45,8 @@ func NewRootCmd() *cobra.Command {
 
 	root.AddCommand(
 		newDaemonCmd(flags),
+		newConnectCmd(flags),
+		newDisconnectCmd(flags),
 		newRuntimeCmd(flags),
 		newProfileCmd(flags),
 		newVersionCmd(flags),

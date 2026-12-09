@@ -28,15 +28,8 @@ func (c Config) Validate() error {
 	if err := c.ValidateListen(); err != nil {
 		return err
 	}
-	switch mode := c.EffectiveLocalSyncMode(); mode {
-	case LocalSyncModeOff, LocalSyncModeMetadataUsage, LocalSyncModeFullRedacted:
-	default:
-		return fmt.Errorf("local_sync_mode %q must be off, metadata_usage, or full_redacted", mode)
-	}
-	switch mode := c.EffectiveRemoteDispatchMode(); mode {
-	case RemoteDispatchModeDisabled, RemoteDispatchModeIsolatedOnly, RemoteDispatchModeAllowAll:
-	default:
-		return fmt.Errorf("remote_dispatch_mode %q must be disabled, isolated_only, or allow_all", mode)
+	if err := c.validateHybridModes(); err != nil {
+		return err
 	}
 	switch mode := c.EffectiveDefaultWorkspaceMode(); mode {
 	case DefaultWorkspaceGitWorktree, DefaultWorkspaceLocalDir:
@@ -58,6 +51,20 @@ func (c Config) Validate() error {
 		return fmt.Errorf("log_file contains a null byte")
 	}
 	return validateRepoCABundle(c.RepoCABundlePath)
+}
+
+func (c Config) validateHybridModes() error {
+	switch mode := c.EffectiveLocalSyncMode(); mode {
+	case LocalSyncModeOff, LocalSyncModeMetadataUsage, LocalSyncModeFullRedacted:
+	default:
+		return fmt.Errorf("local_sync_mode %q must be off, metadata_usage, or full_redacted", mode)
+	}
+	switch mode := c.EffectiveRemoteDispatchMode(); mode {
+	case RemoteDispatchModeDisabled, RemoteDispatchModeIsolatedOnly, RemoteDispatchModeAllowAll:
+	default:
+		return fmt.Errorf("remote_dispatch_mode %q must be disabled, isolated_only, or allow_all", mode)
+	}
+	return nil
 }
 
 // ValidateListen checks the listener after configuration and flag overrides.

@@ -19,6 +19,7 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
+	ControlPlaneService_EnrollMachine_FullMethodName        = "/agentd.v1.ControlPlaneService/EnrollMachine"
 	ControlPlaneService_RegisterMachine_FullMethodName      = "/agentd.v1.ControlPlaneService/RegisterMachine"
 	ControlPlaneService_Heartbeat_FullMethodName            = "/agentd.v1.ControlPlaneService/Heartbeat"
 	ControlPlaneService_Attach_FullMethodName               = "/agentd.v1.ControlPlaneService/Attach"
@@ -40,6 +41,9 @@ const (
 // ControlPlaneService is implemented by any orchestration platform (Go,
 // Java/Spring Boot, TypeScript/Node, etc.). agentd always connects outbound.
 type ControlPlaneServiceClient interface {
+	// EnrollMachine exchanges a one-time enrollment token for a machine identity
+	// and a machine-scoped bearer token.
+	EnrollMachine(ctx context.Context, in *EnrollMachineRequest, opts ...grpc.CallOption) (*EnrollMachineResponse, error)
 	RegisterMachine(ctx context.Context, in *RegisterMachineRequest, opts ...grpc.CallOption) (*RegisterMachineResponse, error)
 	Heartbeat(ctx context.Context, in *HeartbeatRequest, opts ...grpc.CallOption) (*HeartbeatResponse, error)
 	Attach(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[AttachRequest, AttachResponse], error)
@@ -60,6 +64,16 @@ type controlPlaneServiceClient struct {
 
 func NewControlPlaneServiceClient(cc grpc.ClientConnInterface) ControlPlaneServiceClient {
 	return &controlPlaneServiceClient{cc}
+}
+
+func (c *controlPlaneServiceClient) EnrollMachine(ctx context.Context, in *EnrollMachineRequest, opts ...grpc.CallOption) (*EnrollMachineResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(EnrollMachineResponse)
+	err := c.cc.Invoke(ctx, ControlPlaneService_EnrollMachine_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (c *controlPlaneServiceClient) RegisterMachine(ctx context.Context, in *RegisterMachineRequest, opts ...grpc.CallOption) (*RegisterMachineResponse, error) {
@@ -192,6 +206,9 @@ func (c *controlPlaneServiceClient) SyncCapabilityBundle(ctx context.Context, in
 // ControlPlaneService is implemented by any orchestration platform (Go,
 // Java/Spring Boot, TypeScript/Node, etc.). agentd always connects outbound.
 type ControlPlaneServiceServer interface {
+	// EnrollMachine exchanges a one-time enrollment token for a machine identity
+	// and a machine-scoped bearer token.
+	EnrollMachine(context.Context, *EnrollMachineRequest) (*EnrollMachineResponse, error)
 	RegisterMachine(context.Context, *RegisterMachineRequest) (*RegisterMachineResponse, error)
 	Heartbeat(context.Context, *HeartbeatRequest) (*HeartbeatResponse, error)
 	Attach(grpc.BidiStreamingServer[AttachRequest, AttachResponse]) error
@@ -214,6 +231,9 @@ type ControlPlaneServiceServer interface {
 // pointer dereference when methods are called.
 type UnimplementedControlPlaneServiceServer struct{}
 
+func (UnimplementedControlPlaneServiceServer) EnrollMachine(context.Context, *EnrollMachineRequest) (*EnrollMachineResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method EnrollMachine not implemented")
+}
 func (UnimplementedControlPlaneServiceServer) RegisterMachine(context.Context, *RegisterMachineRequest) (*RegisterMachineResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method RegisterMachine not implemented")
 }
@@ -269,6 +289,24 @@ func RegisterControlPlaneServiceServer(s grpc.ServiceRegistrar, srv ControlPlane
 		t.testEmbeddedByValue()
 	}
 	s.RegisterService(&ControlPlaneService_ServiceDesc, srv)
+}
+
+func _ControlPlaneService_EnrollMachine_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(EnrollMachineRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlPlaneServiceServer).EnrollMachine(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlPlaneService_EnrollMachine_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlPlaneServiceServer).EnrollMachine(ctx, req.(*EnrollMachineRequest))
+	}
+	return interceptor(ctx, in, info, handler)
 }
 
 func _ControlPlaneService_RegisterMachine_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
@@ -483,6 +521,10 @@ var ControlPlaneService_ServiceDesc = grpc.ServiceDesc{
 	ServiceName: "agentd.v1.ControlPlaneService",
 	HandlerType: (*ControlPlaneServiceServer)(nil),
 	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "EnrollMachine",
+			Handler:    _ControlPlaneService_EnrollMachine_Handler,
+		},
 		{
 			MethodName: "RegisterMachine",
 			Handler:    _ControlPlaneService_RegisterMachine_Handler,

@@ -1,0 +1,310 @@
+package app
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+
+	"agentd.dev/agentd/internal/config"
+	"agentd.dev/agentd/internal/credentials"
+	"agentd.dev/agentd/internal/filelock"
+	"agentd.dev/agentd/internal/store/sqlite"
+	"agentd.dev/agentd/internal/version"
+	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
+	"agentd.dev/agentd/sdk/go/agentd/v1/agentdv1connect"
+	"connectrpc.com/connect"
+	"github.com/google/uuid"
+)
+
+const controlPlaneTokenKey = "control_plane_token"
+
+// ConnectOptions configures one-step control-plane enrollment or direct token binding.
+type ConnectOptions struct {
+	Endpoint           string
+	ConfigPath         string
+	EnrollToken        string
+	MachineToken       string
+	SkipVerify         bool
+	DisplayName        string
+	TrustTier          string
+	LocalSyncMode      string
+	RemoteDispatchMode string
+	Labels             map[string]string
+	HTTPClient         *http.Client
+}
+
+// ConnectResult summarizes the persisted profile binding returned to the CLI.
+type ConnectResult struct {
+	Profile            string `json:"profile"`
+	MachineID          string `json:"machine_id"`
+	Endpoint           string `json:"endpoint"`
+	ConfigPath         string `json:"config_path"`
+	LocalSyncMode      string `json:"local_sync_mode"`
+	RemoteDispatchMode string `json:"remote_dispatch_mode"`
+	EnrolledViaRPC     bool   `json:"enrolled_via_rpc"`
+	BundleVersion      string `json:"capability_bundle_version,omitempty"`
+}
+
+// ConnectProfile validates and stages the profile before exchanging credentials.
+func ConnectProfile(ctx context.Context, cfg config.Config, opts ConnectOptions) (ConnectResult, error) {
+	endpoint, err := config.NormalizeControlPlaneEndpoint(opts.Endpoint)
+	if err != nil {
+		return ConnectResult{}, err
+	}
+	enrollToken := strings.TrimSpace(opts.EnrollToken)
+	machineToken := strings.TrimSpace(opts.MachineToken)
+	if (enrollToken == "") == (machineToken == "") {
+		return ConnectResult{}, errors.New("specify exactly one of --enroll-token or --machine-token")
+	}
+	if opts.SkipVerify && machineToken == "" {
+		return ConnectResult{}, errors.New("--skip-verify requires --machine-token")
+	}
+	profile, configPath, err := cfg.ConfigFile(opts.ConfigPath)
+	if err != nil {
+		return ConnectResult{}, err
+	}
+	release, err := lockControlPlaneBinding(cfg)
+	if err != nil {
+		return ConnectResult{}, err
+	}
+	defer release()
+
+	labels := make(map[string]string, len(cfg.Labels)+len(opts.Labels))
+	maps.Copy(labels, cfg.Labels)
+	maps.Copy(labels, opts.Labels)
+	localSync := strings.TrimSpace(opts.LocalSyncMode)
+	dispatch := strings.TrimSpace(opts.RemoteDispatchMode)
+	binding := config.ControlPlaneBinding{
+		ControlPlaneEndpoint: endpoint,
+		TrustTier:            cmp.Or(strings.TrimSpace(opts.TrustTier), strings.TrimSpace(cfg.TrustTier), "personal"),
+		LocalSyncMode:        cmp.Or(localSync, cfg.EffectiveLocalSyncMode()),
+		RemoteDispatchMode:   cmp.Or(dispatch, cfg.EffectiveRemoteDispatchMode()),
+		Labels:               labels,
+	}
+	update, err := config.PrepareControlPlaneBinding(profile, configPath, binding)
+	if err != nil {
+		return ConnectResult{}, fmt.Errorf("prepare profile config: %w", err)
+	}
+	defer update.Close()
+
+	credStore := credentials.NewStore(cfg.Profile, cfg.DataDir)
+	restoreToken, err := snapshotControlPlaneToken(credStore)
+	if err != nil {
+		return ConnectResult{}, err
+	}
+	st, err := sqlite.Open(ctx, cfg.StateDBPath())
+	if err != nil {
+		return ConnectResult{}, fmt.Errorf("open profile state: %w", err)
+	}
+	defer st.Close()
+	machineID, err := profileMachineID(ctx, st, cfg.Profile)
+	if err != nil {
+		return ConnectResult{}, err
+	}
+
+	var bundle *agentdv1.CapabilityBundle
+	enrolled := enrollToken != ""
+	if enrolled {
+		descriptor := machineDescriptor(cfg, binding, machineID)
+		descriptor.Runtimes, _ = buildBuiltinRuntimes(cfg).ProbeAll(ctx, agentdv1.ProbeLevel_PROBE_LEVEL_LOCAL, nil)
+		resp, err := enrollMachine(ctx, opts.HTTPClient, endpoint, enrollToken, opts.DisplayName, descriptor)
+		if err != nil {
+			return ConnectResult{}, err
+		}
+		machineID = cmp.Or(strings.TrimSpace(resp.GetMachineId()), machineID)
+		machineToken = strings.TrimSpace(resp.GetControlPlaneToken())
+		if machineToken == "" {
+			return ConnectResult{}, errors.New("control plane returned empty control_plane_token")
+		}
+		if rawCanonical := strings.TrimSpace(resp.GetControlPlaneEndpoint()); rawCanonical != "" {
+			binding.ControlPlaneEndpoint, err = config.NormalizeControlPlaneEndpoint(rawCanonical)
+			if err != nil {
+				return ConnectResult{}, fmt.Errorf("invalid enrollment response control_plane_endpoint: %w", err)
+			}
+		}
+		binding.LocalSyncMode = cmp.Or(localSync, syncModeToConfig(resp.GetRecommendedLocalSyncMode()), binding.LocalSyncMode)
+		binding.RemoteDispatchMode = cmp.Or(dispatch, strings.TrimSpace(resp.GetRecommendedRemoteDispatchMode()), binding.RemoteDispatchMode)
+		if returned := resp.GetCapabilityBundle(); strings.TrimSpace(returned.GetBundleVersion()) != "" {
+			bundle = returned
+		}
+		update.Close()
+		update, err = config.PrepareControlPlaneBinding(profile, configPath, binding)
+		if err != nil {
+			return ConnectResult{}, fmt.Errorf("prepare enrolled profile config: %w", err)
+		}
+		defer update.Close()
+	} else if !opts.SkipVerify {
+		machineID, err = verifyMachineToken(ctx, opts.HTTPClient, endpoint, machineToken, machineDescriptor(cfg, binding, machineID))
+		if err != nil {
+			return ConnectResult{}, err
+		}
+	}
+
+	if err := ctx.Err(); err != nil {
+		return ConnectResult{}, err
+	}
+	if err := credStore.Set(controlPlaneTokenKey, machineToken); err != nil {
+		return ConnectResult{}, fmt.Errorf("store control_plane_token: %w", err)
+	}
+	if err := update.Commit(); err != nil {
+		return ConnectResult{}, errors.Join(err, restoreToken())
+	}
+	if err := st.SaveMachineBinding(ctx, cfg.Profile, machineID, binding.ControlPlaneEndpoint, bundle); err != nil {
+		return ConnectResult{}, errors.Join(fmt.Errorf("save profile state: %w", err), update.Rollback(), restoreToken())
+	}
+	return ConnectResult{
+		Profile:            cfg.Profile,
+		MachineID:          machineID,
+		Endpoint:           binding.ControlPlaneEndpoint,
+		ConfigPath:         configPath,
+		LocalSyncMode:      binding.LocalSyncMode,
+		RemoteDispatchMode: binding.RemoteDispatchMode,
+		EnrolledViaRPC:     enrolled,
+		BundleVersion:      bundle.GetBundleVersion(),
+	}, nil
+}
+
+func profileMachineID(ctx context.Context, st *sqlite.Store, profile string) (string, error) {
+	machineID, ok, err := st.GetMachineID(ctx, profile)
+	if err != nil {
+		return "", fmt.Errorf("read machine identity: %w", err)
+	}
+	if ok && strings.TrimSpace(machineID) != "" {
+		return machineID, nil
+	}
+	if id, err := uuid.NewV7(); err == nil {
+		return id.String(), nil
+	}
+	return uuid.NewString(), nil
+}
+
+func machineDescriptor(cfg config.Config, binding config.ControlPlaneBinding, machineID string) *agentdv1.MachineDescriptor {
+	host, _ := os.Hostname()
+	trust := agentdv1.TrustTier_TRUST_TIER_PERSONAL
+	if binding.TrustTier == "shared_isolated" {
+		trust = agentdv1.TrustTier_TRUST_TIER_SHARED_ISOLATED
+	}
+	return &agentdv1.MachineDescriptor{
+		MachineId:         machineID,
+		ProfileName:       cfg.Profile,
+		Hostname:          host,
+		Os:                runtime.GOOS,
+		Arch:              runtime.GOARCH,
+		AgentdVersion:     version.Version,
+		TrustTier:         trust,
+		Labels:            binding.Labels,
+		MaxConcurrentRuns: int32(cfg.MaxConcurrentRuns),
+	}
+}
+
+func enrollMachine(ctx context.Context, client *http.Client, endpoint, token, name string, machine *agentdv1.MachineDescriptor) (*agentdv1.EnrollMachineResponse, error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	resp, err := newBindingClient(client, endpoint).EnrollMachine(ctx, connect.NewRequest(&agentdv1.EnrollMachineRequest{
+		EnrollmentToken:    token,
+		RequestedMachineId: machine.GetMachineId(),
+		DisplayName:        strings.TrimSpace(name),
+		Machine:            machine,
+	}))
+	if err != nil {
+		return nil, fmt.Errorf("enroll with control plane %s: %w", endpoint, err)
+	}
+	return resp.Msg, nil
+}
+
+func verifyMachineToken(ctx context.Context, client *http.Client, endpoint, token string, machine *agentdv1.MachineDescriptor) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	req := connect.NewRequest(&agentdv1.RegisterMachineRequest{Machine: machine})
+	req.Header().Set("Authorization", "Bearer "+token)
+	resp, err := newBindingClient(client, endpoint).RegisterMachine(ctx, req)
+	if err != nil {
+		return "", fmt.Errorf("verify machine token with control plane %s: %w", endpoint, err)
+	}
+	return cmp.Or(strings.TrimSpace(resp.Msg.GetMachineId()), machine.GetMachineId()), nil
+}
+
+func newBindingClient(client *http.Client, endpoint string) agentdv1connect.ControlPlaneServiceClient {
+	if client == nil {
+		client = http.DefaultClient
+	}
+	rpcClient := *client
+	rpcClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return agentdv1connect.NewControlPlaneServiceClient(&rpcClient, endpoint)
+}
+
+// DisconnectProfile removes the credential and optionally clears the endpoint.
+func DisconnectProfile(cfg config.Config, configPath string, keepConfig bool) error {
+	profile, path, err := cfg.ConfigFile(configPath)
+	if err != nil {
+		return err
+	}
+	release, err := lockControlPlaneBinding(cfg)
+	if err != nil {
+		return err
+	}
+	defer release()
+	credStore := credentials.NewStore(cfg.Profile, cfg.DataDir)
+	restoreToken, err := snapshotControlPlaneToken(credStore)
+	if err != nil {
+		return err
+	}
+	if err := credStore.Delete(controlPlaneTokenKey); err != nil {
+		return errors.Join(fmt.Errorf("delete control_plane_token: %w", err), restoreToken())
+	}
+	if !keepConfig {
+		if err := config.ClearControlPlaneEndpoint(profile, path); err != nil {
+			return errors.Join(err, restoreToken())
+		}
+	}
+	return nil
+}
+
+func lockControlPlaneBinding(cfg config.Config) (func(), error) {
+	release, err := filelock.Acquire(filepath.Join(cfg.DataDir, ".control-plane.lock"))
+	if err != nil {
+		return nil, fmt.Errorf("lock profile control-plane binding: %w", err)
+	}
+	return release, nil
+}
+
+func snapshotControlPlaneToken(store *credentials.Store) (restore func() error, err error) {
+	old, err := store.Get(controlPlaneTokenKey)
+	if err != nil && !errors.Is(err, credentials.ErrNotFound) {
+		return nil, fmt.Errorf("read existing control_plane_token: %w", err)
+	}
+	hadToken := err == nil
+	return func() error {
+		var err error
+		if hadToken {
+			err = store.Set(controlPlaneTokenKey, old)
+		} else {
+			err = store.Delete(controlPlaneTokenKey)
+		}
+		if err != nil {
+			return fmt.Errorf("restore previous control_plane_token: %w", err)
+		}
+		return nil
+	}, nil
+}
+
+func syncModeToConfig(mode agentdv1.LocalSyncMode) string {
+	switch mode {
+	case agentdv1.LocalSyncMode_LOCAL_SYNC_MODE_FULL_REDACTED:
+		return config.LocalSyncModeFullRedacted
+	case agentdv1.LocalSyncMode_LOCAL_SYNC_MODE_METADATA_USAGE:
+		return config.LocalSyncModeMetadataUsage
+	case agentdv1.LocalSyncMode_LOCAL_SYNC_MODE_OFF:
+		return config.LocalSyncModeOff
+	default:
+		return ""
+	}
+}

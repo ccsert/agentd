@@ -40,6 +40,7 @@ const groups = [
     items: [
       ['/cli-reference', 'CLI 命令参考', 'CLI command reference'],
       ['/configuration', 'Profile 配置参考', 'Profile configuration'],
+      ['/integration-modes', '接入模式与一键入网', 'Integration modes & machine enrollment'],
       ['/sdk-guide', '多语言 SDK 与控制面接入', 'SDKs & control plane integration'],
       ['/operations', '运维与隔离验证手册', 'Operations & hardening'],
     ],

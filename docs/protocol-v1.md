@@ -235,6 +235,16 @@ RecordEnvelope {
 
 ---
 
+## 2.14 控制面机器入网（`EnrollMachine`）
+
+`ControlPlaneService.EnrollMachine` 是新增的一元 RPC。客户端提交一次性 `enrollment_token`、`machine` 描述、`requested_machine_id` 和可选的 `display_name`。控制面校验并原子消费短时入网令牌，在响应中返回 `machine_id` 和非空的机器级 `control_plane_token`。后续控制面调用使用该机器令牌作为 Bearer 凭据。已有机器令牌的客户端可沿用 `RegisterMachine`。
+
+响应中的 `control_plane_endpoint`（字段 3）是可选覆盖。字段省略、为空字符串或去除首尾空白后为空时，CLI 沿用调用 `EnrollMachine` 前已校验并规范化的命令行地址。非空值须是带主机的 HTTP(S) 基地址，可含路径，不得含用户信息、查询参数、片段或内部空白。通过校验的地址去除尾部斜杠后覆盖原地址。非法的非空值导致 CLI 拒绝响应，在写入新凭据、发布 Profile 配置或保存机器绑定前退出。
+
+响应可建议 `recommended_local_sync_mode` 和 `recommended_remote_dispatch_mode`，显式 CLI 选项优先。带版本号的初始 `capability_bundle` 可在入网时缓存。`heartbeat_interval_seconds`、`lease_ttl_seconds` 与 `server_capabilities` 由协议保留供服务端传达，当前 CLI 入网流程不应用这三个字段。参见[接入模式与一键入网](integration-modes.md)。
+
+---
+
 ## 3. 诚实能力声明与 `Deliver` 投递原语
 
 ### 3.1 分层探测（`ProbeLevel`）
@@ -278,7 +288,7 @@ RecordEnvelope {
 Go、Java、TypeScript 三套生成 SDK 均纳入同一仓库与 CI 门禁：
 1. **零漂移门禁**：`make check-drift` 执行 `buf lint` + `buf generate`，要求生成目录无未提交差异。
 2. **向后兼容门禁**：版本演进启用 `buf breaking --against '.git#branch=main'`，禁止破坏已发布字段号与类型。
-3. **跨语言编译与 Fixture 校验**：
+3. **跨语言编译与 Fixture 校验**：Go、TypeScript 与 Java 共享 [36 组黄金 Wire 夹具](../testdata/wire)，包括 `EnrollMachine` 请求和响应。
    - Go：`go test -race ./...`
    - TypeScript：`pnpm --dir sdk/ts typecheck`
    - Java：`mvn -f sdk/java/pom.xml test-compile`

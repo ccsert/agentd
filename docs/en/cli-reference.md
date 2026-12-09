@@ -65,6 +65,28 @@ Common `run` flags include `--workdir`, `--local-worktree`, `--shadow-git`, `--w
 
 ## Hybrid sync and collaboration
 
+### Control plane binding
+
+| Command | Purpose |
+|---|---|
+| `agentd connect <control-plane-url> (--enroll-token <token> or --machine-token <token>)` | Bind the current Profile to a control plane. Save non-secret settings and machine identity, and store the token in the OS credential store or a local credential file with mode `0600`. |
+| `agentd disconnect [--keep-config]` | Delete the current Profile's stored machine token and clear the endpoint from its configuration file by default. Pass `--keep-config` to retain the endpoint. |
+
+`--enroll-token` exchanges a one-time token through `EnrollMachine`. A blank endpoint in the response retains the validated CLI URL. A valid non-empty endpoint overrides that URL. An invalid non-empty endpoint causes enrollment to fail. `--machine-token` verifies the existing credential with `RegisterMachine` by default. Pass `--skip-verify` to save that credential offline.
+
+`connect` also accepts `--name`, repeatable `--label key=value`, and the following flags.
+
+| Flag | Accepted values or behavior |
+|---|---|
+| `--trust-tier` | `personal`, `shared_isolated` |
+| `--local-sync` | `off`, `metadata_usage`, `full_redacted` |
+| `--remote-dispatch` | `disabled`, `isolated_only`, `allow_all` |
+| `--install-service` | Register the OS background service |
+
+Explicit sync and dispatch flags take precedence over control plane recommendations. Restart a running daemon to load binding changes. Revoke machine credentials on the control plane. See [integration modes and machine enrollment](integration-modes.md) for examples.
+
+### Local collaboration and events
+
 | Command | Purpose |
 |---|---|
 | `agentd share <run_id> [--off]` | Toggle collaboration for a local Run. Sharing requires `full_redacted` sync. |

@@ -1,6 +1,6 @@
 # Go, TypeScript, and Java SDKs
 
-The SDKs are generated from [`proto/agentd/v1`](../../proto/agentd/v1). The 34 shared [wire fixtures](../../testdata/wire) verify binary Protobuf and ProtoJSON interoperability across Go, TypeScript, and Java 17.
+The SDKs are generated from [`proto/agentd/v1`](../../proto/agentd/v1). The 36 shared [wire fixtures](../../testdata/wire) verify binary Protobuf and ProtoJSON interoperability across Go, TypeScript, and Java 17.
 
 | Integration | Service | Examples |
 |---|---|---|

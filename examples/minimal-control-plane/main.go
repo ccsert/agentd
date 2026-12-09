@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"sync"
@@ -47,6 +48,7 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	cp.endpoint = (&url.URL{Scheme: "http", Host: listener.Addr().String()}).String()
 	var wg sync.WaitGroup
 	if *interactive {
 		wg.Go(func() {
