@@ -319,6 +319,9 @@ func (s *session) open(ctx context.Context, params threadParams, input delivery,
 	if result.ModelProvider != "" {
 		s.providerID = result.ModelProvider
 	}
+	if s.approvalMode == "auto_safe" {
+		s.autoSafeWarningLocked()
+	}
 	if len(input.items) == 0 {
 		s.mu.Unlock()
 		return nil

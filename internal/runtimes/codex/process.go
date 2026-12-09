@@ -134,7 +134,9 @@ func (s *session) supervise(cmd *exec.Cmd, stdin, stdout *os.File, configDir str
 	failure := s.reason.failure
 	if failure.GetCode() == agentdv1.FailureCode_FAILURE_CODE_PROCESS_CRASHED && !runtimes.UpstreamObserved(failure) {
 		if upstream := stderr.Failure(failure.Code); upstream != nil {
+			s.mu.Lock()
 			failure = s.diagnostics.Failure(upstream)
+			s.mu.Unlock()
 		} else if failure.Evidence == "" && s.waitErr != nil {
 			failure.Evidence = s.waitErr.Error()
 		}

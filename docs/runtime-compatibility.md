@@ -128,3 +128,14 @@
 - [Runtime Driver 与扩展规范](driver-spec.md)
 - [运维与隔离验证手册](operations.md)
 - [演进路线图与 Non-Goals](ROADMAP.md)
+
+## v0.19.0 热会话与审批
+
+| 驱动 | 热会话 | `auto_safe` |
+| --- | --- | --- |
+| Codex app-server | 支持。Codex CLI 0.175.0 已在 macOS 隔离 Profile 实测同一进程与原生句柄跨两个 Run 复用，TTL 到期后重新启动。 | 使用宿主审批并每 Run 发出告警。app-server 的 MCP elicitation 回调无法证明是某个工具的一次授权。 |
+| Claude stream-json | 支持。由流式 `result` 划分 Run。 | 仅匹配 `can_use_tool.tool_name` 中明确归属锁定服务器的 `mcp__<server>__<tool>`。 |
+| ACP | 支持。SDK 排尽 prompt 响应前的通知后结束本轮。 | 要求根会话的程序化工具名命中锁定服务器，且工具种类为 `read`、`search` 或 `fetch`。仅自动选择 `allow_once`。 |
+| Pi、Cursor、外置驱动 | 继续冷启。 | Pi 和 Cursor 发出缺少宿主审批接口的告警并沿用各自的运行时策略。 |
+
+本机隔离 ACP 握手中，Antigravity `agy 1.5.27`、OpenCode `1.17.18` 与 DSH `0.2.2-rc.1` 均通过 `initialize` 和 `session/new`。Antigravity 公告 `compact`，执行 `/compact` 只观察到普通 `end_turn`。OpenCode 公告的命令中未见压缩，DSH 在采样窗口内未发送命令公告。ACP v1 的结构化压缩通知用于上报已发生的压缩。当前驱动保持 `supports_compact=false`。[ACP Prompt Turn](https://agentclientprotocol.com/protocol/v1/prompt-turn#session-compaction) [ACP Slash Commands](https://agentclientprotocol.com/protocol/v1/slash-commands)

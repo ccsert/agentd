@@ -179,7 +179,7 @@ func Compose(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Appl
 	stores := spi.NewArtifactStoreRegistry(cfg.EffectiveDefaultStorageDriver())
 	stores.MustRegister(localfs.New(cfg.EffectiveArtifactsDir()))
 	kernel := core.NewKernel(application.Runtimes, application.Workspace, st, bus, tel.RecordHook()).
-		WithAgentBroker(mcpbroker.NewAgentBrokerFactory()).WithStorage(core.StorageConfig{
+		WithAgentBroker(mcpbroker.NewAgentBrokerFactory()).WithWarmMCPBridge(mcpbroker.OpenWarmMCPBridge).WithStorage(core.StorageConfig{
 		Stores: stores, ScratchDir: cfg.EffectiveScratchDir(), ArtifactsDir: cfg.EffectiveArtifactsDir(),
 		SessionStoreDir: cfg.RuntimeSessionsDir(),
 		WorktreesDir:    cfg.WorktreesDir(), MaxSnapshotBytes: cfg.EffectiveMaxSnapshotBytes(),

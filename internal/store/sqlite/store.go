@@ -409,6 +409,8 @@ func cleanupToString(c agentdv1.CleanupState) string {
 		return "timeout"
 	case agentdv1.CleanupState_CLEANUP_STATE_UNKNOWN:
 		return "unknown"
+	case agentdv1.CleanupState_CLEANUP_STATE_DEFERRED:
+		return "deferred"
 	default:
 		return "unspecified"
 	}
@@ -422,6 +424,8 @@ func parseCleanupState(s string) agentdv1.CleanupState {
 		return agentdv1.CleanupState_CLEANUP_STATE_TIMEOUT
 	case "unknown":
 		return agentdv1.CleanupState_CLEANUP_STATE_UNKNOWN
+	case "deferred":
+		return agentdv1.CleanupState_CLEANUP_STATE_DEFERRED
 	default:
 		return agentdv1.CleanupState_CLEANUP_STATE_UNSPECIFIED
 	}

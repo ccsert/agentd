@@ -154,7 +154,7 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	if len(spec.GetMcpServers()) != 0 {
 		return nil, unsupported("Pi does not support injecting MCP servers")
 	}
-	if mode := spec.GetUserQuestionsMode(); mode != "" && mode != "unattended" && spec.GetApprovalMode() != "unattended" {
+	if mode := spec.GetUserQuestionsMode(); mode != "" && mode != "unattended" && spec.GetApprovalMode() != "unattended" && spec.GetApprovalMode() != "auto_safe" {
 		return nil, unsupported(fmt.Sprintf("Pi does not support user_questions_mode=%q", mode))
 	}
 	if mode := spec.GetUserConfigurationMode(); mode != "" && mode != "include" {
@@ -208,7 +208,7 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 		_ = os.RemoveAll(provider.dir)
 		return nil, err
 	}
-	if spec.GetApprovalMode() == "ask" {
+	if spec.GetApprovalMode() == "ask" || spec.GetApprovalMode() == "auto_safe" {
 		s.emitControl(&pb.ControlEvent{Kind: pb.ControlEventKind_CONTROL_EVENT_KIND_WARNING, Message: "Pi does not support host approval"})
 	}
 	if err := s.open(ctx, input); err != nil {

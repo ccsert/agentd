@@ -392,6 +392,8 @@ const (
 	CleanupState_CLEANUP_STATE_CONFIRMED   CleanupState = 1
 	CleanupState_CLEANUP_STATE_TIMEOUT     CleanupState = 2
 	CleanupState_CLEANUP_STATE_UNKNOWN     CleanupState = 3
+	// Runtime resources are retained in the idle session pool.
+	CleanupState_CLEANUP_STATE_DEFERRED CleanupState = 4
 )
 
 // Enum value maps for CleanupState.
@@ -401,12 +403,14 @@ var (
 		1: "CLEANUP_STATE_CONFIRMED",
 		2: "CLEANUP_STATE_TIMEOUT",
 		3: "CLEANUP_STATE_UNKNOWN",
+		4: "CLEANUP_STATE_DEFERRED",
 	}
 	CleanupState_value = map[string]int32{
 		"CLEANUP_STATE_UNSPECIFIED": 0,
 		"CLEANUP_STATE_CONFIRMED":   1,
 		"CLEANUP_STATE_TIMEOUT":     2,
 		"CLEANUP_STATE_UNKNOWN":     3,
+		"CLEANUP_STATE_DEFERRED":    4,
 	}
 )
 
@@ -3540,9 +3544,11 @@ type RunSpec struct {
 	OutputSchemaJson          string                 `protobuf:"bytes,30,opt,name=output_schema_json,json=outputSchemaJson,proto3" json:"output_schema_json,omitempty"`
 	StrictOutputSchema        bool                   `protobuf:"varint,31,opt,name=strict_output_schema,json=strictOutputSchema,proto3" json:"strict_output_schema,omitempty"`
 	CloseAfterTurn            bool                   `protobuf:"varint,32,opt,name=close_after_turn,json=closeAfterTurn,proto3" json:"close_after_turn,omitempty"`
-	ApprovalMode              string                 `protobuf:"bytes,33,opt,name=approval_mode,json=approvalMode,proto3" json:"approval_mode,omitempty"` // "", "auto", "ask", or "unattended"
-	unknownFields             protoimpl.UnknownFields
-	sizeCache                 protoimpl.SizeCache
+	ApprovalMode              string                 `protobuf:"bytes,33,opt,name=approval_mode,json=approvalMode,proto3" json:"approval_mode,omitempty"` // "", "auto", "ask", "auto_safe", or "unattended"
+	// Idle retention for eligible close_after_turn sessions (0 disables it, maximum 600).
+	WarmIdleSeconds int32 `protobuf:"varint,34,opt,name=warm_idle_seconds,json=warmIdleSeconds,proto3" json:"warm_idle_seconds,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *RunSpec) Reset() {
@@ -3804,6 +3810,13 @@ func (x *RunSpec) GetApprovalMode() string {
 		return x.ApprovalMode
 	}
 	return ""
+}
+
+func (x *RunSpec) GetWarmIdleSeconds() int32 {
+	if x != nil {
+		return x.WarmIdleSeconds
+	}
+	return 0
 }
 
 type DeliverInputCommand struct {
@@ -6362,7 +6375,7 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\x0ftarget_runtimes\x18\x06 \x03(\tR\x0etargetRuntimes\x12\x18\n" +
 	"\aversion\x18\a \x01(\tR\aversion\x12J\n" +
 	"\x0fbundle_transfer\x18\b \x01(\v2!.agentd.v1.ArtifactTransferTargetR\x0ebundleTransfer\x12*\n" +
-	"\x05files\x18\t \x03(\v2\x14.agentd.v1.SkillFileR\x05files\"\xbe\x0e\n" +
+	"\x05files\x18\t \x03(\v2\x14.agentd.v1.SkillFileR\x05files\"\xea\x0e\n" +
 	"\aRunSpec\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x1d\n" +
 	"\n" +
@@ -6401,7 +6414,8 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\x12output_schema_json\x18\x1e \x01(\tR\x10outputSchemaJson\x120\n" +
 	"\x14strict_output_schema\x18\x1f \x01(\bR\x12strictOutputSchema\x12(\n" +
 	"\x10close_after_turn\x18  \x01(\bR\x0ecloseAfterTurn\x12#\n" +
-	"\rapproval_mode\x18! \x01(\tR\fapprovalMode\x1aA\n" +
+	"\rapproval_mode\x18! \x01(\tR\fapprovalMode\x12*\n" +
+	"\x11warm_idle_seconds\x18\" \x01(\x05R\x0fwarmIdleSeconds\x1aA\n" +
 	"\x13CorrelationRefEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a;\n" +
@@ -6708,12 +6722,13 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\x13RUN_STATE_SUCCEEDED\x10\x05\x12\x14\n" +
 	"\x10RUN_STATE_FAILED\x10\x06\x12\x17\n" +
 	"\x13RUN_STATE_CANCELLED\x10\a\x12!\n" +
-	"\x1dRUN_STATE_UNKNOWN_RECONCILING\x10\b*\x80\x01\n" +
+	"\x1dRUN_STATE_UNKNOWN_RECONCILING\x10\b*\x9c\x01\n" +
 	"\fCleanupState\x12\x1d\n" +
 	"\x19CLEANUP_STATE_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17CLEANUP_STATE_CONFIRMED\x10\x01\x12\x19\n" +
 	"\x15CLEANUP_STATE_TIMEOUT\x10\x02\x12\x19\n" +
-	"\x15CLEANUP_STATE_UNKNOWN\x10\x03*\xc2\x01\n" +
+	"\x15CLEANUP_STATE_UNKNOWN\x10\x03\x12\x1a\n" +
+	"\x16CLEANUP_STATE_DEFERRED\x10\x04*\xc2\x01\n" +
 	"\rWorkspaceMode\x12\x1e\n" +
 	"\x1aWORKSPACE_MODE_UNSPECIFIED\x10\x00\x12\x1f\n" +
 	"\x1bWORKSPACE_MODE_GIT_WORKTREE\x10\x01\x12\x1c\n" +

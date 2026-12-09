@@ -41,21 +41,23 @@ type session struct {
 	waitErr                          error
 	cleanup                          agentdv1.CleanupState
 
-	mu               sync.Mutex
-	nativeID         string
-	seq              uint64
-	nextID           int64
-	calls            map[int64]rpcCall
-	children         map[string]childLink
-	interactions     map[string]*interaction
-	active, starting *turnState
-	interrupting     bool
-	queue            []delivery
-	lastState        agentdv1.RunState
-	lastFailure      *agentdv1.FailureDetail
-	lastTurnID       string
-	turnFailures     map[turnKey]*agentdv1.FailureDetail
-	eventsClosed     bool
+	mu                  sync.Mutex
+	nativeID            string
+	seq                 uint64
+	nextID              int64
+	calls               map[int64]rpcCall
+	children            map[string]childLink
+	interactions        map[string]*interaction
+	active, starting    *turnState
+	interrupting        bool
+	queue               []delivery
+	lastState           agentdv1.RunState
+	lastFailure         *agentdv1.FailureDetail
+	lastTurnID          string
+	turnFailures        map[turnKey]*agentdv1.FailureDetail
+	eventsClosed        bool
+	parked, resumedWarm bool
+	previousWarmTurnID  string
 }
 
 func newSession(req spi.OpenRequest) *session {
@@ -95,7 +97,11 @@ func (s *session) EffectiveCapabilities() *agentdv1.RuntimeCapabilities {
 	return caps
 }
 
-func (s *session) Events() <-chan *agentdv1.RecordEnvelope { return s.events }
+func (s *session) Events() <-chan *agentdv1.RecordEnvelope {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.events
+}
 
 type recordLocation struct {
 	threadID, turnID, spanID string
@@ -103,7 +109,7 @@ type recordLocation struct {
 }
 
 func (s *session) emitLocked(location recordLocation, payload proto.Message) {
-	if s.eventsClosed {
+	if s.eventsClosed || s.parked {
 		return
 	}
 	if len(s.events) >= eventBuffer {
@@ -140,6 +146,10 @@ func (s *session) appendLocked(location recordLocation, payload proto.Message) {
 func (s *session) finish(failure *agentdv1.FailureDetail) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.parked {
+		s.eventsClosed = true
+		return
+	}
 	state, turnID := s.lastState, s.lastTurnID
 	switch {
 	case failure != nil:

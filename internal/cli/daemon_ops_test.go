@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -380,5 +381,38 @@ func TestRuntimeAuthLabel(t *testing.T) {
 		if got := runtimeAuthLabel(state); got != want {
 			t.Errorf("auth %v = %q, want %q", state, got, want)
 		}
+	}
+}
+
+func TestDaemonLogOutputDeDuplicatesSameFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "agentd.log")
+	writer, err := newRotatingLogWriter(path, 16)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close()
+	redirected, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer redirected.Close()
+	out := composeDaemonLogOutput(redirected, writer)
+	for _, line := range []string{"one line\n", "next line\n"} {
+		if _, err := io.WriteString(out, line); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for file, want := range map[string]string{path: "next line\n", path + ".1": "one line\n"} {
+		got, err := os.ReadFile(file)
+		if err != nil || string(got) != want {
+			t.Fatalf("log %s = %q, %v", file, got, err)
+		}
+	}
+	var console bytes.Buffer
+	if _, err := io.WriteString(composeDaemonLogOutput(&console, writer), "console\n"); err != nil {
+		t.Fatal(err)
+	}
+	if console.String() != "console\n" {
+		t.Fatalf("foreground output: %q", console.String())
 	}
 }

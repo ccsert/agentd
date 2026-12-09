@@ -61,6 +61,7 @@ func NewRootCmd() *RootCommand {
 		newPluginCmd(flags),
 		newSecretCmd(flags),
 		newStatusCmd(flags),
+		newDiagCmd(flags),
 		newDoctorCmd(flags),
 		newRunCmd(flags),
 		newRunsCmd(flags),
@@ -300,7 +301,7 @@ func runDaemon(ctx context.Context, flags *globalFlags, localOnly bool, listen s
 	logWriter, logErr := newRotatingLogWriter(logPath, daemonLogMaxBytes)
 	if logErr == nil {
 		defer logWriter.Close()
-		out = io.MultiWriter(out, logWriter)
+		out = composeDaemonLogOutput(out, logWriter)
 	}
 	logger := slog.New(slog.NewTextHandler(out, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	if logErr != nil {

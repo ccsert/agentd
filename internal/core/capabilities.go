@@ -51,9 +51,12 @@ func syncBounds(policy HybridPolicy, guard *agentdv1.PolicyGuardrails) (floor, c
 
 func applyRunPolicy(spec *agentdv1.RunSpec, origin agentdv1.RunOrigin, policy HybridPolicy, guard *agentdv1.PolicyGuardrails) error {
 	switch spec.GetApprovalMode() {
-	case "", "auto", "ask", "unattended":
+	case "", "auto", "ask", "auto_safe", "unattended":
 	default:
 		return &spi.StartupError{Code: agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: "unsupported approval_mode"}
+	}
+	if spec.GetWarmIdleSeconds() < 0 || spec.GetWarmIdleSeconds() > maxWarmIdleSeconds {
+		return policyRejected("warm_idle_seconds must be between 0 and 600")
 	}
 	if err := applyVisibilityPolicy(spec, guard); err != nil {
 		return err

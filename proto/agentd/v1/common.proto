@@ -73,6 +73,8 @@ enum CleanupState {
   CLEANUP_STATE_CONFIRMED = 1;
   CLEANUP_STATE_TIMEOUT = 2;
   CLEANUP_STATE_UNKNOWN = 3;
+  // Runtime resources are retained in the idle session pool.
+  CLEANUP_STATE_DEFERRED = 4;
 }
 
 enum WorkspaceMode {
@@ -423,7 +425,9 @@ message RunSpec {
   string output_schema_json = 30;
   bool strict_output_schema = 31;
   bool close_after_turn = 32;
-  string approval_mode = 33; // "", "auto", "ask", or "unattended"
+  string approval_mode = 33; // "", "auto", "ask", "auto_safe", or "unattended"
+  // Idle retention for eligible close_after_turn sessions (0 disables it, maximum 600).
+  int32 warm_idle_seconds = 34;
 }
 
 message DeliverInputCommand {

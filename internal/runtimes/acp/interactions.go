@@ -33,6 +33,17 @@ func (s *acpSession) RequestPermission(ctx context.Context, params acpsdk.Reques
 		}
 		return selectPermission(params.Options, acpsdk.PermissionOptionKindRejectOnce), nil
 	}
+	if s.approvalMode == "auto_safe" {
+		s.mu.Lock()
+		approved := s.canAutoApproveLocked(ctx, params)
+		s.mu.Unlock()
+		if approved {
+			result := selectPermission(params.Options, acpsdk.PermissionOptionKindAllowOnce)
+			if result.Outcome.Selected != nil {
+				return result, nil
+			}
+		}
+	}
 	req := &agentdv1.InteractionRequest{
 		Kind:   "approval",
 		Prompt: value(params.ToolCall.Title.Ptr()),
@@ -97,7 +108,7 @@ func permissionAnswer(options []acpsdk.PermissionOption, cmd *agentdv1.AnswerInt
 
 func (s *acpSession) ask(ctx context.Context, nativeID acpsdk.SessionId, tags sessionTags, req *agentdv1.InteractionRequest, resolve func(*agentdv1.AnswerInteractionCommand) (interactionReply, error)) (interactionReply, bool) {
 	s.mu.Lock()
-	if s.closing {
+	if s.closing || s.parked {
 		s.mu.Unlock()
 		return interactionReply{}, false
 	}
@@ -206,4 +217,16 @@ func (s *acpSession) AnswerInteraction(ctx context.Context, cmd *agentdv1.Answer
 
 func (s *acpSession) CompleteElicitation(_ context.Context, _ acpsdk.CompleteElicitationNotification) error {
 	return nil
+}
+
+func (s *acpSession) canAutoApproveLocked(ctx context.Context, req acpsdk.RequestPermissionRequest) bool {
+	if s.closing || ctx.Err() != nil || s.active == nil || disconnected(s.active.interactions) || req.SessionId != s.nativeID {
+		return false
+	}
+	switch value(req.ToolCall.Kind.Ptr()) {
+	case acpsdk.ToolKindRead, acpsdk.ToolKindSearch, acpsdk.ToolKindFetch:
+		return s.lockedTools.Allows(value(req.ToolCall.Name.Ptr()))
+	default:
+		return false
+	}
 }

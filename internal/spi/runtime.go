@@ -2,6 +2,7 @@ package spi
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"sync"
@@ -218,3 +219,33 @@ func probeDriver(ctx context.Context, id string, d RuntimeDriver, level agentdv1
 	}
 	return desc
 }
+
+// ErrWarmUnavailable means the parked process cannot accept input and no
+// input was sent. The kernel may safely launch a replacement.
+var ErrWarmUnavailable = errors.New("parked runtime session is unavailable")
+
+// WarmRuntimeDriver opts a driver in to keeping successful sessions open.
+type WarmRuntimeDriver interface {
+	RuntimeDriver
+	SupportsWarmReuse() bool
+}
+
+// WarmRuntimeSession deliberately separates record streams at the turn
+// boundary. ParkForReuse seals Events and leaves the process idle. ResumeWarm
+// attaches a fresh Events stream and may accept the new Run's first input.
+type WarmRuntimeSession interface {
+	RuntimeSession
+	ParkForReuse() bool
+	ResumeWarm(ctx context.Context, req OpenRequest) error
+}
+
+// WarmMCPBridge holds loopback tool endpoints for one native session. Revoke
+// must disable upstream access and cancel in-flight calls before returning.
+type WarmMCPBridge interface {
+	Servers() []*agentdv1.McpServerSpec
+	Activate(ctx context.Context, servers []*agentdv1.McpServerSpec) error
+	Revoke()
+	Close(ctx context.Context) error
+}
+
+type WarmMCPBridgeFactory func(ctx context.Context, servers []*agentdv1.McpServerSpec) (WarmMCPBridge, error)

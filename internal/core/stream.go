@@ -146,6 +146,7 @@ func (k *Kernel) consumeSession(ar *activeRun) {
 	defer k.closeAgentScope(ar.scopeToken, ar.broker)
 	interactionCtx, cancelInteractions := context.WithCancel(context.Background())
 	defer cancelInteractions()
+	events := ar.session.Events()
 	var closer sync.WaitGroup
 	closed := make(chan struct{})
 	closer.Go(func() {
@@ -162,7 +163,6 @@ func (k *Kernel) consumeSession(ar *activeRun) {
 	}
 	var seq uint64
 	rootTurnsSeen := 0
-	events := ar.session.Events()
 	persist := func(rec *agentdv1.RecordEnvelope) {
 		rec = proto.CloneOf(rec)
 		rec.StreamId, rec.RunId, rec.SessionId = ar.streamID, ar.runID, ar.sessionID
@@ -211,6 +211,7 @@ func (k *Kernel) consumeSession(ar *activeRun) {
 			case agentdv1.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED:
 				ar.stopMu.Lock()
 				ar.turnIdle = true
+				ar.warmTurn = rec.GetControlEvent().GetRunState() == agentdv1.RunState_RUN_STATE_SUCCEEDED
 				if ar.closeAfterTurn && ar.delivering == 0 && ar.pendingTurns == 0 {
 					ar.requestStopLocked(runStop{reason: "turn completed"})
 				}
@@ -256,6 +257,12 @@ drain:
 		case <-ar.watchdog.resolved:
 			flushInputs()
 		case <-closed:
+			if ar.parked {
+				for rec := range events {
+					consume(rec)
+				}
+				break drain
+			}
 			// Close may finish while records are still buffered, or the driver may
 			// leave its events channel open. Persist everything already emitted.
 			for {
@@ -292,7 +299,12 @@ drain:
 		fillHandoffDiff(report.RecoveryHandoff, workspace.GetDiffStats())
 	}
 	defer ar.workspaceLease.release()
-	defer k.cleanupSkills(bg, ar.skills)
+	if !ar.parked {
+		defer k.cleanupSkills(bg, ar.skills)
+		if ar.warm != nil {
+			defer closeWarmBridge(ar.warm.bridge)
+		}
+	}
 	if workspace, ok := ar.workspace.(spi.RunWorkspaceProvider); ok {
 		ctx, cancel := context.WithTimeout(bg, 10*time.Second)
 		if err := workspace.Cleanup(ctx, ar.sessionID, ar.prepared); err != nil {
@@ -303,11 +315,8 @@ drain:
 	} else {
 		defer k.cleanupWorkspace(bg, ar.workspace, ar.record, ar.prepared, report.GetTerminalState(), ar.snapshotBeforeCleanup, ar.redactor)
 	}
-	terminal, err := k.persistTerminal(bg, ar.record, report, seq, ar.stopReason().fenced)
+	terminal, err := k.finishSessionRun(bg, ar, report, seq)
 	ar.finishErr = err
-	k.mu.Lock()
-	delete(k.activeRuns, ar.runID)
-	k.mu.Unlock()
 	if err != nil {
 		slog.Error("persist run terminal", "run_id", ar.runID, "err", err)
 	}

@@ -37,6 +37,7 @@ type session struct {
 	cmd       *exec.Cmd
 	stdin     *os.File
 	events    chan *pb.RecordEnvelope
+	eventsMu  sync.RWMutex
 	stopping  chan struct{}
 	done      chan struct{}
 	closeOnce sync.Once
@@ -48,6 +49,7 @@ type session struct {
 
 	streamID, sessionID, runID string
 	resuming, hostMode         bool
+	lockedTools                spi.LockedMCPToolPolicy
 	diagnostics                runtimes.DiagnosticScrubber
 	stderr                     runtimes.StderrTail
 	modelID, providerID        string
@@ -69,6 +71,7 @@ type session struct {
 	authRetries  int
 	authStopped  bool
 	finished     bool
+	parked       bool
 }
 
 func startSession(ctx context.Context, cmd *exec.Cmd, spec *pb.RunSpec, config string) (*session, error) {
@@ -123,7 +126,8 @@ func startSession(ctx context.Context, cmd *exec.Cmd, spec *pb.RunSpec, config s
 		stopping: make(chan struct{}), done: make(chan struct{}),
 		streamID: uuid.NewString(), sessionID: spec.GetSessionId(), runID: spec.GetRunId(),
 		resuming: spec.GetNativeSessionHandle() != "", nativeID: nativeID,
-		hostMode: spi.EffectiveUserQuestionsMode(spec) == "host", interactions: make(map[string]pendingInteraction),
+		lockedTools: spi.NewLockedMCPToolPolicy(spec),
+		hostMode:    spi.EffectiveUserQuestionsMode(spec) == "host", interactions: make(map[string]pendingInteraction),
 		diagnostics: runtimes.NewDiagnosticScrubber(spec),
 		modelID:     spec.GetModel(), providerID: spec.GetModelProvider().GetProviderId(),
 	}
@@ -156,8 +160,12 @@ func startSession(ctx context.Context, cmd *exec.Cmd, spec *pb.RunSpec, config s
 	return s, nil
 }
 
-func (s *session) StreamID() string                  { return s.streamID }
-func (s *session) Events() <-chan *pb.RecordEnvelope { return s.events }
+func (s *session) StreamID() string { return s.streamID }
+func (s *session) Events() <-chan *pb.RecordEnvelope {
+	s.eventsMu.RLock()
+	defer s.eventsMu.RUnlock()
+	return s.events
+}
 func (s *session) EffectiveCapabilities() *pb.RuntimeCapabilities {
 	capabilities := defaultCapabilities()
 	capabilities.SupportsUserQuestions = s.hostMode
@@ -298,6 +306,10 @@ func (s *session) supervise(stdout, stderr *drainablePipe, waited, read <-chan e
 		state = pb.RunState_RUN_STATE_FAILED
 	case failure != nil:
 		state = pb.RunState_RUN_STATE_FAILED
+	}
+	if s.parked {
+		s.finished = true
+		return
 	}
 	s.finishInteractionRequests("Claude session closed")
 	s.terminal(&pb.ControlEvent{Kind: pb.ControlEventKind_CONTROL_EVENT_KIND_RUN_TERMINAL,

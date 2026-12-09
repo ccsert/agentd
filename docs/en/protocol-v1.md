@@ -90,3 +90,10 @@ When a new capability bundle permits full local synchronization and shared colla
 ## Wire compatibility
 
 Use additive changes to published messages and enum values, and preserve released field numbers and semantics. [Buf](../../buf.yaml) enforces lint and breaking-change checks. `make check-drift` regenerates client and store code and checks for differences. The 36 shared golden [wire fixtures](../../testdata/wire) exercise generated Go, TypeScript, and Java SDKs against common binary Protobuf and ProtoJSON data, including the `EnrollMachine` request and response. Run `make verify` before changing the contract.
+
+- `RunSpec.warm_idle_seconds = 34` defaults to zero and accepts 0–600 seconds. With `close_after_turn`, a successful local-directory session can be reused by a new Run with the same logical session, native handle and startup configuration. Each Run has a separate WAL and terminal state.
+- `approval_mode=auto_safe` uses host approval and can approve a single eligible locked MCP request when the driver can verify its origin from structured callback fields. Other actions go through host approval.
+
+The pool holds up to four processes and evicts the least recently parked entry. A persistent `LOCAL_DIR` and a driver with warm support are required. Per-Run workspaces, forks, process-environment credentials, temporary model credentials, and MCP configurations that cannot be bridged use cold startup. Start the next Run with a new `run_id`, the same `session_id`, and the preceding `native_session_handle`. Startup configuration or skill content changes cause a cold start. A parked Run finishes with `CLEANUP_STATE_DEFERRED` and releases its lease. Idle expiry, eviction, drain, and shutdown close the retained process and temporary projections.
+
+Locked tool-only HTTP MCP servers can use a per-session loopback bridge. The process gets a loopback URL and random local bearer token. Each Run establishes a fresh upstream MCP session with its own endpoint and bearer token. Terminal handling revokes credentials and cancels in-flight calls. A changed tool catalog falls back to cold startup. The bridge supports tool discovery and invocation.

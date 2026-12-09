@@ -131,3 +131,15 @@ Explicit sync and dispatch flags take precedence over control plane recommendati
 | `agentd secret export-magpie [--include-values] [--out <file>]` | Export gateway redaction rules. By default, the rules omit values. |
 
 See [Profile configuration](configuration.md) and [the operations guide](operations.md) for deployment examples.
+
+## Run diagnostics and warm reuse
+
+```bash
+agentd --profile local diag <run_id>
+agentd --profile local diag <run_id> --json
+agentd --profile local run --runtime codex --workdir . --session-id <session_id>   --close-after-turn --warm-idle-seconds 30 --approval auto_safe "Inspect this directory"
+```
+
+`diag` reads the existing Run and WAL through the local daemon. It reports state, cleanup, failure codes, redacted failure and warning summaries, capabilities, and structured recovery facts. It scans the first 64 and latest 128 records and displays up to 24 recent entries. Native frames, prompts, tool arguments and results, conversation excerpts, and credentials are excluded.
+
+For the next Run, use a new `--run-id` with the same `--session-id` and pass the previous `native_session_handle` from `agentd status <run_id> --json` as `--resume`. `--warm-idle-seconds` defaults to zero and accepts 0–600. A positive value tells the CLI to wait for the daemon to persist the terminal.

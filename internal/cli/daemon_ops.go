@@ -46,6 +46,18 @@ func newRotatingLogWriter(path string, maxBytes int64) (*rotatingLogWriter, erro
 	return w, nil
 }
 
+// A foreground invocation may redirect stdout and stderr to the rotating log.
+func composeDaemonLogOutput(out io.Writer, log *rotatingLogWriter) io.Writer {
+	if file, ok := out.(*os.File); ok {
+		output, outErr := file.Stat()
+		target, logErr := log.file.Stat()
+		if outErr == nil && logErr == nil && os.SameFile(output, target) {
+			return log
+		}
+	}
+	return io.MultiWriter(out, log)
+}
+
 func (w *rotatingLogWriter) open() error {
 	if info, err := os.Lstat(w.path); err == nil && !info.Mode().IsRegular() {
 		return fmt.Errorf("daemon log %q must be a regular file", w.path)

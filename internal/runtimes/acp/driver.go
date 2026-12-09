@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -321,6 +322,12 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	}
 	sess.nativeID = nativeID
 	sess.caps = caps
+	// Only servers accepted by the negotiated transport can be trusted.
+	permissionSpec := proto.CloneOf(req.Spec)
+	if !caps.GetSupportsMcpHttp() {
+		permissionSpec.McpServers = slices.DeleteFunc(permissionSpec.McpServers, func(server *agentdv1.McpServerSpec) bool { return server.GetTransport() == "http" })
+	}
+	sess.lockedTools = spi.NewLockedMCPToolPolicy(permissionSpec)
 	sess.imageSupported = caps.GetSupportsImageInput()
 	sess.controlLocked(&agentdv1.ControlEvent{
 		Kind:         agentdv1.ControlEventKind_CONTROL_EVENT_KIND_SESSION_OPENED,

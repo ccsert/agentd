@@ -158,3 +158,15 @@
 | `agentd secret rm <alias>` | 删除本机密钥副本 |
 | `agentd secret tokenize` | 将输入文本中的已知密钥或常见凭据替换为 `{{agentd:secret:<alias>}}` 占位符 |
 | `agentd secret export-magpie [--include-values] [--out <file>]` | 导出占位符与域名规则供本机网关联动 |
+
+## 诊断与热会话
+
+```bash
+agentd --profile local diag <run_id>
+agentd --profile local diag <run_id> --json
+agentd --profile local run --runtime codex --workdir . --session-id <session_id>   --close-after-turn --warm-idle-seconds 30 --approval auto_safe "检查当前目录"
+```
+
+`diag` 通过本机守护进程读取已有 Run 和 WAL。输出包含状态、清理、失败码、已脱敏的失败与告警摘要、能力和结构化恢复交接事实。事件扫描限于开头 64 条与最近 128 条，摘要最多 24 项。它省略原生帧、提示词、工具参数和结果、对话摘录及凭据。
+
+后续 Run 使用新的 `--run-id`，保持 `--session-id`，并将上轮 `agentd status <run_id> --json` 的 `native_session_handle` 传给 `--resume`。`--warm-idle-seconds` 默认为 0，取值 0–600。指定正值时，CLI 等待守护进程写入本轮终态。

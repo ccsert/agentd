@@ -67,3 +67,25 @@ func TestCodexMCPElicitationApprovalParsingAndResult(t *testing.T) {
 		t.Fatalf("unexpected lockedMCP map: %+v", sess.lockedMCP)
 	}
 }
+
+func TestAutoSafeCodexFallsBackToHostForMCPAndShell(t *testing.T) {
+	req := spi.OpenRequest{Spec: &agentdv1.RunSpec{ApprovalMode: "auto_safe", UserQuestionsMode: "unattended",
+		McpServers: []*agentdv1.McpServerSpec{{Name: "platform", Transport: "http", Endpoint: "http://127.0.0.1:8741", Locked: true}}}}
+	_, params, err := sessionConfig(req)
+	if err != nil || params.ApprovalPolicy != "on-request" {
+		t.Fatalf("policy = %v, %v", params.ApprovalPolicy, err)
+	}
+	s := newSession(req)
+	for _, msg := range []rpcMessage{
+		{ID: json.RawMessage(`"a"`), Method: "mcpServer/elicitation/request", Params: json.RawMessage(`{"serverName":"platform","mode":"form","message":"Allow?"}`)},
+		{ID: json.RawMessage(`"b"`), Method: "item/commandExecution/requestApproval", Params: json.RawMessage(`{"command":"echo mcp__platform__read"}`)},
+	} {
+		if !s.handleInteraction(msg, recordLocation{}) {
+			t.Fatal("interaction handling failed")
+		}
+		event := (<-s.events).GetControlEvent()
+		if event.GetKind() != agentdv1.ControlEventKind_CONTROL_EVENT_KIND_INTERACTION_REQUESTED {
+			t.Fatalf("expected host interaction for %s, got %v", msg.Method, event)
+		}
+	}
+}
