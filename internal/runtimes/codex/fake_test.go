@@ -151,7 +151,9 @@ func (s *fakeServer) handle(msg rpcMessage) {
 		}
 	case "account/rateLimits/read":
 		switch s.scenario {
-		case "quota-rpc":
+		case "quota-unresponsive":
+			return
+		case "quota-rpc", "models-unresponsive":
 			s.reply(msg.ID, json.RawMessage(`{"rateLimits":{"limitId":"codex","primary":{"usedPercent":15,"windowDurationMins":300,"resetsAt":1780000000},"secondary":null},"rateLimitsByLimitId":null}`))
 		case "quota-rpc-buckets":
 			s.reply(msg.ID, json.RawMessage(`{"rateLimits":{"limitId":"codex","primary":{"usedPercent":15}},"rateLimitsByLimitId":{"extra":{"limitId":"extra","primary":{"usedPercent":30},"secondary":null},"codex":{"limitId":"codex","primary":{"usedPercent":15},"secondary":{"usedPercent":0,"windowDurationMins":10080}}}}`))
@@ -167,6 +169,9 @@ func (s *fakeServer) handle(msg rpcMessage) {
 		}
 		s.reply(msg.ID, map[string]any{"config": config})
 	case "model/list":
+		if s.scenario == "models-unresponsive" {
+			return
+		}
 		if s.scenario == "offline" {
 			s.send(rpcMessage{ID: msg.ID, Error: &rpcError{Code: -32603, Message: "offline"}})
 			return

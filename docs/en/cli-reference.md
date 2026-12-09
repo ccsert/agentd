@@ -1,6 +1,6 @@
 # agentd CLI command reference
 
-These commands apply to agentd v0.18.1. Run `agentd <command> --help` for the command's complete flags. Run `agentd completion --help` for shell completions.
+These commands apply to agentd v0.18.2. Run `agentd <command> --help` for the command's complete flags. Run `agentd completion --help` for shell completions.
 
 ## Global flags
 

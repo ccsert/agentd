@@ -1,6 +1,6 @@
 # Runtime drivers and extension specification
 
-agentd v0.18.1 provides five built-in protocol families and twelve built-in Runtime registrations. Register more ACP-compatible CLIs with YAML or implement a gRPC plugin in Go, TypeScript, Python, or Rust. Each driver advertises what its actual native protocol and installed version can do. See the [Runtime compatibility matrix](runtime-compatibility.md) for live-verified vs. protocol-simulated coverage across OS targets.
+agentd v0.18.2 provides five built-in protocol families and twelve built-in Runtime registrations. Register more ACP-compatible CLIs with YAML or implement a gRPC plugin in Go, TypeScript, Python, or Rust. Each driver advertises what its actual native protocol and installed version can do. See the [Runtime compatibility matrix](runtime-compatibility.md) for live-verified vs. protocol-simulated coverage across OS targets.
 
 ## Driver and session primitives
 
@@ -97,9 +97,11 @@ Enable same-group visibility explicitly within policy. The daemon can expose sco
 
 `spi.ArtifactStore` routes snapshot storage through the registry. The default `localfs` backend persists archives by snapshot key under the Profile's artifact root and records their SHA-256 digests. `WorkspaceSnapshottable` provides portable Git bundle and file snapshots, including eligible uncommitted files, with bounded export/import and authorized restores. Startup reconciles ephemeral files under `scratch_dir` while durable native session state stays in the session store.
 
-## Readiness and upstream failures in v0.18.1
+## Readiness and upstream failures through v0.18.2
 
 `RuntimeAuthState` distinguishes `AUTHENTICATED`, `UNAUTHENTICATED`, `NOT_PROBED`, and `PROBE_FAILED`. The readiness descriptor can include `probed_at`, a sanitized `probe_error`, and Runtime-provided `quota_windows`. The runtime registry probes drivers in parallel and heartbeat reporting reads the asynchronously refreshed cache.
+
+After the version check, Codex allows up to 10 seconds for `ACCOUNT` and 15 seconds for `MODELS`, subject to the caller's deadline. The respective caps for the paginated model catalog, quota lookup, and configuration read are 6, 3, and 2 seconds. The account lookup determines authentication. Heartbeat refreshes have a 20-second budget and retain prior results through a single transient probe failure or empty catalog.
 
 The drivers use structured upstream failure classification so the control plane can respond to authorization expiry, exhausted budget, policy rejection, transient rate limits, and server errors. Preserve the observed HTTP status, upstream request ID, retry delay, and error type where available. Claude Code converges quickly after two consecutive non-retryable `401` or authentication failures without stream progress, then collects the child process. Transient `429` and `503` retain recovery behavior. Usage reports preserve source, scope, and completeness for accounting.
 

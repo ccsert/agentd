@@ -99,6 +99,21 @@ func TestColorPolicy(t *testing.T) {
 	}
 }
 
+func TestProbeFailedStatus(t *testing.T) {
+	for _, tc := range []struct {
+		lang  language
+		label string
+	}{
+		{chinese, "探测失败"},
+		{english, "probe_failed"},
+	} {
+		ui := terminalUI{language: tc.lang, color: true}
+		if got, want := ui.status("probe_failed"), "\x1b[31m✖ "+tc.label+"\x1b[0m"; got != want {
+			t.Errorf("status in %s = %q, want %q", tc.lang, got, want)
+		}
+	}
+}
+
 func TestTableAlignsCJKAndANSI(t *testing.T) {
 	ui := terminalUI{language: chinese, color: true}
 	table := uiTable{ui: ui}

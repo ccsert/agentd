@@ -8,6 +8,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.18.2] - 2026-12-09
+
+### Added
+- Expose `default_model` and `is_default` in runtime discovery. Parse upstream model context limits where reported by Codex, Claude, and ACP. The bilingual `watch`, `chat`, `status`, and `runtime list --level models` views show the available context usage or limits.
+- Report Codex quota windows from `account/rateLimits/read` when account readiness is confirmed and `account/read` supplies no quota data.
+- Prepare a fresh ephemeral work directory for eligible remote runs without a repository and clean it up with the run lifecycle.
+
+### Fixed
+- Read Grok model metadata through ACP extensions and derive ACP authentication status from account evidence. Handle Codex MCP form and URL elicitation, including fieldless approval for policy-locked MCP servers.
+- Honor `close_after_turn` for eligible remote runs. Persist permanent local stream rejections and stop retrying rejected streams.
+- Harden the `connect` daemon lifecycle and scope keychain credentials to each Profile's `data_dir`.
+- Give Codex model discovery a 15-second probe budget, with individual timeouts for model listing, quota, and configuration reads. Allow 20 seconds for a heartbeat refresh and debounce transient probe failures and empty catalogs. Render `probe_failed` as a red failure in both CLI languages, with the Chinese label `探测失败`.
+
+### Documentation
+- Document how orchestrators discover model context limits, track current occupancy, and use source-attributed gateway metadata when runtime limits are unavailable.
+
+---
+
 ## [0.18.1] - 2026-12-09
 
 ### Added

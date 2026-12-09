@@ -91,7 +91,7 @@ func (ui terminalUI) status(value string) string {
 		style, mark = cyan, "◉"
 	case "waiting_interaction", "awaiting_interaction", "waiting_approval", "not_probed", "dirty", "warn", "draining", "stopping", "orphan", "unknown":
 		style, mark = yellow, "▲"
-	case "failed", "cancelled", "unknown_reconciling", "auth_expired", "budget_exceeded", "unauthenticated", "disconnected", "unreachable", "invalid", "fail", "runtime_not_installed":
+	case "failed", "cancelled", "unknown_reconciling", "auth_expired", "budget_exceeded", "unauthenticated", "probe_failed", "disconnected", "unreachable", "invalid", "fail", "runtime_not_installed":
 		style, mark = red, "✖"
 	case "false", "unspecified", "cleaned", "archived", "not_installed", "stopped":
 		style = dim
@@ -112,7 +112,7 @@ var statusChinese = map[string]string{
 	"waiting_interaction": "等待交互", "awaiting_interaction": "等待交互", "waiting_approval": "等待审批",
 	"not_probed": "未探测", "dirty": "有未提交更改", "warn": "警告", "draining": "排空中", "stopping": "停止中",
 	"failed": "失败", "cancelled": "已取消", "unknown_reconciling": "状态待核对", "auth_expired": "认证已过期",
-	"budget_exceeded": "超出预算", "unauthenticated": "未认证", "disconnected": "未连接",
+	"budget_exceeded": "超出预算", "unauthenticated": "未认证", "probe_failed": "探测失败", "disconnected": "未连接",
 	"unreachable": "不可达", "invalid": "无效", "fail": "失败", "runtime_not_installed": "运行时未安装",
 	"false": "否", "unspecified": "未指定", "cleaned": "已清理", "archived": "已归档",
 	"pending": "待处理", "preparing": "准备中", "cancelling": "正在取消", "not_installed": "未安装",

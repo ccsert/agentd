@@ -6,7 +6,7 @@
 
   <groupId>dev.agentd</groupId>
   <artifactId>agentd-sdk-java</artifactId>
-  <version>0.18.1</version>
+  <version>0.18.2</version>
   <packaging>jar</packaging>
 
   <name>agentd Java SDK</name>

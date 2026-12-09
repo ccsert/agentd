@@ -1,6 +1,6 @@
 # agentd CLI 命令参考
 
-本文档整理 `agentd`（`v0.18.1`）全部全局标志与子命令。任何子命令均可通过 `agentd <command> --help` 查看完整参数说明。
+本文档整理 `agentd`（`v0.18.2`）全部全局标志与子命令。任何子命令均可通过 `agentd <command> --help` 查看完整参数说明。
 
 ---
 

@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	heartbeatProbeTimeout         = 15 * time.Second
+	heartbeatProbeTimeout         = 20 * time.Second
 	probeFailureDebounceThreshold = 2
 )
 

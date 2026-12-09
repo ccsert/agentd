@@ -429,6 +429,26 @@ func TestCodexProbe(t *testing.T) {
 	}
 }
 
+func TestCodexModelsProbeIsolatesFollowUpTimeouts(t *testing.T) {
+	for _, tc := range []struct {
+		scenario    string
+		wantModels  int
+		wantWindows int
+	}{
+		{"quota-unresponsive", 2, 0},
+		{"models-unresponsive", 0, 1},
+	} {
+		t.Run(tc.scenario, func(t *testing.T) {
+			desc, err := fakeDriver(t, tc.scenario).Probe(t.Context(), v1.ProbeLevel_PROBE_LEVEL_MODELS)
+			if err != nil || desc.GetAuthState() != v1.RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED ||
+				!desc.GetAuthenticated() || desc.GetProbeError() != "" ||
+				len(desc.GetModels()) != tc.wantModels || len(desc.GetQuotaWindows()) != tc.wantWindows {
+				t.Fatalf("unexpected probe result: %v, %v", desc, err)
+			}
+		})
+	}
+}
+
 func TestCodexAccountReadinessAndQuota(t *testing.T) {
 	for _, tc := range []struct {
 		scenario string

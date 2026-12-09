@@ -75,11 +75,16 @@ func (d *Driver) Probe(ctx context.Context, level agentdv1.ProbeLevel) (*agentdv
 		desc.Version = strings.TrimSpace(strings.SplitN(string(out), "\n", 2)[0])
 	}
 	cancelVersion()
-	if level != agentdv1.ProbeLevel_PROBE_LEVEL_ACCOUNT && level != agentdv1.ProbeLevel_PROBE_LEVEL_MODELS {
+	modelsProbe := level == agentdv1.ProbeLevel_PROBE_LEVEL_MODELS
+	if level != agentdv1.ProbeLevel_PROBE_LEVEL_ACCOUNT && !modelsProbe {
 		return desc, nil
 	}
 
-	probeCtx, cancelProbe := context.WithTimeout(ctx, 10*time.Second)
+	probeTimeout := 10 * time.Second
+	if modelsProbe {
+		probeTimeout = 15 * time.Second
+	}
+	probeCtx, cancelProbe := context.WithTimeout(ctx, probeTimeout)
 	defer cancelProbe()
 	desc.AuthState = agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED
 	s, err := d.spawn(probeCtx, path, spi.OpenRequest{}, nil, "")
@@ -118,26 +123,32 @@ func (d *Driver) Probe(ctx context.Context, level agentdv1.ProbeLevel) (*agentdv
 			}
 		}
 	}
-	if level == agentdv1.ProbeLevel_PROBE_LEVEL_MODELS {
+	var catalogDefault string
+	if modelsProbe {
+		modelsCtx, cancelModels := context.WithTimeout(probeCtx, 6*time.Second)
+		desc.Models, catalogDefault = s.probeModels(modelsCtx)
+		cancelModels()
+	}
+	if desc.Authenticated && len(desc.QuotaWindows) == 0 {
+		// Quota is optional. Give it a bounded budget after readiness and models.
+		quotaCtx, cancelQuota := context.WithTimeout(probeCtx, 3*time.Second)
+		var limits probeRateLimits
+		if s.call(quotaCtx, "account/rateLimits/read", struct{}{}, &limits) == nil {
+			desc.QuotaWindows = limits.windows()
+		}
+		cancelQuota()
+	}
+	if modelsProbe {
 		var config struct {
 			Config struct {
 				Model string `json:"model"`
 			} `json:"config"`
 		}
-		models, catalogDefault := s.probeModels(probeCtx)
-		desc.Models = models
 		// The user's configured selection takes precedence over the catalog default.
-		_ = s.call(probeCtx, "config/read", struct{}{}, &config)
+		configCtx, cancelConfig := context.WithTimeout(probeCtx, 2*time.Second)
+		_ = s.call(configCtx, "config/read", struct{}{}, &config)
+		cancelConfig()
 		runtimes.SetProbeDefaultModel(desc, cmp.Or(strings.TrimSpace(config.Config.Model), catalogDefault))
-	}
-	if desc.Authenticated && len(desc.QuotaWindows) == 0 {
-		// Quota is optional. Give it a bounded budget after readiness and models.
-		quotaCtx, cancelQuota := context.WithTimeout(probeCtx, 3*time.Second)
-		defer cancelQuota()
-		var limits probeRateLimits
-		if s.call(quotaCtx, "account/rateLimits/read", struct{}{}, &limits) == nil {
-			desc.QuotaWindows = limits.windows()
-		}
 	}
 	return desc, nil
 }

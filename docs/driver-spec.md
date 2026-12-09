@@ -156,7 +156,7 @@ spec:
 
 ---
 
-## 12. `v0.16.0`–`v0.18.1` 驱动语义对齐、上游错误分类与实时就绪探测规范
+## 12. `v0.16.0`–`v0.18.2` 驱动语义对齐、上游错误分类与实时就绪探测规范
 
 1. **多轮保活与 fail-closed 选项校验（`v0.16.0`）**：
    - `pi` 拆分轮次结束与会话关闭（支持多轮 `WHEN_IDLE` 与 `Compact`），并将持久化 `SessionStoreDir` 与临时 `PI_CODING_AGENT_DIR` 解耦；
@@ -170,3 +170,6 @@ spec:
 3. **细粒度认证就绪探测与并行心跳刷新（`v0.18.0`）**：
    - 全部 5 类内置驱动与外置插件上报 `RuntimeAuthState`（`AUTHENTICATED` / `UNAUTHENTICATED` / `NOT_PROBED` / `PROBE_FAILED`）、`probed_at` 与脱敏 `probe_error`（Codex 兼容解析可选 `quota_windows`，Cursor 诚实上报 `NOT_PROBED`）；
    - `spi.RuntimeRegistry.ProbeAll` 并行探测全部已注册驱动，供 `TunnelClient.heartbeat()` 非阻塞后台缓存周期上报。
+4. **Codex 探测预算与心跳去抖（`v0.18.2`）**：
+   - 版本查询后，`ACCOUNT` 探测预算为 10 秒，`MODELS` 探测预算为 15 秒，均受调用方截止时间约束。模型列表（含分页）、配额和配置读取分别最多等待 6、3、2 秒。认证结果由 `account/read` 决定。
+   - 心跳后台刷新预算为 20 秒。缓存暂时保留先前结果，连续出现探测失败或空模型目录后才更新对应状态。
