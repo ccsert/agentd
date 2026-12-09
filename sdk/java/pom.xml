@@ -22,7 +22,7 @@
   <properties>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <maven.compiler.release>17</maven.compiler.release>
-    <grpc.version>1.70.0</grpc.version>
+    <grpc.version>1.86.0</grpc.version>
     <protobuf.version>4.29.3</protobuf.version>
   </properties>
 
