@@ -1,0 +1,33 @@
+name: Runtime / CLI Support Request
+description: Request support for a new AI coding agent CLI or protocol family.
+labels: ["runtime"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        If the CLI already supports the Agent Client Protocol (ACP), you can mount it today with zero code changes via `~/.agentd/runtimes.d/<name>.yaml` (see `examples/runtimes.d/`).
+  - type: input
+    id: cli_name
+    attributes:
+      label: Runtime / CLI Name & Official URL
+      placeholder: e.g. my-agent-cli (https://...)
+    validations:
+      required: true
+  - type: dropdown
+    id: protocol
+    attributes:
+      label: Wire Protocol Supported by Upstream CLI
+      options:
+        - Agent Client Protocol (ACP over stdio)
+        - Custom JSON-RPC / NDJSON over stdio
+        - Node.js / Python SDK only (candidate for external go-plugin)
+        - Unknown / Needs investigation
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Capabilities & Protocol Documentation
+      description: Link to public upstream protocol docs, flags for non-interactive/streaming mode, resume/fork/steer support, and license info.
+    validations:
+      required: true

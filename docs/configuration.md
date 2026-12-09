@@ -1,0 +1,111 @@
+# agentd Profile 配置参考
+
+`agentd` 使用 `koanf/v2` 加载每个 Profile 的独立配置，默认配置文件位于 `~/.agentd/profiles/<profile>/config.yaml`。
+
+配置加载优先级（从低到高）：
+1. 内置默认值（`config.DefaultConfig`）
+2. `config.yaml`（或 `--config` 指定路径）
+3. `AGENTD_*` 环境变量（如 `AGENTD_LISTEN_ADDR`、`AGENTD_CONTROL_PLANE_ENDPOINT`、`AGENTD_LOG_LEVEL`）
+4. CLI 命令行标志（如 `--listen`、`--local-auth`）
+
+## 1. 基础与本地监听
+
+| 字段 | 类型 | 默认值 | 说明 |
+|---|---|---|---|
+| `profile` | `string` | `default` | Profile 名称 |
+| `data_dir` | `string` | `~/.agentd/profiles/<profile>` | Profile 私有数据目录（存放 `state.db`、`daemon.token`、`repos/`、`workspaces/` 等） |
+| `listen_addr` | `string` | `127.0.0.1:17420` | 本机 `DaemonService` 监听地址，支持 `auto`（Unix UDS / Windows Named Pipe）、`unix://...`、`npipe://...` 或 `host:port` |
+| `local_auth` | `bool` | `true` | 是否强制本机 API 使用 Profile 高熵 Bearer Token（`daemon.token`）。无鉴权时严禁监听非回环 TCP |
+| `trust_tier` | `string` | `personal` | 信任等级：`personal` 或 `shared_isolated` |
+| `max_concurrent_runs` | `int` | `4` | 本 Profile 最大并发 Run 数（最小为 `1`） |
+| `labels` | `map[string]string` | `{}` | 上报给控制面的机器/Profile 标签，用于调度匹配 |
+| `log_level` | `string` | `info` | 日志级别（`debug` / `info` / `warn` / `error`） |
+| `log_file` | `string` | `<data_dir>/logs/agentd.log` | 守护进程轮转日志路径（10 MiB 轮转，保留 `.1`、`.2` 两份） |
+
+## 2. 工作区、托管存储与仓库凭据
+
+| 字段 | 类型 | 默认值 | 说明 |
+|---|---|---|---|
+| `default_workspace_mode` | `string` | `git_worktree` | 未显式指定工作区模式时的默认值：`git_worktree` 或 `local_dir` |
+| `allowed_workspace_roots` | `[]string` | `[]` | 允许 `localdir`、`gitworktree` 与目录 Skill 包访问的绝对路径白名单（强制 `EvalSymlinks` 防穿越） |
+| `scratch_dir` | `string` | `<data_dir>/tmp` | Profile 私有短命临时目录（驱动隔离配置、Skill 投影、暂存），启动对账时自动清扫崩溃残留 |
+| `artifacts_dir` | `string` | `<data_dir>/artifacts` | `localfs` 制品存储后端根目录（可挂载 NFS / PVC / 容器卷） |
+| `default_storage_driver` | `string` | `localfs` | 默认快照存储驱动名 |
+| `max_snapshot_bytes` | `int64` | `134217728`（128 MiB） | 单个工作区快照归档最大字节上限 |
+| `allowed_artifact_hosts` | `[]string` | `[]` | 预签名快照与远端 Skill 包传输的出网主机白名单（默认空，fail-closed 防 SSRF；是不可被远端策略放宽的硬上限） |
+| `repo_ca_bundle_path` | `string` | `""` | 可选私有 Git 仓库自定义 CA 证书文件路径 |
+
+## 3. 扩展目录与插件白名单
+
+| 字段 | 类型 | 默认值 | 说明 |
+|---|---|---|---|
+| `runtimes_dir` | `string` | `~/.agentd/runtimes.d` | 零代码声明式 ACP Runtime 清单目录（`*.yaml`） |
+| `plugins_dir` | `string` | `~/.agentd/plugins` | 外置 `hashicorp/go-plugin` 插件目录（`agentd-driver-*` / `agentd-workspace-*` / `agentd-hook-*`） |
+| `hooks_dir` | `string` | `~/.agentd/hooks.d` | 声明式 ProtoJSON stdio 生命周期钩子目录（`*.yaml`） |
+| `skills_dir` | `string` | `~/.agentd/skills` | 裸包名 `--skill <name>` 的默认 Skill 包搜索目录 |
+| `plugin_sha256_allowlist` | `map[string]string` | `{}` | 插件二进制文件名到 64 位十六进制 SHA-256 摘要的白名单；非空时严格 fail-closed |
+
+## 4. 控制面隧道、混合同步与心跳探测
+
+| 字段 | 类型 | 默认值 | 说明 |
+|---|---|---|---|
+| `control_plane_endpoint` | `string` | `""` | 远程控制面端点 URL；留空或启动时加 `--local` 则仅运行本机直连模式 |
+| `local_sync_mode` | `string` | `off` | 本地发起 Run 的异步上报模式：`off`、`metadata_usage`、`full_redacted` |
+| `remote_dispatch_mode` | `string` | `isolated_only` | 远端派单隔离策略：`disabled`、`isolated_only`、`allow_all` |
+| `max_remote_concurrent_runs` | `int` | `0` | 远端派单独立并发上限（`0` 表示继承 `max_concurrent_runs`） |
+| `heartbeat_probe_level` | `string` | `local` | 心跳携带的 Runtime 就绪探测深度：`none` / `local` / `account` / `models` |
+| `heartbeat_probe_interval_seconds` | `int` | `60` | 心跳 Runtime 就绪度后台缓存刷新最短间隔（秒） |
+
+## 5. 可选 OpenTelemetry 遥测（`telemetry`）
+
+默认关闭；仅采集结构化指标与链路元信息，不导出对话明文或凭据：
+
+| 字段 | 类型 | 默认值 | 说明 |
+|---|---|---|---|
+| `telemetry.enabled` | `bool` | `false` | 是否开启 OTLP/HTTP 导出 |
+| `telemetry.otlp_endpoint` | `string` | `""` | OTLP/HTTP Collector 端点 |
+| `telemetry.otlp_insecure` | `bool` | `false` | 是否允许明文 HTTP（仅限受信任内网/本机调试） |
+| `telemetry.service_name` | `string` | `agentd` | OTel `service.name` 属性 |
+| `telemetry.export_interval_seconds` | `int` | `15` | 指标导出周期（秒） |
+
+## 6. 典型配置模板
+
+### 纯本机开发（推荐默认）
+
+```yaml
+listen_addr: auto
+local_auth: true
+default_workspace_mode: git_worktree
+allowed_workspace_roots:
+  - /path/to/your-workspace
+```
+
+### 本地直连 + 控制面异步融合
+
+```yaml
+listen_addr: auto
+local_auth: true
+control_plane_endpoint: https://control-plane.example.com
+local_sync_mode: metadata_usage
+remote_dispatch_mode: isolated_only
+max_concurrent_runs: 4
+max_remote_concurrent_runs: 2
+heartbeat_probe_level: account
+heartbeat_probe_interval_seconds: 60
+allowed_workspace_roots:
+  - /srv/workspaces
+allowed_artifact_hosts:
+  - snapshots.example.com
+```
+
+## 7. 常用环境变量
+
+| 环境变量 | 作用 |
+|---|---|
+| `AGENTD_ENDPOINT` | CLI 或直连 SDK 的默认守护进程地址 |
+| `AGENTD_ADDR` | TS / Java 示例直连客户端优先读取的 TCP 端点覆盖（未设置时回退到 `AGENTD_ENDPOINT`） |
+| `AGENTD_LOCAL_TOKEN` | 本机主 Bearer Token（覆盖自动读取 Profile `daemon.token`） |
+| `AGENTD_RUN_TOKEN` | 短期 Scoped Run Token（仅限同组同伴感知只读/受控调用） |
+| `AGENTD_CONTROL_PLANE_ENDPOINT` | 覆盖 `control_plane_endpoint` 配置 |
+| `AGENTD_LISTEN_ADDR` | 覆盖 `listen_addr` 配置 |
+| `AGENTD_LOG_LEVEL` | 覆盖 `log_level` 配置 |

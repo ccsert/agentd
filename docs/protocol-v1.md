@@ -12,7 +12,7 @@
 
 | 服务 | 文件 | 方向与传输 | 消费方 |
 |---|---|---|---|
-| **`ControlPlaneService`** | [`control_plane.proto`](../proto/agentd/v1/control_plane.proto) | `agentd` → 控制面（主动出站 HTTP/2 Connect/gRPC，支持 HTTP/1.1 长轮询兜底） | DevForge、Java/Spring Boot 平台、任意第三方控制面 |
+| **`ControlPlaneService`** | [`control_plane.proto`](../proto/agentd/v1/control_plane.proto) | `agentd` → 控制面（主动出站 HTTP/2 Connect/gRPC，支持 HTTP/1.1 长轮询兜底） | 外部研发平台、Java/Spring Boot 平台、任意第三方控制面 |
 | **`DaemonService`** | [`daemon.proto`](../proto/agentd/v1/daemon.proto) | 本机客户端 → `agentd`（UDS / Named Pipe / Loopback HTTP+Bearer） | `agentd` CLI、本地脚本、桌面 IDE/应用 |
 | **`DriverPluginService`** | [`driver_plugin.proto`](../proto/agentd/v1/driver_plugin.proto) | `agentd` → 外置插件进程（`hashicorp/go-plugin` 本地 gRPC） | 社区/第三方非内置 Driver（Go/TS/Python/Rust，如可选 OAR Bridge） |
 

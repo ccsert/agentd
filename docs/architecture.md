@@ -1,6 +1,6 @@
 # agentd 系统架构规格说明书
 
-> **状态**：v1.1-draft（含 `v0.5.0` 混合直连同步、能力双轨注入与跨端协同规格）  
+> **状态**：v1.8（覆盖 `v0.18.1` 混合直连同步、插件热重载、密钥库、托管存储快照、通用网关兼容与长任务可靠性规格）  
 > **定位**：100% 业务无关、开放、纯原生 Go 单二进制（`CGO_ENABLED=0`）的通用 AI Agent 执行守护进程、CLI 与多语言 SDK 底座。
 
 ---
@@ -8,9 +8,9 @@
 ## 1. 设计红线与开放性原则
 
 1. **零业务概念泄漏（Zero Domain Leakage）**：
-   - `agentd` 仓库与 `proto/agentd/v1` 中**严禁**出现 `WorkItem`、`Release`、`Pipeline`、`Sprint`、`Project`、`Squad`、`DevForge` 等特定业务控制面实体。
+   - `agentd` 仓库与 `proto/agentd/v1` 中**严禁**出现 `WorkItem`、`Release`、`Pipeline`、`Sprint`、`Project`、`Squad` 等特定业务控制面实体。
    - 业务关联一律通过不透明键值字段 `correlation_ref`（`map<string, string>`）与 `metadata` 透传。
-   - 本仓库自带 [`examples/minimal-control-plane`](../examples/minimal-control-plane)，作为与 DevForge 完全独立的第二控制面持续验证协议通用性。
+   - 本仓库自带 [`examples/minimal-control-plane`](../examples/minimal-control-plane)，作为完全独立的参考控制面持续验证协议通用性。
 2. **纯原生 Go 单二进制（默认零 Node.js / 零 CGO）**：
    - 整个守护进程与 CLI 合并为单个静态二进制 `agentd`，编译目标覆盖 `darwin/{arm64,amd64}`、`linux/{arm64,amd64}`、`windows/amd64`。
    - 默认运行态不依赖 Node.js、Python 或本地 C 编译器。
@@ -39,23 +39,27 @@
 
 ---
 
-## 3. 微内核分层映射（参考 Arka 工程宪法）
+## 3. 微内核分层映射
 
 ```text
 internal/
-├── spi/                 # 纯微内核接口与注册表（RuntimeDriver / WorkspaceProvider / Store / EventBus / RecordHook / HostRuntime）
-├── core/                # 100% 零具体插件、零 SQL、零传输依赖的微内核（受控 WaitGroup 并发 + 强制内置 Redactor）
+├── spi/                 # 纯微内核接口与注册表（RuntimeDriver / WorkspaceProvider / ArtifactStore / Store / EventBus / RecordHook / HostRuntime）
+├── core/                # 100% 零具体插件、零 SQL、零传输依赖的微内核（受控 WaitGroup 并发 + 强制内置 Redactor + 停滞看门狗 + 恢复交接）
 ├── events/              # 轻量线程安全进程内 EventBus
-├── procgroup/           # 跨平台进程组隔离与树回收（Unix Setpgid / Windows Process Group）
-├── runtimes/            # 自治 Runtime 插件包（acp / codex / claude / plugin），禁止互引与直连 SQL/传输
-├── workspaces/          # 自治工作区/沙箱插件包（localdir / gitworktree / docker，未来 microvm）
+├── procgroup/           # 跨平台进程组隔离与树回收（Unix Setpgid / Windows Job Object）
+├── runtimes/            # 自治 Runtime 插件包（acp / codex / claude / pi / cursor / plugin），禁止互引与直连 SQL/传输
+├── workspaces/          # 自治工作区/沙箱插件包（localdir / gitworktree / docker / plugin）
+├── storage/             # 自治制品存储后端（localfs），经 spi.ArtifactStore 解耦
+├── hooks/               # 声明式与外置生命周期钩子适配器
+├── pluginmgr/           # 离线原子安装、升级、回滚与 Profile 状态管理
+├── vault/               # Profile 级可复用密钥库（具名占位符与策略控制）
 ├── telemetry/           # 可选 OpenTelemetry 指标与链路订阅器（经 spi.EventBus + spi.RecordHook 解耦挂载）
 ├── store/sqlite/        # 单一持久层实现 spi.Store（modernc.org/sqlite WAL + sqlcgen）
 ├── transport/           # Connect/gRPC DaemonServer 与出站 TunnelClient（仅依赖 spi + core）
 ├── mcpbroker/           # 官方 modelcontextprotocol/go-sdk 回环 HTTP Broker
-├── app/                 # 单一组合根：装配所有注册表、插件与 SIGTERM 分阶段优雅排空
-├── cli/                 # 薄 Cobra CLI（委托 internal/app）
-└── archtest/            # Go AST 架构护栏测试（每次 go test 强制校验 9 条红线）
+├── app/                 # 单一组合根：装配所有注册表、插件热重载排空与 SIGTERM 分阶段优雅收尾
+├── cli/                 # 薄 Cobra CLI（委托 internal/app 与 sdk/go）
+└── archtest/            # Go AST 架构护栏测试（每次 go test 强制校验全仓工程红线）
 ```
 
 > 详细工程宪法与 5 套扩展 Playbook（新增协议族 / 新增沙箱 / 零代码 ACP YAML / 多语言 gRPC 插件 / EventBus 订阅）见 [AGENTS.md](../AGENTS.md)。
@@ -71,7 +75,7 @@ internal/
 
 ```mermaid
 flowchart LR
-  subgraph Platform["任意研发 / Agent 平台 (唯一控制面，如 DevForge / Java / TS)"]
+  subgraph Platform["任意研发 / Agent 平台 (唯一控制面，如 Go / Java / TypeScript 控制面)"]
     CP["ControlPlaneService\n• 能力与策略下发\n• 多端遥测汇聚与回放\n• 跨端协同路由与 RBAC 鉴权"]
   end
 

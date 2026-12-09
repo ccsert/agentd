@@ -8,7 +8,7 @@
 
 为了保证 `agentd` 长期保持轻盈、开放、单二进制与零业务耦合，以下能力**永久不属于 `agentd` 仓库**：
 
-1. **严禁塞入任何特定控制面业务逻辑**：不建 WorkItem / PR / Sprint / Release / 组织 RBAC / 项目权限模型（这些属于 DevForge 或其他外部控制面）。
+1. **严禁塞入任何特定控制面业务逻辑**：不建 WorkItem / PR / Sprint / Release / 组织 RBAC / 项目权限模型（这些属于上层业务控制面）。
 2. **严禁内置 Node.js / Python 运行时**：核心二进制永远保持 `CGO_ENABLED=0` 纯原生 Go 单文件；纯 Node/Python SDK 驱动一律通过 `hashicorp/go-plugin` 作为可选外置插件接入。
 3. **严禁引入外部服务端中间件**：不依赖 Redis、Kafka、RabbitMQ、PostgreSQL、Elasticsearch 或 etcd；本机持久化只用纯 Go SQLite WAL。
 4. **严禁内置 Web 控制台或中心代理服务（`agent-hub`）**：多项目集成完全靠 `proto/agentd/v1` + Go/Java/TS 多语言 SDK 驱动，不额外引入中心中转进程。

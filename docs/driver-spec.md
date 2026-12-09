@@ -109,7 +109,7 @@ spec:
    - 仅在 Run 显式开启 `agent_visibility` 且通过 `PolicyGuardrails.max_agent_visibility` 审批后激活；
    - 对支持 HTTP MCP 的 Runtime 以 `optional = true` 注入 per-run loopback MCP Broker，对非 MCP Runtime 注入同组最小权限短期 `AGENTD_RUN_TOKEN`，所有跨 Run 返回内容强制经 `Redactor` 脱敏。
 
-### 6. `v0.12.0` 外置插件安装、选项隔离与按插件排空规范
+## 8. `v0.12.0` 外置插件安装、选项隔离与按插件排空规范
 1. **离线包安装与版本回滚（`plugins/registry.json` + `plugins/.store/`）**：
    - `agentd plugin install` 仅支持显式本地二进制或离线 `.tar.gz`/`.zip` 包（解压强制校验防 ZipSlip、拒绝符号链接与路径穿越），按版本归档至 `<plugins_dir>/.store/<name>/<version>-<shortsha>/` 后原子替换激活二进制，并保留上一版本指针供 `agentd plugin rollback` 复核 SHA-256 后原子回滚。
    - **安装与启用/白名单严格分离**：安装或升级操作绝不自动改写 `config.yaml` 中的 `plugin_sha256_allowlist`；未指定 `--enable` 时，新安装插件在当前 Profile 中默认标记为 `disabled`，需管理员核对摘要并显式启用。
@@ -121,7 +121,7 @@ spec:
    - 组合根（`internal/app`）为每个外置插件代际维护活跃引用计数（驱动活跃会话、工作区活跃准备/清理、钩子在途调用），严禁在 `internal/core` 中引入插件实现耦合。
    - 触发 `ReloadPlugins` 时先独立拉起并校验新代际；新代际校验通过后原子替换注册表入口，旧代际进入 `DRAINING` 状态直至活跃计数归零或排空超时后受控回收；守护进程关闭时所有排空协程由 `sync.WaitGroup` 与取消上下文统一收尾。
 
-### 7. `v0.13.0` 可复用密钥库、具名占位符与 `agentd-hook-secret-vault` 官方插件规范
+## 9. `v0.13.0` 可复用密钥库、具名占位符与 `agentd-hook-secret-vault` 官方插件规范
 1. **Profile 级可复用密钥库（`internal/vault`）**：
    - 元数据索引存放于 `<data_dir>/vault-index.json`（`0600`，含别名、描述、环境变量名、占位符 `{{agentd:secret:<name>}}`、允许的 Runtime/Host 白名单、标签、版本号与加盐 HMAC 指纹）；密钥原文独占存放于 `<data_dir>/credentials/vault/<name>.secret`（`0600` 原子写盘，保留多行 PEM 原样字节）。
    - 环境变量名强制匹配 `^[A-Z][A-Z0-9_]{0,127}$` 并拒绝危险系统变量（如 `PATH`、`HOME`、`LD_PRELOAD`、`DYLD_*`、`AGENTD_*` 等）。
@@ -134,17 +134,17 @@ spec:
    - `agentd watch --reveal-secrets` 仅在本地终端显式开启时将占位符还原展示；
    - `agentd secret export-magpie` 导出同一套占位符与域名规则清单供本机 Magpie LLM 网关复用。
 
-### 8. `v0.14.0` 编排可控 Worktree、模型供应商与标准 Skill 投影规范
+## 10. `v0.14.0` 编排可控 Worktree、模型供应商与标准 Skill 投影规范
 1. **编排可控 Git Worktree**：
    - Profile 支持配置 `default_workspace_mode`（`git_worktree` 或 `local_dir`），编排方也可按 Run 显式选择模式。
    - `gitworktree` 支持 `worktree_path`（受 `allowed_workspace_roots` 校验）、`reuse_existing_worktree`（直接复用编排方已建好的 worktree 且标记 `ManagedWT=false` 绝不误删，同时保留 `diff`/`merge-check`/`merge-apply` 能力）、`detach_head`（无分支污染）以及 `cleanup_policy`（`KEEP`/`ON_SUCCESS`/`ALWAYS`）+ `CleanupRunWorkspace` 按需精确清理。
 2. **结构化模型供应商注入（`ModelProviderConfig`）**：
-   - 各内置驱动必须在每 Run 独立的临时 `0600` 目录或进程环境变量中生成协议配置（`codex` 临时 `CODEX_HOME/config.toml`、`claude` `ANTHROPIC_BASE_URL/API_KEY`、`pi` 临时 `PI_CODING_AGENT_DIR/models.json`、`acp` 临时 `XDG_CONFIG_HOME/opencode/opencode.json` + 标准网关环境变量），**严禁改写宿主机用户登录目录**，并在会话 `Close` 时清理临时目录。
+   - 各内置驱动在每 Run 独立隔离配置或子进程环境中注入协议参数（`codex` 通过 `-c` 进程内覆写，不改写宿主机 `config.toml`；`claude` 注入 `ANTHROPIC_BASE_URL/API_KEY`；`pi` 在临时 `PI_CODING_AGENT_DIR/models.json` 中使用 `${AGENTD_PI_API_KEY}` / `${AGENTD_PI_HEADER_<N>}` 引用子进程环境；`acp`/OpenCode 在临时 `opencode.json` 与 `OPENCODE_CONFIG_CONTENT` 中使用 `{env:AGENTD_OPENCODE_API_KEY}` / `{env:AGENTD_OPENCODE_HEADER_<N>}` 引用子进程环境并做 JSON/花括号安全转义），**严禁改写宿主机用户登录目录或落盘明文密钥**，并在会话 `Close` 时清理临时目录。
    - `ModelProviderConfig.api_key` 支持 `{{agentd:secret:<alias>}}` 占位符，由 `agentd-hook-secret-vault` 在 `BeforeStartRun` 阶段按授权解析并注册具名脱敏。
 3. **标准 Skill 包目录外投影（`SkillSpec`）**：
-   - 合并后的 `SkillSpec` 统一投影至工作区之外的每 Run 临时目录（校验无符号链接与路径穿越，零 `.git` 脏文件），会话结束自动清理；支持原生 `--skill` 的驱动（如 `pi`）直接传递路径，其余驱动通过结构化 `SystemInstructions` 索引暴露 `SKILL.md` 路径与摘要。
+   - 合并后的 `SkillSpec` 统一投影至工作区之外的每 Run 临时目录（校验无符号链接与路径穿越，零 `.git` 脏文件，保留源目录脚本 `0700` 可执行位），会话结束自动清理；支持原生 `--skill` 的驱动（如 `pi`）直接传递路径，其余驱动通过结构化 `SystemInstructions` 索引暴露 `SKILL.md` 路径与摘要。
 
-### 9. `v0.15.0` Profile 私有临时根、存储 SPI 与工作区快照扩展规范
+## 11. `v0.15.0` Profile 私有临时根、存储 SPI 与工作区快照扩展规范
 1. **Profile 私有临时根目录（`scratch_dir`）与崩溃清扫**：
    - 所有短命临时目录（Skill 投影 `tmp/skills/`、驱动隔离配置 `tmp/runtime-cfg/`、Diff 索引与安装暂存 `tmp/staging/`）统一收口至 Profile 私有 `scratch_dir`（默认 `<data_dir>/tmp`，可配置到 tmpfs / NFS / 容器卷），不再散落系统全局 `/tmp`（Unix Socket 目录除外，保留短路径规避 103 字节限制）。
    - 守护进程启动对账时自动清扫上次崩溃残留的 `runtime-cfg`、`skills` 与 `staging` 目录，严防临时凭据文件长期滞留磁盘。
@@ -153,3 +153,20 @@ spec:
    - 内核仅内置零依赖 `internal/storage/localfs`（原子落盘 + SHA-256 校验 + 路径越界防护），默认落盘 `<data_dir>/artifacts`，挂载 NFS / SMB / K8s PVC / 容器卷后直接复用；平台/编排层对接 S3 / OSS / MinIO 通过一次性预签名 URL 推拉或流式 Export/Import RPC 注入，边缘机零长期云密钥落盘，未来亦可平滑扩展外部存储插件。
 3. **可选工作区快照能力（`spi.WorkspaceSnapshottable`）**：
    - `WorkspaceProvider` 可选实现 `ExportSnapshot` / `RestoreSnapshot`；`gitworktree` 基于临时 `GIT_INDEX_FILE` + `git bundle` 生成轻量化 `.tar.gz` 快照（打包提交历史与未提交/未跟踪改动，自动遵守 `.gitignore`，支持普通与 Shadow Git Worktree），清理前一键存档、随时跨目录或跨机无损回退。
+
+---
+
+## 12. `v0.16.0`–`v0.18.1` 驱动语义对齐、上游错误分类与实时就绪探测规范
+
+1. **多轮保活与 fail-closed 选项校验（`v0.16.0`）**：
+   - `pi` 拆分轮次结束与会话关闭（支持多轮 `WHEN_IDLE` 与 `Compact`），并将持久化 `SessionStoreDir` 与临时 `PI_CODING_AGENT_DIR` 解耦；
+   - `codex` 通过 `-c` 进程内覆写应用 `ModelProviderConfig` 并共享 Profile `SessionStoreDir`；
+   - `claude` 将 MCP 临时配置收口至 `ScratchDir`，对不可落实的 MCP `allowed_tools` 明确 fail-closed 拒绝；
+   - `acp` 与 `cursor` 对不可落实的 `model` / `wire_api` / `headers` 显式拒绝，并使 `runtimes.d/*.yaml` 的 `envAllowlist` 与 `capabilitiesOverride.supportsResume` 生效。
+2. **通用上游 HTTP 失败分类与诚实用量语义（`v0.17.0`–`v0.18.1`）**：
+   - 全部内置驱动统一通过 `spi.ClassifyUpstreamFailure` 归一化上游网关错误（支持 `HTTP 401/402/403/429/5xx`、裸状态前缀 `401: {...}` 与 `extra_fields.{error_type,request_id,status_code,retry_after}`），准确映射 `AUTH_EXPIRED`、`BUDGET_EXCEEDED`、`POLICY_REJECTED`、`RATE_LIMITED`，绝不硬编码特定网关或厂商名；
+   - `claude` 驱动在连续两次不可重试 `401 / authentication_error` 且无流式进展时自动快速失败并回收子进程，同时保留对 `429`/`503` 重试恢复的兼容；
+   - `UsageMetrics` 诚实标注 `source`、`scope`、`complete`、`model_id`、`provider_id`、`reasoning_tokens` 与上下文窗口占用。
+3. **细粒度认证就绪探测与并行心跳刷新（`v0.18.0`）**：
+   - 全部 5 类内置驱动与外置插件上报 `RuntimeAuthState`（`AUTHENTICATED` / `UNAUTHENTICATED` / `NOT_PROBED` / `PROBE_FAILED`）、`probed_at` 与脱敏 `probe_error`（Codex 兼容解析可选 `quota_windows`，Cursor 诚实上报 `NOT_PROBED`）；
+   - `spi.RuntimeRegistry.ProbeAll` 并行探测全部已注册驱动，供 `TunnelClient.heartbeat()` 非阻塞后台缓存周期上报。

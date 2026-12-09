@@ -1,0 +1,163 @@
+# agentd 快速上手指南
+
+本指南帮助你在 5 分钟内完成 `agentd` 的安装、本机启动、环境自检以及第一次 Agent 任务运行，并介绍进阶工作区隔离、模型网关与 Skill/MCP 注入用法。
+
+---
+
+## 1. 安装 `agentd`
+
+### 方式 A：下载预编译二进制（推荐）
+
+从仓库的 GitHub Releases 页面下载对应平台归档（`darwin/arm64`、`darwin/amd64`、`linux/amd64`、`linux/arm64`、`windows/amd64`），校验 `checksums.txt` 后将 `agentd` 放入 `PATH` 目录：
+
+```bash
+# macOS / Linux 校验示例
+shasum -a 256 -c checksums.txt
+```
+
+### 方式 B：从源码构建
+
+需要 Go 1.26+（全程 `CGO_ENABLED=0`，无需 C 编译器或 Node.js）：
+
+```bash
+make build
+./bin/agentd version
+```
+
+编译产物位于 `bin/`：
+- `bin/agentd`：主守护进程与 CLI 单二进制
+- `bin/agentd-hook-secret-vault`：官方密钥库外置 Hook 插件
+- `bin/minimal-control-plane`：本地参考控制面示例
+
+---
+
+## 2. 配置 Profile 与启动本机守护进程
+
+`agentd` 采用 **Multi-Profile** 隔离模型，默认 Profile 名为 `default`，配置目录位于 `~/.agentd/profiles/<profile>/`。
+
+创建 `~/.agentd/profiles/default/config.yaml`（将路径替换为你的实际项目根目录）：
+
+```yaml
+listen_addr: auto
+local_auth: true
+allowed_workspace_roots:
+  - /absolute/path/to/your-projects
+```
+
+- `listen_addr: auto`：Unix/macOS 下使用 Profile 目录内的 Unix Domain Socket（`agentd.sock`），Windows 下使用 Named Pipe；也可设为 `127.0.0.1:17420` 方便跨语言 TCP SDK 直连。
+- `local_auth: true`：自动生成 32 字节高熵本机 Bearer Token（`daemon.token`，权限 `0600`），本机 CLI 会自动读取该凭据。
+
+在前台启动纯本机模式守护进程：
+
+```bash
+agentd daemon run --local
+```
+
+> 如需作为系统后台服务常驻运行，请执行 `agentd daemon install`（支持 macOS `launchd`、Linux `systemd` 与 Windows Service），详见 [运维手册 §6](operations.md#6-安装和维护系统服务)。
+
+---
+
+## 3. 自检环境与发现已安装的 Runtime
+
+在另一个终端中运行：
+
+```bash
+# 一键检查守护进程、Profile 路径、权限、插件与已安装的 Runtime
+agentd doctor
+
+# 列出所有内置、YAML 声明与插件 Runtime（默认 local 级零联网探测）
+agentd runtime list --level local
+
+# 如需同时检查账号登录态（可能触发 CLI 认证检查）
+agentd runtime list --level account
+```
+
+如果你有自定义的 ACP 兼容 CLI，无需写 Go 代码，直接按 [examples/runtimes.d/README.md](../examples/runtimes.d/README.md) 在 `~/.agentd/runtimes.d/` 下放置 YAML 清单即可。
+
+---
+
+## 4. 运行第一个任务与多轮交互
+
+### 单次运行并自动流式观察
+
+```bash
+agentd run --runtime codex --workdir "$PWD" "分析当前仓库的模块划分并列出核心入口。"
+```
+
+命令会打印 `run_id` 与 `session_id`，并在终端实时渲染事件流。你也可以在另一个终端中对正在执行的 Run 进行控制：
+
+```bash
+agentd watch "$run_id"                         # 从 WAL 游标实时跟读事件流
+agentd steer "$run_id" "只关注 internal/ 目录"  # 立即向活跃 Turn 插话（或排队）
+agentd compact "$run_id" "保留核心结论"          # 触发原生上下文压缩
+agentd abort "$run_id"                         # 中止当前 Turn
+agentd cancel "$run_id" --complete-if-idle     # 空闲时以成功态收口 Run
+```
+
+### 交互式终端对话
+
+```bash
+agentd chat --runtime codex --workdir "$PWD"
+```
+
+---
+
+## 5. 常用进阶场景
+
+### 5.1 使用 Git Worktree 隔离并行修改
+
+避免多个 Agent 同时修改主工作目录，并支持三方合并冲突预检：
+
+```bash
+# 为当前 Git 仓库创建独立 linked worktree，成功结束后自动清理
+agentd run --runtime codex --local-worktree --workdir "$PWD" \
+  --worktree-cleanup on_success --close-after-turn \
+  "为 internal/config 补充单元测试。"
+
+# 查看 Run 的完整改动（含未提交更改）
+agentd diff "$run_id"
+
+# 预检两个并行 Run 的三方合并是否存在冲突
+agentd merge-check "$run_a" "$run_b"
+```
+
+非 Git 目录也可通过 `--shadow-git` 使用目录外影子 Git 快照，绝不在原目录生成 `.git`。
+
+### 5.2 使用 Docker 容器工作区
+
+```bash
+agentd run --runtime codex \
+  --docker-image golang:1.26-alpine \
+  --docker-network none \
+  "运行测试并总结失败原因。"
+```
+
+### 5.3 按 Run 指定模型网关、Skill 与 MCP
+
+无需改写宿主机原有 CLI 登录态，`agentd` 会在每 Run 隔离临时目录或进程环境中注入配置（Pi / OpenCode 通过环境变量引用凭据，零明文密钥落盘），并在会话结束后自动清理；除了 `--provider-api-key-env`，也可使用 `--provider-api-key-secret <alias>` 直接从 Profile 密钥库解析：
+
+```bash
+agentd run --runtime codex --workdir "$PWD" \
+  --model my-model \
+  --provider-id custom \
+  --provider-base-url https://gateway.example.com/v1 \
+  --provider-wire-api openai_responses \
+  --provider-api-key-env MY_GATEWAY_KEY \
+  --skill ./skills/review \
+  --mcp 'docs=https://mcp.example.com/docs' \
+  "按 review Skill 检查当前改动。"
+```
+
+### 5.4 连接控制面或使用多语言 SDK
+
+- **体验参考控制面**：运行 `bin/minimal-control-plane` 并启动 `AGENTD_CONTROL_PLANE_ENDPOINT=http://127.0.0.1:17430 bin/agentd daemon run`，详见 [examples/minimal-control-plane/README.md](../examples/minimal-control-plane/README.md)。
+- **Go / TypeScript / Java SDK 接入**：见 [多语言 SDK 与控制面接入指南](sdk-guide.md)。
+
+---
+
+## 下一步阅读
+
+- [CLI 命令参考](cli-reference.md)：查询全部 30+ 子命令与标志
+- [Profile 配置参考](configuration.md)：了解 `config.yaml` 全部配置项与 `AGENTD_*` 环境变量
+- [运维与隔离验证手册](operations.md)：生产部署、混合同步、快照回退、Secret Vault 与插件热重载
+- [系统架构规格](architecture.md) · [协议规格](protocol-v1.md) · [Runtime Driver 规范](driver-spec.md)

@@ -1,0 +1,125 @@
+# agentd CLI 命令参考
+
+本文档整理 `agentd`（`v0.18.1`）全部全局标志与子命令。任何子命令均可通过 `agentd <command> --help` 查看完整参数说明。
+
+---
+
+## 全局标志（Persistent Flags）
+
+| 标志 | 默认值 | 说明 |
+|---|---|---|
+| `--profile <name>` | `default` | 指定隔离的 Profile 名称（独立配置、SQLite、socket 与凭据空间） |
+| `--config <path>` | Profile 内 `config.yaml` | 显式覆盖配置文件路径 |
+| `--addr <endpoint>` | `AGENTD_ENDPOINT` 或 Profile 配置 | 守护进程地址（支持 `host:port`、`http(s)://`、`unix://`、`npipe://` 或 `auto`） |
+| `--token <token>` | `AGENTD_LOCAL_TOKEN` / `AGENTD_RUN_TOKEN` / `daemon.token` | 本机 API 鉴权 Bearer Token |
+| `--json` | `false` | 以机器可读的 JSON 格式输出结果 |
+
+---
+
+## 1. 守护进程与服务管理
+
+| 命令 | 说明 |
+|---|---|
+| `agentd daemon run [--local] [--listen <addr>] [--local-auth]` | 前台运行 `agentd` 守护进程。`--local` 禁用出站控制面隧道仅开放本机 API |
+| `agentd daemon install` | 注册当前 Profile 为 OS 后台服务（macOS `launchd` / Linux `systemd` / Windows Service） |
+| `agentd daemon uninstall` | 卸载当前 Profile 的 OS 后台服务 |
+| `agentd daemon status` | 同时查询 OS 服务状态与本机 API 连通性、版本、活跃 Run 数与隧道状态 |
+| `agentd daemon logs [-n 100] [-f]` | 查看或实时追踪 Profile 私有轮转日志（默认 `<data_dir>/logs/agentd.log`，10 MiB 轮转） |
+
+---
+
+## 2. 环境诊断、配置与 Runtime 发现
+
+| 命令 | 说明 |
+|---|---|
+| `agentd version` | 打印版本与构建 commit（支持 `--json`） |
+| `agentd doctor [--deep]` | 一键自检 Profile 配置、目录权限、守护进程连通性、插件状态与已安装 Runtime（`--deep` 同时执行账号与握手探测；存在失败项时返回非零退出码） |
+| `agentd profile show` | 打印解析合并后的当前 Profile 完整配置（JSON） |
+| `agentd runtime list [--level local\|account\|models]` | 探测并列出所有内置、`runtimes.d/*.yaml` 与插件 Runtime 及其能力与认证状态 |
+| `agentd status [run_id]` | 不带参数时查看守护进程状态；传入 `run_id` 时查看该 Run 的详情、工作区摘要、应用 Skill 与恢复交接信息 |
+| `agentd capabilities` | 查看当前 Profile 合并后的有效能力、同步/派单策略与平台能力包版本 |
+
+---
+
+## 3. 任务执行与会话控制
+
+| 命令 | 说明 |
+|---|---|
+| `agentd run [flags] <prompt>` | 发起新 Run（支持 `--runtime`、`--model`、`--workdir`、Worktree/Docker/Plugin 工作区、模型供应商 `--provider-*`、`--skill`、`--skill-bundle`、`--mcp`、`--secret`、`--auto-vault-secrets`、超时看门狗 `--idle-timeout`/`--tool-idle-timeout`/`--interaction-timeout`、`--output-schema`/`--strict-output-schema`、`--close-after-turn`、`--sync-mode` 等） |
+| `agentd chat [flags]` | 启动多轮交互式终端对话会话 |
+| `agentd watch <run_id> [--after-seq <n>] [--follow=false] [--reveal-secrets]` | 从 SQLite WAL 游标持续流式观看或回放 Run 事件（`--reveal-secrets` 仅在受信本地终端显式还原 Vault 占位符） |
+| `agentd steer <run_id> <message> [--mode now\|after_turn\|when_idle\|interrupt]` | 向活跃或排队中的 Run 投递输入（支持投递模式与 `--auto-vault-secrets`） |
+| `agentd abort <run_id>` | 中止当前正在执行的 Turn（保持会话可继续交互） |
+| `agentd cancel <run_id> [--complete-if-idle] [--force]` | 结束整个 Run；`--complete-if-idle` 在空闲时保留成功终态，`--force` 强制回收进程树 |
+| `agentd compact <run_id> [instructions]` | 触发底层 Runtime 原生上下文压缩 |
+| `agentd withdraw <run_id> <input_id>` | 撤回尚未进入执行的排队输入 |
+| `agentd answer <run_id> <request_id>` | 应答 Agent 发出的用户提问或受控审批请求 |
+| `agentd fork <source_run_id> [prompt]` | 基于已有 Run 的原生会话句柄派生独立新会话 |
+| `agentd sessions --runtime <runtime> [--workdir <dir>] [--limit 20] [--cursor <c>]` | 分页发现底层 Runtime 的历史原生会话列表 |
+| `agentd runs [--origin local\|control_plane] [--limit 20]` | 分页列出本机全部活跃与历史 Run |
+
+---
+
+## 4. 并发工作区、合并与同伴感知
+
+| 命令 | 说明 |
+|---|---|
+| `agentd diff <run_id>` | 查看 Run 的脱敏工作区补丁（包含未提交改动，支持普通与 Shadow Git Worktree） |
+| `agentd merge-check <run_id...> [--base <ref>]` | 基于 `git merge-tree` 无副作用预检多个并行 Run 的三方合并冲突并输出 `merged_tree_sha` |
+| `agentd merge-apply <run_id...> --expected-tree <sha>` | 在乐观锁保护下将已预检干净的合并树安全回写到目标工作目录 |
+| `agentd siblings <run_id>` | 列出同一 `workspace_group` 下的同伴 Run |
+| `agentd workspace-cleanup <run_id> [--snapshot] [--delete-branch] [--force]` | 显式清理已终止的托管工作区（可选清理前存档快照或删除托管分支；绝不误删外部自管目录） |
+| `agentd workspace-restore <snapshot_id> --to <path>` | 从本地快照或预签名 URL（强制 SHA-256 校验）无损还原工作区到获准目录 |
+
+---
+
+## 5. 托管存储、快照与磁盘回收
+
+| 命令 | 说明 |
+|---|---|
+| `agentd storage list [--status orphan] [--include-cleaned]` | 结合 SQLite 台账与磁盘实测盘点全部托管工作区、临时目录、快照与孤儿制品 |
+| `agentd storage snapshots [--run <run_id>]` | 列出已存档的工作区快照及摘要元数据 |
+| `agentd storage snapshot <run_id> [--out <file.tar.gz> \| --upload-url <url>]` | 为指定 Run 创建便携 `.tar.gz` 工作区快照（支持本地保存、文件导出或预签名上传） |
+| `agentd storage export <snapshot_id> --out <file.tar.gz>` | 流式导出已有快照为 `.tar.gz`（完成后校验 SHA-256） |
+| `agentd storage import <file.tar.gz>` | 分块导入外部 `.tar.gz` 快照到当前 Profile 存储 |
+| `agentd gc [--older-than 168h] [--prune-worktrees] [--dry-run]` | 受控回收过期终态记录、孤立托管 Worktree、bare-repo 缓存、Skill 缓存与孤儿快照 |
+
+---
+
+## 6. 混合同步与跨端协作
+
+| 命令 | 说明 |
+|---|---|
+| `agentd share <run_id> [--off]` | 显式切换本机 Run 的跨端协作状态（`LOCAL_ONLY` <-> `SHARED`，开启协作需 `full_redacted` 同步） |
+| `agentd events` | 订阅守护进程级实时事件流（Run 生命周期、能力包更新、协作切换、插件重载与隧道状态） |
+
+---
+
+## 7. 插件全生命周期运维
+
+| 命令 | 说明 |
+|---|---|
+| `agentd plugin list` | 离线列出已发现的三类外置插件（`driver` / `workspace` / `hook`）及其白名单与启用状态（零子进程副作用） |
+| `agentd plugin inspect <name> [--live]` | 查看插件详细清单、SHA-256 与选项定义；`--live` 查询在线守护进程中的活跃代际与引用计数 |
+| `agentd plugin verify` | 离线核验插件二进制 SHA-256 与 `plugin_sha256_allowlist` 匹配状态 |
+| `agentd plugin install <source-path> [--manifest <yaml>] [--sha256 <hex>] [--enable]` | 离线原子安装或升级插件（默认禁用且不自动修改白名单，保留旧版本供回滚） |
+| `agentd plugin rollback <name>` | 校验归档摘要并原子回滚至上一安装版本 |
+| `agentd plugin enable <name>` / `disable <name>` | 在当前 Profile 中启用或停用插件 |
+| `agentd plugin remove <name> [--purge]` | 移除插件安装（`--purge` 一并清理版本归档） |
+| `agentd plugin options list\|set\|unset <name>` | 查看、设置或清除插件类型化选项（`secret: true` 选项独占写入 Profile 凭据库） |
+| `agentd plugin reload [name] [--drain-timeout 30s]` | 触发 Stage-then-Swap 按插件引用计数排空热重载 |
+
+---
+
+## 8. Profile 密钥库（Secret Vault）
+
+| 命令 | 说明 |
+|---|---|
+| `agentd secret set <alias> [--env <VAR>] [--allow-runtime <rt>] [--allow-host <host>] (--value-stdin \| --value-file <path>)` | 录入密钥并配置 Runtime/Host 授权规则与标签（拒绝系统保留危险环境变量） |
+| `agentd secret list` | 列出密钥别名、环境变量名、授权范围、版本与加盐指纹（永不输出明文） |
+| `agentd secret inspect <alias>` | 查看单条密钥的完整元数据 |
+| `agentd secret rotate <alias> (--value-stdin \| --value-file <path>)` | 原子轮换密钥值并递增版本号 |
+| `agentd secret reveal <alias>` | 仅在受信本地终端显式输出密钥原文 |
+| `agentd secret rm <alias>` | 删除本机密钥副本 |
+| `agentd secret tokenize` | 将输入文本中的已知密钥或常见凭据替换为 `{{agentd:secret:<alias>}}` 占位符 |
+| `agentd secret export-magpie [--include-values] [--out <file>]` | 导出占位符与域名规则供本机网关联动 |

@@ -1,0 +1,54 @@
+name: Bug Report
+description: Report a bug in agentd daemon, CLI, runtime driver, workspace, or SDK.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! Please remove any secrets, tokens, or private repository URLs before submitting.
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: Clear and concise description of what happened vs. what you expected.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: agentd Version
+      description: Output of `agentd version --json`
+      placeholder: '{"version":"0.18.1","commit":"..."}'
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System
+      options:
+        - macOS (arm64)
+        - macOS (amd64)
+        - Linux (amd64)
+        - Linux (arm64)
+        - Windows (amd64)
+    validations:
+      required: true
+  - type: input
+    id: runtime
+    attributes:
+      label: Affected Runtime / Component
+      description: e.g. codex, claude, pi, cursor, acp (opencode/gemini/qwen), gitworktree, docker, plugin, sdk/ts, sdk/java
+      placeholder: codex
+  - type: textarea
+    id: repro
+    attributes:
+      label: Reproduction Steps
+      description: Minimal commands or sanitized config to reproduce the issue.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Doctor Output / Logs (sanitized)
+      description: Output from `agentd doctor` or `agentd daemon logs -n 50` (with any sensitive values removed).
+      render: shell

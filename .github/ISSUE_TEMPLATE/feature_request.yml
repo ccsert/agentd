@@ -1,0 +1,27 @@
+name: Feature Request
+description: Propose a new capability, protocol extension, or UX improvement.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please review `docs/ROADMAP.md` first to confirm your proposal fits `agentd`'s micro-kernel architecture and explicit Non-Goals (vendor-neutral, `CGO_ENABLED=0`, pure-Go SQLite WAL).
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Statement
+      description: What problem or workflow gap does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe the desired behavior, CLI/config UX, or Protobuf contract additions.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives Considered
+      description: Could this be solved via a declarative YAML manifest (`runtimes.d` / `hooks.d`) or an out-of-process `go-plugin`?
