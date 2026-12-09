@@ -125,6 +125,12 @@ try {
 
 See the [runnable Java example](../../examples/java-direct-client/README.md) for Maven commands and Run control.
 
+### Runtime context and token limits for orchestrators
+
+Use `ProbeRuntimes(PROBE_LEVEL_MODELS)` locally for `RuntimeDescriptor.default_model`, `models[].context_window`, and `quota_windows`. Remote control planes receive these fields in `HeartbeatRequest.runtimes` from nodes configured with `heartbeat_probe_level: models`.
+
+Use `SubscribeEvents` or `PushEvents` to read `UsageMetrics.context_window_tokens` and `context_used_tokens` from live usage events. Read the terminal summary from local `GetRun` or remote `CompleteRun`. A gateway model catalog can fill gaps in pre-run limits. Live occupancy comes from reported events. See the [orchestrator runtime context guide](runtime-compatibility.md#runtime-context-and-token-limits) for per-runtime support.
+
 ## Implement a remote control plane
 
 Implement the [`ControlPlaneService` contract](../../proto/agentd/v1/control_plane.proto) in your chosen language. The daemon initiates outbound connections. Support the HTTP/2 bidirectional `Attach` RPC and the HTTP/1.1 fallback RPCs, including `ClaimRuns`, `PushEvents`, `PollCommands`, and `Heartbeat`, when there may be a proxy without HTTP/2 streaming.

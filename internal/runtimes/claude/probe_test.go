@@ -62,7 +62,7 @@ func runProbeCLI(pidFile string) int {
 		fmt.Println(`{"type":"control_response","response":{"request_id":"unrelated","subtype":"success","response":{}}}`)
 		fmt.Println(`{"type":"control_response","response":{"request_id":"probe-init","subtype":"success","response":{"account":{"tokenSource":"oauth","apiProvider":"firstParty","email":"user@example.invalid","token":"raw-secret"},"models":[]}}}`)
 	case "models":
-		fmt.Println(`{"type":"control_response","response":{"request_id":"probe-init","subtype":"success","response":{"account":{"tokenSource":"oauth","apiProvider":"firstParty","token":"raw-secret"},"models":[{"value":"default","resolvedModel":"sonnet-latest","displayName":"Default"},{"value":"sonnet","resolvedModel":"sonnet-latest","displayName":"Sonnet","supportedEffortLevels":["low","high","high"]},{"value":"sonnet","supportedEffortLevels":["high","max"]},{"resolvedModel":"haiku","displayName":"Haiku"},{"displayName":"Missing ID"}]}}}`)
+		fmt.Println(`{"type":"control_response","response":{"request_id":"probe-init","subtype":"success","response":{"account":{"tokenSource":"oauth","apiProvider":"firstParty","token":"raw-secret"},"models":[{"value":"default","resolvedModel":"sonnet-latest","displayName":"Default","inputTokenLimit":64000},{"value":"sonnet","resolvedModel":"sonnet-latest","displayName":"Sonnet","supportedEffortLevels":["low","high","high"]},{"value":"sonnet","supportedEffortLevels":["high","max"]},{"resolvedModel":"haiku","displayName":"Haiku"},{"displayName":"Missing ID"}]}}}`)
 	default:
 		return 2
 	}
@@ -136,7 +136,7 @@ func TestProbeLevels(t *testing.T) {
 				if sonnet.Id != "sonnet" || sonnet.DisplayName != "Sonnet" ||
 					!slices.Equal(sonnet.ReasoningEfforts, []string{"low", "high", "max"}) ||
 					haiku.Id != "haiku" || haiku.DisplayName != "Haiku" ||
-					!defaultModel.GetIsDefault() || sonnet.GetIsDefault() || desc.GetDefaultModel() != "sonnet-latest" {
+					defaultModel.GetContextWindow() != 64000 || haiku.GetContextWindow() != 0 || !defaultModel.GetIsDefault() || sonnet.GetIsDefault() || desc.GetDefaultModel() != "sonnet-latest" {
 					t.Fatalf("unexpected models %v", desc.Models)
 				}
 			}

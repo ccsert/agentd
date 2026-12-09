@@ -93,12 +93,12 @@ func (d *Driver) Probe(ctx context.Context, level agentdv1.ProbeLevel) (*agentdv
 		return desc, nil
 	}
 	var account *struct {
+		probeRateLimits
 		Account *struct {
 			Type  string `json:"type"`
 			Email string `json:"email"`
 		} `json:"account"`
 		RequiresAuth *bool           `json:"requiresOpenaiAuth"`
-		RateLimits   json.RawMessage `json:"rateLimits"`
 		QuotaWindows json.RawMessage `json:"quotaWindows"`
 	}
 	if err := s.call(probeCtx, "account/read", struct {
@@ -109,7 +109,7 @@ func (d *Driver) Probe(ctx context.Context, level agentdv1.ProbeLevel) (*agentdv
 		runtimes.SetProbeAuthentication(desc, account.Account != nil || (account.RequiresAuth != nil && !*account.RequiresAuth))
 		desc.QuotaWindows = probeQuotaWindows(account.QuotaWindows)
 		if len(desc.QuotaWindows) == 0 {
-			desc.QuotaWindows = probeQuotaWindows(account.RateLimits)
+			desc.QuotaWindows = account.windows()
 		}
 		if account.Account != nil {
 			desc.AccountLabel = account.Account.Type
@@ -130,6 +130,15 @@ func (d *Driver) Probe(ctx context.Context, level agentdv1.ProbeLevel) (*agentdv
 		_ = s.call(probeCtx, "config/read", struct{}{}, &config)
 		runtimes.SetProbeDefaultModel(desc, cmp.Or(strings.TrimSpace(config.Config.Model), catalogDefault))
 	}
+	if desc.Authenticated && len(desc.QuotaWindows) == 0 {
+		// Quota is optional. Give it a bounded budget after readiness and models.
+		quotaCtx, cancelQuota := context.WithTimeout(probeCtx, 3*time.Second)
+		defer cancelQuota()
+		var limits probeRateLimits
+		if s.call(quotaCtx, "account/rateLimits/read", struct{}{}, &limits) == nil {
+			desc.QuotaWindows = limits.windows()
+		}
+	}
 	return desc, nil
 }
 
@@ -141,6 +150,7 @@ func (s *session) probeModels(ctx context.Context) ([]*agentdv1.ModelDescriptor,
 	for range 16 {
 		var page struct {
 			Data []struct {
+				runtimes.ModelContextLimit
 				ID          string `json:"id"`
 				Model       string `json:"model"`
 				DisplayName string `json:"displayName"`
@@ -158,14 +168,14 @@ func (s *session) probeModels(ctx context.Context) ([]*agentdv1.ModelDescriptor,
 			break
 		}
 		for _, entry := range page.Data {
-			id := entry.Model
+			id := cmp.Or(entry.Model, entry.ID)
 			if id == "" {
-				id = entry.ID
+				continue
 			}
-			if entry.IsDefault && id != "" {
+			if entry.IsDefault {
 				defaultID = id
 			}
-			model := &agentdv1.ModelDescriptor{Id: id, DisplayName: entry.DisplayName}
+			model := &agentdv1.ModelDescriptor{Id: id, DisplayName: entry.DisplayName, ContextWindow: entry.ContextTokens()}
 			for _, effort := range entry.Efforts {
 				model.ReasoningEfforts = append(model.ReasoningEfforts, effort.Effort)
 			}

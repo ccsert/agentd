@@ -73,6 +73,15 @@ func writeRunStatus(cmd *cobra.Command, ui terminalUI, run *agentdv1.GetRunRespo
 	t.field(ui.text("Run", "任务"), ui.paint(dim, textCell(run.GetRunId())))
 	t.field(ui.text("Runtime", "运行时"), textCell(run.GetRuntimeId()))
 	t.field(ui.text("State", "状态"), ui.status(run.GetState().String()))
+	if u := run.GetUsage(); u != nil {
+		tokens := fmt.Sprintf(ui.text("in %d · out %d · cache read %d / write %d",
+			"输入 %d · 输出 %d · 缓存读取 %d / 写入 %d"),
+			u.GetInputTokens(), u.GetOutputTokens(), u.GetCacheReadTokens(), u.GetCacheWriteTokens())
+		t.field(ui.text("Token usage", "Token 用量"), tokens)
+		if ctx := ui.contextOccupancy(u, " / "); ctx != "" {
+			t.field(ui.text("Context window", "上下文占用"), ctx)
+		}
+	}
 	if dir := run.GetResolvedWorkdir(); dir != "" {
 		t.field(ui.text("Resolved workdir", "实际工作目录"), textCell(dir))
 	}

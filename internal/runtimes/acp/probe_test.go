@@ -134,7 +134,7 @@ func runProbeAgent(pidFile string) int {
 }
 
 func TestProbeLevels(t *testing.T) {
-	const topModels = `{"protocolVersion":1,"account":{"email":"user@example.invalid","token":"raw-secret"},"authMethods":[{"id":"login"}],"agentCapabilities":{"loadSession":true,"mcpCapabilities":{"http":true},"_meta":{"_session/steering":{"supported":true}}},"models":[{"modelId":"one","name":"First","contextWindow":100,"reasoningEfforts":["high"]},{"id":"two","displayName":"Second","isDefault":true},{"id":"two"},{"name":"missing id"}]}`
+	const topModels = `{"protocolVersion":1,"account":{"email":"user@example.invalid","token":"raw-secret"},"authMethods":[{"id":"login"}],"agentCapabilities":{"loadSession":true,"mcpCapabilities":{"http":true},"_meta":{"_session/steering":{"supported":true}}},"models":[{"modelId":"one","name":"First","contextWindow":100,"reasoningEfforts":["high"]},{"id":"two","displayName":"Second","isDefault":true,"contextWindow":"unsupported","context_window":200},{"id":"two"},{"name":"missing id"}]}`
 	for _, tc := range []struct {
 		name, scenario, result, label string
 		level                         pb.ProbeLevel
@@ -208,7 +208,7 @@ func TestProbeLevels(t *testing.T) {
 			if tc.name == "top_level_models" {
 				first := desc.Models[0]
 				if first.DisplayName != "First" || first.ContextWindow != 100 ||
-					!slices.Equal(first.ReasoningEfforts, []string{"high"}) || desc.Models[1].DisplayName != "Second" ||
+					!slices.Equal(first.ReasoningEfforts, []string{"high"}) || desc.Models[1].DisplayName != "Second" || desc.Models[1].GetContextWindow() != 200 ||
 					first.GetIsDefault() || !desc.Models[1].GetIsDefault() || desc.GetDefaultModel() != "two" {
 					t.Fatalf("unexpected model details %v", desc.Models)
 				}

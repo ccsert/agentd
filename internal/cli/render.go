@@ -172,7 +172,11 @@ func (r *recordRenderer) control(event *agentdv1.ControlEvent, turnID string) er
 		}
 		summary := fmt.Sprintf(format, u.GetInputTokens(), u.GetOutputTokens(), u.GetCacheReadTokens(),
 			u.GetCacheWriteTokens(), u.GetEstimatedCostUsd())
-		return r.line("%s", r.ui.paint(dim, summary))
+		summary = r.ui.paint(dim, summary)
+		if ctx := r.ui.contextOccupancy(u, "/"); ctx != "" {
+			summary += r.ui.text(" · ctx ", " · 上下文 ") + ctx
+		}
+		return r.line("%s", summary)
 	case agentdv1.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED:
 		label := r.ui.text("[turn ended]", "[轮次结束]")
 		if turnID != "" {

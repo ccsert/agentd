@@ -217,14 +217,23 @@ func newRuntimeCmd(flags *globalFlags) *cobra.Command {
 			}
 			ui := flags.outputUI(cmd)
 			t := uiTable{ui: ui}
-			t.header(ui.text("RUNTIME", "运行时"), ui.text("FAMILY", "协议族"), ui.text("SOURCE", "来源"),
+			columns := []string{ui.text("RUNTIME", "运行时"), ui.text("FAMILY", "协议族"), ui.text("SOURCE", "来源"),
 				ui.text("INSTALLED", "已安装"), ui.text("VERSION", "版本"), ui.text("STEER", "即时输入"),
-				ui.text("ATTRIBUTION", "归属级别"), ui.text("AUTH", "认证"))
+				ui.text("ATTRIBUTION", "归属级别"), ui.text("AUTH", "认证")}
+			showModels := level == agentdv1.ProbeLevel_PROBE_LEVEL_MODELS
+			if showModels {
+				columns = append(columns, ui.text("MODEL (CONTEXT)", "模型（上下文）"))
+			}
+			t.header(columns...)
 			for _, rt := range runtimes {
-				t.row(textCell(rt.GetRuntimeId()), rt.GetProtocolFamily().String(), textCell(rt.GetSource()),
+				cells := []string{textCell(rt.GetRuntimeId()), rt.GetProtocolFamily().String(), textCell(rt.GetSource()),
 					ui.boolean(rt.GetInstalled()), ui.paint(dim, textCell(rt.GetVersion())),
 					ui.boolean(rt.GetCapabilities().GetSupportsSteer()),
-					rt.GetCapabilities().GetAttributionTier().String(), ui.status(runtimeAuthLabel(rt.GetAuthState())))
+					rt.GetCapabilities().GetAttributionTier().String(), ui.status(runtimeAuthLabel(rt.GetAuthState()))}
+				if showModels {
+					cells = append(cells, modelContextSummary(rt))
+				}
+				t.row(cells...)
 			}
 			return t.writeTo(cmd.OutOrStdout())
 		},

@@ -98,10 +98,10 @@ func TestClaudeUpstreamFrames(t *testing.T) {
 }
 
 func TestClaudeReportedResultUsage(t *testing.T) {
-	s := &session{events: make(chan *pb.RecordEnvelope, 16), providerID: "fixture-provider"}
+	s := &session{events: make(chan *pb.RecordEnvelope, 16), providerID: "fixture-provider", modelID: "fixture-model"}
 	for _, frame := range []string{
 		`{"type":"result","subtype":"success","usage":{}}`,
-		`{"type":"result","subtype":"success","usage":{"input_tokens":0,"reasoning_tokens":3},"modelUsage":{"fixture-model":{"inputTokens":99,"contextWindow":8000,"contextUsedTokens":75}}}`,
+		`{"type":"result","subtype":"success","usage":{"input_tokens":0,"reasoning_tokens":3},"modelUsage":{"fixture-model":{"inputTokens":99,"contextWindow":8000,"contextUsedTokens":75,"maxOutputTokens":4096},"helper":{"inputTokens":15,"contextWindow":4096,"contextUsedTokens":55}}}`,
 	} {
 		if err := s.handleFrame([]byte(frame), false); err != nil {
 			t.Fatal(err)

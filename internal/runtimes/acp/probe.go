@@ -167,12 +167,12 @@ func (extra probeExtensions) accountState() (bool, string, bool) {
 }
 
 type probeModel struct {
+	runtimes.ModelContextLimit
 	ID               string   `json:"id"`
 	ModelID          string   `json:"modelId"`
 	Name             string   `json:"name"`
 	DisplayName      string   `json:"displayName"`
 	ReasoningEfforts []string `json:"reasoningEfforts"`
-	ContextWindow    int64    `json:"contextWindow"`
 	IsDefault        bool     `json:"isDefault"`
 }
 
@@ -205,7 +205,7 @@ func probeModels(raw json.RawMessage) ([]*agentdv1.ModelDescriptor, string) {
 		}
 		models = append(models, &agentdv1.ModelDescriptor{
 			Id: id, DisplayName: firstNonEmpty(entry.DisplayName, entry.Name),
-			ReasoningEfforts: entry.ReasoningEfforts, ContextWindow: entry.ContextWindow,
+			ReasoningEfforts: entry.ReasoningEfforts, ContextWindow: entry.ContextTokens(),
 		})
 	}
 	return models, firstNonEmpty(defaultID, flaggedDefault)

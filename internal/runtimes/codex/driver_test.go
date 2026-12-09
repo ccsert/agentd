@@ -409,7 +409,7 @@ func TestCodexProbe(t *testing.T) {
 				if scenario != "offline" && level == v1.ProbeLevel_PROBE_LEVEL_MODELS {
 					models := desc.GetModels()
 					if len(models) != 2 || models[0].GetId() != "model" || !reflect.DeepEqual(models[0].GetReasoningEfforts(), []string{"high"}) ||
-						models[1].GetId() != "second" {
+						models[0].GetContextWindow() != 12345 || models[1].GetId() != "second" || models[1].GetContextWindow() != 0 {
 						t.Fatalf("probe models: %v", models)
 					}
 					wantDefault := "model"
@@ -438,6 +438,8 @@ func TestCodexAccountReadinessAndQuota(t *testing.T) {
 		{"initialize-error", v1.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED},
 		{"quota-object", v1.RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED},
 		{"quota-array", v1.RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED},
+		{"quota-rpc", v1.RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED},
+		{"quota-rpc-buckets", v1.RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED},
 	} {
 		t.Run(tc.scenario, func(t *testing.T) {
 			desc, err := fakeDriver(t, tc.scenario).Probe(t.Context(), v1.ProbeLevel_PROBE_LEVEL_ACCOUNT)
@@ -449,6 +451,17 @@ func TestCodexAccountReadinessAndQuota(t *testing.T) {
 			}
 			windows := desc.GetQuotaWindows()
 			switch tc.scenario {
+			case "quota-rpc":
+				if len(windows) != 1 || windows[0].WindowId != "primary" || windows[0].UsedPercent != 15 ||
+					windows[0].ResetsAt.GetSeconds() != 1780000000 {
+					t.Fatalf("unexpected quota windows %v", windows)
+				}
+			case "quota-rpc-buckets":
+				if len(windows) != 3 || windows[0].WindowId != "codex/primary" || windows[0].UsedPercent != 15 ||
+					windows[1].WindowId != "codex/secondary" || windows[1].UsedPercent != 0 ||
+					windows[2].WindowId != "extra/primary" || windows[2].UsedPercent != 30 {
+					t.Fatalf("unexpected quota windows %v", windows)
+				}
 			case "quota-object":
 				if len(windows) != 2 || windows[0].WindowId != "primary" || windows[0].UsedPercent != 0 ||
 					windows[0].Label != "300 min" || windows[0].ResetsAt.GetSeconds() != 1780000000 ||

@@ -61,6 +61,29 @@ Each cell reflects what the driver actually implements and advertises via `Probe
 
 ---
 
+## Orchestrator guide to runtime context and token limits {#runtime-context-and-token-limits}
+
+- **Before a run**, local SDK clients call `DaemonService.ProbeRuntimes` with `level = PROBE_LEVEL_MODELS`. Remote control planes receive `HeartbeatRequest.runtimes` through `ControlPlaneService.Heartbeat` when the node profile sets `heartbeat_probe_level: models`. Read `RuntimeDescriptor.default_model`, `models[].context_window`, and `quota_windows`. Check `probed_at`, `auth_state`, and `probe_error` for freshness and availability. Account quota windows are independent scheduling signals.
+- **During a run**, read `ControlEvent.usage` from `USAGE_REPORTED` records in local `SubscribeEvents` or remote `PushEvents`. Compute occupancy when both `context_used_tokens` and `context_window_tokens` are positive. Track the latest value by native session and model. Compaction and model switches can decrease occupancy. Display whichever value is available when a field is missing. Track cumulative input, output, and cache consumption separately.
+- **After a run**, `GetRunResponse.usage` locally and `CompleteRunRequest.usage` remotely carry the terminal summary when available. Use the event stream for live updates. A zero model window or empty quota list means the probe did not obtain that data. The orchestrator can use its gateway catalog, keyed by the effective provider, model, and route, as a sourced fallback for context and output limits. Use upstream reports for live occupancy.
+
+### Read-only macOS probe observations
+
+This table records the stdio handshake observations from this audit. The usage column describes fields the driver handles. The probes sent no inference prompts.
+
+| CLI | Pre-run probe observations | Usage during execution |
+| --- | --- | --- |
+| Codex | `model/list` returned models and reasoning efforts. Context and output limits were absent. `account/read` returned account identity. `account/rateLimits/read` returned `rateLimits` and `rateLimitsByLimitId`, with a `codex/primary` window in this probe. [Codex App Server](https://learn.chatgpt.com/docs/app-server) | `thread/tokenUsage/updated` can report `modelContextWindow` and `last.totalTokens`. |
+| Claude Code | `initialize` returned models and account metadata. Model limits and quota windows were absent. | `result.modelUsage[model ID]` can include `contextWindow` and optional `contextUsedTokens`. Read `maxOutputTokens` from the native result frame when supplied. |
+| Pi | `get_available_models` returned `contextWindow` and `maxTokens` with isolated configuration. Model availability depends on credentials and provider configuration. Quota windows were absent. | Explicit message usage fields or a best-effort refresh from `get_session_stats.contextUsage.{tokens,contextWindow}`. An empty session returned 0/272000. [Pi RPC](https://docs.pi.dev/latest/rpc-commands) |
+| Grok (ACP) | `initialize._meta.modelState` returned model IDs and names. Model limits and quota windows were absent. `session/new` in the isolated directory returned an error. | The ACP driver reads `used` / `size` when the peer emits `usage_update`. The handshake did not verify Grok execution events. |
+| OpenCode / Antigravity (ACP) | `initialize` returned no model limits. Isolated `session/new` returned configuration options and a model catalog respectively, with no observed model limits. | ACP `usage_update` supplies occupancy when the peer emits it. |
+| Kimi / Gemini (ACP) | Kimi initialized without a model catalog or limits and returned an error for `session/new`. The Gemini probe obtained no usable initialize response. | Depends on the CLI version's ACP usage support. |
+
+Only Pi reported pre-run output limits in this audit. The SDK currently has no common output limit field in `ModelDescriptor`.
+
+---
+
 ## `ModelProviderConfig` & gateway governance matrix
 
 `ModelProviderConfig` injects per-run model gateway endpoints and short-lived keys into isolated subprocess state without overwriting the host user's default login.

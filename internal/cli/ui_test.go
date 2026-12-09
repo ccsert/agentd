@@ -207,7 +207,9 @@ func TestChatAndWatchRecordStyles(t *testing.T) {
 	}
 	for _, event := range []*agentdv1.ControlEvent{
 		{Kind: agentdv1.ControlEventKind_CONTROL_EVENT_KIND_INTERACTION_REQUESTED, Interaction: &agentdv1.InteractionRequest{RequestId: "req-42", Prompt: "继续执行？"}},
-		{Kind: agentdv1.ControlEventKind_CONTROL_EVENT_KIND_USAGE_REPORTED, Usage: &agentdv1.UsageMetrics{InputTokens: 5, OutputTokens: 3}},
+		{Kind: agentdv1.ControlEventKind_CONTROL_EVENT_KIND_USAGE_REPORTED, Usage: &agentdv1.UsageMetrics{
+			InputTokens: 5, OutputTokens: 3, ContextUsedTokens: 76000, ContextWindowTokens: 80000,
+		}},
 		{Kind: agentdv1.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED, RunState: agentdv1.RunState_RUN_STATE_SUCCEEDED},
 	} {
 		if err := r.control(event, "turn-42"); err != nil {
@@ -216,7 +218,8 @@ func TestChatAndWatchRecordStyles(t *testing.T) {
 	}
 	assertUIContains(t, output.String(), "\x1b[2m💭 思考  推理\x1b[0m\x1b[2m中\x1b[0m\n回答",
 		"\x1b[36m▸ 工具已启动", "\x1b[32m✓ 工具已完成", "\x1b[31m✖ 工具失败", "\x1b[33m◆ 等待交互",
-		"/answer req-42 approve", "/answer req-42 deny", "输入 5 · 输出 3", "turn-42", "\x1b[32m✓ 已成功")
+		"/answer req-42 approve", "/answer req-42 deny", "输入 5 · 输出 3",
+		"上下文 \x1b[31m76k/80k (95%)", "turn-42", "\x1b[32m✓ 已成功")
 	if strings.Count(output.String(), "💭 思考") != 1 {
 		t.Fatalf("thinking label repeated: %q", output.String())
 	}
@@ -231,6 +234,26 @@ func TestChatAndWatchRecordStyles(t *testing.T) {
 		t.Fatalf("JSON record=%q err=%v", output.String(), err)
 	}
 	assertUIContains(t, strings.ReplaceAll(output.String(), " ", ""), `"turn_id":"turn-42"`, `"run_state":"RUN_STATE_SUCCEEDED"`)
+}
+
+func TestContextOccupancy(t *testing.T) {
+	for _, tc := range []struct {
+		used, window int64
+		ui           terminalUI
+		want         string
+	}{
+		{77700, 475000, terminalUI{}, "77.7k / 475k (16%)"},
+		{800, 1000, terminalUI{color: true}, "\x1b[33m800 / 1k (80%)\x1b[0m"},
+		{810, 900, terminalUI{}, "810 / 900 (90%)"},
+		{0, 1000, terminalUI{language: chinese}, "上限 1k"},
+		{77, 0, terminalUI{}, "77 used"},
+		{0, 0, terminalUI{}, ""},
+	} {
+		usage := &agentdv1.UsageMetrics{ContextUsedTokens: tc.used, ContextWindowTokens: tc.window}
+		if got := tc.ui.contextOccupancy(usage, " / "); got != tc.want {
+			t.Errorf("contextOccupancy(%d, %d) = %q, want %q", tc.used, tc.window, got, tc.want)
+		}
+	}
 }
 
 func TestPipedTTYDetection(t *testing.T) {

@@ -11,6 +11,7 @@ type usage struct {
 	CacheRead     *int64 `json:"cache_read_input_tokens"`
 	CacheCreation *int64 `json:"cache_creation_input_tokens"`
 	Reasoning     *int64 `json:"reasoning_tokens"`
+	ContextWindow *int64 `json:"context_window_tokens"`
 	ContextUsed   *int64 `json:"context_used_tokens"`
 }
 
@@ -33,7 +34,7 @@ func (s *session) reportedUsage(f frame) *pb.UsageMetrics {
 	reported := u != (usage{}) || f.TotalCost != nil
 	for id, model := range f.ModelUsage {
 		reported = reported || model != (modelUsage{})
-		if len(f.ModelUsage) == 1 {
+		if len(f.ModelUsage) == 1 || id == out.ModelId || (out.ModelId == "" && f.Parent == "" && id == s.modelID) {
 			out.ModelId = id
 			out.ContextWindowTokens = runtimes.Value(model.ContextWindow)
 			out.ContextUsedTokens = runtimes.Value(model.ContextUsed)
@@ -64,6 +65,9 @@ func (s *session) reportedUsage(f frame) *pb.UsageMetrics {
 	}
 	if u.Reasoning != nil {
 		out.ReasoningTokens = *u.Reasoning
+	}
+	if u.ContextWindow != nil {
+		out.ContextWindowTokens = *u.ContextWindow
 	}
 	if u.ContextUsed != nil {
 		out.ContextUsedTokens = *u.ContextUsed

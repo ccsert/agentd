@@ -61,6 +61,29 @@
 
 ---
 
+## 编排方指南：运行时上下文与 Token 上限 {#runtime-context-and-token-limits}
+
+- **运行前**，本机 SDK 调用 `DaemonService.ProbeRuntimes`，将 `level` 设为 `PROBE_LEVEL_MODELS`。远端控制面从 `ControlPlaneService.Heartbeat` 的 `HeartbeatRequest.runtimes` 接收探测快照，节点 Profile 要配置 `heartbeat_probe_level: models`。读取 `RuntimeDescriptor.default_model`、`models[].context_window` 和 `quota_windows`，并用 `probed_at`、`auth_state` 和 `probe_error` 判断结果时效和可用性。账号额度是独立窗口，适合用作调度信号。
+- **运行中**，本机从 `SubscribeEvents`、远端从 `PushEvents` 的 `USAGE_REPORTED` 记录读取 `ControlEvent.usage`。当 `context_used_tokens` 和 `context_window_tokens` 均大于零时，用两者计算占用率。按原生会话和模型跟踪最新报告值，计数可能随压缩或模型切换下降。某个值缺失时只显示已知值，累计输入、输出和缓存用量用于独立统计。
+- **运行结束后**，本机 `GetRunResponse.usage` 与远端 `CompleteRunRequest.usage` 提供可用的终态汇总。需要实时占用时订阅事件流。模型窗口为 `0` 或额度列表为空时，表示探测未获得对应数据。编排方可按实际供应商、模型及路由查询网关模型目录，为上下文上限和最大输出 Token 提供带来源的回退值。运行中的已用量只采用上游报告。
+
+### macOS 只读探测结果
+
+本表记录此轮 stdio 握手测试。执行态一栏描述驱动识别的协议字段。握手测试未发出推理提示。
+
+| CLI | 运行前探测所见 | 执行态用量 |
+| --- | --- | --- |
+| Codex | `model/list` 返回模型和推理级别，上下文和输出上限缺失。 `account/read` 返回身份。 `account/rateLimits/read` 返回 `rateLimits` 和 `rateLimitsByLimitId`，实测窗口为 `codex/primary`。 [Codex App Server](https://learn.chatgpt.com/docs/app-server) | `thread/tokenUsage/updated` 可提供 `modelContextWindow` 与 `last.totalTokens`。 |
+| Claude Code | `initialize` 返回模型目录和账号元数据，上限和额度窗口缺失。 | `result.modelUsage[模型 ID]` 可提供 `contextWindow` 和可选的 `contextUsedTokens`。原生结果里的 `maxOutputTokens` 可从原生记录读取。 |
+| Pi | 隔离配置中的 `get_available_models` 返回 `contextWindow` 与 `maxTokens`。这些模型可用性取决于凭据和供应商配置。额度窗口缺失。 | 读取消息用量里的显式上下文字段，或尝试用 `get_session_stats.contextUsage.{tokens,contextWindow}` 更新占用快照。实测空会话返回 0/272000。 [Pi RPC](https://docs.pi.dev/latest/rpc-commands) |
+| Grok（ACP） | `initialize._meta.modelState` 提供模型 ID 和名称，上限和额度窗口缺失。隔离目录的 `session/new` 返回错误。 | ACP 同类驱动在收到 `usage_update` 时读取 `used` / `size`，此次握手未验证 Grok 的执行态。 |
+| OpenCode / Antigravity（ACP） | `initialize` 无模型上限。隔离目录里的 `session/new` 分别返回配置选项、模型目录，均未观测到模型上限。 | 支持 ACP `usage_update` 时可提供占用。 |
+| Kimi / Gemini（ACP） | Kimi 初始化没有模型目录或模型上限，`session/new` 返回错误。Gemini 初始化未取得可解析响应。 | 依 CLI 版本的 ACP 用量支持而定。 |
+
+这轮只有 Pi 在运行前模型目录中报告最大输出 Token。SDK 的 `ModelDescriptor` 暂无统一的最大输出 Token 字段。
+
+---
+
 ## 四、统一模型代供（`ModelProviderConfig`）与治理实测矩阵
 
 `ModelProviderConfig` 允许编排方在单次 Run 内下发网关端点、协议与短期凭据，同时**不覆盖宿主机个人登录态**。

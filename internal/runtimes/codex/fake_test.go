@@ -149,6 +149,17 @@ func (s *fakeServer) handle(msg rpcMessage) {
 		default:
 			s.reply(msg.ID, map[string]any{"account": map[string]string{"type": "chatgpt", "email": "fake@example.invalid"}, "requiresOpenaiAuth": true})
 		}
+	case "account/rateLimits/read":
+		switch s.scenario {
+		case "quota-rpc":
+			s.reply(msg.ID, json.RawMessage(`{"rateLimits":{"limitId":"codex","primary":{"usedPercent":15,"windowDurationMins":300,"resetsAt":1780000000},"secondary":null},"rateLimitsByLimitId":null}`))
+		case "quota-rpc-buckets":
+			s.reply(msg.ID, json.RawMessage(`{"rateLimits":{"limitId":"codex","primary":{"usedPercent":15}},"rateLimitsByLimitId":{"extra":{"limitId":"extra","primary":{"usedPercent":30},"secondary":null},"codex":{"limitId":"codex","primary":{"usedPercent":15},"secondary":{"usedPercent":0,"windowDurationMins":10080}}}}`))
+		case "online", "configured-default":
+			s.send(rpcMessage{ID: msg.ID, Error: &rpcError{Code: -32601, Message: "raw-secret unavailable"}})
+		default:
+			s.t.Fatalf("unexpected quota request for %s", s.scenario)
+		}
 	case "config/read":
 		config := map[string]string{}
 		if s.scenario == "configured-default" {
@@ -166,7 +177,7 @@ func (s *fakeServer) handle(msg rpcMessage) {
 		}
 		if p.Cursor == "" {
 			s.reply(msg.ID, map[string]any{"data": []any{map[string]any{
-				"id": "model", "model": "model", "displayName": "Model", "isDefault": true,
+				"id": "model", "model": "model", "displayName": "Model", "isDefault": true, "maxContextTokens": 12345,
 				"supportedReasoningEfforts": []any{map[string]string{"reasoningEffort": "high"}},
 			}}, "nextCursor": "two"})
 		} else {

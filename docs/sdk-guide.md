@@ -149,6 +149,12 @@ channel.shutdownNow();
 
 ---
 
+### 编排方的上下文与 Token 上限
+
+本机用 `ProbeRuntimes(PROBE_LEVEL_MODELS)` 获取 `RuntimeDescriptor.default_model`、`models[].context_window` 和 `quota_windows`。远端控制面从配置了 `heartbeat_probe_level: models` 的节点接收 `HeartbeatRequest.runtimes`。
+
+运行中用 `SubscribeEvents` 或 `PushEvents` 读取使用量事件里的 `UsageMetrics.context_window_tokens` 和 `context_used_tokens`。终态汇总可由本机 `GetRun` 或远端 `CompleteRun` 获取。模型或网关目录可以补充缺失的运行前上限。实时上下文占用以事件报告为准。各 Runtime 支持情况见 [编排方运行时上下文指南](runtime-compatibility.md#runtime-context-and-token-limits)。
+
 ## 3. 实现自定义控制面（`ControlPlaneService`）
 
 任何 Go、Java/Spring Boot 或 TypeScript 服务端只要实现 `proto/agentd/v1/control_plane.proto` 中的 `ControlPlaneService`，即可直接接入任意数量的 `agentd` 宿主机（零入站端口暴露）：

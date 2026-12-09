@@ -43,6 +43,7 @@ func (a probeAccount) label() string {
 }
 
 type probeModel struct {
+	runtimes.ModelContextLimit
 	Value         string   `json:"value"`
 	ResolvedModel string   `json:"resolvedModel"`
 	DisplayName   string   `json:"displayName"`
@@ -174,6 +175,9 @@ func probeModels(raw json.RawMessage) ([]*agentdv1.ModelDescriptor, string) {
 		}
 		if model.DisplayName == "" {
 			model.DisplayName = entry.DisplayName
+		}
+		if model.ContextWindow == 0 {
+			model.ContextWindow = entry.ContextTokens()
 		}
 		for _, effort := range entry.Efforts {
 			if effort = strings.TrimSpace(effort); effort != "" && !slices.Contains(model.ReasoningEfforts, effort) {
