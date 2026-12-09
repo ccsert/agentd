@@ -350,7 +350,7 @@ func TestVersionConsistencyAndPre1Guard(t *testing.T) {
 			t.Errorf("read %s: %v", chk.relPath, err)
 			continue
 		}
-		m := chk.pattern.FindStringSubmatch(string(raw))
+		m := chk.pattern.FindStringSubmatch(strings.ReplaceAll(string(raw), "\r\n", "\n"))
 		if m == nil {
 			t.Errorf("VERSION DRIFT in %s: version marker not found", chk.relPath)
 			continue

@@ -188,7 +188,7 @@ func TestDaemonLogsCLI(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "agentd.log")
 	cfg := writeDaemonOpsConfig(t, fmt.Sprintf("log_file: %q\n", path))
 	args := []string{"--config", cfg, "daemon", "logs"}
-	if _, err := runDaemonOpsCLI(t, args...); err == nil || !strings.Contains(err.Error(), "does not exist") || !strings.Contains(err.Error(), path) {
+	if _, err := runDaemonOpsCLI(t, args...); err == nil || !strings.Contains(err.Error(), "does not exist") || !strings.Contains(err.Error(), fmt.Sprintf("%q", path)) {
 		t.Fatalf("missing log error = %v", err)
 	}
 	longLine := strings.Repeat("长", 24000)

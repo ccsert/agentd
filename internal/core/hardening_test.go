@@ -214,7 +214,7 @@ func (w *maintenanceWorkspace) ApplyMerge(_ context.Context, paths []string, sha
 }
 
 func (w *maintenanceWorkspace) PruneOrphans(_ context.Context, active map[string]struct{}, _ time.Duration, _ bool) (int64, int64, []string, error) {
-	_, w.protected = active["/isolated"]
+	_, w.protected = active[filepath.Clean("/isolated")]
 	return 1, 123, nil, nil
 }
 
