@@ -411,6 +411,9 @@ func tokenizeRunSecrets(cfg config.Config, spec *agentdv1.RunSpec) error {
 func startRun(ctx context.Context, client agentdv1connect.DaemonServiceClient, spec *agentdv1.RunSpec) (*agentdv1.StartRunResponse, error) {
 	resp, err := client.StartRun(ctx, connect.NewRequest(&agentdv1.StartRunRequest{Spec: spec}))
 	if err != nil {
+		if connect.CodeOf(err) == connect.CodeResourceExhausted && strings.Contains(err.Error(), "workspace write lease") {
+			return nil, fmt.Errorf("start run: %w\nhint: run 'agentd runs' to inspect active runs, 'agentd cancel <run_id> --complete-if-idle' to release the directory lease, or pass --local-worktree for an isolated copy", err)
+		}
 		return nil, fmt.Errorf("start run: %w", err)
 	}
 	return resp.Msg, nil

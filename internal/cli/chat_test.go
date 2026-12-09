@@ -16,7 +16,9 @@ import (
 
 type chatUTF8Daemon struct {
 	agentdv1connect.UnimplementedDaemonServiceHandler
-	delivered []string
+	delivered      []string
+	cancelCalls    int
+	completeIfIdle bool
 }
 
 func (d *chatUTF8Daemon) StartRun(_ context.Context, _ *connect.Request[agentdv1.StartRunRequest]) (*connect.Response[agentdv1.StartRunResponse], error) {
@@ -38,6 +40,17 @@ func (d *chatUTF8Daemon) DeliverInput(_ context.Context, req *connect.Request[ag
 		Result: &agentdv1.CommandResult{
 			Accepted:       true,
 			DeliveryStatus: agentdv1.DeliveryStatus_DELIVERY_STATUS_STARTED,
+		},
+	}), nil
+}
+
+func (d *chatUTF8Daemon) CancelRun(_ context.Context, req *connect.Request[agentdv1.CancelRunRequest]) (*connect.Response[agentdv1.CancelRunResponse], error) {
+	d.cancelCalls++
+	d.completeIfIdle = req.Msg.GetCompleteIfIdle()
+	return connect.NewResponse(&agentdv1.CancelRunResponse{
+		Result: &agentdv1.CommandResult{
+			RunId:    req.Msg.GetRunId(),
+			Accepted: true,
 		},
 	}), nil
 }
@@ -68,6 +81,42 @@ func TestChatSanitizesInvalidUTF8Input(t *testing.T) {
 	}
 	if !strings.Contains(stderr.String(), "stripped invalid UTF-8 bytes") {
 		t.Fatalf("expected invalid UTF-8 warning in stderr, got: %s", stderr.String())
+	}
+	if daemon.cancelCalls != 1 || !daemon.completeIfIdle {
+		t.Fatalf("expected chat exit to close run with complete_if_idle=true, got calls=%d completeIfIdle=%t", daemon.cancelCalls, daemon.completeIfIdle)
+	}
+}
+
+func TestChatDetachAndKeepAliveSkipClose(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		args  []string
+		input string
+	}{
+		{name: "detach-command", args: []string{"chat", "--runtime", "codex"}, input: "/detach\n"},
+		{name: "keep-alive-flag", args: []string{"chat", "--runtime", "codex", "--keep-alive"}, input: "/quit\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			daemon := &chatUTF8Daemon{}
+			mux := http.NewServeMux()
+			path, handler := agentdv1connect.NewDaemonServiceHandler(daemon)
+			mux.Handle(path, handler)
+			srv := httptest.NewServer(mux)
+			defer srv.Close()
+
+			var stdout, stderr bytes.Buffer
+			cmd := NewRootCmd()
+			cmd.SetArgs(append(tc.args, "--addr", srv.URL))
+			cmd.SetIn(strings.NewReader(tc.input))
+			cmd.SetOut(&stdout)
+			cmd.SetErr(&stderr)
+			if err := cmd.ExecuteContext(t.Context()); err != nil {
+				t.Fatalf("chat failed: %v\nstderr: %s", err, stderr.String())
+			}
+			if daemon.cancelCalls != 0 {
+				t.Fatalf("expected %s to leave run active, got %d CancelRun calls", tc.name, daemon.cancelCalls)
+			}
+		})
 	}
 }
 

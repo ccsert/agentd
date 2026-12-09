@@ -9,28 +9,33 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"time"
 	"unicode/utf8"
 
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
+	"connectrpc.com/connect"
 	"github.com/spf13/cobra"
 )
 
 func newChatCmd(flags *globalFlags) *cobra.Command {
 	var opts runOptions
+	var keepAlive bool
 	cmd := &cobra.Command{
 		Use:          "chat",
 		Short:        "Start an interactive multi-turn session with the local daemon",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return chatDirect(cmd, flags, opts)
+			return chatDirect(cmd, flags, opts, keepAlive)
 		},
 	}
 	opts.bind(cmd)
+	cmd.Flags().BoolVar(&keepAlive, "keep-alive", false, "leave the run active in the daemon after exiting chat")
 	return cmd
 }
 
-func chatDirect(cmd *cobra.Command, flags *globalFlags, opts runOptions) (err error) {
+func chatDirect(cmd *cobra.Command, flags *globalFlags, opts runOptions, keepAlive bool) (err error) {
 	spec, err := opts.spec()
 	if err != nil {
 		return err
@@ -54,18 +59,33 @@ func chatDirect(cmd *cobra.Command, flags *globalFlags, opts runOptions) (err er
 	diagnostics := chatOutput{out: cmd.ErrOrStderr(), mu: &outputMu}
 	var wg sync.WaitGroup
 	var streamErr error
+	var runEnded atomic.Bool
 	wg.Go(func() {
-		streamErr = streamEvents(ctx, client, &agentdv1.SubscribeEventsRequest{RunId: started.GetRunId(), Follow: true},
+		var ended bool
+		ended, streamErr = streamRunEvents(ctx, client, &agentdv1.SubscribeEventsRequest{RunId: started.GetRunId(), Follow: true},
 			&recordRenderer{out: out, jsonOut: flags.jsonOut}, "", false)
+		if ended {
+			runEnded.Store(true)
+		}
 		cancel()
 	})
+	detached := false
+	controls := runControls{client: client, runID: started.GetRunId(), sender: spec.GetSender()}
 	defer func() {
 		cancel()
 		wg.Wait()
+		if !keepAlive && !detached && !runEnded.Load() {
+			closeCtx, closeCancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer closeCancel()
+			if _, closeErr := controls.cancel(closeCtx, "chat session closed", "", false, true); closeErr != nil &&
+				connect.CodeOf(closeErr) != connect.CodeUnimplemented &&
+				connect.CodeOf(closeErr) != connect.CodeFailedPrecondition {
+				_, _ = fmt.Fprintf(diagnostics, "warning: close run %s: %v\n", started.GetRunId(), closeErr)
+			}
+		}
 		err = errors.Join(err, streamErr)
 	}()
 
-	controls := runControls{client: client, runID: started.GetRunId(), sender: spec.GetSender()}
 	restoreTTY := enableChatTTYUTF8(cmd.InOrStdin())
 	defer restoreTTY()
 	scanner := bufio.NewScanner(chatInput{read: cmd.InOrStdin(), done: ctx.Done()})
@@ -85,6 +105,12 @@ func chatDirect(cmd *cobra.Command, flags *globalFlags, opts runOptions) (err er
 		}
 		name, rest := splitChatWord(line)
 		if name == "/quit" || name == "/exit" {
+			return nil
+		}
+		if name == "/detach" {
+			detached = true
+			_, _ = fmt.Fprintf(diagnostics, "detached from run %s (still active; use 'agentd watch %s' or 'agentd cancel %s --complete-if-idle')\n",
+				started.GetRunId(), started.GetRunId(), started.GetRunId())
 			return nil
 		}
 		if err := dispatchChat(ctx, controls, diagnostics, line, name, rest); err != nil && ctx.Err() == nil {
