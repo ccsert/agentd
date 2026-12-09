@@ -147,6 +147,16 @@ func (s *session) handleInteraction(msg rpcMessage, at recordLocation) bool {
 	if p == nil {
 		return s.rejectRequest(msg.ID, -32601, "agentd does not handle this codex server request")
 	}
+	if s.approvalMode == "unattended" || (s.approvalMode == "auto" && !s.hostQuestions) {
+		var answer *agentdv1.AnswerInteractionCommand
+		// The native approval policy handles commands and edits within the existing
+		// sandbox. Only form-free approval for an injected locked MCP is allowed here.
+		if s.approvalMode == "auto" && p.method == "mcpServer/elicitation/request" && !p.formFields && s.lockedMCP[p.serverName] {
+			answer = &agentdv1.AnswerInteractionCommand{Approved: true}
+		}
+		result, _ := p.result(answer)
+		return s.sendAutomaticResponse(p.wireID, result, nil)
+	}
 	s.mu.Lock()
 	wireID := string(p.wireID)
 	if s.interactions[wireID] != nil || len(s.interactions) >= maxQueue {

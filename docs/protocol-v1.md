@@ -299,3 +299,8 @@ Go、Java、TypeScript 三套生成 SDK 均纳入同一仓库与 CI 门禁：
    - Go：`go test -race ./...`
    - TypeScript：`pnpm --dir sdk/ts typecheck`
    - Java：`mvn -f sdk/java/pom.xml test-compile`
+
+### 逐 Run 审批与交接事实
+
+- `RunSpec.approval_mode` 为空时沿用现有驱动行为。`auto` 使用原生非阻塞执行或自动批准工具。`ask` 在支持宿主交互的驱动上转发人工确认。`unattended` 禁止向宿主提问。在支持人工交互的驱动上，显式 `user_questions_mode` 仍可控制追问，`unattended` 优先关闭宿主交互。不支持宿主审批的驱动对单独的 `ask` 发告警，显式要求 `user_questions_mode=host` 时仍保留原有能力校验。
+- `RecoveryHandoff` 可用于正常完成、失败与崩溃恢复，提供有限长度的文件路径、diff 统计、最后的助手文字和近期工具名称及状态。文件和工具字段仅来自已脱敏的工作区统计或语义记录，不携带原始补丁、调用参数或工具输出。字段缺失表示未观测到。

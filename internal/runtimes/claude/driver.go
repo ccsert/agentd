@@ -74,13 +74,16 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	}
 	args := []string{"-p", "--output-format", "stream-json", "--input-format", "stream-json",
 		"--verbose", "--include-partial-messages", "--forward-subagent-text"}
-	switch spec.GetUserQuestionsMode() {
+	switch spi.EffectiveUserQuestionsMode(spec) {
 	case "host":
 		args = append(args, "--permission-prompts", "host", "--permission-prompt-tool", "stdio")
 	case "", "unattended":
 		args = append(args, "--permission-prompts", "none")
 	default:
 		return nil, &spi.StartupError{Code: agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: fmt.Sprintf("unsupported Claude user questions mode %q", spec.GetUserQuestionsMode())}
+	}
+	if spec.GetApprovalMode() == "auto" {
+		args = append(args, "--permission-mode", "bypassPermissions")
 	}
 	switch spec.GetUserConfigurationMode() {
 	case "exclude":

@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"log/slog"
+	"os"
 	"sync"
 	"time"
 
@@ -282,6 +283,14 @@ drain:
 		broker.Revoke()
 	}
 	report := outcome.report(ar)
+	report.RecoveryHandoff.LastSeq = seq
+	if workspace := ar.inspectWorkspace(bg); workspace != nil {
+		report.WorkspaceSummary = workspace
+		report.WorkspaceBranch, report.WorkspaceHeadSha = workspace.GetCheckoutBranch(), workspace.GetHeadSha()
+		info, err := os.Stat(ar.record.Workdir)
+		report.RecoveryHandoff.WorkspaceExists = err == nil && info.IsDir()
+		fillHandoffDiff(report.RecoveryHandoff, workspace.GetDiffStats())
+	}
 	defer ar.workspaceLease.release()
 	defer k.cleanupSkills(bg, ar.skills)
 	if workspace, ok := ar.workspace.(spi.RunWorkspaceProvider); ok {
@@ -294,7 +303,7 @@ drain:
 	} else {
 		defer k.cleanupWorkspace(bg, ar.workspace, ar.record, ar.prepared, report.GetTerminalState(), ar.snapshotBeforeCleanup, ar.redactor)
 	}
-	terminal, err := k.persistTerminal(bg, ar.record, report, seq, ar.stopReason().fenced, ar)
+	terminal, err := k.persistTerminal(bg, ar.record, report, seq, ar.stopReason().fenced)
 	ar.finishErr = err
 	k.mu.Lock()
 	delete(k.activeRuns, ar.runID)

@@ -569,7 +569,7 @@ func wireFixtures() []wireFixture {
 			NamedRedactions: map[string]string{vaultPlaceholder: vaultValue},
 		}},
 		{"run_spec_orchestrator_v14", &pb.RunSpec{
-			RunId: "run-orchestrator-25", RuntimeId: "codex",
+			RunId: "run-orchestrator-25", RuntimeId: "codex", ApprovalMode: "ask",
 			Workspace: &pb.WorkspaceSpec{
 				Mode:                  pb.WorkspaceMode_WORKSPACE_MODE_GIT_WORKTREE,
 				WorktreePath:          "/workspace/wt1",
@@ -690,6 +690,8 @@ func wireFixtures() []wireFixture {
 				PreviousState:  pb.RunState_RUN_STATE_RUNNING, HasNativeSessionHandle: true, WorkspaceExists: true,
 				WorkspaceDirty: true, FilesChanged: 1, ToolCallsStarted: 3, ToolCallsCompleted: 2,
 				LastSeq: 9007199254740993, Recommendation: "Inspect workspace changes before resuming",
+				ChangedFiles: []string{"notes.md"}, WorkspaceDiffSummary: "1 files changed, +12/-3",
+				LastAssistantExcerpt: "Updated notes.", RecentToolSummaries: []string{"edit: completed"},
 			},
 		}},
 		{"heartbeat_readiness_v18", &pb.HeartbeatRequest{

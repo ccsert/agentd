@@ -198,7 +198,7 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 		return nil, fmt.Errorf("resolve ACP workdir: %w", err)
 	}
 
-	hostQuestions := req.Spec.GetUserQuestionsMode() == "host"
+	hostQuestions := spi.EffectiveUserQuestionsMode(req.Spec) == "host"
 	cmd := exec.CommandContext(context.WithoutCancel(ctx), binPath, d.spec.Args...)
 	cmd.Dir = cwd
 	cmd.Env = d.filterEnvironment(cmd.Environ())

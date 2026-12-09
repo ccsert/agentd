@@ -423,6 +423,7 @@ message RunSpec {
   string output_schema_json = 30;
   bool strict_output_schema = 31;
   bool close_after_turn = 32;
+  string approval_mode = 33; // "", "auto", "ask", or "unattended"
 }
 
 message DeliverInputCommand {
@@ -572,6 +573,10 @@ message RecoveryHandoff {
   bool pending_interaction = 9;
   uint64 last_seq = 10;
   string recommendation = 11;
+  repeated string changed_files = 12;
+  string workspace_diff_summary = 13;
+  string last_assistant_excerpt = 14;
+  repeated string recent_tool_summaries = 15;
 }
 
 message WorkspaceSummary {

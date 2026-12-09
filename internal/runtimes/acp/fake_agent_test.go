@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	acpsdk "github.com/coder/acp-go-sdk"
 )
@@ -45,9 +46,9 @@ func (a *fakeAgent) Initialize(_ context.Context, params acpsdk.InitializeReques
 		result.AgentCapabilities.PromptCapabilities.Image = true
 	case "steer", "steer-idle", "stale-steer":
 		result.Meta = acpsdk.Meta{"steering": json.RawMessage(`{"supported":true}`)}
-	case "slow-resume", "mcp-resume":
+	case "slow-resume", "delayed-valid-resume", "mcp-resume":
 		result.AgentCapabilities.SessionCapabilities.Resume = &acpsdk.SessionResumeCapabilities{}
-	case "mcp-fallback", "mcp-resume-rejected":
+	case "mcp-fallback", "mcp-resume-rejected", "resume-cold-miss", "resume-generic-error":
 		result.AgentCapabilities.SessionCapabilities.Resume = &acpsdk.SessionResumeCapabilities{}
 		result.AgentCapabilities.LoadSession = true
 	case "mcp-load":
@@ -94,9 +95,23 @@ func (a *fakeAgent) NewSession(_ context.Context, params acpsdk.NewSessionReques
 
 func (a *fakeAgent) ResumeSession(ctx context.Context, params acpsdk.ResumeSessionRequest) (acpsdk.ResumeSessionResponse, error) {
 	switch a.scenario {
+	case "delayed-valid-resume":
+		timer := time.NewTimer(5200 * time.Millisecond)
+		defer timer.Stop()
+		select {
+		case <-timer.C:
+			return acpsdk.ResumeSessionResponse{}, nil
+		case <-ctx.Done():
+			return acpsdk.ResumeSessionResponse{}, ctx.Err()
+		}
 	case "slow-resume":
 		<-ctx.Done()
 		return acpsdk.ResumeSessionResponse{}, ctx.Err()
+	case "resume-cold-miss":
+		return acpsdk.ResumeSessionResponse{}, acpsdk.NewRequestError(-32603,
+			"Failed to read session "+string(params.SessionId)+"; retry, or load it with session/load", nil)
+	case "resume-generic-error":
+		return acpsdk.ResumeSessionResponse{}, acpsdk.NewInternalError(nil)
 	case "mcp-fallback":
 		return acpsdk.ResumeSessionResponse{}, acpsdk.NewMethodNotFound("session/resume")
 	case "mcp-resume-rejected":
@@ -113,6 +128,9 @@ func (a *fakeAgent) ResumeSession(ctx context.Context, params acpsdk.ResumeSessi
 }
 
 func (a *fakeAgent) LoadSession(ctx context.Context, params acpsdk.LoadSessionRequest) (acpsdk.LoadSessionResponse, error) {
+	if a.scenario == "resume-cold-miss" {
+		return acpsdk.LoadSessionResponse{}, acpsdk.NewRequestError(-32002, "Session not found", nil)
+	}
 	if a.scenario != "mcp-load" && a.scenario != "mcp-fallback" {
 		return acpsdk.LoadSessionResponse{}, errors.New("unexpected session/load")
 	}

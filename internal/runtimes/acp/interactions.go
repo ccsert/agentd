@@ -22,6 +22,17 @@ type pendingInteraction struct {
 }
 
 func (s *acpSession) RequestPermission(ctx context.Context, params acpsdk.RequestPermissionRequest) (acpsdk.RequestPermissionResponse, error) {
+	if s.approvalMode == "auto" || s.approvalMode == "unattended" {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.closing || ctx.Err() != nil || (s.active != nil && disconnected(s.active.interactions)) {
+			return selectPermission(nil), nil
+		}
+		if s.approvalMode == "auto" {
+			return selectPermission(params.Options, acpsdk.PermissionOptionKindAllowOnce, acpsdk.PermissionOptionKindAllowAlways), nil
+		}
+		return selectPermission(params.Options, acpsdk.PermissionOptionKindRejectOnce), nil
+	}
 	req := &agentdv1.InteractionRequest{
 		Kind:   "approval",
 		Prompt: value(params.ToolCall.Title.Ptr()),
@@ -38,6 +49,17 @@ func (s *acpSession) RequestPermission(ctx context.Context, params acpsdk.Reques
 		outcome = acpsdk.NewRequestPermissionOutcomeSelected(reply.permission)
 	}
 	return acpsdk.RequestPermissionResponse{Outcome: outcome}, nil
+}
+
+func selectPermission(options []acpsdk.PermissionOption, preferred ...acpsdk.PermissionOptionKind) acpsdk.RequestPermissionResponse {
+	for _, kind := range preferred {
+		for _, option := range options {
+			if option.Kind == kind {
+				return acpsdk.RequestPermissionResponse{Outcome: acpsdk.NewRequestPermissionOutcomeSelected(option.OptionId)}
+			}
+		}
+	}
+	return acpsdk.RequestPermissionResponse{Outcome: acpsdk.NewRequestPermissionOutcomeCancelled()}
 }
 
 func permissionAnswer(options []acpsdk.PermissionOption, cmd *agentdv1.AnswerInteractionCommand) (interactionReply, error) {

@@ -25,6 +25,7 @@ type acpSession struct {
 	conn           sessionConn
 	streamID       string
 	hostQuestions  bool
+	approvalMode   string
 	imageSupported bool
 	records        *recordStream
 	cancel         context.CancelFunc

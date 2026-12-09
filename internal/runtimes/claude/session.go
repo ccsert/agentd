@@ -123,7 +123,7 @@ func startSession(ctx context.Context, cmd *exec.Cmd, spec *pb.RunSpec, config s
 		stopping: make(chan struct{}), done: make(chan struct{}),
 		streamID: uuid.NewString(), sessionID: spec.GetSessionId(), runID: spec.GetRunId(),
 		resuming: spec.GetNativeSessionHandle() != "", nativeID: nativeID,
-		hostMode: spec.GetUserQuestionsMode() == "host", interactions: make(map[string]pendingInteraction),
+		hostMode: spi.EffectiveUserQuestionsMode(spec) == "host", interactions: make(map[string]pendingInteraction),
 		diagnostics: runtimes.NewDiagnosticScrubber(spec),
 		modelID:     spec.GetModel(), providerID: spec.GetModelProvider().GetProviderId(),
 	}

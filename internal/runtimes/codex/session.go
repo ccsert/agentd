@@ -28,6 +28,7 @@ type session struct {
 	diagnostics                 runtimes.DiagnosticScrubber
 	host                        spi.HostRuntime
 	hostQuestions               bool
+	approvalMode                string
 	lockedMCP                   map[string]bool
 
 	events                           chan *agentdv1.RecordEnvelope
@@ -69,10 +70,10 @@ func newSession(req spi.OpenRequest) *session {
 		effort: req.Spec.GetReasoningEffort(), host: req.Host,
 		modelID: req.Spec.GetModel(), providerID: req.Spec.GetModelProvider().GetProviderId(),
 		diagnostics:   runtimes.NewDiagnosticScrubber(req.Spec),
-		hostQuestions: req.Spec.GetUserQuestionsMode() == "host",
-		lockedMCP:     lockedMCP,
-		events:        make(chan *agentdv1.RecordEnvelope, eventBuffer+terminalSlots),
-		writes:        make(chan writeRequest), wake: make(chan struct{}, 1),
+		hostQuestions: spi.EffectiveUserQuestionsMode(req.Spec) == "host", approvalMode: req.Spec.GetApprovalMode(),
+		lockedMCP: lockedMCP,
+		events:    make(chan *agentdv1.RecordEnvelope, eventBuffer+terminalSlots),
+		writes:    make(chan writeRequest), wake: make(chan struct{}, 1),
 		stop: make(chan struct{}), readDone: make(chan struct{}),
 		exited: make(chan struct{}), finished: make(chan struct{}),
 		calls: make(map[int64]rpcCall), children: make(map[string]childLink),

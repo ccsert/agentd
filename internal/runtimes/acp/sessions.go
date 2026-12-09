@@ -31,7 +31,7 @@ type sessionSetup struct {
 	models  *legacyModelState
 }
 
-const resumeTimeout = 5 * time.Second
+const resumeTimeout = 15 * time.Second
 
 func openNativeSession(ctx context.Context, conn sessionConn, handle acpsdk.SessionId, cwd string, servers []acpsdk.McpServer, caps acpsdk.AgentCapabilities) (sessionSetup, error) {
 	if handle == "" {
@@ -45,18 +45,29 @@ func openNativeSession(ctx context.Context, conn sessionConn, handle acpsdk.Sess
 		result, err := conn.open(restoreCtx, acpsdk.AgentMethodSessionResume, acpsdk.ResumeSessionRequest{
 			SessionId: handle, Cwd: cwd, McpServers: servers,
 		})
-		if err == nil || !caps.LoadSession || !rpcErrorCode(err, -32601) {
-			return restoredSession(ctx, handle, result, err)
+		if err == nil || !caps.LoadSession || !resumeRequestsLoad(err, handle) {
+			return restoredSession(restoreCtx, handle, result, err)
 		}
 	}
 	if caps.LoadSession {
 		result, err := conn.open(restoreCtx, acpsdk.AgentMethodSessionLoad, acpsdk.LoadSessionRequest{
 			SessionId: handle, Cwd: cwd, McpServers: servers,
 		})
-		return restoredSession(ctx, handle, result, err)
+		return restoredSession(restoreCtx, handle, result, err)
 	}
 	return sessionSetup{}, &spi.StartupError{Code: agentdv1.FailureCode_FAILURE_CODE_RESUME_REJECTED,
 		Message: "ACP agent does not advertise session resume or load"}
+}
+
+func resumeRequestsLoad(err error, handle acpsdk.SessionId) bool {
+	var rpc *acpsdk.RequestError
+	if !errors.As(err, &rpc) {
+		return false
+	}
+	// Some ACP agents only resume warm sessions. A cold read miss asks the
+	// client to try the advertised load method before deciding the handle is stale.
+	return rpc.Code == -32601 ||
+		rpc.Code == -32603 && rpc.Message == "Failed to read session "+string(handle)+"; retry, or load it with session/load"
 }
 
 func forkNativeSession(ctx context.Context, conn sessionConn, handle acpsdk.SessionId, cwd string, servers []acpsdk.McpServer, supported bool) (sessionSetup, error) {
@@ -91,15 +102,19 @@ func restoredSession(ctx context.Context, handle acpsdk.SessionId, result sessio
 }
 
 func sessionResumeError(ctx context.Context, err error) error {
-	if ctx.Err() != nil {
-		return ctx.Err()
+	if errors.Is(ctx.Err(), context.Canceled) || errors.Is(err, context.Canceled) {
+		return context.Canceled
+	}
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
+		return &spi.StartupError{Code: agentdv1.FailureCode_FAILURE_CODE_TIMEOUT, Message: "ACP exceeded the native-session restore deadline"}
 	}
 	if rpcErrorCode(err, -32000) {
 		return sessionStartupError("resume session", err)
 	}
 	const code = agentdv1.FailureCode_FAILURE_CODE_RESUME_REJECTED
-	if errors.Is(err, context.DeadlineExceeded) {
-		return &spi.StartupError{Code: code, Message: "ACP exceeded the native-session restore deadline"}
+	var rpc *acpsdk.RequestError
+	if !errors.As(err, &rpc) || (rpc.Code != -32002 && rpc.Code != -32602) {
+		return sessionStartupError("resume session", err)
 	}
 	return fmt.Errorf("%w: %w", &spi.StartupError{
 		Code: code, Message: "ACP rejected the native session handle",

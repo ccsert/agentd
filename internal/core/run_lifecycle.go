@@ -194,7 +194,7 @@ func (k *Kernel) fenceStoredRun(ctx context.Context, rec spi.RunRecord) error {
 		NativeSessionHandle: rec.NativeSessionHandle, Usage: event.GetUsage(),
 		Failure: fencingFailure(), CompletedAt: timestamppb.Now(),
 	}
-	terminal, err := k.persistTerminal(ctx, rec, report, seq, true, nil)
+	terminal, err := k.persistTerminal(ctx, rec, report, seq, true)
 	if terminal != nil {
 		k.broadcast(rec.StreamID)
 	}
@@ -382,7 +382,7 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 		}
 		persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
-		_, finishErr := k.persistTerminal(persistCtx, record, report, 0, false, nil)
+		_, finishErr := k.persistTerminal(persistCtx, record, report, 0, false)
 		return nil, errors.Join(fmt.Errorf("persist run hybrid metadata: %w", err), finishErr)
 	}
 

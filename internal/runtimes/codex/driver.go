@@ -403,12 +403,16 @@ func sessionConfig(req spi.OpenRequest) ([]string, threadParams, error) {
 		}
 		params.BaseInstructions += skills
 	}
-	switch spec.GetUserQuestionsMode() {
+	switch spi.EffectiveUserQuestionsMode(spec) {
 	case "", "unattended":
 	case "host":
 		params.ApprovalPolicy = "on-request"
 	default:
 		return nil, threadParams{}, &spi.StartupError{Code: agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: fmt.Sprintf("unsupported option user_questions_mode=%q on codex", spec.GetUserQuestionsMode())}
+	}
+
+	if spec.GetApprovalMode() == "auto" || spec.GetApprovalMode() == "unattended" {
+		params.ApprovalPolicy = "never"
 	}
 
 	env := make(map[string]string)

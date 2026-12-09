@@ -3540,6 +3540,7 @@ type RunSpec struct {
 	OutputSchemaJson          string                 `protobuf:"bytes,30,opt,name=output_schema_json,json=outputSchemaJson,proto3" json:"output_schema_json,omitempty"`
 	StrictOutputSchema        bool                   `protobuf:"varint,31,opt,name=strict_output_schema,json=strictOutputSchema,proto3" json:"strict_output_schema,omitempty"`
 	CloseAfterTurn            bool                   `protobuf:"varint,32,opt,name=close_after_turn,json=closeAfterTurn,proto3" json:"close_after_turn,omitempty"`
+	ApprovalMode              string                 `protobuf:"bytes,33,opt,name=approval_mode,json=approvalMode,proto3" json:"approval_mode,omitempty"` // "", "auto", "ask", or "unattended"
 	unknownFields             protoimpl.UnknownFields
 	sizeCache                 protoimpl.SizeCache
 }
@@ -3796,6 +3797,13 @@ func (x *RunSpec) GetCloseAfterTurn() bool {
 		return x.CloseAfterTurn
 	}
 	return false
+}
+
+func (x *RunSpec) GetApprovalMode() string {
+	if x != nil {
+		return x.ApprovalMode
+	}
+	return ""
 }
 
 type DeliverInputCommand struct {
@@ -4769,6 +4777,10 @@ type RecoveryHandoff struct {
 	PendingInteraction     bool                   `protobuf:"varint,9,opt,name=pending_interaction,json=pendingInteraction,proto3" json:"pending_interaction,omitempty"`
 	LastSeq                uint64                 `protobuf:"varint,10,opt,name=last_seq,json=lastSeq,proto3" json:"last_seq,omitempty"`
 	Recommendation         string                 `protobuf:"bytes,11,opt,name=recommendation,proto3" json:"recommendation,omitempty"`
+	ChangedFiles           []string               `protobuf:"bytes,12,rep,name=changed_files,json=changedFiles,proto3" json:"changed_files,omitempty"`
+	WorkspaceDiffSummary   string                 `protobuf:"bytes,13,opt,name=workspace_diff_summary,json=workspaceDiffSummary,proto3" json:"workspace_diff_summary,omitempty"`
+	LastAssistantExcerpt   string                 `protobuf:"bytes,14,opt,name=last_assistant_excerpt,json=lastAssistantExcerpt,proto3" json:"last_assistant_excerpt,omitempty"`
+	RecentToolSummaries    []string               `protobuf:"bytes,15,rep,name=recent_tool_summaries,json=recentToolSummaries,proto3" json:"recent_tool_summaries,omitempty"`
 	unknownFields          protoimpl.UnknownFields
 	sizeCache              protoimpl.SizeCache
 }
@@ -4878,6 +4890,34 @@ func (x *RecoveryHandoff) GetRecommendation() string {
 		return x.Recommendation
 	}
 	return ""
+}
+
+func (x *RecoveryHandoff) GetChangedFiles() []string {
+	if x != nil {
+		return x.ChangedFiles
+	}
+	return nil
+}
+
+func (x *RecoveryHandoff) GetWorkspaceDiffSummary() string {
+	if x != nil {
+		return x.WorkspaceDiffSummary
+	}
+	return ""
+}
+
+func (x *RecoveryHandoff) GetLastAssistantExcerpt() string {
+	if x != nil {
+		return x.LastAssistantExcerpt
+	}
+	return ""
+}
+
+func (x *RecoveryHandoff) GetRecentToolSummaries() []string {
+	if x != nil {
+		return x.RecentToolSummaries
+	}
+	return nil
 }
 
 type WorkspaceSummary struct {
@@ -6322,7 +6362,7 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\x0ftarget_runtimes\x18\x06 \x03(\tR\x0etargetRuntimes\x12\x18\n" +
 	"\aversion\x18\a \x01(\tR\aversion\x12J\n" +
 	"\x0fbundle_transfer\x18\b \x01(\v2!.agentd.v1.ArtifactTransferTargetR\x0ebundleTransfer\x12*\n" +
-	"\x05files\x18\t \x03(\v2\x14.agentd.v1.SkillFileR\x05files\"\x99\x0e\n" +
+	"\x05files\x18\t \x03(\v2\x14.agentd.v1.SkillFileR\x05files\"\xbe\x0e\n" +
 	"\aRunSpec\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x1d\n" +
 	"\n" +
@@ -6360,7 +6400,8 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\x1binteraction_timeout_seconds\x18\x1d \x01(\x05R\x19interactionTimeoutSeconds\x12,\n" +
 	"\x12output_schema_json\x18\x1e \x01(\tR\x10outputSchemaJson\x120\n" +
 	"\x14strict_output_schema\x18\x1f \x01(\bR\x12strictOutputSchema\x12(\n" +
-	"\x10close_after_turn\x18  \x01(\bR\x0ecloseAfterTurn\x1aA\n" +
+	"\x10close_after_turn\x18  \x01(\bR\x0ecloseAfterTurn\x12#\n" +
+	"\rapproval_mode\x18! \x01(\tR\fapprovalMode\x1aA\n" +
 	"\x13CorrelationRefEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a;\n" +
@@ -6450,7 +6491,7 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\tvalidated\x18\x01 \x01(\bR\tvalidated\x12\x14\n" +
 	"\x05valid\x18\x02 \x01(\bR\x05valid\x12!\n" +
 	"\fjson_payload\x18\x03 \x01(\tR\vjsonPayload\x12)\n" +
-	"\x10validation_error\x18\x04 \x01(\tR\x0fvalidationError\"\xa0\x04\n" +
+	"\x10validation_error\x18\x04 \x01(\tR\x0fvalidationError\"\xe5\x05\n" +
 	"\x0fRecoveryHandoff\x12I\n" +
 	"\x0eclassification\x18\x01 \x01(\x0e2!.agentd.v1.RecoveryClassificationR\x0eclassification\x12:\n" +
 	"\x0eprevious_state\x18\x02 \x01(\x0e2\x13.agentd.v1.RunStateR\rpreviousState\x129\n" +
@@ -6463,7 +6504,11 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\x13pending_interaction\x18\t \x01(\bR\x12pendingInteraction\x12\x19\n" +
 	"\blast_seq\x18\n" +
 	" \x01(\x04R\alastSeq\x12&\n" +
-	"\x0erecommendation\x18\v \x01(\tR\x0erecommendation\"\xe3\x03\n" +
+	"\x0erecommendation\x18\v \x01(\tR\x0erecommendation\x12#\n" +
+	"\rchanged_files\x18\f \x03(\tR\fchangedFiles\x124\n" +
+	"\x16workspace_diff_summary\x18\r \x01(\tR\x14workspaceDiffSummary\x124\n" +
+	"\x16last_assistant_excerpt\x18\x0e \x01(\tR\x14lastAssistantExcerpt\x122\n" +
+	"\x15recent_tool_summaries\x18\x0f \x03(\tR\x13recentToolSummaries\"\xe3\x03\n" +
 	"\x10WorkspaceSummary\x12,\n" +
 	"\x04mode\x18\x01 \x01(\x0e2\x18.agentd.v1.WorkspaceModeR\x04mode\x12\x19\n" +
 	"\brepo_url\x18\x02 \x01(\tR\arepoUrl\x12\x19\n" +

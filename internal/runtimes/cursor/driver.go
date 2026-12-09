@@ -154,6 +154,9 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 		stopping: make(chan struct{}), done: make(chan struct{}),
 		cleanup: pb.CleanupState_CLEANUP_STATE_CONFIRMED, outcome: pb.RunState_RUN_STATE_SUCCEEDED,
 	}
+	if spec.GetApprovalMode() == "ask" {
+		s.control(nil, &pb.ControlEvent{Kind: pb.ControlEventKind_CONTROL_EVENT_KIND_WARNING, Message: "Cursor does not support host approval"})
+	}
 	if first.text != "" {
 		s.mu.Lock()
 		err = s.startTurn(ctx, first)
@@ -171,7 +174,7 @@ func validateSpec(spec *pb.RunSpec) error {
 		return unsupported("Cursor does not support fork_session")
 	case len(spec.GetMcpServers()) != 0:
 		return unsupported("Cursor does not support injected mcp_servers")
-	case spec.GetUserQuestionsMode() != "" && spec.GetUserQuestionsMode() != "unattended":
+	case spec.GetApprovalMode() != "unattended" && spec.GetUserQuestionsMode() != "" && spec.GetUserQuestionsMode() != "unattended":
 		return unsupported("Cursor does not support user_questions_mode=" + spec.GetUserQuestionsMode())
 	case spec.GetUserConfigurationMode() != "" && spec.GetUserConfigurationMode() != "include":
 		return unsupported("Cursor does not support user_configuration_mode=" + spec.GetUserConfigurationMode())

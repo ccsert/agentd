@@ -14,12 +14,14 @@ import (
 )
 
 type runOutcome struct {
-	terminal     *agentdv1.ControlEvent
-	lastTurn     *agentdv1.ControlEvent
-	usage        *agentdv1.UsageMetrics
-	summary      string
-	writeErr     error
-	summaryLimit int
+	terminal        *agentdv1.ControlEvent
+	lastTurn        *agentdv1.ControlEvent
+	usage           *agentdv1.UsageMetrics
+	summary         string
+	previousSummary string
+	handoff         agentdv1.RecoveryHandoff
+	writeErr        error
+	summaryLimit    int
 }
 
 func (o *runOutcome) observe(rec *agentdv1.RecordEnvelope) {
@@ -30,13 +32,18 @@ func (o *runOutcome) observe(rec *agentdv1.RecordEnvelope) {
 		case agentdv1.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED:
 			o.lastTurn = event
 		case agentdv1.ControlEventKind_CONTROL_EVENT_KIND_TURN_STARTED:
+			if strings.TrimSpace(o.summary) != "" {
+				o.previousSummary = o.summary
+			}
 			o.summary = ""
 		}
 		if event.GetUsage() != nil {
 			o.usage = mergeUsage(o.usage, event.GetUsage())
 		}
 	}
-	if event := rec.GetSemanticEvent(); event.GetKind() == agentdv1.SemanticEventKind_SEMANTIC_EVENT_KIND_ASSISTANT_TEXT_DELTA && len(rec.GetAgentPath()) == 0 {
+	event := rec.GetSemanticEvent()
+	o.observeHandoffTool(event)
+	if event.GetKind() == agentdv1.SemanticEventKind_SEMANTIC_EVENT_KIND_ASSISTANT_TEXT_DELTA && len(rec.GetAgentPath()) == 0 {
 		o.summary += event.GetText()
 		limit := o.summaryLimit
 		if limit == 0 {
@@ -138,8 +145,11 @@ func (o *runOutcome) report(ar *activeRun) *agentdv1.CompleteRunRequest {
 		failure = proto.CloneOf(failure)
 		ar.redactor.scrubFailure(failure)
 	}
+	handoff := &agentdv1.RecoveryHandoff{HasNativeSessionHandle: handle != ""}
+	o.fillHandoffText(handoff, ar.redactor)
 	return &agentdv1.CompleteRunRequest{
-		TerminalState: state, CleanupState: ar.cleanup, NativeSessionHandle: handle,
+		RecoveryHandoff: handoff,
+		TerminalState:   state, CleanupState: ar.cleanup, NativeSessionHandle: handle,
 		FinalSummary: summary, Usage: o.usage, Failure: failure, CompletedAt: timestamppb.Now(),
 		AppliedSkills: ar.appliedSkills, StructuredOutput: structured,
 	}
@@ -268,12 +278,8 @@ func workspaceDiffStats(diff *agentdv1.GetRunDiffResponse, r *Redactor) *agentdv
 	return stats
 }
 
-func (k *Kernel) persistTerminal(ctx context.Context, rec spi.RunRecord, report *agentdv1.CompleteRunRequest, seq uint64, fenced bool, ar *activeRun) (*agentdv1.RecordEnvelope, error) {
+func (k *Kernel) persistTerminal(ctx context.Context, rec spi.RunRecord, report *agentdv1.CompleteRunRequest, seq uint64, fenced bool) (*agentdv1.RecordEnvelope, error) {
 	report.RunId, report.LeaseEpoch = rec.RunID, rec.LeaseEpoch
-	if workspace := ar.inspectWorkspace(ctx); workspace != nil {
-		report.WorkspaceSummary = workspace
-		report.WorkspaceBranch, report.WorkspaceHeadSha = workspace.GetCheckoutBranch(), workspace.GetHeadSha()
-	}
 	completed := report.GetCompletedAt().AsTime()
 	rec.State, rec.CleanupState = report.GetTerminalState(), report.GetCleanupState()
 	rec.NativeSessionHandle = report.GetNativeSessionHandle()

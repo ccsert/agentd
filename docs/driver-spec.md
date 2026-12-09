@@ -164,7 +164,8 @@ spec:
    - `claude` 将 MCP 临时配置收口至 `ScratchDir`，对不可落实的 MCP `allowed_tools` 明确 fail-closed 拒绝；
    - `acp` 与 `cursor` 对不可落实的 `model` / `wire_api` / `headers` 显式拒绝，并使 `runtimes.d/*.yaml` 的 `envAllowlist` 与 `capabilitiesOverride.supportsResume` 生效。
    - ACP 优先使用 `configOptions` 的模型选择器，兼容 Agent 在会话响应中返回的旧版 `models` / `session/set_model`。若模型选项将请求值归一化为基础模型和思考等级，只有返回的两个值都能完整对应请求时才判定成功。
-   - ACP 会话握手、创建与选项设置共用 30 秒启动预算。原生 `session/resume` / `session/load` 共用其中最多 5 秒，调用方更早的截止时间优先。仅在首选的 `resume` 返回方法不存在时尝试已声明的 `load`。恢复失败时返回 `RESUME_REJECTED`，认证和外层取消保留各自的失败分类。
+   - Antigravity 保持 `runtime_id=antigravity` 并继续走 ACP。本机 `agy 1.5.27` 的 Headless NDJSON 已验证同进程多轮和按会话 ID 恢复。该版本的 `--settings` 拒绝逐会话 `mcpServers`，流式结果未上报上下文用量及窗口，也未提供可转发的宿主审批请求。冷启动样本与 ACP 有重叠。
+   - ACP 会话握手、创建与选项设置共用 30 秒启动预算。原生 `session/resume` / `session/load` 共用其中最多 15 秒，调用方更早的截止时间优先。首选的 `resume` 返回方法不存在或明确提示改用 `session/load` 时，在同一个恢复预算内尝试已声明的 `load`。上游明确拒绝句柄时返回 `RESUME_REJECTED`，预算耗尽时返回 `TIMEOUT`，认证、传输错误和外层取消保留各自的失败分类。
 2. **通用上游 HTTP 失败分类与诚实用量语义（`v0.17.0`–`v0.18.1`）**：
    - 全部内置驱动统一通过 `spi.ClassifyUpstreamFailure` 归一化上游网关错误（支持 `HTTP 401/402/403/429/5xx`、裸状态前缀 `401: {...}` 与 `extra_fields.{error_type,request_id,status_code,retry_after}`），准确映射 `AUTH_EXPIRED`、`BUDGET_EXCEEDED`、`POLICY_REJECTED`、`RATE_LIMITED`，绝不硬编码特定网关或厂商名；
    - `claude` 驱动在连续两次不可重试 `401 / authentication_error` 且无流式进展时自动快速失败并回收子进程，同时保留对 `429`/`503` 重试恢复的兼容；

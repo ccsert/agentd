@@ -79,13 +79,39 @@ func TestACPStartupFailureCodes(t *testing.T) {
 		})
 		assertStartupFailure(t, err, pb.FailureCode_FAILURE_CODE_AUTH_EXPIRED)
 	})
+	t.Run("cold resume miss confirmed by load", func(t *testing.T) {
+		_, err := fakeDriver(t, "resume-cold-miss", false).OpenSession(t.Context(), spi.OpenRequest{
+			Spec: &pb.RunSpec{NativeSessionHandle: "missing-handle"}, ResolvedWorkdir: t.TempDir(),
+		})
+		assertStartupFailure(t, err, pb.FailureCode_FAILURE_CODE_RESUME_REJECTED)
+	})
+	t.Run("generic RPC error does not invalidate handle", func(t *testing.T) {
+		_, err := fakeDriver(t, "resume-generic-error", false).OpenSession(t.Context(), spi.OpenRequest{
+			Spec: &pb.RunSpec{NativeSessionHandle: "unverified-handle"}, ResolvedWorkdir: t.TempDir(),
+		})
+		var startup *spi.StartupError
+		if err == nil || errors.As(err, &startup) || !rpcErrorCode(err, -32603) {
+			t.Fatalf("expected a generic ACP failure, got %v", err)
+		}
+	})
+	t.Run("valid restore after five seconds", func(t *testing.T) {
+		req := spi.OpenRequest{Spec: &pb.RunSpec{NativeSessionHandle: "valid-slow-handle"}, ResolvedWorkdir: t.TempDir()}
+		session, err := fakeDriver(t, "delayed-valid-resume", false).OpenSession(t.Context(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer session.Close(t.Context(), true)
+		if session.NativeSessionHandle() != req.Spec.GetNativeSessionHandle() {
+			t.Fatalf("unexpected restored handle: %q", session.NativeSessionHandle())
+		}
+	})
 	t.Run("native restore deadline", func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), resumeTimeout+4*time.Second)
 		defer cancel()
 		_, err := fakeDriver(t, "slow-resume", false).OpenSession(ctx, spi.OpenRequest{
 			Spec: &pb.RunSpec{NativeSessionHandle: "foreign-handle"}, ResolvedWorkdir: t.TempDir(),
 		})
-		assertStartupFailure(t, err, pb.FailureCode_FAILURE_CODE_RESUME_REJECTED)
+		assertStartupFailure(t, err, pb.FailureCode_FAILURE_CODE_TIMEOUT)
 		if ctx.Err() != nil || !strings.Contains(err.Error(), "restore deadline") {
 			t.Fatalf("expected native restore budget to expire before the caller's deadline: %v", err)
 		}
