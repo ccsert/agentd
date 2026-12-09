@@ -8,18 +8,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
-## [0.18.1] - 2026-12-08
+## [0.18.1] - 2026-12-09
+
+### Added
+- **One-step control-plane enrollment**: Added `ControlPlaneService.EnrollMachine`, `agentd connect` / `agentd disconnect` (with `--enroll-token`, `--machine-token`, `--install-service`, atomic candidate validation, and OS keychain/0600 credential storage), `examples/minimal-control-plane` enrollment support, and cross-language golden wire fixtures #35–#36.
+- **Bilingual & colored terminal UX**: Added global `--lang auto|zh|en` (`AGENTD_LANG` + automatic `LC_ALL`/`LC_MESSAGES`/`LANG` detection), `--color auto|always|never` (`NO_COLOR`/`CLICOLOR_FORCE`/`TERM=dumb`/TTY-aware, never coloring `--json`), grouped bilingual Cobra `--help`, CJK + ANSI display-width aligned tables, 10 actionable bilingual error recovery hints, and upgraded interactive `agentd chat` / `watch` rendering (banner, TTY prompt, `/help`, `/detach`, `--keep-alive`, dimmed reasoning, colored tool badges, and copy-pasteable approval prompts).
+- **Bilingual VitePress documentation site & Runtime Compatibility Matrix**: Published Chinese-first (`/`) + English (`/en/`) GitHub Pages docs site with auto-generated Protobuf RPC reference (5 services / 65 RPCs), `docs/integration-modes.md`, `docs/runtime-compatibility.md` (`Verified` / `Simulated` / `Experimental` / `Unsupported` matrix), and formalized `internal/core` boundary guidelines in `docs/ROADMAP.md`.
 
 ### Fixed
+- **Per-profile single-instance daemon lock (`daemon.lock`)**: Acquire a cross-platform non-blocking exclusive profile lock before opening SQLite, running crash reconciliation, or sweeping scratch directories so accidentally starting a second `agentd daemon run` on an active profile fails fast without corrupting live runs.
+- **Codex host-login preservation**: Preserve host `CODEX_HOME` (`~/.codex`) when `ModelProviderConfig.base_url` is unset, instead of unconditionally overriding it with an empty profile directory.
+- **Interactive `agentd chat` reliability**: Enable `IUTF8` on macOS/Linux canonical TTYs and sanitize stray invalid UTF-8 bytes so CJK/emoji Backspace never triggers Protobuf marshal errors; close chat-created runs cleanly on exit (`complete_if_idle=true`) to immediately release workspace write leases unless `--keep-alive` or `/detach` is used.
+- **CLI ergonomics & error hygiene**: Deduplicate stderr error output, silence `Usage:` dumps on runtime errors while preserving usage for syntax/flag errors, reject missing explicit `--config` files and unknown `runtime list --level` values, fix `daemon logs -f` in-place truncation marker race, and allow direct `fork` on local Git worktree runs.
 - **Upstream HTTP failure classification**: Recognize bare `401:` / `402:` / `429:` / `5xx:` prefixes (avoiding false matches on ports, timestamps, or line numbers), parse `extra_fields.{error_type,request_id,status_code,retry_after}`, and preserve raw Pi error payloads so structured `FailureDetail` is consistently populated.
 - **Claude Code `401` retry loop**: Converge fast-fail after consecutive non-retryable `401 / authentication_error` responses without progress while preserving retry recovery for `429`/`503`; remove redundant `success` prefix on `is_error=true` frames.
 - **CLI `--close-after-turn`**: Ensure keep-alive sessions are closed cleanly even when the initial turn fails, while preserving the original error.
 
 ### Security
 - **Zero-plaintext provider configs**: Switch Pi (`${AGENTD_PI_API_KEY}`, `${AGENTD_PI_HEADER_<N>}`) and OpenCode (`{env:AGENTD_OPENCODE_API_KEY}`, `{env:AGENTD_OPENCODE_HEADER_<N>}`) temporary provider configs to subprocess environment references so API keys and auth headers are never written in plaintext to temporary config files.
+- **Dependency security & terminal sanitization**: Upgrade OpenTelemetry SDK to `v1.48.0` and Go toolchain to `1.26.12` (resolving `govulncheck` advisories), and strip untrusted ANSI escape sequences from runtime/peer strings before CLI styling.
 
 ### Documentation
-- Document cross-runtime token accounting semantics and authoritative gateway billing in `docs/operations.md` (§14.6).
+- Sync bilingual CLI flags and examples (`--worktree-cleanup`, `compact --instructions`, `siblings --run-id`, `diff --patch`, Shadow Git merge scope, snapshot export semantics, Vault hook prerequisites) and document cross-runtime token accounting semantics and authoritative gateway billing in `docs/operations.md` (§14.6).
 
 ---
 
