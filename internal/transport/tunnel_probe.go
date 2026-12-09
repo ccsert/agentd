@@ -11,10 +11,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-const (
-	heartbeatProbeTimeout         = 20 * time.Second
-	probeFailureDebounceThreshold = 2
-)
+const probeFailureDebounceThreshold = 2
 
 type runtimeProbeCache struct {
 	registry *spi.RuntimeRegistry
@@ -87,9 +84,7 @@ func (c *runtimeProbeCache) snapshot(ctx context.Context) []*agentdv1.RuntimeDes
 
 func (c *runtimeProbeCache) refresh(ctx context.Context) {
 	defer c.wg.Done()
-	probeCtx, cancel := context.WithTimeout(ctx, heartbeatProbeTimeout)
-	defer cancel()
-	runtimes, err := c.registry.ProbeAll(probeCtx, c.desired, nil)
+	runtimes, err := c.registry.ProbeAll(ctx, c.desired, nil)
 	runtimes = cloneRuntimeSnapshot(runtimes)
 
 	c.mu.Lock()
@@ -102,7 +97,7 @@ func (c *runtimeProbeCache) refresh(ctx context.Context) {
 }
 
 // mergeWithPreviousLocked shields heartbeats from single-shot transient CLI probe
-// timeouts or empty model catalogs while still surfacing persistent failures.
+// timeouts, loss of authentication evidence, or empty catalogs while surfacing persistent changes.
 func (c *runtimeProbeCache) mergeWithPreviousLocked(next []*agentdv1.RuntimeDescriptor) []*agentdv1.RuntimeDescriptor {
 	if c.level != c.desired || len(c.runtimes) == 0 {
 		for _, desc := range next {
@@ -126,9 +121,17 @@ func (c *runtimeProbeCache) mergeWithPreviousLocked(next []*agentdv1.RuntimeDesc
 	for i, desc := range next {
 		id := desc.GetRuntimeId()
 		prev := prevByID[id]
-		if desc.GetAuthState() == agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED &&
-			prev != nil && prev.GetInstalled() &&
-			prev.GetAuthState() != agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED {
+		state := desc.GetAuthState()
+		previousState := prev.GetAuthState()
+		probeFailed := state == agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED
+		lostAuthEvidence := desc.GetInstalled() && state == agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_UNKNOWN &&
+			(previousState == agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED ||
+				previousState == agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_UNAUTHENTICATED)
+		if probeFailed {
+			delete(c.consecutiveEmptyMod, id)
+		}
+		if (probeFailed || lostAuthEvidence) && prev.GetInstalled() &&
+			previousState != agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED {
 			c.consecutiveFailures[id]++
 			if c.consecutiveFailures[id] < probeFailureDebounceThreshold {
 				merged[i] = proto.CloneOf(prev)
@@ -140,7 +143,7 @@ func (c *runtimeProbeCache) mergeWithPreviousLocked(next []*agentdv1.RuntimeDesc
 
 		if c.desired == agentdv1.ProbeLevel_PROBE_LEVEL_MODELS &&
 			desc.GetInstalled() &&
-			desc.GetAuthState() != agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED &&
+			!probeFailed &&
 			len(desc.GetModels()) == 0 &&
 			prev != nil && len(prev.GetModels()) > 0 {
 			c.consecutiveEmptyMod[id]++

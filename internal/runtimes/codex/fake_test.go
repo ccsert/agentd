@@ -21,6 +21,9 @@ func TestCodexFakeAppServer(t *testing.T) {
 	} else if slices.Equal(os.Args[i+1:], []string{"--version"}) {
 		fmt.Println("codex-cli fake")
 		os.Exit(0)
+	} else if scenario == "account-rpc-error" && slices.Equal(os.Args[i+1:], []string{"login", "status"}) {
+		fmt.Fprintln(os.Stderr, "Logged in using ChatGPT (raw-secret)")
+		os.Exit(0)
 	} else if !slices.Equal(os.Args[i+1:], []string{"app-server", "--listen", "stdio://"}) &&
 		!(scenario == "persistent" && len(os.Args) > i+4 &&
 			slices.Equal(os.Args[i+1:i+5], []string{"app-server", "--listen", "stdio://", "-c"})) {
@@ -138,6 +141,8 @@ func (s *fakeServer) handle(msg rpcMessage) {
 		}
 	case "account/read":
 		switch s.scenario {
+		case "account-rpc-error":
+			s.send(rpcMessage{ID: msg.ID, Error: &rpcError{Code: -32603, Message: "raw-secret unavailable"}})
 		case "offline":
 			s.send(rpcMessage{ID: msg.ID, Error: &rpcError{Code: -32603, Message: "raw-secret account error"}})
 		case "unauthenticated":
@@ -151,6 +156,8 @@ func (s *fakeServer) handle(msg rpcMessage) {
 		}
 	case "account/rateLimits/read":
 		switch s.scenario {
+		case "account-rpc-error":
+			s.reply(msg.ID, struct{}{})
 		case "quota-unresponsive":
 			return
 		case "quota-rpc", "models-unresponsive":

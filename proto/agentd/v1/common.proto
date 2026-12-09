@@ -275,10 +275,13 @@ message ModelDescriptor {
 
 enum RuntimeAuthState {
   RUNTIME_AUTH_STATE_UNSPECIFIED = 0;
+  // Only the local installation check ran, or the executable is missing.
   RUNTIME_AUTH_STATE_NOT_PROBED = 1;
   RUNTIME_AUTH_STATE_AUTHENTICATED = 2;
   RUNTIME_AUTH_STATE_UNAUTHENTICATED = 3;
   RUNTIME_AUTH_STATE_PROBE_FAILED = 4;
+  // Deep probing succeeded without conclusive authentication evidence.
+  RUNTIME_AUTH_STATE_UNKNOWN = 5;
 }
 
 message RuntimeQuotaWindow {

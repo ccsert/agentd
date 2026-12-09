@@ -625,8 +625,12 @@ const fixtures = {
     checkGoldenEncoding: true,
     check({ machineId, runtimes }) {
       assert.equal(machineId, "machine-33");
-      assert.deepEqual(runtimes.map(({ authState }) => authState), [RuntimeAuthState.AUTHENTICATED, RuntimeAuthState.PROBE_FAILED]);
-      const [ready, failed] = runtimes;
+      assert.deepEqual(runtimes.map(({ authState }) => authState),
+        [RuntimeAuthState.AUTHENTICATED, RuntimeAuthState.UNKNOWN, RuntimeAuthState.PROBE_FAILED]);
+      const [ready, unknown, failed] = runtimes;
+      assert.equal(unknown.installed, true);
+      assert.equal(unknown.authenticated, false);
+      assert.equal(unknown.probeError, "");
       assertTimestamp(ready.probedAt, 1735787045n, 123456789);
       assertTimestamp(failed.probedAt, 1735787046n, 120000000);
       assert.equal(failed.probeError, "probe deadline exceeded");

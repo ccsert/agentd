@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"sync"
+	"time"
 
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 	"google.golang.org/protobuf/proto"
@@ -67,14 +68,21 @@ type SessionLister interface {
 }
 
 // RuntimeRegistry is the dynamic runtime dispatch table owned by the micro-kernel.
+const (
+	runtimeProbeParallelism = 3
+	runtimeProbeBudget      = 40 * time.Second
+)
+
 type RuntimeRegistry struct {
-	mu      sync.RWMutex
-	drivers map[string]RuntimeDriver
+	mu         sync.RWMutex
+	drivers    map[string]RuntimeDriver
+	probeSlots chan struct{}
 }
 
 func NewRuntimeRegistry() *RuntimeRegistry {
 	return &RuntimeRegistry{
-		drivers: make(map[string]RuntimeDriver),
+		drivers:    make(map[string]RuntimeDriver),
+		probeSlots: make(chan struct{}, runtimeProbeParallelism),
 	}
 }
 
@@ -153,12 +161,24 @@ func (r *RuntimeRegistry) ProbeAll(ctx context.Context, level agentdv1.ProbeLeve
 
 	out := make([]*agentdv1.RuntimeDescriptor, len(targets))
 	var wg sync.WaitGroup
+schedule:
 	for i, item := range targets {
+		select {
+		case <-ctx.Done():
+			break schedule
+		case r.probeSlots <- struct{}{}:
+		}
 		wg.Go(func() {
-			out[i] = probeDriver(ctx, item.id, item.driver, level)
+			defer func() { <-r.probeSlots }()
+			probeCtx, cancel := context.WithTimeout(ctx, runtimeProbeBudget)
+			defer cancel()
+			out[i] = probeDriver(probeCtx, item.id, item.driver, level)
 		})
 	}
 	wg.Wait()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 

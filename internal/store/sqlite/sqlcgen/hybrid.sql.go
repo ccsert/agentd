@@ -411,6 +411,21 @@ func (q *Queries) RejectLocalEventStream(ctx context.Context, streamID string) (
 	return result.RowsAffected()
 }
 
+const retryRejectedActiveLocalEventStreams = `-- name: RetryRejectedActiveLocalEventStreams :exec
+UPDATE event_streams SET local_upload_rejected = 0
+WHERE local_upload_rejected = 1 AND EXISTS (
+    SELECT 1 FROM runs r JOIN run_hybrid_meta h ON h.run_id = r.run_id
+    WHERE r.run_id = event_streams.run_id
+      AND r.state IN ('claimed', 'running', 'waiting_interaction', 'aborting')
+      AND h.origin = 'local' AND h.local_sync_mode = 'full_redacted'
+)
+`
+
+func (q *Queries) RetryRejectedActiveLocalEventStreams(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, retryRejectedActiveLocalEventStreams)
+	return err
+}
+
 const updateRunCollaboration = `-- name: UpdateRunCollaboration :execrows
 UPDATE run_hybrid_meta
 SET collaboration_mode = ?, sync_revision = sync_revision + 1, updated_at = ?

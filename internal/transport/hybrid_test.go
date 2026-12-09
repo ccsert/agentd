@@ -774,3 +774,78 @@ func TestLocalStreamPermanentRejectionsPreserveWAL(t *testing.T) {
 		}
 	}
 }
+
+func TestNewCapabilityBundleResumesActiveLocalUpload(t *testing.T) {
+	ctx := t.Context()
+	store, kernel, _ := hybridFixture(t)
+	active := seedHybridRun(t, store, "active-denied", fullSync)
+	terminalRun := seedHybridRun(t, store, "terminal-denied", fullSync)
+	metadata := seedHybridRun(t, store, "metadata-denied", metadataSync)
+	terminalRun.State = pb.RunState_RUN_STATE_CANCELLED
+	if err := store.UpsertRun(ctx, terminalRun); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AdvanceAckedSeq(ctx, active.StreamID, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AppendRecord(ctx, &pb.RecordEnvelope{
+		RunId: active.RunID, SessionId: active.SessionID, StreamId: active.StreamID, Seq: 2,
+		Payload: &pb.RecordEnvelope_SemanticEvent{SemanticEvent: &pb.SemanticEvent{
+			Kind: pb.SemanticEventKind_SEMANTIC_EVENT_KIND_ASSISTANT_TEXT_DELTA, Text: "unacked",
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	apply := func(version string, allow bool, maxMode pb.LocalSyncMode) {
+		t.Helper()
+		err := kernel.ApplyCapabilityBundle(ctx, &pb.CapabilityBundle{
+			BundleVersion: version,
+			Policy:        &pb.PolicyGuardrails{AllowSharedLocalCollaboration: allow, MaxLocalSyncMode: maxMode},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	apply("v1", false, fullSync)
+	plane := &hybridTestPlane{ackedSeq: 2, pushCodes: map[string]connect.Code{
+		active.RunID: connect.CodePermissionDenied, terminalRun.RunID: connect.CodeNotFound,
+	}}
+	server := hybridHTTPServer(t, plane)
+	tunnel := NewTunnelClient(config.Config{Profile: "hybrid", ControlPlaneEndpoint: server.URL}, "machine", "", kernel, store, nil)
+	reg, err := tunnel.register(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tunnel.uploadLocalWAL(ctx, reg); err != nil || len(plane.pushes) != 2 {
+		t.Fatalf("expected active and terminal rejections, pushes=%v err=%v", plane.pushes, err)
+	}
+	if changed, err := store.RejectLocalEventStream(ctx, metadata.StreamID); err != nil || !changed {
+		t.Fatalf("seed metadata rejection: changed=%v err=%v", changed, err)
+	}
+
+	assertBlocked := func() {
+		t.Helper()
+		got, err := store.ListUnackedLocalEventStreams(ctx, 10)
+		if err != nil || len(got) != 0 {
+			t.Fatalf("expected no retryable streams, got=%v err=%v", got, err)
+		}
+	}
+	apply("v1", true, fullSync)
+	assertBlocked()
+	apply("v2", true, metadataSync)
+	assertBlocked()
+	apply("v3", true, fullSync)
+	if changed, err := kernel.RejectLocalUpload(ctx, active.StreamID, "v2"); err != nil || changed {
+		t.Fatalf("late reply reapplied rejection: changed=%v err=%v", changed, err)
+	}
+	delete(plane.pushCodes, active.RunID)
+	if err := tunnel.uploadLocalWAL(ctx, reg); err != nil || len(plane.pushes) != 3 {
+		t.Fatalf("expected only the active run to resume, pushes=%v err=%v", plane.pushes, err)
+	}
+	push := plane.pushes[2]
+	if push.GetRunId() != active.RunID || len(push.GetRecords()) != 1 || push.GetRecords()[0].GetSeq() != 2 {
+		t.Fatalf("did not resume from the original acknowledgment: %v", push)
+	}
+	assertBlocked()
+}

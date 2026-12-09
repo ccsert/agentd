@@ -1,6 +1,7 @@
 # Runtime 兼容性矩阵
 
-> **最后核对版本**：`agentd v0.18.1`  
+> **最近更新**：`agentd v0.19.0`
+>
 > 上游 AI 编程 CLI（Codex、Claude Code、Pi、OpenCode、Cursor 及各类 ACP 客户端）的协议、事件格式、认证机制与模型路由持续演进。本文档严格区分 **已通过真实 CLI 验证** 与 **仅通过模拟协议测试** 的组合，帮助编排方在接入前准确评估风险与边界。
 
 ---
@@ -16,7 +17,7 @@
 
 ---
 
-## 二、内置 12 个 Runtime 与跨平台验证矩阵
+## 二、内置 13 个 Runtime 与跨平台验证矩阵
 
 | Runtime ID | 协议族 | 可执行命令 | macOS | Linux | Windows | 已实测 CLI 版本与验收范围 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -30,6 +31,7 @@
 | **`qwen`** | `acp` | `qwen --acp` | `Simulated` | `Simulated` | `Simulated` | 共用 ACP 协议族测试套件；依赖上游 `--acp` 标志与握手能力声明 |
 | **`kimi`** | `acp` | `kimi acp` | `Simulated` | `Simulated` | `Simulated` | 共用 ACP 协议族测试套件 |
 | **`grok`** | `acp` | `grok agent stdio` | `Simulated` | `Simulated` | `Simulated` | 共用 ACP 协议族测试套件 |
+| **`dsh`** | `acp` | `dsh --profile acp` | `Simulated` | `Simulated` | `Simulated` | macOS 真实只读验证 `0.2.2-rc.1` 的版本、ACP 握手和配置目录；模拟验证多轮、续接、取消与 MCP。 |
 | **`devin`** | `acp` | `devin acp` | `Simulated` | `Simulated` | `Simulated` | 共用 ACP 协议族测试套件 |
 | **`codebuddy`** | `acp` | `codebuddy acp` | `Simulated` | `Simulated` | `Simulated` | 共用 ACP 协议族测试套件 |
 
@@ -38,6 +40,13 @@
 > - `~/.agentd/plugins/agentd-driver-*`（`hashicorp/go-plugin` gRPC 插件）：插件装载、健康检查、SHA-256 白名单 fail-closed 与排空热重载为 `Simulated`（含多语言示例），具体能力由插件 `Manifest` 自报。
 
 ---
+
+## 原生发现与执行协议
+
+- OpenCode 使用 `models --pure`、`providers list --pure` 与已解析配置。Gemini 使用 JSON 模型目录和配置，Kimi 使用 `provider list`，Antigravity 使用 `models`、`usage` 和本机选项，Grok 使用 `models` 并保留 ACP 模型元数据。
+- OpenCode 的原生运行命令、Gemini 和 Kimi 的 headless 流、Grok 的单轮流输出适合单次运行。Antigravity 的原生 NDJSON 可以送入多轮消息，但本轮没有确认进程内的按轮取消和每会话 MCP。已有 ACP 连接为这些运行时提供持续会话、会话能力协商和取消入口。
+- DeepSeek Harness 原生 headless JSON 会在单个任务结束后退出。ACP Profile 支持连续轮次、会话续接与独立取消，并在握手中声明 HTTP MCP。`--profile acp --dump-config` 为探测提供配置中的模型路由与默认项。模型 ID 保留 ACP 要求的 `["provider","model"]` 值。
+- 目录可独立于账号存在。仅当 CLI 报告登录或可用凭据证据时上报 `AUTHENTICATED`，并保留上游明确的未登录结果。握手成功且缺少证据时为 `UNKNOWN`。
 
 ## 三、核心原语能力矩阵（基于源码诚实声明）
 

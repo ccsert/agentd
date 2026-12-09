@@ -61,6 +61,15 @@ UPDATE event_streams SET local_upload_rejected = 1
 WHERE stream_id = ? AND local_upload_rejected = 0
   AND EXISTS (SELECT 1 FROM run_hybrid_meta h WHERE h.run_id = event_streams.run_id AND h.origin = 'local');
 
+-- name: RetryRejectedActiveLocalEventStreams :exec
+UPDATE event_streams SET local_upload_rejected = 0
+WHERE local_upload_rejected = 1 AND EXISTS (
+    SELECT 1 FROM runs r JOIN run_hybrid_meta h ON h.run_id = r.run_id
+    WHERE r.run_id = event_streams.run_id
+      AND r.state IN ('claimed', 'running', 'waiting_interaction', 'aborting')
+      AND h.origin = 'local' AND h.local_sync_mode = 'full_redacted'
+);
+
 -- name: ListRunsPaged :many
 SELECT sqlc.embed(r),
        CAST(COALESCE(h.origin, CASE WHEN r.lease_epoch > 0 THEN 'control_plane' ELSE 'local' END) AS TEXT) AS origin,

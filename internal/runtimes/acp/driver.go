@@ -35,6 +35,7 @@ type Spec struct {
 	SupportsResume bool
 	SupportsSteer  bool
 	Attribution    agentdv1.AttributionTier
+	discover       nativeDiscovery
 }
 
 // BuiltinPresets returns the built-in ACP-family runtimes supported out of the box.
@@ -42,23 +43,32 @@ func BuiltinPresets() []Spec {
 	return []Spec{
 		{
 			ID: "opencode", DisplayName: "OpenCode (ACP)", Executable: "opencode",
-			Args: []string{"acp"}, VersionArgs: []string{"--version"}, Source: "builtin",
+			discover: discoverOpenCode,
+			Args:     []string{"acp"}, VersionArgs: []string{"--version"}, Source: "builtin",
 			SupportsSteer: true, Attribution: agentdv1.AttributionTier_ATTRIBUTION_TIER_NESTED,
 		},
 		{
 			ID: "antigravity", DisplayName: "Antigravity (ACP)", Executable: "agy",
-			Args: []string{"acp"}, VersionArgs: []string{"--version"}, Source: "builtin",
+			discover: discoverAntigravity,
+			Args:     []string{"acp"}, VersionArgs: []string{"--version"}, Source: "builtin",
 			SupportsSteer: true, Attribution: agentdv1.AttributionTier_ATTRIBUTION_TIER_OPAQUE,
 		},
 		{
 			ID: "kimi", DisplayName: "Kimi CLI (ACP)", Executable: "kimi",
-			Args: []string{"acp"}, VersionArgs: []string{"--version"}, Source: "builtin",
+			discover: discoverKimi,
+			Args:     []string{"acp"}, VersionArgs: []string{"--version"}, Source: "builtin",
 			SupportsSteer: false, Attribution: agentdv1.AttributionTier_ATTRIBUTION_TIER_OPAQUE,
 		},
 		{
 			ID: "grok", DisplayName: "Grok CLI (ACP)", Executable: "grok",
-			Args: []string{"agent", "stdio"}, VersionArgs: []string{"--version"}, Source: "builtin",
+			discover: discoverGrok,
+			Args:     []string{"agent", "stdio"}, VersionArgs: []string{"--version"}, Source: "builtin",
 			SupportsSteer: true, Attribution: agentdv1.AttributionTier_ATTRIBUTION_TIER_NESTED,
+		},
+		{
+			ID: "dsh", DisplayName: "DeepSeek Harness (ACP)", Executable: "dsh",
+			Args: []string{"--profile", "acp"}, VersionArgs: []string{"--version"}, Source: "builtin",
+			discover: discoverDSH, Attribution: agentdv1.AttributionTier_ATTRIBUTION_TIER_OPAQUE,
 		},
 		{
 			ID: "devin", DisplayName: "Devin CLI (ACP)", Executable: "devin",
@@ -72,7 +82,8 @@ func BuiltinPresets() []Spec {
 		},
 		{
 			ID: "gemini", DisplayName: "Gemini CLI (ACP)", Executable: "gemini",
-			Args: []string{"--acp"}, VersionArgs: []string{"--version"}, Source: "builtin",
+			discover: discoverGemini,
+			Args:     []string{"--acp"}, VersionArgs: []string{"--version"}, Source: "builtin",
 			SupportsSteer: false, Attribution: agentdv1.AttributionTier_ATTRIBUTION_TIER_OPAQUE,
 		},
 		{
@@ -150,7 +161,9 @@ func (d *Driver) Probe(ctx context.Context, level agentdv1.ProbeLevel) (*agentdv
 		ProbedAt:       timestamppb.Now(),
 	}
 	if installed && (level == agentdv1.ProbeLevel_PROBE_LEVEL_ACCOUNT || level == agentdv1.ProbeLevel_PROBE_LEVEL_MODELS) {
+		native := d.probeNative(ctx, path, level)
 		d.probeInitialize(ctx, path, level, desc)
+		native.apply(desc)
 	}
 	if d.spec.Source == "manifest" {
 		desc.Capabilities.SupportsResume = d.spec.SupportsResume
@@ -277,8 +290,15 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 		return nil, errors.New("ACP agent returned an empty session ID")
 	}
 
-	if err := selectSessionModel(ctx, sess.conn, nativeID, req.Spec.GetModel(), provider.model, options); err != nil {
+	options, err = selectSessionModel(ctx, sess.conn, nativeID, req.Spec.GetModel(), provider.model, options)
+	if err != nil {
 		return nil, err
+	}
+
+	if effort := strings.TrimSpace(req.Spec.GetReasoningEffort()); d.spec.ID == "dsh" && effort != "" {
+		if err := selectSessionEffort(ctx, sess.conn, nativeID, effort, options); err != nil {
+			return nil, err
+		}
 	}
 
 	sess.mu.Lock()

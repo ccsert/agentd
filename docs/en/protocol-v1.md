@@ -61,7 +61,9 @@ Supply `command_id` for command idempotency, `input_id` for logical input attrib
 - `ACCOUNT` checks authentication and may report quota or contact services.
 - `MODELS` can start a bounded probe to discover models and effort options.
 
-Drivers advertise `RuntimeAuthState`, `probed_at`, and a redacted `probe_error`, where applicable. Readiness snapshots in heartbeats are cached and refreshed in the background.
+Drivers advertise `RuntimeAuthState`, `probed_at`, and a redacted `probe_error`, where applicable. `RUNTIME_AUTH_STATE_NOT_PROBED = 1` covers local-only probes and missing executables. `RUNTIME_AUTH_STATE_UNKNOWN = 5` means a deep handshake succeeded without conclusive authentication evidence. A catalog or advertised login methods alone cannot confirm login. Existing enum numbers remain compatible.
+
+When a new capability bundle permits full local synchronization and shared collaboration, active local streams that opted into full sync can retry from the existing acknowledgment watermark. Terminal streams and runs configured for metadata-only or no sync retain their original handling.
 
 ## Error taxonomy and recovery
 

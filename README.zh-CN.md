@@ -9,8 +9,8 @@
 ## 核心特性
 
 - **纯原生 Go 静态单二进制（`CGO_ENABLED=0`，零 Node.js / Python 运行时依赖）**：跨平台一键分发（macOS / Linux / Windows），内置 `kardianos/service` 系统后台服务管理（`launchd` / `systemd` / Windows Service）。
-- **5 大内置协议族（12 个内置 Runtime）+ 零代码与多语言插件扩展**：
-  - 内置 Clean-Room 驱动覆盖 `codex`、`claude`、`pi`、`cursor` 与通用 `acp`（基于 Apache-2.0 `acp-go-sdk`，覆盖 OpenCode / Antigravity / Gemini CLI / Qwen Code / Kimi / Grok / Devin / CodeBuddy）；
+- **5 大内置协议族（13 个内置 Runtime）+ 零代码与多语言插件扩展**：
+  - 内置 Clean-Room 驱动覆盖 `codex`、`claude`、`pi`、`cursor` 与通用 `acp`（基于 Apache-2.0 `acp-go-sdk`，覆盖 OpenCode / Antigravity / Gemini CLI / Qwen Code / Kimi / Grok / DeepSeek Harness / Devin / CodeBuddy）；
   - 通过 `~/.agentd/runtimes.d/*.yaml` **零代码声明式挂载**任意兼容 ACP 的新 CLI，通过 `~/.agentd/hooks.d/*.yaml` 挂载轻量 ProtoJSON stdio 生命周期钩子；
   - 通过 **`hashicorp/go-plugin`（gRPC）** 支持 Go / TypeScript / Python / Rust 编写三类进程外插件（`agentd-driver-*`、`agentd-workspace-*`、`agentd-hook-*`），统一 SHA-256 白名单 fail-closed 强校验并支持按插件排空热重载。
 - **无损单流与严格分布式可靠性**：

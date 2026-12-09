@@ -374,6 +374,7 @@ func TestRuntimeAuthLabel(t *testing.T) {
 		pb.RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED:   "authenticated",
 		pb.RuntimeAuthState_RUNTIME_AUTH_STATE_UNAUTHENTICATED: "unauthenticated",
 		pb.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED:    "probe_failed",
+		pb.RuntimeAuthState_RUNTIME_AUTH_STATE_UNKNOWN:         "unknown",
 	}
 	for state, want := range tests {
 		if got := runtimeAuthLabel(state); got != want {

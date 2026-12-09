@@ -254,6 +254,10 @@ RecordEnvelope {
 - `PROBE_LEVEL_ACCOUNT`：检查本机 CLI 登录/认证态与账号配额（可能联网或刷新令牌，需显式请求）。
 - `PROBE_LEVEL_MODELS`：拉取可用模型与 effort/reasoning 选项列表（可能拉起短时子进程）。上游明确提供默认模型时，返回 `RuntimeDescriptor.default_model`，并在匹配的 `ModelDescriptor` 上设置 `is_default`。没有上游默认值时字段留空。
 
+`RUNTIME_AUTH_STATE_NOT_PROBED = 1` 表示只执行了本地安装探测，或可执行程序不在本机。`RUNTIME_AUTH_STATE_UNKNOWN = 5` 表示深度探测握手成功，上游未返回可确认的认证结果。模型目录和登录方式清单本身不构成认证证据。旧枚举编号保持兼容。
+
+新版能力包允许完整本地同步与共享协同时，已选择完整同步的活跃本地流可以从原确认序号恢复上传。运行结束的流、仅元数据同步的流和关闭同步的流保持原有处理。
+
 ### 3.2 显式 `Deliver` 模式（取代模糊的 `send`）
 调用方向正在运行或空闲的会话发送新消息（包括**跨同事接管后的发言**）时，必须显式声明 `DeliveryMode` 与 `sender_actor`（不透明发言人标识与元数据）：
 

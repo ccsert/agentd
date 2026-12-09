@@ -1,6 +1,6 @@
 # Runtime drivers and extension specification
 
-agentd v0.18.2 provides five built-in protocol families and twelve built-in Runtime registrations. Register more ACP-compatible CLIs with YAML or implement a gRPC plugin in Go, TypeScript, Python, or Rust. Each driver advertises what its actual native protocol and installed version can do. See the [Runtime compatibility matrix](runtime-compatibility.md) for live-verified vs. protocol-simulated coverage across OS targets.
+agentd v0.19.0 provides five built-in protocol families and thirteen built-in Runtime registrations. Register more ACP-compatible CLIs with YAML or implement a gRPC plugin in Go, TypeScript, Python, or Rust. Each driver advertises what its actual native protocol and installed version can do. See the [Runtime compatibility matrix](runtime-compatibility.md) for live-verified vs. protocol-simulated coverage across OS targets.
 
 ## Driver and session primitives
 
@@ -20,7 +20,7 @@ Run each session in a dedicated native process. Use explicit arguments, host-app
 | `claude` | Claude Code bidirectional stream-json over stdio | Resume and fork, multimodal content, control messages for account/model discovery, permissions, steering, cancellation, and compaction where supported. |
 | `pi` | Pi `--mode rpc` over stdio | `get_state` and `get_available_models`, prompt, steer, follow-up, abort, compact, and preserved native frames. An idle turn leaves the session available for another turn. |
 | `cursor` | Cursor Agent `-p --output-format stream-json --stream-partial-output` | Native resume and model selection, incremental text and tool events, and process-group cleanup. Auth probe reports `NOT_PROBED` when reliable auth evidence is unavailable. |
-| `acp` | Agent Client Protocol, JSON-RPC over stdio | OpenCode, Antigravity, Gemini CLI, Qwen Code, Kimi, Grok, Devin, and CodeBuddy presets, plus declarative third-party ACP clients. Discovery, fork, resume, and multimodal content depend on the ACP handshake and native capabilities. |
+| `acp` | Agent Client Protocol, JSON-RPC over stdio | OpenCode, Antigravity, Gemini CLI, Qwen Code, Kimi, Grok, DeepSeek Harness, Devin, and CodeBuddy presets, plus declarative third-party ACP clients. Discovery, fork, resume, and multimodal content depend on the ACP handshake and native capabilities. |
 
 ## Register a Runtime with runtimes.d
 
@@ -97,11 +97,11 @@ Enable same-group visibility explicitly within policy. The daemon can expose sco
 
 `spi.ArtifactStore` routes snapshot storage through the registry. The default `localfs` backend persists archives by snapshot key under the Profile's artifact root and records their SHA-256 digests. `WorkspaceSnapshottable` provides portable Git bundle and file snapshots, including eligible uncommitted files, with bounded export/import and authorized restores. Startup reconciles ephemeral files under `scratch_dir` while durable native session state stays in the session store.
 
-## Readiness and upstream failures through v0.18.2
+## Readiness and upstream failures through v0.19.0
 
-`RuntimeAuthState` distinguishes `AUTHENTICATED`, `UNAUTHENTICATED`, `NOT_PROBED`, and `PROBE_FAILED`. The readiness descriptor can include `probed_at`, a sanitized `probe_error`, and Runtime-provided `quota_windows`. The runtime registry probes drivers in parallel and heartbeat reporting reads the asynchronously refreshed cache.
+`RuntimeAuthState` distinguishes `AUTHENTICATED`, `UNAUTHENTICATED`, `NOT_PROBED`, `UNKNOWN`, and `PROBE_FAILED`. The readiness descriptor can include `probed_at`, a sanitized `probe_error`, and Runtime-provided `quota_windows`. The runtime registry bounds parallel probes and gives each started driver a separate deadline. Heartbeats read the asynchronous cache, which debounces short-lived failures and empty catalogs. Built-in ACP presets prefer available native discovery results and fall back to handshake metadata. ACP continues to provide the session, multi-turn input, cancel, and MCP APIs.
 
-After the version check, Codex allows up to 10 seconds for `ACCOUNT` and 15 seconds for `MODELS`, subject to the caller's deadline. The respective caps for the paginated model catalog, quota lookup, and configuration read are 6, 3, and 2 seconds. The account lookup determines authentication. Heartbeat refreshes have a 20-second budget and retain prior results through a single transient probe failure or empty catalog.
+Codex bounds startup and account lookup separately at 12 and 10 seconds. If `account/read` fails after the handshake, `codex login status` can confirm local login. The paginated model catalog, quota lookup, and configuration read have 6-, 3-, and 2-second budgets. Up to three Runtime probes run concurrently. Each driver gets 40 seconds after acquiring a slot, subject to the caller's deadline. A single transient failure, loss of authentication evidence, or empty catalog keeps the previous heartbeat snapshot. Explicit authentication results take effect immediately.
 
 The drivers use structured upstream failure classification so the control plane can respond to authorization expiry, exhausted budget, policy rejection, transient rate limits, and server errors. Preserve the observed HTTP status, upstream request ID, retry delay, and error type where available. Claude Code converges quickly after two consecutive non-retryable `401` or authentication failures without stream progress, then collects the child process. Transient `429` and `503` retain recovery behavior. Usage reports preserve source, scope, and completeness for accounting.
 

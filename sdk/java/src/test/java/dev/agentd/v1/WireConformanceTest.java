@@ -145,7 +145,7 @@ class WireConformanceTest {
 
     private static void assertHeartbeatReadiness(HeartbeatRequest heartbeat) {
         assertEquals("machine-33", heartbeat.getMachineId());
-        assertEquals(2, heartbeat.getRuntimesCount());
+        assertEquals(3, heartbeat.getRuntimesCount());
         var ready = heartbeat.getRuntimes(0);
         assertEquals(RuntimeAuthState.RUNTIME_AUTH_STATE_AUTHENTICATED, ready.getAuthState());
         assertTimestamp(ready.getProbedAt(), 1735787045L, 123456789);
@@ -158,7 +158,12 @@ class WireConformanceTest {
         assertEquals(10293942005418278L, quota.getLimit());
         assertEquals("tokens", quota.getUnit());
         assertTimestamp(quota.getResetsAt(), 1735787047L, 654321000);
-        var failed = heartbeat.getRuntimes(1);
+        var unknown = heartbeat.getRuntimes(1);
+        assertEquals(RuntimeAuthState.RUNTIME_AUTH_STATE_UNKNOWN, unknown.getAuthState());
+        assertTrue(unknown.getInstalled());
+        assertEquals(false, unknown.getAuthenticated());
+        assertEquals("", unknown.getProbeError());
+        var failed = heartbeat.getRuntimes(2);
         assertEquals(RuntimeAuthState.RUNTIME_AUTH_STATE_PROBE_FAILED, failed.getAuthState());
         assertEquals("probe deadline exceeded", failed.getProbeError());
         assertTimestamp(failed.getProbedAt(), 1735787046L, 120000000);

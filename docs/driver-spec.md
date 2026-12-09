@@ -1,6 +1,6 @@
 # agentd Runtime Driver 开放扩展与协议族规范
 
-> 本文档定义 `agentd` 的三层 Runtime 接入体系：**5 大内置原生 Go 协议族（12 个内置 Runtime）** + **零代码声明式 ACP 清单** + **多语言 `hashicorp/go-plugin` 外置插件 SPI**（覆盖 Driver / Workspace / Lifecycle Hook 三类插件）。各 Runtime 与 OS 组合的实测状态请参阅 [Runtime 兼容性矩阵](runtime-compatibility.md)。
+> 本文档定义 `agentd` 的三层 Runtime 接入体系：**5 大内置原生 Go 协议族（13 个内置 Runtime）** + **零代码声明式 ACP 清单** + **多语言 `hashicorp/go-plugin` 外置插件 SPI**（覆盖 Driver / Workspace / Lifecycle Hook 三类插件）。各 Runtime 与 OS 组合的实测状态请参阅 [Runtime 兼容性矩阵](runtime-compatibility.md)。
 
 ---
 
@@ -22,7 +22,7 @@
 
 | 协议族 ID | 协议方式 | 底层成熟库 | 覆盖 Runtime | 能力特征 |
 |---|---|---|---|---|
-| **`acp`** | Agent Client Protocol (JSON-RPC 2.0 over stdio) | **`acp-go-sdk`**（Apache-2.0） | **OpenCode (v1/v2)、Antigravity、Gemini CLI、Qwen Code、Kimi、Grok、Devin、CodeBuddy** + 任意第三方 ACP CLI | 统一握手与会话流；支持 `ACCOUNT`/`MODELS` 探测、`session/fork`、`session/list`、多模态 `ContentBlock` 与厂商扩展元字段保留 |
+| **`acp`** | Agent Client Protocol (JSON-RPC 2.0 over stdio) | **`acp-go-sdk`**（Apache-2.0） | **OpenCode (v1/v2)、Antigravity、Gemini CLI、Qwen Code、Kimi、Grok、DeepSeek Harness、Devin、CodeBuddy** + 任意第三方 ACP CLI | 统一握手与会话流；支持 `ACCOUNT`/`MODELS` 探测、`session/fork`、`session/list`、多模态 `ContentBlock` 与厂商扩展元字段保留 |
 | **`codex`** | Codex `app-server` JSON-RPC v2 over stdio | 标准 JSON-RPC 2.0 封装（Clean-Room） | **Codex CLI** | `thread/start`、`thread/resume`、`thread/fork`、`thread/list`、`turn/start`（多模态）、`turn/steer`、`thread/compact/start`、`nested` 归因与账号/模型探测 |
 | **`claude`** | Claude Code `--output-format stream-json --input-format stream-json` | NDJSON 双向控制流（Clean-Room） | **Claude Code** | `--resume` / `--fork-session`、多模态内容块、`control_request: initialize` 账号/模型/effort 探测、`attributed` 归因、`steer`/取消/压缩、权限回调 |
 | **`pi`** | Pi Coding Agent `--mode rpc` JSON-RPC over stdio | 标准 JSON-RPC 封装（Clean-Room） | **Pi CLI** | `get_state` / `get_available_models` 探测、`prompt`（多模态）/ `steer` / `follow_up` / `abort` / `compact`、无损 `NativeFrame` 保留 |
@@ -156,7 +156,7 @@ spec:
 
 ---
 
-## 12. `v0.16.0`–`v0.18.2` 驱动语义对齐、上游错误分类与实时就绪探测规范
+## 12. `v0.16.0`–`v0.19.0` 驱动语义对齐、上游错误分类与实时就绪探测规范
 
 1. **多轮保活与 fail-closed 选项校验（`v0.16.0`）**：
    - `pi` 拆分轮次结束与会话关闭（支持多轮 `WHEN_IDLE` 与 `Compact`），并将持久化 `SessionStoreDir` 与临时 `PI_CODING_AGENT_DIR` 解耦；
@@ -168,8 +168,8 @@ spec:
    - `claude` 驱动在连续两次不可重试 `401 / authentication_error` 且无流式进展时自动快速失败并回收子进程，同时保留对 `429`/`503` 重试恢复的兼容；
    - `UsageMetrics` 诚实标注 `source`、`scope`、`complete`、`model_id`、`provider_id`、`reasoning_tokens` 与上下文窗口占用。
 3. **细粒度认证就绪探测与并行心跳刷新（`v0.18.0`）**：
-   - 全部 5 类内置驱动与外置插件上报 `RuntimeAuthState`（`AUTHENTICATED` / `UNAUTHENTICATED` / `NOT_PROBED` / `PROBE_FAILED`）、`probed_at` 与脱敏 `probe_error`（Codex 兼容解析可选 `quota_windows`，Cursor 诚实上报 `NOT_PROBED`）；
-   - `spi.RuntimeRegistry.ProbeAll` 并行探测全部已注册驱动，供 `TunnelClient.heartbeat()` 非阻塞后台缓存周期上报。
-4. **Codex 探测预算与心跳去抖（`v0.18.2`）**：
-   - 版本查询后，`ACCOUNT` 探测预算为 10 秒，`MODELS` 探测预算为 15 秒，均受调用方截止时间约束。模型列表（含分页）、配额和配置读取分别最多等待 6、3、2 秒。认证结果由 `account/read` 决定。
-   - 心跳后台刷新预算为 20 秒。缓存暂时保留先前结果，连续出现探测失败或空模型目录后才更新对应状态。
+   - 全部 5 类内置驱动与外置插件上报 `RuntimeAuthState`（`AUTHENTICATED` / `UNAUTHENTICATED` / `NOT_PROBED` / `UNKNOWN` / `PROBE_FAILED`）、`probed_at` 与脱敏 `probe_error`（Codex 兼容解析可选 `quota_windows`，Cursor 诚实上报 `NOT_PROBED`）；
+   - `spi.RuntimeRegistry.ProbeAll` 限制并发，在驱动开始时分配独立探测预算。心跳异步刷新并对短暂失败、空目录去抖。ACP 内置预设优先采用可验证的原生模型及认证探测结果，再使用握手元数据补足；执行使用同一套 ACP 会话、多轮、取消和 MCP 入口。
+4. **Codex 探测预算与心跳去抖（`v0.19.0`）**：
+   - 启动握手与账号查询分别最多等待 12、10 秒。`account/read` 出错后可用 `codex login status` 确认本机登录。模型列表（含分页）、配额和配置读取的上限分别为 6、3、2 秒。
+   - 同时最多探测 3 个 Runtime。每个驱动取到执行槽后有 40 秒预算，并受调用方截止时间约束。心跳缓存保留单次探测失败、认证证据暂缺或空目录之前的结果。明确的认证结果立即生效。

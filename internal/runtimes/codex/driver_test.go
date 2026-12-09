@@ -503,3 +503,11 @@ func TestCodexAccountReadinessAndQuota(t *testing.T) {
 		})
 	}
 }
+
+func TestCodexNativeLoginSurvivesAccountRPCError(t *testing.T) {
+	desc, err := fakeDriver(t, "account-rpc-error").Probe(t.Context(), v1.ProbeLevel_PROBE_LEVEL_MODELS)
+	if err != nil || desc.GetAuthState() != v1.RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED ||
+		!desc.GetAuthenticated() || desc.GetAccountLabel() != "" || desc.GetProbeError() != "" || len(desc.GetModels()) != 2 {
+		t.Fatalf("unexpected probe result: %v, %v", desc, err)
+	}
+}

@@ -305,7 +305,7 @@ func TestConnectRollsBackAfterStateWriteFailure(t *testing.T) {
 				if err := st.UpsertMachineState(t.Context(), cfg.Profile, tc.oldMachine, cfg.ControlPlaneEndpoint); err != nil {
 					t.Fatal(err)
 				}
-				if err := st.UpsertCapabilityBundle(t.Context(), cfg.Profile, &agentdv1.CapabilityBundle{BundleVersion: "old-bundle"}); err != nil {
+				if err := st.UpsertCapabilityBundle(t.Context(), cfg.Profile, &agentdv1.CapabilityBundle{BundleVersion: "old-bundle"}, false); err != nil {
 					t.Fatal(err)
 				}
 			}

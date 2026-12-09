@@ -144,6 +144,12 @@ func checkOpenCodeProvider(cwd string) error {
 
 func (a *fakeAgent) SetSessionConfigOption(_ context.Context, req acpsdk.SetSessionConfigOptionRequest) (acpsdk.SetSessionConfigOptionResponse, error) {
 	p := req.ValueId
+	if a.scenario == "mcp-resume" {
+		if p == nil || p.ConfigId != "reasoning_effort" || p.SessionId != "retained" || p.Value != "low" {
+			return acpsdk.SetSessionConfigOptionResponse{}, acpsdk.NewInvalidParams("wrong DSH effort")
+		}
+		return acpsdk.SetSessionConfigOptionResponse{ConfigOptions: dshEffortOptions(p.Value)}, nil
+	}
 	if a.scenario == "model-selected" || a.scenario == "model-rejected" {
 		if p == nil || p.ConfigId != "agent-model" || p.SessionId != "root" || p.Value != "requested" {
 			return acpsdk.SetSessionConfigOptionResponse{}, acpsdk.NewInvalidParams("wrong requested model")
@@ -276,6 +282,16 @@ func modelOptions(model acpsdk.SessionConfigValueId) []acpsdk.SessionConfigOptio
 		Id: "agent-model", Name: "Agent model", Type: "select", Category: &category, CurrentValue: model,
 		Options: acpsdk.SessionConfigSelectOptions{
 			Ungrouped: &acpsdk.SessionConfigSelectOptionsUngrouped{{Value: "default", Name: "Default"}, {Value: "requested", Name: "Requested"}},
+		},
+	}}}
+}
+
+func dshEffortOptions(effort acpsdk.SessionConfigValueId) []acpsdk.SessionConfigOption {
+	category := acpsdk.SessionConfigOptionCategoryThoughtLevel
+	return []acpsdk.SessionConfigOption{{Select: &acpsdk.SessionConfigOptionSelect{
+		Id: "reasoning_effort", Name: "Reasoning effort", Type: "select", Category: &category, CurrentValue: effort,
+		Options: acpsdk.SessionConfigSelectOptions{
+			Ungrouped: &acpsdk.SessionConfigSelectOptionsUngrouped{{Value: "low", Name: "Low"}, {Value: "high", Name: "High"}},
 		},
 	}}}
 }

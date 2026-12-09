@@ -830,11 +830,14 @@ func (ManagedArtifactStatus) EnumDescriptor() ([]byte, []int) {
 type RuntimeAuthState int32
 
 const (
-	RuntimeAuthState_RUNTIME_AUTH_STATE_UNSPECIFIED     RuntimeAuthState = 0
+	RuntimeAuthState_RUNTIME_AUTH_STATE_UNSPECIFIED RuntimeAuthState = 0
+	// Only the local installation check ran, or the executable is missing.
 	RuntimeAuthState_RUNTIME_AUTH_STATE_NOT_PROBED      RuntimeAuthState = 1
 	RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED   RuntimeAuthState = 2
 	RuntimeAuthState_RUNTIME_AUTH_STATE_UNAUTHENTICATED RuntimeAuthState = 3
 	RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED    RuntimeAuthState = 4
+	// Deep probing succeeded without conclusive authentication evidence.
+	RuntimeAuthState_RUNTIME_AUTH_STATE_UNKNOWN RuntimeAuthState = 5
 )
 
 // Enum value maps for RuntimeAuthState.
@@ -845,6 +848,7 @@ var (
 		2: "RUNTIME_AUTH_STATE_AUTHENTICATED",
 		3: "RUNTIME_AUTH_STATE_UNAUTHENTICATED",
 		4: "RUNTIME_AUTH_STATE_PROBE_FAILED",
+		5: "RUNTIME_AUTH_STATE_UNKNOWN",
 	}
 	RuntimeAuthState_value = map[string]int32{
 		"RUNTIME_AUTH_STATE_UNSPECIFIED":     0,
@@ -852,6 +856,7 @@ var (
 		"RUNTIME_AUTH_STATE_AUTHENTICATED":   2,
 		"RUNTIME_AUTH_STATE_UNAUTHENTICATED": 3,
 		"RUNTIME_AUTH_STATE_PROBE_FAILED":    4,
+		"RUNTIME_AUTH_STATE_UNKNOWN":         5,
 	}
 )
 
@@ -6720,13 +6725,14 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	" MANAGED_ARTIFACT_STATUS_RETAINED\x10\x02\x12$\n" +
 	" MANAGED_ARTIFACT_STATUS_ARCHIVED\x10\x03\x12#\n" +
 	"\x1fMANAGED_ARTIFACT_STATUS_CLEANED\x10\x04\x12\"\n" +
-	"\x1eMANAGED_ARTIFACT_STATUS_ORPHAN\x10\x05*\xcc\x01\n" +
+	"\x1eMANAGED_ARTIFACT_STATUS_ORPHAN\x10\x05*\xec\x01\n" +
 	"\x10RuntimeAuthState\x12\"\n" +
 	"\x1eRUNTIME_AUTH_STATE_UNSPECIFIED\x10\x00\x12!\n" +
 	"\x1dRUNTIME_AUTH_STATE_NOT_PROBED\x10\x01\x12$\n" +
 	" RUNTIME_AUTH_STATE_AUTHENTICATED\x10\x02\x12&\n" +
 	"\"RUNTIME_AUTH_STATE_UNAUTHENTICATED\x10\x03\x12#\n" +
-	"\x1fRUNTIME_AUTH_STATE_PROBE_FAILED\x10\x04*\x9a\x01\n" +
+	"\x1fRUNTIME_AUTH_STATE_PROBE_FAILED\x10\x04\x12\x1e\n" +
+	"\x1aRUNTIME_AUTH_STATE_UNKNOWN\x10\x05*\x9a\x01\n" +
 	"\fModelWireAPI\x12\x1e\n" +
 	"\x1aMODEL_WIRE_API_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x1aMODEL_WIRE_API_OPENAI_CHAT\x10\x01\x12#\n" +

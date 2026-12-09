@@ -96,7 +96,8 @@ func (a *fakeAgent) ResumeSession(ctx context.Context, params acpsdk.ResumeSessi
 		if err := a.checkMCP(params.McpServers); err != nil {
 			return acpsdk.ResumeSessionResponse{}, err
 		}
-		return acpsdk.ResumeSessionResponse{}, a.update(ctx, params.SessionId, acpsdk.UpdateAgentMessageText("resumed:"+string(params.SessionId)), nil)
+		return acpsdk.ResumeSessionResponse{ConfigOptions: dshEffortOptions("high")},
+			a.update(ctx, params.SessionId, acpsdk.UpdateAgentMessageText("resumed:"+string(params.SessionId)), nil)
 	default:
 		return acpsdk.ResumeSessionResponse{}, errors.New("unexpected session/resume")
 	}

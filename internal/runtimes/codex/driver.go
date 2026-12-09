@@ -80,23 +80,20 @@ func (d *Driver) Probe(ctx context.Context, level agentdv1.ProbeLevel) (*agentdv
 		return desc, nil
 	}
 
-	probeTimeout := 10 * time.Second
-	if modelsProbe {
-		probeTimeout = 15 * time.Second
-	}
-	probeCtx, cancelProbe := context.WithTimeout(ctx, probeTimeout)
-	defer cancelProbe()
+	startupCtx, cancelStartup := context.WithTimeout(ctx, 12*time.Second)
+	defer cancelStartup()
 	desc.AuthState = agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED
-	s, err := d.spawn(probeCtx, path, spi.OpenRequest{}, nil, "")
+	s, err := d.spawn(context.WithoutCancel(startupCtx), path, spi.OpenRequest{}, nil, "")
 	if err != nil {
 		desc.ProbeError = "could not start Codex account probe"
 		return desc, nil
 	}
 	defer s.Close(context.Background(), true)
-	if err := s.initialize(probeCtx); err != nil {
+	if err := s.initialize(startupCtx); err != nil {
 		desc.ProbeError = "Codex initialize handshake failed"
 		return desc, nil
 	}
+	cancelStartup()
 	var account *struct {
 		probeRateLimits
 		Account *struct {
@@ -106,10 +103,16 @@ func (d *Driver) Probe(ctx context.Context, level agentdv1.ProbeLevel) (*agentdv
 		RequiresAuth *bool           `json:"requiresOpenaiAuth"`
 		QuotaWindows json.RawMessage `json:"quotaWindows"`
 	}
-	if err := s.call(probeCtx, "account/read", struct {
+	accountCtx, cancelAccount := context.WithTimeout(ctx, 10*time.Second)
+	accountErr := s.call(accountCtx, "account/read", struct {
 		RefreshToken bool `json:"refreshToken"`
-	}{}, &account); err != nil || account == nil {
+	}{}, &account)
+	cancelAccount()
+	if accountErr != nil || account == nil {
 		desc.ProbeError = "Codex account/read failed"
+		if d.probeNativeLogin(ctx, path) {
+			runtimes.SetProbeAuthentication(desc, true)
+		}
 	} else {
 		runtimes.SetProbeAuthentication(desc, account.Account != nil || (account.RequiresAuth != nil && !*account.RequiresAuth))
 		desc.QuotaWindows = probeQuotaWindows(account.QuotaWindows)
@@ -125,13 +128,13 @@ func (d *Driver) Probe(ctx context.Context, level agentdv1.ProbeLevel) (*agentdv
 	}
 	var catalogDefault string
 	if modelsProbe {
-		modelsCtx, cancelModels := context.WithTimeout(probeCtx, 6*time.Second)
+		modelsCtx, cancelModels := context.WithTimeout(ctx, 6*time.Second)
 		desc.Models, catalogDefault = s.probeModels(modelsCtx)
 		cancelModels()
 	}
 	if desc.Authenticated && len(desc.QuotaWindows) == 0 {
 		// Quota is optional. Give it a bounded budget after readiness and models.
-		quotaCtx, cancelQuota := context.WithTimeout(probeCtx, 3*time.Second)
+		quotaCtx, cancelQuota := context.WithTimeout(ctx, 3*time.Second)
 		var limits probeRateLimits
 		if s.call(quotaCtx, "account/rateLimits/read", struct{}{}, &limits) == nil {
 			desc.QuotaWindows = limits.windows()
@@ -145,12 +148,35 @@ func (d *Driver) Probe(ctx context.Context, level agentdv1.ProbeLevel) (*agentdv
 			} `json:"config"`
 		}
 		// The user's configured selection takes precedence over the catalog default.
-		configCtx, cancelConfig := context.WithTimeout(probeCtx, 2*time.Second)
+		configCtx, cancelConfig := context.WithTimeout(ctx, 2*time.Second)
 		_ = s.call(configCtx, "config/read", struct{}{}, &config)
 		cancelConfig()
 		runtimes.SetProbeDefaultModel(desc, cmp.Or(strings.TrimSpace(config.Config.Model), catalogDefault))
 	}
 	return desc, nil
+}
+
+// Native login status reads local credentials independently of the account RPC.
+func (d *Driver) probeNativeLogin(ctx context.Context, path string) bool {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, path, d.args("login", "status")...)
+	procgroup.Configure(cmd)
+	cmd.Cancel = func() error {
+		procgroup.Terminate(cmd, cleanupGrace)
+		return nil
+	}
+	cmd.WaitDelay = cleanupGrace
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return false
+	}
+	for line := range strings.SplitSeq(string(out), "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "Logged in using ") {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *session) probeModels(ctx context.Context) ([]*agentdv1.ModelDescriptor, string) {

@@ -23,6 +23,12 @@
       ]
     },
     {
+      "runtimeId": "fixture-auth-unknown",
+      "installed": true,
+      "authState": "RUNTIME_AUTH_STATE_UNKNOWN",
+      "probedAt": "2025-01-02T03:04:05.123456789Z"
+    },
+    {
       "runtimeId": "fixture-probe-error",
       "installed": true,
       "authState": "RUNTIME_AUTH_STATE_PROBE_FAILED",

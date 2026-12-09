@@ -87,14 +87,10 @@ func (d *Driver) probeInitialize(ctx context.Context, path string, level agentdv
 type probeExtensions struct {
 	Authenticated *bool           `json:"authenticated"`
 	Account       json.RawMessage `json:"account"`
-	// Use method IDs, which are shared by the legacy and tagged ACP shapes.
-	AuthMethods []struct {
-		ID string `json:"id"`
-	} `json:"authMethods"`
-	Models       json.RawMessage `json:"models"`
-	DefaultModel string          `json:"defaultModel"`
-	CurrentModel string          `json:"currentModelId"`
-	Meta         struct {
+	Models        json.RawMessage `json:"models"`
+	DefaultModel  string          `json:"defaultModel"`
+	CurrentModel  string          `json:"currentModelId"`
+	Meta          struct {
 		ModelState json.RawMessage `json:"modelState"`
 	} `json:"_meta"`
 	Capabilities struct {
@@ -119,7 +115,7 @@ func applyProbeResult(desc *agentdv1.RuntimeDescriptor, level agentdv1.ProbeLeve
 	desc.Capabilities.SupportsSteer = advertisesSteering(init, extra.Capabilities.SessionCapabilities)
 	// Authentication methods advertise supported flows without reporting the
 	// result of those flows. Keep readiness unknown without account evidence.
-	desc.AuthState = agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_NOT_PROBED
+	desc.AuthState = agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_UNKNOWN
 	desc.ProbeError = ""
 	if ready, label, known := extra.accountState(); known {
 		runtimes.SetProbeAuthentication(desc, ready)
@@ -143,26 +139,19 @@ func (extra probeExtensions) accountState() (bool, string, bool) {
 		ID, Email, Name, Provider, Type string
 		Authenticated                   *bool `json:"authenticated"`
 	}
-	_ = json.Unmarshal(extra.Account, &account)
-	ready := len(extra.AuthMethods) == 0
-	known := ready || extra.Account != nil || extra.Authenticated != nil
+	accountReported := extra.Account != nil && json.Unmarshal(extra.Account, &account) == nil
 	label := ""
-	if extra.Account != nil {
-		ready = account != nil && (account.ID != "" || account.Email != "" ||
-			account.Name != "" || account.Provider != "" || account.Type != "")
-		if account != nil {
-			label = firstNonEmpty(account.Email, account.Name, account.Provider, account.Type)
-			if account.Authenticated != nil {
-				ready = *account.Authenticated
-			}
-		}
+	if account != nil {
+		label = firstNonEmpty(account.Email, account.Name, account.Provider, account.Type)
 	}
 	if extra.Authenticated != nil {
-		ready = *extra.Authenticated
+		return *extra.Authenticated, label, true
 	}
-	if !ready && len(extra.AuthMethods) != 0 {
-		label = extra.AuthMethods[0].ID
+	if account != nil && account.Authenticated != nil {
+		return *account.Authenticated, label, true
 	}
+	ready := account != nil && (account.ID != "" || label != "")
+	known := ready || accountReported && account == nil
 	return ready, label, known
 }
 

@@ -143,7 +143,7 @@ type Store interface {
 	ListRuns(ctx context.Context, filter RunListFilter) ([]*agentdv1.RunSummary, error)
 	ListRunsByWorkspaceGroup(ctx context.Context, group, excludeRunID string, limit int64, cursor ...string) ([]*agentdv1.SiblingRunInfo, error)
 
-	UpsertCapabilityBundle(ctx context.Context, profile string, bundle *agentdv1.CapabilityBundle) error
+	UpsertCapabilityBundle(ctx context.Context, profile string, bundle *agentdv1.CapabilityBundle, retryLocalStreams bool) error
 	GetCapabilityBundle(ctx context.Context, profile string) (*agentdv1.CapabilityBundle, bool, error)
 
 	CreateEventStream(ctx context.Context, streamID, parentStreamID, runID, sessionID string) error

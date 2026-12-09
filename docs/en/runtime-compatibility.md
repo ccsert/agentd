@@ -1,6 +1,7 @@
 # Runtime compatibility matrix
 
-> **Last verified against**: `agentd v0.18.1`  
+> **Last updated**: `agentd v0.19.0`
+>
 > Upstream AI coding CLIs (Codex, Claude Code, Pi, OpenCode, Cursor, and ACP clients) evolve their protocols, event payloads, authentication flows, and provider flags frequently. This matrix explicitly separates **live-verified** combinations from **protocol-simulated** coverage so orchestrators can assess compatibility risks upfront.
 
 ---
@@ -30,6 +31,7 @@
 | **`qwen`** | `acp` | `qwen --acp` | `Simulated` | `Simulated` | `Simulated` | Shared ACP protocol test suite; relies on upstream `--acp` flag and handshake capabilities |
 | **`kimi`** | `acp` | `kimi acp` | `Simulated` | `Simulated` | `Simulated` | Shared ACP protocol test suite |
 | **`grok`** | `acp` | `grok agent stdio` | `Simulated` | `Simulated` | `Simulated` | Shared ACP protocol test suite |
+| **`dsh`** | `acp` | `dsh --profile acp` | `Simulated` | `Simulated` | `Simulated` | Read-only macOS checks cover version `0.2.2-rc.1`, ACP handshake, and configured catalog. Simulated tests cover multi-turn input, resume, cancel, and MCP. |
 | **`devin`** | `acp` | `devin acp` | `Simulated` | `Simulated` | `Simulated` | Shared ACP protocol test suite |
 | **`codebuddy`** | `acp` | `codebuddy acp` | `Simulated` | `Simulated` | `Simulated` | Shared ACP protocol test suite |
 
@@ -38,6 +40,13 @@
 > - `~/.agentd/plugins/agentd-driver-*` (`hashicorp/go-plugin` gRPC plugins): discovery, health checks, fail-closed SHA-256 allowlist enforcement, and drain-safe reload are `Simulated` with polyglot examples; exact session capabilities come from the plugin's manifest.
 
 ---
+
+## Native discovery and session protocols
+
+- OpenCode uses `models --pure`, `providers list --pure`, and resolved config. Gemini uses the JSON model catalog and settings, Kimi uses `provider list`, Antigravity uses `models`, `usage`, and local preferences, and Grok uses `models` while retaining ACP model metadata.
+- The OpenCode run command, Gemini and Kimi headless streams, and Grok's single-turn stream support individual tasks. Antigravity's native NDJSON accepts multiple turns. This round did not establish in-process per-turn cancellation or per-session MCP injection on that interface, so the built-in execution profiles use ACP for the persistent session, capability negotiation, and cancellation APIs.
+- DeepSeek Harness headless JSON exits after one task. The ACP profile supports multiple turns, resume, and cancellation and advertises HTTP MCP. `--profile acp --dump-config` provides configured routes and the default. Model IDs preserve the ACP `["provider","model"]` value.
+- A model catalog can exist independently of an account. `AUTHENTICATED` requires login or credential evidence from the CLI. Explicit unauthenticated results are preserved. A successful handshake without such evidence yields `UNKNOWN`.
 
 ## Core primitive capability matrix
 

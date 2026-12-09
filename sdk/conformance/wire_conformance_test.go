@@ -701,6 +701,8 @@ func wireFixtures() []wireFixture {
 						WindowId: "daily", Label: "Daily quota", UsedPercent: 12.5,
 						Remaining: 9007199254740993, Limit: 10293942005418278, Unit: "tokens", ResetsAt: finished,
 					}}},
+				{RuntimeId: "fixture-auth-unknown", Installed: true,
+					AuthState: pb.RuntimeAuthState_RUNTIME_AUTH_STATE_UNKNOWN, ProbedAt: observed},
 				{RuntimeId: "fixture-probe-error", Installed: true,
 					AuthState: pb.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED, ProbeError: "probe deadline exceeded", ProbedAt: issued},
 			},

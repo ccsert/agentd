@@ -10,7 +10,7 @@ English | [简体中文](README.zh-CN.md) | [Docs (中文)](https://ccsert.githu
 
 - **Pure-Go static single binary (`CGO_ENABLED=0`, zero Node.js/Python runtime required)**: Cross-compiles cleanly to `darwin/{arm64,amd64}`, `linux/{arm64,amd64}`, and `windows/amd64`, with built-in OS service management (`launchd` / `systemd` / Windows Service).
 - **5 built-in protocol families (12 runtimes) + zero-code & polyglot extensions**:
-  - Built-in Clean-Room drivers for `codex`, `claude`, `pi`, `cursor`, and universal `acp` (powered by Apache-2.0 `acp-go-sdk`, covering OpenCode, Antigravity, Gemini CLI, Qwen Code, Kimi, Grok, Devin, and CodeBuddy).
+  - Built-in Clean-Room drivers for `codex`, `claude`, `pi`, `cursor`, and universal `acp` (powered by Apache-2.0 `acp-go-sdk`, covering OpenCode, Antigravity, Gemini CLI, Qwen Code, Kimi, Grok, DeepSeek Harness, Devin, and CodeBuddy).
   - Zero-code declarative onboarding for any ACP-compatible CLI via `~/.agentd/runtimes.d/*.yaml`, and lightweight ProtoJSON stdio hooks via `~/.agentd/hooks.d/*.yaml`.
   - Out-of-process polyglot plugins over `hashicorp/go-plugin` (gRPC) in Go, TypeScript, Python, or Rust for custom drivers (`agentd-driver-*`), sandboxes (`agentd-workspace-*`), and lifecycle hooks (`agentd-hook-*`), guarded by fail-closed SHA-256 allowlists.
 - **Lossless single-stream durability & distributed reliability**:

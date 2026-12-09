@@ -88,3 +88,34 @@ func TestRuntimeProbeCacheDebouncesTransientFailureAndEmptyModels(t *testing.T) 
 		t.Fatalf("expected consecutive empty catalogs to clear models, got %d", len(got[0].GetModels()))
 	}
 }
+
+func TestRuntimeProbeCacheDebouncesLostAuthenticationEvidence(t *testing.T) {
+	const (
+		authenticated   = agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED
+		unauthenticated = agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_UNAUTHENTICATED
+		unknown         = agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_UNKNOWN
+	)
+	for _, tc := range []struct {
+		name   string
+		states []agentdv1.RuntimeAuthState
+		want   []agentdv1.RuntimeAuthState
+	}{
+		{"transient", []agentdv1.RuntimeAuthState{unknown, authenticated, unknown}, []agentdv1.RuntimeAuthState{authenticated, authenticated, authenticated}},
+		{"persistent", []agentdv1.RuntimeAuthState{unknown, unknown}, []agentdv1.RuntimeAuthState{authenticated, unknown}},
+		{"explicit sign-out", []agentdv1.RuntimeAuthState{unknown, unauthenticated, unknown}, []agentdv1.RuntimeAuthState{authenticated, unauthenticated, unauthenticated}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cache := newRuntimeProbeCache(config.Config{HeartbeatProbeLevel: config.HeartbeatProbeLevelModels}, nil)
+			cache.seed([]*agentdv1.RuntimeDescriptor{{RuntimeId: "fixture", Installed: true, AuthState: authenticated,
+				Models: []*agentdv1.ModelDescriptor{{Id: "ready-model"}}}}, cache.desired)
+			for i, state := range tc.states {
+				cache.runtimes = cache.mergeWithPreviousLocked([]*agentdv1.RuntimeDescriptor{{RuntimeId: "fixture",
+					Installed: true, AuthState: state, Models: []*agentdv1.ModelDescriptor{{Id: "ready-model"}},
+				}})
+				if got := cache.runtimes[0]; got.GetAuthState() != tc.want[i] || len(got.GetModels()) != 1 {
+					t.Fatalf("probe %d merged to %v, want %v with models", i, got, tc.want[i])
+				}
+			}
+		})
+	}
+}
