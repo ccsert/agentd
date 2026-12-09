@@ -160,6 +160,7 @@ func (k *Kernel) consumeSession(ar *activeRun) {
 		outcome.summaryLimit = maxStructuredSummaryBytes
 	}
 	var seq uint64
+	rootTurnsSeen := 0
 	events := ar.session.Events()
 	persist := func(rec *agentdv1.RecordEnvelope) {
 		rec = proto.CloneOf(rec)
@@ -194,6 +195,25 @@ func (k *Kernel) consumeSession(ar *activeRun) {
 				}
 				k.evaluateInteraction(interactionCtx, ar, rec.GetControlEvent(), requestID)
 				k.publishRecord(bg, ar, rec)
+			}
+		}
+		if len(rec.GetAgentPath()) == 0 {
+			switch rec.GetControlEvent().GetKind() {
+			case agentdv1.ControlEventKind_CONTROL_EVENT_KIND_TURN_STARTED:
+				rootTurnsSeen++
+				ar.stopMu.Lock()
+				ar.turnIdle = false
+				if rootTurnsSeen > 1 && ar.pendingTurns > 0 {
+					ar.pendingTurns--
+				}
+				ar.stopMu.Unlock()
+			case agentdv1.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED:
+				ar.stopMu.Lock()
+				ar.turnIdle = true
+				if ar.closeAfterTurn && ar.delivering == 0 && ar.pendingTurns == 0 {
+					ar.requestStopLocked(runStop{reason: "turn completed"})
+				}
+				ar.stopMu.Unlock()
 			}
 		}
 		if runtimeTerminalState(rec.GetControlEvent().GetRunState()) &&
@@ -264,7 +284,16 @@ drain:
 	report := outcome.report(ar)
 	defer ar.workspaceLease.release()
 	defer k.cleanupSkills(bg, ar.skills)
-	defer k.cleanupWorkspace(bg, ar.workspace, ar.record, ar.prepared, report.GetTerminalState(), ar.snapshotBeforeCleanup, ar.redactor)
+	if workspace, ok := ar.workspace.(spi.RunWorkspaceProvider); ok {
+		ctx, cancel := context.WithTimeout(bg, 10*time.Second)
+		if err := workspace.Cleanup(ctx, ar.sessionID, ar.prepared); err != nil {
+			report.CleanupState = agentdv1.CleanupState_CLEANUP_STATE_UNKNOWN
+			slog.Warn("run workspace cleanup failed", "run_id", ar.runID)
+		}
+		cancel()
+	} else {
+		defer k.cleanupWorkspace(bg, ar.workspace, ar.record, ar.prepared, report.GetTerminalState(), ar.snapshotBeforeCleanup, ar.redactor)
+	}
 	terminal, err := k.persistTerminal(bg, ar.record, report, seq, ar.stopReason().fenced, ar)
 	ar.finishErr = err
 	k.mu.Lock()

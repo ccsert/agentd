@@ -31,6 +31,7 @@ import (
 	"agentd.dev/agentd/internal/transport"
 	"agentd.dev/agentd/internal/version"
 	"agentd.dev/agentd/internal/workspaces/docker"
+	"agentd.dev/agentd/internal/workspaces/ephemeral"
 	"agentd.dev/agentd/internal/workspaces/gitworktree"
 	"agentd.dev/agentd/internal/workspaces/localdir"
 	wsplugin "agentd.dev/agentd/internal/workspaces/plugin"
@@ -112,6 +113,7 @@ func BuildWorkspaces(cfg config.Config) *spi.WorkspaceRegistry {
 	}
 	reg := spi.NewWorkspaceRegistry(mode)
 	reg.MustRegister(localdir.New(cfg.AllowedWorkspaceRoot))
+	reg.MustRegister(ephemeral.New(cfg.EffectiveScratchDir()))
 	gitRoots := cfg.AllowedWorkspaceRoot
 	if len(gitRoots) > 0 {
 		gitRoots = append(append([]string(nil), gitRoots...), cfg.WorktreesDir())

@@ -20,6 +20,7 @@ import (
 	"agentd.dev/agentd/internal/spi"
 	"agentd.dev/agentd/internal/store/sqlite"
 	"agentd.dev/agentd/internal/transport"
+	"agentd.dev/agentd/internal/workspaces/ephemeral"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 	"agentd.dev/agentd/sdk/go/agentd/v1/agentdv1connect"
 	"connectrpc.com/connect"
@@ -229,6 +230,7 @@ func tunnelFixtureWithConfig(t *testing.T, cfg config.Config, providers ...spi.W
 	runtimes := spi.NewRuntimeRegistry()
 	runtimes.MustRegister(driver)
 	workspaces := spi.NewWorkspaceRegistry(agentdv1.WorkspaceMode_WORKSPACE_MODE_LOCAL_DIR)
+	workspaces.MustRegister(ephemeral.New(filepath.Join(t.TempDir(), "scratch")))
 	for _, provider := range providers {
 		workspaces.MustRegister(provider)
 	}

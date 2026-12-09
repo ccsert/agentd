@@ -44,6 +44,11 @@ type activeRun struct {
 	interactionSlots      atomic.Int32
 	interactionCalls      atomic.Int32
 
+	closeAfterTurn bool
+	turnIdle       bool
+	pendingTurns   int
+	delivering     int
+
 	commandMu     sync.Mutex
 	stopMu        sync.Mutex
 	cancelCommand context.CancelFunc
@@ -71,6 +76,10 @@ func (s runStop) hasOutcome() bool {
 func (ar *activeRun) requestStop(intent runStop) {
 	ar.stopMu.Lock()
 	defer ar.stopMu.Unlock()
+	ar.requestStopLocked(intent)
+}
+
+func (ar *activeRun) requestStopLocked(intent runStop) {
 	if intent.failure != nil {
 		select {
 		case <-ar.stop:
@@ -387,8 +396,8 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 			interactionTTL: time.Duration(spec.GetInteractionTimeoutSeconds()) * time.Second,
 			lastRecord:     started, changed: make(chan struct{}, 1), resolved: make(chan struct{}, 1),
 		},
-		snapshotBeforeCleanup: snapshot,
-		runID:                 record.RunID, sessionID: record.SessionID, runtimeID: record.RuntimeID,
+		snapshotBeforeCleanup: snapshot, closeAfterTurn: spec.GetCloseAfterTurn(),
+		runID: record.RunID, sessionID: record.SessionID, runtimeID: record.RuntimeID,
 		streamID: streamID, leaseEpoch: leaseEpoch, origin: meta.Origin, record: record,
 		session: sess, workspace: provider, prepared: prepared, workspaceLease: lease,
 		hookContext: runHookContext(spec, meta.Origin), redactor: redactor, stop: make(chan struct{}), done: make(chan struct{}),

@@ -329,12 +329,12 @@ func (q *Queries) ListRunsPaged(ctx context.Context, arg ListRunsPagedParams) ([
 }
 
 const listUnackedLocalEventStreams = `-- name: ListUnackedLocalEventStreams :many
-SELECT es.stream_id, es.run_id, es.session_id, es.latest_seq, es.acked_seq
+SELECT es.stream_id, es.run_id, es.session_id, es.latest_seq, es.acked_seq, r.state
 FROM event_streams es
 JOIN runs r ON r.run_id = es.run_id
 JOIN run_hybrid_meta h ON h.run_id = r.run_id
 WHERE h.origin = 'local' AND h.local_sync_mode = 'full_redacted'
-  AND es.latest_seq > es.acked_seq
+  AND es.local_upload_rejected = 0 AND es.latest_seq > es.acked_seq
 ORDER BY es.updated_at ASC, es.stream_id ASC
 LIMIT ?
 `
@@ -345,6 +345,7 @@ type ListUnackedLocalEventStreamsRow struct {
 	SessionID string `json:"session_id"`
 	LatestSeq int64  `json:"latest_seq"`
 	AckedSeq  int64  `json:"acked_seq"`
+	State     string `json:"state"`
 }
 
 func (q *Queries) ListUnackedLocalEventStreams(ctx context.Context, limit int64) ([]ListUnackedLocalEventStreamsRow, error) {
@@ -362,6 +363,7 @@ func (q *Queries) ListUnackedLocalEventStreams(ctx context.Context, limit int64)
 			&i.SessionID,
 			&i.LatestSeq,
 			&i.AckedSeq,
+			&i.State,
 		); err != nil {
 			return nil, err
 		}
@@ -389,6 +391,20 @@ type MarkLocalRunSyncAckedParams struct {
 
 func (q *Queries) MarkLocalRunSyncAcked(ctx context.Context, arg MarkLocalRunSyncAckedParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, markLocalRunSyncAcked, arg.Revision, arg.RunID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const rejectLocalEventStream = `-- name: RejectLocalEventStream :execrows
+UPDATE event_streams SET local_upload_rejected = 1
+WHERE stream_id = ? AND local_upload_rejected = 0
+  AND EXISTS (SELECT 1 FROM run_hybrid_meta h WHERE h.run_id = event_streams.run_id AND h.origin = 'local')
+`
+
+func (q *Queries) RejectLocalEventStream(ctx context.Context, streamID string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, rejectLocalEventStream, streamID)
 	if err != nil {
 		return 0, err
 	}

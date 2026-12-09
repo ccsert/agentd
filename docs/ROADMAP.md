@@ -46,7 +46,9 @@
 | **`v0.18.1`** | **Live Gateway Compatibility & Zero-Plaintext Provider Config Hardening** | **已完成** | 补全通用上游错误分类对 `401:/402:/429:` 裸状态前缀与 `extra_fields` 的解析、修复 Claude `401` 重试循环自动快速失败收敛与 `402` 冗余 `success` 前缀、修复 `agentd run --close-after-turn` 首轮失败后跳过关闭会话、将 Pi 与 OpenCode 临时配置中的 `api_key` 及自定义请求头全面改为子进程环境变量引用（零明文落盘），并补充跨 CLI Token 口径运维说明 |
 | **`v1.0.0`** | **GA 协议稳定版** | **锁定待确认** | `agentd.v1` 协议长期向后兼容承诺与生产级长期回归矩阵（**在人工明确确认前，版本号永久锁定在 Pre-1.0 `0.x.y`**） |
 
-待发布的[一键入网](integration-modes.md)包含 `ControlPlaneService.EnrollMachine`、`agentd connect` / `disconnect` 和第 35–36 组三语言黄金 Wire 夹具。控制面负责签发、消费一次性入网令牌和吊销机器凭据，CLI 负责建立或清除本机 Profile 绑定。
+待发布的[一键入网](integration-modes.md)包含 `ControlPlaneService.EnrollMachine`、`agentd connect` / `disconnect` 和第 35–36 组三语言黄金 Wire 夹具。控制面负责签发、消费一次性入网令牌和吊销机器凭据，CLI 负责建立或清除本机 Profile 绑定。入网使用所选探测级别上报运行时，并检测本地守护进程是否需要重启。模型探测向后兼容地追加可选默认模型信息。
+- 远程无仓库任务使用逐 Run 临时空工作区，本地同步永久拒绝持久化，避免重复上报。
+
 
 ---
 

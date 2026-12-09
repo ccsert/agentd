@@ -33,7 +33,7 @@ func (p *slowWorkspace) Prepare(ctx context.Context, _ string, _ *pb.WorkspaceSp
 
 func slowWorkspaceClaim(id string) *pb.ClaimedRun {
 	claim := claimedRun(id)
-	claim.Spec.Workspace = &pb.WorkspaceSpec{Mode: pb.WorkspaceMode_WORKSPACE_MODE_LOCAL_DIR}
+	claim.Spec.Workspace = &pb.WorkspaceSpec{Mode: pb.WorkspaceMode_WORKSPACE_MODE_LOCAL_DIR, LocalPath: "fixture"}
 	return claim
 }
 

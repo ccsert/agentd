@@ -97,6 +97,7 @@ type LocalUnackedStream struct {
 	SessionID string
 	LatestSeq uint64
 	AckedSeq  uint64
+	Terminal  bool
 }
 
 // Store is the single persistence contract consumed by the micro-kernel so
@@ -137,6 +138,7 @@ type Store interface {
 	MarkLocalRunSyncAcked(ctx context.Context, runID string, revision int64) error
 	ListPendingLocalRunSyncs(ctx context.Context, limit int64) ([]PendingLocalRunSync, error)
 	ListUnackedLocalEventStreams(ctx context.Context, limit int64) ([]LocalUnackedStream, error)
+	RejectLocalEventStream(ctx context.Context, streamID string) (bool, error)
 	// ListRuns returns the newest page strictly after filter.After, when present.
 	ListRuns(ctx context.Context, filter RunListFilter) ([]*agentdv1.RunSummary, error)
 	ListRunsByWorkspaceGroup(ctx context.Context, group, excludeRunID string, limit int64, cursor ...string) ([]*agentdv1.SiblingRunInfo, error)

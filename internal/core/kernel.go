@@ -157,6 +157,7 @@ func (k *Kernel) startRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoc
 	}
 	defer end()
 	origin := originForEpoch(leaseEpoch)
+	k.selectRemoteWorkspace(spec, origin)
 	prepareWorkspace := spec.GetWorkspace() != nil
 
 	var redactor *Redactor

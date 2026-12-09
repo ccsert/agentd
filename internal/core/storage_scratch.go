@@ -98,6 +98,11 @@ func (k *Kernel) sweepScratch(ctx context.Context, cutoff time.Time, dryRun, bus
 	var count int
 	var total int64
 	var failures error
+	if cutoff.IsZero() {
+		n, _, err := k.sweepScratchGroup(ctx, root, "ephemeral", cutoff, dryRun, protected)
+		count += n
+		failures = errors.Join(failures, err)
+	}
 	for _, group := range scratchKinds {
 		// Drivers can allocate runtime config without registering each path.
 		if busy && group.name == "runtime-cfg" {

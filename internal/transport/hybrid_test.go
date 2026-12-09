@@ -483,6 +483,7 @@ type hybridTestPlane struct {
 	snapshots []*pb.SyncLocalRunRequest
 	pushes    []*pb.PushLocalEventsRequest
 	ackedSeq  uint64
+	pushCodes map[string]connect.Code
 }
 
 func (p *hybridTestPlane) RegisterMachine(context.Context, *connect.Request[pb.RegisterMachineRequest]) (*connect.Response[pb.RegisterMachineResponse], error) {
@@ -505,6 +506,9 @@ func (p *hybridTestPlane) SyncLocalRun(_ context.Context, req *connect.Request[p
 
 func (p *hybridTestPlane) PushLocalEvents(_ context.Context, req *connect.Request[pb.PushLocalEventsRequest]) (*connect.Response[pb.PushLocalEventsResponse], error) {
 	p.pushes = append(p.pushes, req.Msg)
+	if code, ok := p.pushCodes[req.Msg.GetRunId()]; ok {
+		return nil, connect.NewError(code, errors.New("refused"))
+	}
 	return connect.NewResponse(&pb.PushLocalEventsResponse{AckedSeq: p.ackedSeq}), nil
 }
 
@@ -725,5 +729,48 @@ func TestDaemonWatchReplayAndResync(t *testing.T) {
 	defer stale.Close()
 	if !stale.Receive() || !stale.Msg().GetEvent().GetResyncRequired() || stale.Msg().GetEvent().GetSeq() != 3+daemonEventHistory {
 		t.Fatalf("resync: %v / %v", stale.Msg(), stale.Err())
+	}
+}
+
+func TestLocalStreamPermanentRejectionsPreserveWAL(t *testing.T) {
+	store, kernel, _ := hybridFixture(t)
+	denied := seedHybridRun(t, store, "denied", fullSync)
+	gone := seedHybridRun(t, store, "gone", fullSync)
+	waiting := seedHybridRun(t, store, "waiting", fullSync)
+	healthy := seedHybridRun(t, store, "healthy", fullSync)
+	gone.State = pb.RunState_RUN_STATE_SUCCEEDED
+	if err := store.UpsertRun(t.Context(), gone); err != nil {
+		t.Fatal(err)
+	}
+	plane := &hybridTestPlane{ackedSeq: 1, pushCodes: map[string]connect.Code{
+		denied.RunID:  connect.CodePermissionDenied,
+		gone.RunID:    connect.CodeNotFound,
+		waiting.RunID: connect.CodeNotFound,
+	}}
+	server := hybridHTTPServer(t, plane)
+	cfg := config.Config{Profile: "hybrid", ControlPlaneEndpoint: server.URL}
+	for attempt := 0; attempt < 2; attempt++ {
+		tunnel := NewTunnelClient(cfg, "machine", "", kernel, store, nil)
+		reg, err := tunnel.register(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := tunnel.uploadLocalWAL(t.Context(), reg); err == nil {
+			t.Fatal("active NotFound must remain retryable")
+		}
+	}
+	pushes := make(map[string]int)
+	for _, req := range plane.pushes {
+		pushes[req.GetRunId()]++
+	}
+	if pushes[denied.RunID] != 1 || pushes[gone.RunID] != 1 ||
+		pushes[healthy.RunID] != 1 || pushes[waiting.RunID] != 2 {
+		t.Fatalf("unexpected uploads: %v", pushes)
+	}
+	for _, run := range []spi.RunRecord{denied, gone} {
+		latest, acked, err := store.GetStreamCursor(t.Context(), run.StreamID)
+		if err != nil || latest != 1 || acked != 0 {
+			t.Fatalf("WAL cursor for %s = %d/%d, %v", run.RunID, acked, latest, err)
+		}
 	}
 }
