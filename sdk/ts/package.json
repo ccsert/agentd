@@ -24,6 +24,6 @@
   },
   "devDependencies": {
     "@bufbuild/protoc-gen-es": "^2.2.5",
-    "typescript": "^5.8.2"
+    "typescript": "^7.0.2"
   }
 }
