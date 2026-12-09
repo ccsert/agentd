@@ -20,6 +20,7 @@ type ControlPlaneBinding struct {
 	TrustTier            string
 	LocalSyncMode        string
 	RemoteDispatchMode   string
+	HeartbeatProbeLevel  string
 	Labels               map[string]string
 }
 
@@ -127,6 +128,10 @@ func (b *ControlPlaneBinding) validate() error {
 	if err := modes.validateHybridModes(); err != nil {
 		return err
 	}
+	b.HeartbeatProbeLevel = strings.ToLower(strings.TrimSpace(b.HeartbeatProbeLevel))
+	if err := (Config{HeartbeatProbeLevel: b.HeartbeatProbeLevel}).validateHeartbeatProbeLevel(); err != nil {
+		return err
+	}
 	for key, value := range b.Labels {
 		if strings.TrimSpace(key) == "" || !utf8.ValidString(key) || !utf8.ValidString(value) ||
 			strings.ContainsRune(key, 0) || strings.ContainsRune(value, 0) {
@@ -143,9 +148,10 @@ func (b ControlPlaneBinding) apply(doc map[string]any) {
 		doc["control_plane_endpoint"] = b.ControlPlaneEndpoint
 	}
 	for key, value := range map[string]string{
-		"trust_tier":           b.TrustTier,
-		"local_sync_mode":      b.LocalSyncMode,
-		"remote_dispatch_mode": b.RemoteDispatchMode,
+		"trust_tier":            b.TrustTier,
+		"local_sync_mode":       b.LocalSyncMode,
+		"remote_dispatch_mode":  b.RemoteDispatchMode,
+		"heartbeat_probe_level": b.HeartbeatProbeLevel,
 	} {
 		if value != "" {
 			doc[key] = value

@@ -16,6 +16,7 @@ import (
 	"agentd.dev/agentd/internal/config"
 	"agentd.dev/agentd/internal/credentials"
 	"agentd.dev/agentd/internal/filelock"
+	"agentd.dev/agentd/internal/spi"
 	"agentd.dev/agentd/internal/store/sqlite"
 	"agentd.dev/agentd/internal/version"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
@@ -37,6 +38,7 @@ type ConnectOptions struct {
 	TrustTier          string
 	LocalSyncMode      string
 	RemoteDispatchMode string
+	ProbeLevel         string
 	Labels             map[string]string
 	HTTPClient         *http.Client
 }
@@ -51,6 +53,7 @@ type ConnectResult struct {
 	RemoteDispatchMode string `json:"remote_dispatch_mode"`
 	EnrolledViaRPC     bool   `json:"enrolled_via_rpc"`
 	BundleVersion      string `json:"capability_bundle_version,omitempty"`
+	CredentialsChanged bool   `json:"-"`
 }
 
 // ConnectProfile validates and stages the profile before exchanging credentials.
@@ -82,7 +85,12 @@ func ConnectProfile(ctx context.Context, cfg config.Config, opts ConnectOptions)
 	maps.Copy(labels, opts.Labels)
 	localSync := strings.TrimSpace(opts.LocalSyncMode)
 	dispatch := strings.TrimSpace(opts.RemoteDispatchMode)
+	probeLevel := strings.ToLower(strings.TrimSpace(opts.ProbeLevel))
+	if probeLevel == "" && enrollToken != "" && cfg.ControlPlaneEndpoint == "" && !cfg.HasFileHeartbeatProbeLevel() {
+		probeLevel = config.HeartbeatProbeLevelModels
+	}
 	binding := config.ControlPlaneBinding{
+		HeartbeatProbeLevel:  probeLevel,
 		ControlPlaneEndpoint: endpoint,
 		TrustTier:            cmp.Or(strings.TrimSpace(opts.TrustTier), strings.TrimSpace(cfg.TrustTier), "personal"),
 		LocalSyncMode:        cmp.Or(localSync, cfg.EffectiveLocalSyncMode()),
@@ -96,7 +104,7 @@ func ConnectProfile(ctx context.Context, cfg config.Config, opts ConnectOptions)
 	defer update.Close()
 
 	credStore := credentials.NewStore(cfg.Profile, cfg.DataDir)
-	restoreToken, err := snapshotControlPlaneToken(credStore)
+	previousToken, restoreToken, err := snapshotControlPlaneToken(credStore)
 	if err != nil {
 		return ConnectResult{}, err
 	}
@@ -114,7 +122,7 @@ func ConnectProfile(ctx context.Context, cfg config.Config, opts ConnectOptions)
 	enrolled := enrollToken != ""
 	if enrolled {
 		descriptor := machineDescriptor(cfg, binding, machineID)
-		descriptor.Runtimes, _ = buildBuiltinRuntimes(cfg).ProbeAll(ctx, agentdv1.ProbeLevel_PROBE_LEVEL_LOCAL, nil)
+		descriptor.Runtimes = enrollmentRuntimes(ctx, buildBuiltinRuntimes(cfg), cmp.Or(probeLevel, cfg.EffectiveHeartbeatProbeLevel()))
 		resp, err := enrollMachine(ctx, opts.HTTPClient, endpoint, enrollToken, opts.DisplayName, descriptor)
 		if err != nil {
 			return ConnectResult{}, err
@@ -169,7 +177,47 @@ func ConnectProfile(ctx context.Context, cfg config.Config, opts ConnectOptions)
 		RemoteDispatchMode: binding.RemoteDispatchMode,
 		EnrolledViaRPC:     enrolled,
 		BundleVersion:      bundle.GetBundleVersion(),
+		CredentialsChanged: previousToken != machineToken,
 	}, nil
+}
+
+func enrollmentRuntimes(ctx context.Context, registry *spi.RuntimeRegistry, configuredLevel string) []*agentdv1.RuntimeDescriptor {
+	var level agentdv1.ProbeLevel
+	switch configuredLevel {
+	case config.HeartbeatProbeLevelNone:
+		return nil
+	case config.HeartbeatProbeLevelAccount:
+		level = agentdv1.ProbeLevel_PROBE_LEVEL_ACCOUNT
+	case config.HeartbeatProbeLevelModels:
+		level = agentdv1.ProbeLevel_PROBE_LEVEL_MODELS
+	default:
+		level = agentdv1.ProbeLevel_PROBE_LEVEL_LOCAL
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	descriptors, _ := registry.ProbeAll(probeCtx, level, nil)
+	if probeCtx.Err() == nil || ctx.Err() != nil || level == agentdv1.ProbeLevel_PROBE_LEVEL_LOCAL {
+		return descriptors
+	}
+
+	// Keep completed account/model results and use local evidence for interrupted probes.
+	var pending []string
+	var indexes []int
+	for i, desc := range descriptors {
+		if desc.GetInstalled() && desc.GetAuthState() == agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED {
+			pending = append(pending, desc.GetRuntimeId())
+			indexes = append(indexes, i)
+		}
+	}
+	if len(pending) > 0 {
+		localCtx, cancelLocal := context.WithTimeout(ctx, 3*time.Second)
+		defer cancelLocal()
+		local, _ := registry.ProbeAll(localCtx, agentdv1.ProbeLevel_PROBE_LEVEL_LOCAL, pending)
+		for i, desc := range local {
+			descriptors[indexes[i]] = desc
+		}
+	}
+	return descriptors
 }
 
 func profileMachineID(ctx context.Context, st *sqlite.Store, profile string) (string, error) {
@@ -253,7 +301,7 @@ func DisconnectProfile(cfg config.Config, configPath string, keepConfig bool) er
 	}
 	defer release()
 	credStore := credentials.NewStore(cfg.Profile, cfg.DataDir)
-	restoreToken, err := snapshotControlPlaneToken(credStore)
+	_, restoreToken, err := snapshotControlPlaneToken(credStore)
 	if err != nil {
 		return err
 	}
@@ -276,13 +324,13 @@ func lockControlPlaneBinding(cfg config.Config) (func(), error) {
 	return release, nil
 }
 
-func snapshotControlPlaneToken(store *credentials.Store) (restore func() error, err error) {
+func snapshotControlPlaneToken(store *credentials.Store) (string, func() error, error) {
 	old, err := store.Get(controlPlaneTokenKey)
 	if err != nil && !errors.Is(err, credentials.ErrNotFound) {
-		return nil, fmt.Errorf("read existing control_plane_token: %w", err)
+		return "", nil, fmt.Errorf("read existing control_plane_token: %w", err)
 	}
 	hadToken := err == nil
-	return func() error {
+	return old, func() error {
 		var err error
 		if hadToken {
 			err = store.Set(controlPlaneTokenKey, old)

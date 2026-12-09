@@ -116,7 +116,8 @@
 | `--trust-tier` | `personal`、`shared_isolated` |
 | `--local-sync` | `off`、`metadata_usage`、`full_redacted` |
 | `--remote-dispatch` | `disabled`、`isolated_only`、`allow_all` |
-| `--install-service` | 注册系统后台服务 |
+| `--probe-level` | `none`、`local`、`account`、`models`。首次入网且配置文件尚未指定时保存为 `models`。 |
+| `--install-service` | 安装并启动系统后台服务，或重启已有服务以加载新绑定。 |
 
 显式同步和派单选项优先于控制面的建议。已有守护进程需重启以加载绑定变更。服务端吊销机器令牌由控制面处理。用法示例见[接入模式与一键入网](integration-modes.md)。
 

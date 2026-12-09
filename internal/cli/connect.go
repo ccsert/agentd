@@ -1,14 +1,12 @@
 package cli
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
 
 	"agentd.dev/agentd/internal/app"
 	"agentd.dev/agentd/internal/config"
-	"agentd.dev/agentd/internal/service"
 	"github.com/spf13/cobra"
 )
 
@@ -22,6 +20,7 @@ func newConnectCmd(flags *globalFlags) *cobra.Command {
 		localSyncMode      string
 		remoteDispatchMode string
 		labels             []string
+		probeLevel         string
 		installService     bool
 	)
 
@@ -36,6 +35,9 @@ func newConnectCmd(flags *globalFlags) *cobra.Command {
 			cfg, err := config.Load(flags.profile, flags.configPath)
 			if err != nil {
 				return err
+			}
+			if cmd.Flags().Changed("probe-level") && strings.TrimSpace(probeLevel) == "" {
+				return fmt.Errorf("invalid --probe-level %q (want none, local, account, or models)", probeLevel)
 			}
 			parsedLabels, err := parseKeyValues(labels)
 			if err != nil {
@@ -52,29 +54,29 @@ func newConnectCmd(flags *globalFlags) *cobra.Command {
 				LocalSyncMode:      localSyncMode,
 				RemoteDispatchMode: remoteDispatchMode,
 				Labels:             parsedLabels,
+				ProbeLevel:         probeLevel,
 			})
 			if err != nil {
 				return err
 			}
+			report := inspectConnectedDaemon(cmd.Context(), flags, cfg, res)
 			if installService {
-				cfgPath, pathErr := installConfigPath(flags.profile, flags.configPath)
-				if pathErr != nil {
-					return pathErr
+				action, err := activateConnectedService(cmd.Context(), flags, report, cmd.OutOrStdout())
+				if err != nil {
+					return fmt.Errorf("binding saved, activate OS service: %w", err)
 				}
-				svc, svcErr := service.New(flags.profile, cfgPath, func(ctx context.Context) error {
-					return runDaemon(ctx, flags, false, "", false, cmd.OutOrStdout())
-				})
-				if svcErr != nil {
-					return svcErr
+				report.ServiceAction = action
+				if action == "restarted" {
+					report.DaemonRestartRequired = false
 				}
-				if err := svc.Install(); err != nil {
-					return err
+				if action == "restarted" || action == "installed" || action == "started" {
+					report.DaemonStartCommand = ""
 				}
 			}
 			if flags.jsonOut {
 				enc := json.NewEncoder(cmd.OutOrStdout())
 				enc.SetIndent("", "  ")
-				return enc.Encode(res)
+				return enc.Encode(report)
 			}
 			ui := flags.outputUI(cmd)
 			mode := ui.text("direct token binding", "直接绑定机器令牌")
@@ -91,8 +93,19 @@ func newConnectCmd(flags *globalFlags) *cobra.Command {
 			if res.BundleVersion != "" {
 				t.field(ui.text("capability_bundle:", "能力包版本"), textCell(res.BundleVersion))
 			}
-			if installService {
-				t.field(ui.text("os_service:", "后台服务"), ui.status("installed"))
+			if report.ServiceAction != "" {
+				t.field(ui.text("os_service:", "后台服务"), textCell(report.ServiceAction))
+			}
+			daemonCommand := report.DaemonStartCommand
+			switch {
+			case report.DaemonRestartRequired:
+				t.field(ui.paint(yellow, ui.text("RESTART REQUIRED", "需要重启守护进程")),
+					fmt.Sprintf(ui.text("Restart the current daemon to load this binding. Foreground command: %s", "重启当前守护进程以加载新绑定。前台启动命令：%s"), daemonCommand))
+				if report.DaemonEndpoint != "" {
+					t.field(ui.text("running daemon endpoint:", "当前守护进程的控制面地址"), textCell(report.DaemonEndpoint))
+				}
+			case !report.DaemonRunning && report.ServiceAction == "":
+				t.field(ui.text("next step:", "下一步"), fmt.Sprintf(ui.text("Start the daemon: %s", "启动守护进程：%s"), daemonCommand))
 			}
 			return t.writeTo(cmd.OutOrStdout())
 		},
@@ -106,7 +119,8 @@ func newConnectCmd(flags *globalFlags) *cobra.Command {
 	cmd.Flags().StringVar(&localSyncMode, "local-sync", "", "local sync mode override: off | metadata_usage | full_redacted")
 	cmd.Flags().StringVar(&remoteDispatchMode, "remote-dispatch", "", "remote dispatch mode override: disabled | isolated_only | allow_all")
 	cmd.Flags().StringArrayVar(&labels, "label", nil, "machine label key=value (repeatable)")
-	cmd.Flags().BoolVar(&installService, "install-service", false, "also install the agentd OS background service for this profile")
+	cmd.Flags().StringVar(&probeLevel, "probe-level", "", "heartbeat probe level: none | local | account | models")
+	cmd.Flags().BoolVar(&installService, "install-service", false, "install and start or restart the agentd OS service for this profile")
 	return cmd
 }
 

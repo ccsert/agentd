@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
@@ -185,8 +184,22 @@ func newDaemonStatusCmd(flags *globalFlags) *cobra.Command {
 
 func collectDaemonStatus(ctx context.Context, flags *globalFlags, cfg config.Config) daemonStatusReport {
 	status, serviceErr := osServiceStatus(flags.profile)
+	report := probeDaemonStatus(ctx, flags, cfg, 2*time.Second)
+	report.ServiceStatus = status
+	report.Profile = cfg.Profile
+	if serviceErr != nil {
+		message := fmt.Sprintf("inspect OS service: %v", serviceErr)
+		if report.Error != "" {
+			message += "; " + report.Error
+		}
+		report.Error = message
+	}
+	return report
+}
+
+func probeDaemonStatus(ctx context.Context, flags *globalFlags, cfg config.Config, timeout time.Duration) daemonStatusReport {
 	report := daemonStatusReport{
-		Profile: cfg.Profile, ServiceStatus: status, DataDir: cfg.DataDir, LogFile: cfg.EffectiveLogFilePath(),
+		Profile: cfg.Profile, DataDir: cfg.DataDir, LogFile: cfg.EffectiveLogFilePath(),
 		ControlPlaneEndpoint: cfg.ControlPlaneEndpoint,
 	}
 	var httpClient *http.Client
@@ -201,12 +214,13 @@ func collectDaemonStatus(ctx context.Context, flags *globalFlags, cfg config.Con
 	}
 	report.Endpoint = endpoint
 	if probeErr == nil {
-		probeCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		probeCtx, cancel := context.WithTimeout(ctx, timeout)
 		resp, err := client.GetStatus(probeCtx, connect.NewRequest(&agentdv1.GetStatusRequest{}))
 		cancel()
 		probeErr = err
 		if err == nil {
 			report.Reachable, report.statusRead = true, true
+			report.Profile = resp.Msg.GetMachine().GetProfileName()
 			report.MachineID = resp.Msg.GetMachine().GetMachineId()
 			report.Version = resp.Msg.GetMachine().GetAgentdVersion()
 			report.ActiveRunCount = resp.Msg.GetActiveRunCount()
@@ -217,15 +231,10 @@ func collectDaemonStatus(ctx context.Context, flags *globalFlags, cfg config.Con
 			}
 		}
 	}
-	var messages []string
-	if serviceErr != nil {
-		messages = append(messages, fmt.Sprintf("inspect OS service: %v", serviceErr))
-	}
 	if probeErr != nil {
 		report.Reachable = localDaemonHealthy(ctx, endpoint, httpClient, baseURL)
-		messages = append(messages, fmt.Sprintf("probe daemon: %v", probeErr))
+		report.Error = fmt.Sprintf("probe daemon: %v", probeErr)
 	}
-	report.Error = strings.Join(messages, "; ")
 	return report
 }
 

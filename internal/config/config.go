@@ -50,8 +50,9 @@ type Config struct {
 	HeartbeatProbeLevel           string `koanf:"heartbeat_probe_level" yaml:"heartbeat_probe_level"`
 	HeartbeatProbeIntervalSeconds int    `koanf:"heartbeat_probe_interval_seconds" yaml:"heartbeat_probe_interval_seconds"`
 
-	loadedProfile string
-	loadedPath    string
+	loadedProfile           string
+	loadedPath              string
+	fileHeartbeatProbeLevel string
 }
 
 const (
@@ -148,6 +149,7 @@ func Load(profile, configPath string) (Config, error) {
 		return Config{}, fmt.Errorf("stat config file %s: %w", configPath, statErr)
 	}
 
+	fileProbeLevel := k.String("heartbeat_probe_level")
 	if err := k.Load(env.Provider("AGENTD_", ".", func(s string) string {
 		return strings.ToLower(strings.TrimPrefix(s, "AGENTD_"))
 	}), nil); err != nil {
@@ -165,7 +167,13 @@ func Load(profile, configPath string) (Config, error) {
 		return Config{}, fmt.Errorf("invalid config: %w", err)
 	}
 	cfg.loadedProfile, cfg.loadedPath = defaults.Profile, configPath
+	cfg.fileHeartbeatProbeLevel = fileProbeLevel
 	return cfg, nil
+}
+
+// HasFileHeartbeatProbeLevel reports whether the profile already sets a probe level.
+func (c Config) HasFileHeartbeatProbeLevel() bool {
+	return strings.TrimSpace(c.fileHeartbeatProbeLevel) != ""
 }
 
 // ConfigFile returns the profile selector and path used for file operations.

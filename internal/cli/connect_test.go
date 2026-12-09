@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -14,7 +15,6 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"agentd.dev/agentd/internal/app"
 	"agentd.dev/agentd/internal/config"
 	"agentd.dev/agentd/internal/credentials"
 	"agentd.dev/agentd/internal/store/sqlite"
@@ -101,7 +101,8 @@ func TestConnectAndDisconnectCLI(t *testing.T) {
 	cfg := loadBindingProfile(t)
 	if cfg.Profile != "work" || cfg.DataDir != dataDir || cfg.LogLevel != "debug" ||
 		cfg.ControlPlaneEndpoint != "https://canonical.example.test/rpc" ||
-		cfg.EffectiveLocalSyncMode() != config.LocalSyncModeFullRedacted {
+		cfg.EffectiveLocalSyncMode() != config.LocalSyncModeFullRedacted ||
+		cfg.EffectiveHeartbeatProbeLevel() != config.HeartbeatProbeLevelModels || res.DaemonRunning || res.DaemonStartCommand == "" {
 		t.Fatalf("unexpected reloaded config: %+v", cfg)
 	}
 	checkBindingCredential(t, cfg, "issued-secret-token-xyz")
@@ -133,6 +134,8 @@ func TestConnectRejectsInvalidLocalInputsBeforeEnrollment(t *testing.T) {
 		{name: "trust tier", flags: []string{"--trust-tier", "unknown"}, wantErr: "trust_tier"},
 		{name: "sync mode", flags: []string{"--local-sync", "unknown"}, wantErr: "local_sync_mode"},
 		{name: "dispatch mode", flags: []string{"--remote-dispatch", "unknown"}, wantErr: "remote_dispatch_mode"},
+		{name: "probe level", flags: []string{"--probe-level", "invalid"}, wantErr: "heartbeat_probe_level"},
+		{name: "empty probe level", flags: []string{"--probe-level="}, wantErr: "--probe-level"},
 		{name: "label syntax", flags: []string{"--label", "missing-value"}, wantErr: "invalid label"},
 		{name: "label content", flags: []string{"--label", "key=\x00"}, wantErr: "labels require"},
 		{name: "config path", flags: []string{"--config", filepath.Join(path, "config.yaml")}, wantErr: "config"},
@@ -338,6 +341,12 @@ func writeBindingProfile(t *testing.T, content string) string {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("AGENTD_HEARTBEAT_PROBE_LEVEL", "")
+	os.Unsetenv("AGENTD_HEARTBEAT_PROBE_LEVEL")
+	t.Setenv("AGENTD_LISTEN_ADDR", "127.0.0.1:0")
+	t.Setenv("AGENTD_LOCAL_TOKEN", "")
+	t.Setenv("AGENTD_RUN_TOKEN", "")
 	defaults, err := config.DefaultConfig("work")
 	if err != nil {
 		t.Fatal(err)
@@ -372,13 +381,13 @@ func executeBindingCLI(args ...string) ([]byte, error) {
 	return out.Bytes(), err
 }
 
-func connectResult(t *testing.T, endpoint string, flags ...string) app.ConnectResult {
+func connectResult(t *testing.T, endpoint string, flags ...string) connectReport {
 	t.Helper()
 	out, err := executeBindingCLI(append([]string{"connect", endpoint}, flags...)...)
 	if err != nil {
 		t.Fatalf("connect failed: %v\n%s", err, out)
 	}
-	var result app.ConnectResult
+	var result connectReport
 	if err := json.Unmarshal(out, &result); err != nil {
 		t.Fatalf("decode connect JSON: %v\n%s", err, out)
 	}
@@ -437,5 +446,67 @@ func checkMachineState(t *testing.T, cfg config.Config, wantID, wantEndpoint str
 	}
 	if err != nil || id != wantID || endpoint != wantEndpoint {
 		t.Fatalf("unexpected machine state: %q, %q, %v", id, endpoint, err)
+	}
+}
+
+func TestConnectRespectsProfileProbeLevel(t *testing.T) {
+	path := writeBindingProfile(t, "heartbeat_probe_level: none\n")
+	cp := &fakeEnrollControlPlane{enrollRequests: make(chan *agentdv1.EnrollMachineRequest, 2)}
+	srv := serveBindingControlPlane(t, cp)
+
+	connectResult(t, srv.URL, "--enroll-token", "fixture")
+	if descriptors := (<-cp.enrollRequests).GetMachine().GetRuntimes(); len(descriptors) != 0 {
+		t.Fatalf("probe none uploaded runtime descriptors: %v", descriptors)
+	}
+	if cfg := loadBindingProfile(t); cfg.EffectiveHeartbeatProbeLevel() != config.HeartbeatProbeLevelNone {
+		t.Fatalf("existing probe level was replaced: %q", cfg.HeartbeatProbeLevel)
+	}
+	connectResult(t, srv.URL, "--enroll-token", "fixture", "--probe-level", "account")
+	if len((<-cp.enrollRequests).GetMachine().GetRuntimes()) == 0 {
+		t.Fatal("explicit account probe returned no runtime descriptors")
+	}
+	if cfg := loadBindingProfile(t); cfg.EffectiveHeartbeatProbeLevel() != config.HeartbeatProbeLevelAccount {
+		t.Fatalf("explicit probe level was not saved to %s: %q", path, cfg.HeartbeatProbeLevel)
+	}
+}
+
+type connectStatusServer struct {
+	agentdv1connect.UnimplementedDaemonServiceHandler
+	endpoint string
+}
+
+func (s connectStatusServer) GetStatus(context.Context, *connect.Request[agentdv1.GetStatusRequest]) (*connect.Response[agentdv1.GetStatusResponse], error) {
+	return connect.NewResponse(&agentdv1.GetStatusResponse{
+		Machine:              &agentdv1.MachineDescriptor{ProfileName: "work", MachineId: "machine-enrolled-1"},
+		ControlPlaneEndpoint: s.endpoint,
+	}), nil
+}
+
+func TestConnectReportsRunningDaemonBinding(t *testing.T) {
+	for _, tc := range []struct {
+		name, endpoint, token string
+		wantRestart           bool
+	}{
+		{"different endpoint", "https://old.example.test", "issued-secret-token-xyz", true},
+		{"credential rotated", "https://new.example.test", "old-token", true},
+		{"unchanged", "https://new.example.test", "issued-secret-token-xyz", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			writeBindingProfile(t, "heartbeat_probe_level: local\nlocal_auth: false\n")
+			path, handler := agentdv1connect.NewDaemonServiceHandler(connectStatusServer{endpoint: tc.endpoint})
+			mux := http.NewServeMux()
+			mux.Handle(path, handler)
+			daemon := httptest.NewServer(mux)
+			t.Cleanup(daemon.Close)
+			t.Setenv("AGENTD_LISTEN_ADDR", daemon.URL)
+			t.Setenv("AGENTD_ENDPOINT", "http://127.0.0.1:1") // Ignore unrelated daemon-client target overrides.
+			setBindingCredential(t, loadBindingProfile(t), tc.token)
+			cp := &fakeEnrollControlPlane{endpoint: "https://new.example.test"}
+			report := connectResult(t, serveBindingControlPlane(t, cp).URL, "--enroll-token", "fixture")
+			if !report.DaemonRunning || report.DaemonEndpoint != tc.endpoint ||
+				report.DaemonRestartRequired != tc.wantRestart || (report.DaemonStartCommand != "") != tc.wantRestart {
+				t.Fatalf("unexpected daemon report: %+v", report)
+			}
+		})
 	}
 }

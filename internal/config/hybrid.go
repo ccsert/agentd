@@ -39,10 +39,8 @@ func (c Config) Validate() error {
 	if c.MaxRemoteConcurrentRuns < 0 {
 		return fmt.Errorf("max_remote_concurrent_runs must be non-negative, got %d", c.MaxRemoteConcurrentRuns)
 	}
-	switch level := c.EffectiveHeartbeatProbeLevel(); level {
-	case HeartbeatProbeLevelNone, HeartbeatProbeLevelLocal, HeartbeatProbeLevelAccount, HeartbeatProbeLevelModels:
-	default:
-		return fmt.Errorf("heartbeat_probe_level %q must be none, local, account, or models", level)
+	if err := c.validateHeartbeatProbeLevel(); err != nil {
+		return err
 	}
 	if c.HeartbeatProbeIntervalSeconds < 0 {
 		return fmt.Errorf("heartbeat_probe_interval_seconds must be non-negative, got %d", c.HeartbeatProbeIntervalSeconds)
@@ -103,6 +101,15 @@ func (c Config) EffectiveMaxRemoteConcurrentRuns() int {
 		return c.MaxRemoteConcurrentRuns
 	}
 	return max(c.MaxConcurrentRuns, 1)
+}
+
+func (c Config) validateHeartbeatProbeLevel() error {
+	switch level := c.EffectiveHeartbeatProbeLevel(); level {
+	case HeartbeatProbeLevelNone, HeartbeatProbeLevelLocal, HeartbeatProbeLevelAccount, HeartbeatProbeLevelModels:
+		return nil
+	default:
+		return fmt.Errorf("heartbeat_probe_level %q must be none, local, account, or models", level)
+	}
 }
 
 // EffectiveHeartbeatProbeLevel defaults to "local" so heartbeats carry installed runtime readiness.
