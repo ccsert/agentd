@@ -21,7 +21,7 @@ func newDaemonLogsCmd(flags *globalFlags) *cobra.Command {
 	var follow bool
 	cmd := &cobra.Command{
 		Use: "logs", Short: "Tail the profile's daemon log file",
-		Args: cobra.NoArgs, SilenceUsage: true,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if lines < 0 {
 				return errors.New("--lines must be non-negative")

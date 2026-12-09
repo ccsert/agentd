@@ -150,7 +150,7 @@ type daemonStatusReport struct {
 func newDaemonStatusCmd(flags *globalFlags) *cobra.Command {
 	return &cobra.Command{
 		Use: "status", Short: "Show the OS service and live daemon status",
-		Args: cobra.NoArgs, SilenceUsage: true,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cfg, err := config.Load(flags.profile, flags.configPath)
 			if err != nil {

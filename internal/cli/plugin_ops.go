@@ -19,7 +19,7 @@ func newPluginInstallCmd(flags *globalFlags) *cobra.Command {
 	var req pluginmgr.InstallRequest
 	cmd := &cobra.Command{
 		Use: "install <source-path>", Short: "Install a local plugin binary or archive",
-		Args: cobra.ExactArgs(1), SilenceUsage: true,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, err := config.Load(flags.profile, flags.configPath)
 			if err != nil {
@@ -41,7 +41,7 @@ func newPluginInstallCmd(flags *globalFlags) *cobra.Command {
 
 func newPluginRollbackCmd(flags *globalFlags) *cobra.Command {
 	return &cobra.Command{
-		Use: "rollback <name>", Short: "Restore the preceding plugin version", Args: cobra.ExactArgs(1), SilenceUsage: true,
+		Use: "rollback <name>", Short: "Restore the preceding plugin version", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, err := config.Load(flags.profile, flags.configPath)
 			if err != nil {
@@ -90,7 +90,7 @@ func newPluginEnabledCmd(flags *globalFlags, enabled bool) *cobra.Command {
 		action, summary = "enable", "Enable a plugin for the current profile"
 	}
 	return &cobra.Command{
-		Use: action + " <name>", Short: summary, Args: cobra.ExactArgs(1), SilenceUsage: true,
+		Use: action + " <name>", Short: summary, Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, err := config.Load(flags.profile, flags.configPath)
 			if err != nil {
@@ -105,7 +105,7 @@ func newPluginRemoveCmd(flags *globalFlags) *cobra.Command {
 	var purge bool
 	cmd := &cobra.Command{
 		Use: "remove <name>", Short: "Remove the active plugin installation",
-		Args: cobra.ExactArgs(1), SilenceUsage: true,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, err := config.Load(flags.profile, flags.configPath)
 			if err != nil {
@@ -122,7 +122,7 @@ func newPluginReloadCmd(flags *globalFlags) *cobra.Command {
 	var timeout time.Duration
 	cmd := &cobra.Command{
 		Use: "reload [name...]", Short: "Reload daemon plugins and drain preceding generations",
-		Args: cobra.ArbitraryArgs, SilenceUsage: true,
+		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			seconds := timeout / time.Second
 			if timeout < 0 || timeout%time.Second != 0 || seconds > math.MaxInt32 {

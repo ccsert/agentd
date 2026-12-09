@@ -32,7 +32,7 @@ func newPluginOptionsCmd(flags *globalFlags) *cobra.Command {
 	cmd.AddCommand(
 		&cobra.Command{
 			Use: "list <name>", Short: "List option schemas and effective states",
-			Args: cobra.ExactArgs(1), SilenceUsage: true,
+			Args: cobra.ExactArgs(1),
 			RunE: func(cmd *cobra.Command, args []string) error {
 				cfg, err := config.Load(flags.profile, flags.configPath)
 				if err != nil {
@@ -57,7 +57,7 @@ func newPluginOptionsCmd(flags *globalFlags) *cobra.Command {
 		newPluginOptionSetCmd(flags),
 		&cobra.Command{
 			Use: "unset <name> <key>", Short: "Remove a profile option override",
-			Args: cobra.ExactArgs(2), SilenceUsage: true,
+			Args: cobra.ExactArgs(2),
 			RunE: func(cmd *cobra.Command, args []string) error {
 				cfg, err := config.Load(flags.profile, flags.configPath)
 				if err != nil {
@@ -75,7 +75,7 @@ func newPluginOptionSetCmd(flags *globalFlags) *cobra.Command {
 	var fromStdin bool
 	cmd := &cobra.Command{
 		Use:   "set <name> <key>=<value> | set <name> --key <key> --value-stdin",
-		Short: "Set a profile option (use stdin for secrets)", Args: cobra.RangeArgs(1, 2), SilenceUsage: true,
+		Short: "Set a profile option (use stdin for secrets)", Args: cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var value string
 			if fromStdin {

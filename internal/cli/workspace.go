@@ -17,7 +17,7 @@ func newWorkspaceCleanupCmd(flags *globalFlags) *cobra.Command {
 	var snapshotBeforeCleanup bool
 	var upload snapshotUploadOptions
 	cmd := &cobra.Command{
-		Use: "workspace-cleanup <run_id>", Short: "Clean up a terminal run's managed worktree", Args: cobra.ExactArgs(1), SilenceUsage: true,
+		Use: "workspace-cleanup <run_id>", Short: "Clean up a terminal run's managed worktree", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			transfer, err := upload.transfer()
 			if err != nil {
@@ -58,7 +58,7 @@ func newDiffCmd(flags *globalFlags) *cobra.Command {
 	var patch bool
 	var maxPatchBytes int32
 	cmd := &cobra.Command{
-		Use: "diff <run_id>", Short: "Show workspace changes for a run", Args: cobra.ExactArgs(1), SilenceUsage: true,
+		Use: "diff <run_id>", Short: "Show workspace changes for a run", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client, err := flags.daemonClient()
 			if err != nil {
@@ -110,7 +110,7 @@ func newMergeCheckCmd(flags *globalFlags) *cobra.Command {
 	var base string
 	var apply bool
 	cmd := &cobra.Command{
-		Use: "merge-check <run_id>...", Short: "Check whether run workspaces merge cleanly", Args: cobra.MinimumNArgs(1), SilenceUsage: true,
+		Use: "merge-check <run_id>...", Short: "Check whether run workspaces merge cleanly", Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client, err := flags.daemonClient()
 			if err != nil {
@@ -170,7 +170,7 @@ func newSiblingsCmd(flags *globalFlags) *cobra.Command {
 	var runID, group string
 	var limit int32
 	cmd := &cobra.Command{
-		Use: "siblings", Short: "List runs in the same workspace group", Args: cobra.NoArgs, SilenceUsage: true,
+		Use: "siblings", Short: "List runs in the same workspace group", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			client, err := flags.daemonClient()
 			if err != nil {

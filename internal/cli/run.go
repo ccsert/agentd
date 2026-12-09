@@ -199,9 +199,14 @@ func newRunCmd(flags *globalFlags) *cobra.Command {
 	var watch bool
 	var collaboration, syncMode, visibility string
 	cmd := &cobra.Command{
-		Use:          "run [prompt...]",
-		Short:        "Start a local run and watch its initial turn",
-		SilenceUsage: true,
+		Use:   "run [prompt...]",
+		Short: "Start a local run and watch its initial turn",
+		PreRunE: func(_ *cobra.Command, _ []string) error {
+			if opts.closeAfterTurn && !watch {
+				return fmt.Errorf("--close-after-turn requires watching the initial turn (remove --watch=false)")
+			}
+			return nil
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 0 {
 				if cmd.Flags().Changed("prompt") {
@@ -209,8 +214,13 @@ func newRunCmd(flags *globalFlags) *cobra.Command {
 				}
 				opts.prompt = strings.Join(args, " ")
 			}
-			if strings.TrimSpace(opts.prompt) == "" && strings.TrimSpace(opts.resume) == "" && len(opts.attachments) == 0 {
-				return fmt.Errorf("a prompt, --attach, or --resume is required")
+			if strings.TrimSpace(opts.prompt) == "" && len(opts.attachments) == 0 {
+				if strings.TrimSpace(opts.resume) == "" {
+					return fmt.Errorf("a prompt, --attach, or --resume is required")
+				}
+				if opts.closeAfterTurn {
+					return fmt.Errorf("--close-after-turn requires a prompt or --attach")
+				}
 			}
 			run := opts
 			var err error
@@ -411,6 +421,9 @@ func tokenizeRunSecrets(cfg config.Config, spec *agentdv1.RunSpec) error {
 func startRun(ctx context.Context, client agentdv1connect.DaemonServiceClient, spec *agentdv1.RunSpec) (*agentdv1.StartRunResponse, error) {
 	resp, err := client.StartRun(ctx, connect.NewRequest(&agentdv1.StartRunRequest{Spec: spec}))
 	if err != nil {
+		if connect.CodeOf(err) == connect.CodePermissionDenied && strings.Contains(err.Error(), "unresolved model provider credential placeholder") {
+			return nil, fmt.Errorf("start run: %w\nhint: check that the Secret Vault hook is enabled for this daemon and the alias permits the selected runtime", err)
+		}
 		if connect.CodeOf(err) == connect.CodeResourceExhausted && strings.Contains(err.Error(), "workspace write lease") {
 			return nil, fmt.Errorf("start run: %w\nhint: run 'agentd runs' to inspect active runs, 'agentd cancel <run_id> --complete-if-idle' to release the directory lease, or pass --local-worktree for an isolated copy", err)
 		}

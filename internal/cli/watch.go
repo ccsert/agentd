@@ -15,10 +15,9 @@ func newWatchCmd(flags *globalFlags) *cobra.Command {
 	var req agentdv1.SubscribeEventsRequest
 	var revealSecrets bool
 	cmd := &cobra.Command{
-		Use:          "watch [run-id]",
-		Short:        "Replay and follow records from a local run or stream",
-		Args:         cobra.MaximumNArgs(1),
-		SilenceUsage: true,
+		Use:   "watch [run-id]",
+		Short: "Replay and follow records from a local run or stream",
+		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			runID := req.GetRunId()
 			if len(args) == 1 {

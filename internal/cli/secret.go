@@ -28,10 +28,9 @@ func newSecretCmd(flags *globalFlags) *cobra.Command {
 
 func newVaultCommand(flags *globalFlags, use, short string, argc int, run func(*cobra.Command, config.Config, []string) error) *cobra.Command {
 	return &cobra.Command{
-		Use:          use,
-		Short:        short,
-		Args:         cobra.ExactArgs(argc),
-		SilenceUsage: true,
+		Use:   use,
+		Short: short,
+		Args:  cobra.ExactArgs(argc),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, err := config.Load(flags.profile, flags.configPath)
 			if err != nil {

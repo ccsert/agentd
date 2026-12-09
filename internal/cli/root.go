@@ -78,7 +78,22 @@ func NewRootCmd() *cobra.Command {
 		newAnswerCmd(flags),
 		newChatCmd(flags),
 	)
+	silenceRuntimeUsage(root)
 	return root
+}
+
+// Cobra performs argument, required-flag, and flag-group validation before RunE.
+func silenceRuntimeUsage(cmd *cobra.Command) {
+	if run := cmd.RunE; run != nil {
+		cmd.RunE = func(cmd *cobra.Command, args []string) error {
+			err := run(cmd, args)
+			cmd.SilenceUsage = err != nil
+			return err
+		}
+	}
+	for _, child := range cmd.Commands() {
+		silenceRuntimeUsage(child)
+	}
 }
 
 func newDaemonCmd(flags *globalFlags) *cobra.Command {
@@ -92,6 +107,7 @@ func newDaemonCmd(flags *globalFlags) *cobra.Command {
 	runCmd := &cobra.Command{
 		Use:   "run",
 		Short: "Run agentd in the foreground (Connect/gRPC local API + optional outbound control-plane tunnel)",
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
@@ -105,6 +121,7 @@ func newDaemonCmd(flags *globalFlags) *cobra.Command {
 	installCmd := &cobra.Command{
 		Use:   "install",
 		Short: "Install agentd as a user background service (launchd / systemd / Windows Service)",
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			configPath, err := installConfigPath(flags.profile, flags.configPath)
 			if err != nil {
@@ -150,9 +167,24 @@ func newRuntimeCmd(flags *globalFlags) *cobra.Command {
 		Short: "Discover and probe installed built-in, YAML manifest, and plugin runtimes",
 	}
 	var levelStr string
+	var level agentdv1.ProbeLevel
 	listCmd := &cobra.Command{
 		Use:   "list",
 		Short: "List all registered runtimes and their probed capabilities",
+		Args:  cobra.NoArgs,
+		PreRunE: func(_ *cobra.Command, _ []string) error {
+			switch levelStr {
+			case "local":
+				level = agentdv1.ProbeLevel_PROBE_LEVEL_LOCAL
+			case "account":
+				level = agentdv1.ProbeLevel_PROBE_LEVEL_ACCOUNT
+			case "models":
+				level = agentdv1.ProbeLevel_PROBE_LEVEL_MODELS
+			default:
+				return fmt.Errorf("invalid --level %q (want local, account, or models)", levelStr)
+			}
+			return nil
+		},
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cfg, err := config.Load(flags.profile, flags.configPath)
 			if err != nil {
@@ -166,13 +198,6 @@ func newRuntimeCmd(flags *globalFlags) *cobra.Command {
 			}()
 			if err != nil {
 				return err
-			}
-			level := agentdv1.ProbeLevel_PROBE_LEVEL_LOCAL
-			switch levelStr {
-			case "account":
-				level = agentdv1.ProbeLevel_PROBE_LEVEL_ACCOUNT
-			case "models":
-				level = agentdv1.ProbeLevel_PROBE_LEVEL_MODELS
 			}
 			runtimes, err := reg.ProbeAll(cmd.Context(), level, nil)
 			if err != nil {
@@ -220,6 +245,7 @@ func newProfileCmd(flags *globalFlags) *cobra.Command {
 	showCmd := &cobra.Command{
 		Use:   "show",
 		Short: "Print resolved profile configuration",
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cfg, err := config.Load(flags.profile, flags.configPath)
 			if err != nil {
@@ -238,6 +264,7 @@ func newVersionCmd(flags *globalFlags) *cobra.Command {
 	return &cobra.Command{
 		Use:   "version",
 		Short: "Print agentd version information",
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if flags.jsonOut {
 				return json.NewEncoder(cmd.OutOrStdout()).Encode(map[string]string{"version": version.Version, "commit": version.Commit})

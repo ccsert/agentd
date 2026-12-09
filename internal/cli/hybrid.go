@@ -63,11 +63,11 @@ func newRunsCmd(flags *globalFlags) *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use: "runs", Short: "List active and historical runs", Args: cobra.NoArgs,
-		SilenceUsage: true, RunE: list,
+		RunE: list,
 	}
 	cmd.AddCommand(&cobra.Command{
 		Use: "list", Short: "List active and historical runs", Args: cobra.NoArgs,
-		SilenceUsage: true, RunE: list,
+		RunE: list,
 	})
 	f := cmd.PersistentFlags()
 	f.StringVar(&origin, "origin", "", "filter by origin: local | control_plane")
@@ -109,7 +109,7 @@ func newShareCmd(flags *globalFlags) *cobra.Command {
 	var on, off bool
 	cmd := &cobra.Command{
 		Use: "share <run-id>", Short: "Change collaboration mode for a local run",
-		Args: cobra.ExactArgs(1), SilenceUsage: true,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if strings.TrimSpace(args[0]) == "" {
 				return fmt.Errorf("a run ID is required")
@@ -159,7 +159,7 @@ func newShareCmd(flags *globalFlags) *cobra.Command {
 func newCapabilitiesCmd(flags *globalFlags) *cobra.Command {
 	return &cobra.Command{
 		Use: "capabilities", Short: "Show the daemon's effective capabilities and policy",
-		Args: cobra.NoArgs, SilenceUsage: true,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			client, err := flags.daemonClient()
 			if err != nil {
@@ -246,7 +246,7 @@ func writeGuardrails(out io.Writer, policy *agentdv1.PolicyGuardrails) error {
 func newEventsCmd(flags *globalFlags) *cobra.Command {
 	return &cobra.Command{
 		Use: "events", Short: "Watch live daemon events until interrupted",
-		Args: cobra.NoArgs, SilenceUsage: true,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			client, err := flags.daemonClient()
 			if err != nil {

@@ -15,7 +15,7 @@ func newMergeApplyCmd(flags *globalFlags) *cobra.Command {
 	var tree, base, key string
 	cmd := &cobra.Command{
 		Use: "merge-apply <run_id>...", Short: "Apply a checked workspace merge",
-		Args: cobra.MinimumNArgs(1), SilenceUsage: true,
+		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if strings.TrimSpace(tree) == "" {
 				return fmt.Errorf("--expected-tree is required")
@@ -64,7 +64,7 @@ func newGCCmd(flags *globalFlags) *cobra.Command {
 	var age time.Duration
 	var dryRun, prune bool
 	cmd := &cobra.Command{
-		Use: "gc", Short: "Collect expired runs, worktrees, and caches", Args: cobra.NoArgs, SilenceUsage: true,
+		Use: "gc", Short: "Collect expired runs, worktrees, and caches", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if age < 0 || age%time.Second != 0 {
 				return fmt.Errorf("--older-than must be a non-negative whole number of seconds")

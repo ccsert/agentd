@@ -12,10 +12,9 @@ import (
 
 func newStatusCmd(flags *globalFlags) *cobra.Command {
 	return &cobra.Command{
-		Use:          "status [run_id]",
-		Short:        "Show the local daemon or run status",
-		Args:         cobra.MaximumNArgs(1),
-		SilenceUsage: true,
+		Use:   "status [run_id]",
+		Short: "Show the local daemon or run status",
+		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client, err := flags.daemonClient()
 			if err != nil {

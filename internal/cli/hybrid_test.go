@@ -271,7 +271,7 @@ func TestHybridRejectsInvalidFlagsBeforeRPC(t *testing.T) {
 			// Every RPC is unimplemented, so a request reaching the fake cannot produce the validation errors below.
 			addr := serveCLI(t, &mockDaemon{start: func(*agentdv1.RunSpec) { t.Error("unexpected StartRun") }})
 			out, _, err := execCLI(t, addr, nil, tc.args...)
-			if err == nil || out != "" {
+			if err == nil || (out != "" && !strings.HasPrefix(out, "Usage:")) {
 				t.Fatalf("invalid flags produced output %q, error %v", out, err)
 			}
 			mustContain(t, err.Error(), tc.want...)

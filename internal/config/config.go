@@ -136,14 +136,15 @@ func Load(profile, configPath string) (Config, error) {
 		return Config{}, fmt.Errorf("load default config: %w", err)
 	}
 
-	if configPath == "" {
+	explicitConfig := configPath != ""
+	if !explicitConfig {
 		configPath = filepath.Join(defaults.DataDir, "config.yaml")
 	}
 	if _, statErr := os.Stat(configPath); statErr == nil {
 		if err := k.Load(file.Provider(configPath), yaml.Parser()); err != nil {
 			return Config{}, fmt.Errorf("load config file %s: %w", configPath, err)
 		}
-	} else if !errors.Is(statErr, os.ErrNotExist) {
+	} else if explicitConfig || !errors.Is(statErr, os.ErrNotExist) {
 		return Config{}, fmt.Errorf("stat config file %s: %w", configPath, statErr)
 	}
 

@@ -78,8 +78,10 @@ func TestLoadRejectsInvalidHybridConfig(t *testing.T) {
 		})
 		t.Run(tc.key+"/env", func(t *testing.T) {
 			t.Setenv("AGENTD_"+strings.ToUpper(tc.key), tc.value)
-			configPath := filepath.Join(t.TempDir(), "config.yaml")
-			if _, err := config.Load("work", configPath); err == nil || !strings.Contains(err.Error(), tc.key) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("USERPROFILE", home)
+			if _, err := config.Load("work", ""); err == nil || !strings.Contains(err.Error(), tc.key) {
 				t.Fatalf("Load error = %v, want error for %s", err, tc.key)
 			}
 		})
@@ -182,9 +184,12 @@ func TestEffectiveMaxRemoteConcurrentRuns(t *testing.T) {
 }
 
 func TestLoadTelemetryConfig(t *testing.T) {
-	configPath := filepath.Join(t.TempDir(), "config.yaml")
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	configPath := filepath.Join(home, "config.yaml")
 	defaults := config.TelemetryConfig{ServiceName: "agentd", ExportIntervalSeconds: 15}
-	loaded, err := config.Load("work", configPath)
+	loaded, err := config.Load("work", "")
 	if err != nil || loaded.Telemetry != defaults {
 		t.Fatalf("telemetry defaults: %+v, %v", loaded.Telemetry, err)
 	}

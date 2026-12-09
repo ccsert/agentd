@@ -61,7 +61,7 @@ func newDoctorCmd(flags *globalFlags) *cobra.Command {
 	var deep bool
 	cmd := &cobra.Command{
 		Use: "doctor", Short: "Check profile configuration, tools, runtimes, and daemon connectivity",
-		Args: cobra.NoArgs, SilenceUsage: true,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx, cancel := interruptContext(cmd)
 			defer cancel()

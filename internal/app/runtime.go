@@ -42,6 +42,7 @@ import (
 // Application is the single composition root wiring registries, built-in and
 // external plugins, micro-kernel, store, and phased graceful drain on SIGTERM.
 type Application struct {
+	profileLock      *os.File
 	Config           config.Config
 	MachineID        string
 	Store            spi.Store
@@ -127,21 +128,26 @@ func BuildWorkspaces(cfg config.Config) *spi.WorkspaceRegistry {
 
 // Compose initializes the complete agentd micro-kernel application for a profile.
 func Compose(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Application, error) {
-	if logger == nil {
-		logger = slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
-	}
-	st, err := sqlite.Open(ctx, cfg.StateDBPath())
+	lock, err := acquireProfileLock(cfg)
 	if err != nil {
 		return nil, err
 	}
-
-	application := &Application{Config: cfg, Store: st, Logger: logger}
+	if logger == nil {
+		logger = slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	}
+	application := &Application{Config: cfg, Logger: logger, profileLock: lock}
 	ready := false
 	defer func() {
 		if !ready {
 			application.Close()
 		}
 	}()
+
+	st, err := sqlite.Open(ctx, cfg.StateDBPath())
+	if err != nil {
+		return nil, err
+	}
+	application.Store = st
 
 	machineID, ok, err := st.GetMachineID(ctx, cfg.Profile)
 	if err != nil {
@@ -244,7 +250,7 @@ func localSyncMode(cfg config.Config) agentdv1.LocalSyncMode {
 
 // Run serves the local Connect/gRPC DaemonService and optional outbound
 // ControlPlaneService tunnel, executing Arka-style phased drain on ctx cancel:
-// 1) stop HTTP ingress & tunnel -> 2) drain Kernel WaitGroup -> 3) flush telemetry -> 4) kill plugins -> 5) close SQLite last.
+// 1) stop HTTP ingress & tunnel -> 2) drain Kernel WaitGroup -> 3) flush telemetry -> 4) kill plugins -> 5) close SQLite -> 6) release the profile lock.
 func (a *Application) Run(ctx context.Context, localOnly bool) (runErr error) {
 	defer func() {
 		// Drain the kernel before flushing telemetry, closing external plugins, and closing SQLite.
@@ -362,7 +368,7 @@ func dialableTCPAddress(addr string) string {
 	}
 }
 
-// Close releases telemetry, loaded plugins, and storage for short-lived CLI invocations.
+// Close releases telemetry, loaded plugins, storage, and the profile lock.
 func (a *Application) Close() {
 	shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -384,6 +390,9 @@ func (a *Application) closeResources(ctx context.Context) {
 	}
 	if a.Store != nil {
 		_ = a.Store.Close()
+	}
+	if a.profileLock != nil {
+		_ = a.profileLock.Close()
 	}
 }
 

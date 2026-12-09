@@ -9,9 +9,9 @@
 | 标志 | 默认值 | 说明 |
 |---|---|---|
 | `--profile <name>` | `default` | 指定隔离的 Profile 名称（独立配置、SQLite、socket 与凭据空间） |
-| `--config <path>` | Profile 内 `config.yaml` | 显式覆盖配置文件路径 |
+| `--config <path>` | Profile 内 `config.yaml` | 显式加载已存在的配置文件 |
 | `--addr <endpoint>` | `AGENTD_ENDPOINT` 或 Profile 配置 | 守护进程地址（支持 `host:port`、`http(s)://`、`unix://`、`npipe://` 或 `auto`） |
-| `--token <token>` | `AGENTD_LOCAL_TOKEN` / `AGENTD_RUN_TOKEN` / `daemon.token` | 本机 API 鉴权 Bearer Token |
+| `--token <token>` | `AGENTD_LOCAL_TOKEN` / `AGENTD_RUN_TOKEN` / `daemon.token` | 本机 API 鉴权 Bearer Token，仅自动读取与目标端点匹配的 Profile 令牌 |
 | `--json` | `false` | 以机器可读的 JSON 格式输出结果 |
 
 ---
@@ -20,13 +20,15 @@
 
 | 命令 | 说明 |
 |---|---|
-| `agentd daemon run [--local] [--listen <addr>] [--local-auth]` | 前台运行 `agentd` 守护进程。`--local` 禁用出站控制面隧道仅开放本机 API |
+| `agentd daemon run [--local] [--listen <addr>] [--local-auth]` | 前台运行 `agentd` 守护进程。同一个 Profile 数据目录只允许一个守护进程。`--local` 禁用出站控制面隧道仅开放本机 API |
 | `agentd daemon install` | 注册当前 Profile 为 OS 后台服务（macOS `launchd` / Linux `systemd` / Windows Service） |
 | `agentd daemon uninstall` | 卸载当前 Profile 的 OS 后台服务 |
 | `agentd daemon status` | 同时查询 OS 服务状态与本机 API 连通性、版本、活跃 Run 数与隧道状态 |
 | `agentd daemon logs [-n 100] [-f]` | 查看或实时追踪 Profile 私有轮转日志（默认 `<data_dir>/logs/agentd.log`，10 MiB 轮转） |
 
 ---
+
+使用 `daemon run --listen` 临时覆盖监听地址时，请让客户端 Profile 配置与监听地址一致，或同时传入 `--addr` 和 `--token`。
 
 ## 2. 环境诊断、配置与 Runtime 发现
 
@@ -51,23 +53,27 @@
 | `agentd steer <run_id> <message> [--mode now\|after_turn\|when_idle\|interrupt]` | 向活跃或排队中的 Run 投递输入（支持投递模式与 `--auto-vault-secrets`） |
 | `agentd abort <run_id>` | 中止当前正在执行的 Turn（保持会话可继续交互） |
 | `agentd cancel <run_id> [--complete-if-idle] [--force]` | 结束整个 Run；`--complete-if-idle` 在空闲时保留成功终态，`--force` 强制回收进程树 |
-| `agentd compact <run_id> [instructions]` | 触发底层 Runtime 原生上下文压缩 |
+| `agentd compact <run_id> [--instructions <text>]` | 触发底层 Runtime 原生上下文压缩 |
 | `agentd withdraw <run_id> <input_id>` | 撤回尚未进入执行的排队输入 |
 | `agentd answer <run_id> <request_id>` | 应答 Agent 发出的用户提问或受控审批请求 |
-| `agentd fork <source_run_id> [prompt]` | 基于已有 Run 的原生会话句柄派生独立新会话 |
+| `agentd fork <source_run_id> [prompt]` | 基于已有 Run 的原生会话句柄派生独立会话。从本地 worktree 派生时，需保留源工作区或显式指定 `--workdir` |
 | `agentd sessions --runtime <runtime> [--workdir <dir>] [--limit 20] [--cursor <c>]` | 分页发现底层 Runtime 的历史原生会话列表 |
 | `agentd runs [--origin local\|control_plane] [--limit 20]` | 分页列出本机全部活跃与历史 Run |
 
 ---
 
+`--watch=false` 会在提交后立即返回，后续需自行管理会话。`--close-after-turn` 需要提示词或附件来触发首轮，并持续观察首轮结果，因此不能与 `--watch=false` 同时使用。
+
+`--secret` 和 `--provider-api-key-secret` 通过 [Secret Vault Hook](../cmd/agentd-hook-secret-vault/README.md) 注入凭据。使用这些标志前，需为守护进程启用该 Hook。
+
 ## 4. 并发工作区、合并与同伴感知
 
 | 命令 | 说明 |
 |---|---|
-| `agentd diff <run_id>` | 查看 Run 的脱敏工作区补丁（包含未提交改动，支持普通与 Shadow Git Worktree） |
+| `agentd diff <run_id> [--patch]` | 查看工作区未提交改动的摘要，使用 `--patch` 查看脱敏补丁 |
 | `agentd merge-check <run_id...> [--base <ref>]` | 基于 `git merge-tree` 无副作用预检多个并行 Run 的三方合并冲突并输出 `merged_tree_sha` |
-| `agentd merge-apply <run_id...> --expected-tree <sha>` | 在乐观锁保护下将已预检干净的合并树安全回写到目标工作目录 |
-| `agentd siblings <run_id>` | 列出同一 `workspace_group` 下的同伴 Run |
+| `agentd merge-apply <run_id...> --expected-tree <sha>` | 将预检通过的合并树回写到 Shadow Git 的原始目录。普通 Git worktree 使用标准 Git 合并 |
+| `agentd siblings --run-id <run_id>` | 列出同一 `workspace_group` 下的同伴 Run |
 | `agentd workspace-cleanup <run_id> [--snapshot] [--delete-branch] [--force]` | 显式清理已终止的托管工作区（可选清理前存档快照或删除托管分支；绝不误删外部自管目录） |
 | `agentd workspace-restore <snapshot_id> --to <path>` | 从本地快照或预签名 URL（强制 SHA-256 校验）无损还原工作区到获准目录 |
 
@@ -79,7 +85,7 @@
 |---|---|
 | `agentd storage list [--status orphan] [--include-cleaned]` | 结合 SQLite 台账与磁盘实测盘点全部托管工作区、临时目录、快照与孤儿制品 |
 | `agentd storage snapshots [--run <run_id>]` | 列出已存档的工作区快照及摘要元数据 |
-| `agentd storage snapshot <run_id> [--out <file.tar.gz> \| --upload-url <url>]` | 为指定 Run 创建便携 `.tar.gz` 工作区快照（支持本地保存、文件导出或预签名上传） |
+| `agentd storage snapshot <run_id> [--out <file.tar.gz> \| --upload-url <url>]` | 保存工作区快照。`--out` 直接导出归档且不保留快照记录，`--upload-url` 上传到预签名 URL |
 | `agentd storage export <snapshot_id> --out <file.tar.gz>` | 流式导出已有快照为 `.tar.gz`（完成后校验 SHA-256） |
 | `agentd storage import <file.tar.gz>` | 分块导入外部 `.tar.gz` 快照到当前 Profile 存储 |
 | `agentd gc [--older-than 168h] [--prune-worktrees] [--dry-run]` | 受控回收过期终态记录、孤立托管 Worktree、bare-repo 缓存、Skill 缓存与孤儿快照 |

@@ -53,6 +53,8 @@ allowed_workspace_roots:
 agentd daemon run --local
 ```
 
+同一个 Profile 数据目录只允许一个守护进程。可在另一个终端执行 `agentd daemon status` 查看状态。
+
 > 如需作为系统后台服务常驻运行，请执行 `agentd daemon install`（支持 macOS `launchd`、Linux `systemd` 与 Windows Service），详见 [运维手册 §6](operations.md#system-services)。
 
 ---
@@ -89,7 +91,7 @@ agentd run --runtime codex --workdir "$PWD" "分析当前仓库的模块划分�
 ```bash
 agentd watch "$run_id"                         # 从 WAL 游标实时跟读事件流
 agentd steer "$run_id" "只关注 internal/ 目录"  # 立即向活跃 Turn 插话（或排队）
-agentd compact "$run_id" "保留核心结论"          # 触发原生上下文压缩
+agentd compact "$run_id" --instructions "保留核心结论"          # 触发原生上下文压缩
 agentd abort "$run_id"                         # 中止当前 Turn
 agentd cancel "$run_id" --complete-if-idle     # 空闲时以成功态收口 Run
 ```
@@ -109,19 +111,19 @@ agentd chat --runtime codex --workdir "$PWD"
 避免多个 Agent 同时修改主工作目录，并支持三方合并冲突预检：
 
 ```bash
-# 为当前 Git 仓库创建独立 linked worktree，成功结束后自动清理
+# 为当前 Git 仓库创建独立 linked worktree，保留工作区供后续查看和合并
 agentd run --runtime codex --local-worktree --workdir "$PWD" \
-  --worktree-cleanup on_success --close-after-turn \
+  --worktree-cleanup keep --close-after-turn \
   "为 internal/config 补充单元测试。"
 
 # 查看 Run 的完整改动（含未提交更改）
-agentd diff "$run_id"
+agentd diff "$run_id" --patch
 
 # 预检两个并行 Run 的三方合并是否存在冲突
 agentd merge-check "$run_a" "$run_b"
 ```
 
-非 Git 目录也可通过 `--shadow-git` 使用目录外影子 Git 快照，绝不在原目录生成 `.git`。
+只需要首轮结果时，可用 `--worktree-cleanup on_success --close-after-turn` 在成功关闭后自动清理工作区。非 Git 目录也可通过 `--local-worktree --shadow-git` 使用目录外影子 Git 快照，绝不在原目录生成 `.git`。
 
 ### 5.2 使用 Docker 容器工作区
 
@@ -133,6 +135,8 @@ agentd run --runtime codex \
 ```
 
 ### 5.3 按 Run 指定模型网关、Skill 与 MCP
+
+使用 `--provider-api-key-secret` 前，需为守护进程启用 [Secret Vault Hook](../cmd/agentd-hook-secret-vault/README.md)，并授权目标 Runtime 使用该别名。
 
 无需改写宿主机原有 CLI 登录态，`agentd` 会在每 Run 隔离临时目录或进程环境中注入配置（Pi / OpenCode 通过环境变量引用凭据，零明文密钥落盘），并在会话结束后自动清理；除了 `--provider-api-key-env`，也可使用 `--provider-api-key-secret <alias>` 直接从 Profile 密钥库解析：
 

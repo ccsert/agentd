@@ -20,7 +20,7 @@ func newForkCmd(flags *globalFlags) *cobra.Command {
 	var follow, noFollow bool
 	cmd := &cobra.Command{
 		Use: "fork <source_run_id> [prompt...]", Short: "Fork an existing run's native session",
-		Args: cobra.MinimumNArgs(1), SilenceUsage: true,
+		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if strings.TrimSpace(args[0]) == "" {
 				return fmt.Errorf("source_run_id must be non-empty")
@@ -126,7 +126,7 @@ func newSessionsCmd(flags *globalFlags) *cobra.Command {
 	var limit int32
 	cmd := &cobra.Command{
 		Use: "sessions", Short: "List a runtime's native sessions",
-		Args: cobra.NoArgs, SilenceUsage: true,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if strings.TrimSpace(runtimeID) == "" {
 				return fmt.Errorf("--runtime requires a runtime ID")

@@ -22,10 +22,9 @@ func newChatCmd(flags *globalFlags) *cobra.Command {
 	var opts runOptions
 	var keepAlive bool
 	cmd := &cobra.Command{
-		Use:          "chat",
-		Short:        "Start an interactive multi-turn session with the local daemon",
-		Args:         cobra.NoArgs,
-		SilenceUsage: true,
+		Use:   "chat",
+		Short: "Start an interactive multi-turn session with the local daemon",
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return chatDirect(cmd, flags, opts, keepAlive)
 		},

@@ -25,7 +25,7 @@ const (
 func newStorageExportCmd(flags *globalFlags) *cobra.Command {
 	var out string
 	cmd := &cobra.Command{
-		Use: "export <snapshot_id>", Short: "Export a stored workspace snapshot", Args: cobra.ExactArgs(1), SilenceUsage: true,
+		Use: "export <snapshot_id>", Short: "Export a stored workspace snapshot", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return exportSnapshot(cmd, flags, &pb.ExportWorkspaceSnapshotRequest{SnapshotId: args[0]}, out)
 		},
@@ -114,7 +114,7 @@ func newStorageImportCmd(flags *globalFlags) *cobra.Command {
 	var ttl time.Duration
 	var chunkSize int
 	cmd := &cobra.Command{
-		Use: "import <file.tar.gz>", Short: "Import a workspace snapshot archive", Args: cobra.ExactArgs(1), SilenceUsage: true,
+		Use: "import <file.tar.gz>", Short: "Import a workspace snapshot archive", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if chunkSize <= 0 || chunkSize > maxImportChunkSize {
 				return fmt.Errorf("--chunk-size must be between 1 and %d bytes", maxImportChunkSize)

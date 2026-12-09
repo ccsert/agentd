@@ -36,7 +36,7 @@ func newPluginCmd(flags *globalFlags) *cobra.Command {
 func newPluginListCmd(flags *globalFlags, verify bool) *cobra.Command {
 	var live bool
 	cmd := &cobra.Command{
-		Use: "list", Short: "List local plugins and manifests", Args: cobra.NoArgs, SilenceUsage: true,
+		Use: "list", Short: "List local plugins and manifests", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cfg, err := config.Load(flags.profile, flags.configPath)
 			if err != nil {
@@ -70,7 +70,7 @@ func newPluginListCmd(flags *globalFlags, verify bool) *cobra.Command {
 func newPluginInspectCmd(flags *globalFlags) *cobra.Command {
 	var live bool
 	cmd := &cobra.Command{
-		Use: "inspect <name>", Short: "Inspect a local plugin", Args: cobra.ExactArgs(1), SilenceUsage: true,
+		Use: "inspect <name>", Short: "Inspect a local plugin", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, err := config.Load(flags.profile, flags.configPath)
 			if err != nil {

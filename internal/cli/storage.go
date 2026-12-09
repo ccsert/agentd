@@ -29,7 +29,7 @@ func newStorageListCmd(flags *globalFlags) *cobra.Command {
 	var includeCleaned bool
 	var limit int32
 	cmd := &cobra.Command{
-		Use: "list", Short: "List managed artifacts and disk usage", Args: cobra.NoArgs, SilenceUsage: true,
+		Use: "list", Short: "List managed artifacts and disk usage", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			req := &pb.ListManagedArtifactsRequest{IncludeCleaned: includeCleaned, Limit: limit}
 			if limit < 0 {
@@ -103,7 +103,7 @@ func newStorageSnapshotsCmd(flags *globalFlags) *cobra.Command {
 	var run string
 	var limit int32
 	cmd := &cobra.Command{
-		Use: "snapshots", Short: "List workspace snapshots", Args: cobra.NoArgs, SilenceUsage: true,
+		Use: "snapshots", Short: "List workspace snapshots", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if limit < 0 {
 				return fmt.Errorf("--limit must be non-negative")
