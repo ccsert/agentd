@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 	"github.com/spf13/cobra"
@@ -65,13 +66,20 @@ func chatDirect(cmd *cobra.Command, flags *globalFlags, opts runOptions) (err er
 	}()
 
 	controls := runControls{client: client, runID: started.GetRunId(), sender: spec.GetSender()}
+	restoreTTY := enableChatTTYUTF8(cmd.InOrStdin())
+	defer restoreTTY()
 	scanner := bufio.NewScanner(chatInput{read: cmd.InOrStdin(), done: ctx.Done()})
 	scanner.Buffer(make([]byte, 4096), 1024*1024)
 	for scanner.Scan() {
 		if ctx.Err() != nil {
 			return nil
 		}
-		line := strings.TrimSpace(scanner.Text())
+		line, sanitized := sanitizeChatLine(scanner.Text())
+		if sanitized {
+			if _, writeErr := fmt.Fprintln(diagnostics, "warning: stripped invalid UTF-8 bytes from terminal input"); writeErr != nil {
+				return writeErr
+			}
+		}
 		if line == "" {
 			continue
 		}
@@ -126,6 +134,13 @@ func dispatchChat(ctx context.Context, controls runControls, out io.Writer, line
 		return err
 	}
 	return writeHumanReceipt(out, result, inputID)
+}
+
+func sanitizeChatLine(raw string) (string, bool) {
+	if utf8.ValidString(raw) {
+		return strings.TrimSpace(raw), false
+	}
+	return strings.TrimSpace(strings.ToValidUTF8(raw, "")), true
 }
 
 func splitChatWord(s string) (string, string) {
