@@ -26,8 +26,9 @@ func configureProvider(req spi.OpenRequest, params *threadParams) (providerLaunc
 	mp := req.Spec.GetModelProvider()
 	baseURL := strings.TrimSpace(mp.GetBaseUrl())
 	if baseURL == "" {
-		env, err := sessionHomeEnvironment(req.SessionStoreDir)
-		return providerLaunch{env: env}, err
+		// Preserve the user's existing CODEX_HOME (auth.json and config.toml)
+		// when no custom ModelProviderConfig is requested.
+		return providerLaunch{}, nil
 	}
 	id := mp.GetProviderId()
 	if id == "" {
