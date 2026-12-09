@@ -387,14 +387,14 @@ func TestCodexProcessExit(t *testing.T) {
 }
 
 func TestCodexProbe(t *testing.T) {
-	for _, scenario := range []string{"online", "offline"} {
+	for _, scenario := range []string{"online", "offline", "configured-default"} {
 		for _, level := range []v1.ProbeLevel{v1.ProbeLevel_PROBE_LEVEL_LOCAL, v1.ProbeLevel_PROBE_LEVEL_ACCOUNT, v1.ProbeLevel_PROBE_LEVEL_MODELS} {
 			t.Run(fmt.Sprintf("%s/%s", scenario, level), func(t *testing.T) {
 				desc, err := fakeDriver(t, scenario).Probe(t.Context(), level)
 				if err != nil || !desc.GetInstalled() || desc.GetVersion() != "codex-cli fake" {
 					t.Fatalf("probe: %v, %v", desc, err)
 				}
-				account := scenario == "online" && level != v1.ProbeLevel_PROBE_LEVEL_LOCAL
+				account := scenario != "offline" && level != v1.ProbeLevel_PROBE_LEVEL_LOCAL
 				want := v1.RuntimeAuthState_RUNTIME_AUTH_STATE_NOT_PROBED
 				if account {
 					want = v1.RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED
@@ -406,14 +406,23 @@ func TestCodexProbe(t *testing.T) {
 					strings.Contains(desc.GetProbeError(), "raw-secret") || len(desc.GetQuotaWindows()) != 0 {
 					t.Fatalf("probe auth: %v", desc)
 				}
-				if scenario == "online" && level == v1.ProbeLevel_PROBE_LEVEL_MODELS {
+				if scenario != "offline" && level == v1.ProbeLevel_PROBE_LEVEL_MODELS {
 					models := desc.GetModels()
 					if len(models) != 2 || models[0].GetId() != "model" || !reflect.DeepEqual(models[0].GetReasoningEfforts(), []string{"high"}) ||
 						models[1].GetId() != "second" {
 						t.Fatalf("probe models: %v", models)
 					}
-				} else if len(desc.GetModels()) != 0 {
-					t.Fatalf("unexpected probe models: %v", desc.GetModels())
+					wantDefault := "model"
+					if scenario == "configured-default" {
+						wantDefault = "second"
+					}
+					if desc.GetDefaultModel() != wantDefault ||
+						models[0].GetIsDefault() != (wantDefault == "model") ||
+						models[1].GetIsDefault() != (wantDefault == "second") {
+						t.Fatalf("unexpected default model: %v", desc)
+					}
+				} else if len(desc.GetModels()) != 0 || desc.GetDefaultModel() != "" {
+					t.Fatalf("unexpected probe models: %v", desc)
 				}
 			})
 		}

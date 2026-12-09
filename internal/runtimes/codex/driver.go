@@ -1,6 +1,7 @@
 package codex
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -118,13 +119,23 @@ func (d *Driver) Probe(ctx context.Context, level agentdv1.ProbeLevel) (*agentdv
 		}
 	}
 	if level == agentdv1.ProbeLevel_PROBE_LEVEL_MODELS {
-		desc.Models = s.probeModels(probeCtx)
+		var config struct {
+			Config struct {
+				Model string `json:"model"`
+			} `json:"config"`
+		}
+		models, catalogDefault := s.probeModels(probeCtx)
+		desc.Models = models
+		// The user's configured selection takes precedence over the catalog default.
+		_ = s.call(probeCtx, "config/read", struct{}{}, &config)
+		runtimes.SetProbeDefaultModel(desc, cmp.Or(strings.TrimSpace(config.Config.Model), catalogDefault))
 	}
 	return desc, nil
 }
 
-func (s *session) probeModels(ctx context.Context) []*agentdv1.ModelDescriptor {
+func (s *session) probeModels(ctx context.Context) ([]*agentdv1.ModelDescriptor, string) {
 	var models []*agentdv1.ModelDescriptor
+	var defaultID string
 	cursor := ""
 	seen := map[string]bool{"": true}
 	for range 16 {
@@ -133,6 +144,7 @@ func (s *session) probeModels(ctx context.Context) []*agentdv1.ModelDescriptor {
 				ID          string `json:"id"`
 				Model       string `json:"model"`
 				DisplayName string `json:"displayName"`
+				IsDefault   bool   `json:"isDefault"`
 				Efforts     []struct {
 					Effort string `json:"reasoningEffort"`
 				} `json:"supportedReasoningEfforts"`
@@ -150,6 +162,9 @@ func (s *session) probeModels(ctx context.Context) []*agentdv1.ModelDescriptor {
 			if id == "" {
 				id = entry.ID
 			}
+			if entry.IsDefault && id != "" {
+				defaultID = id
+			}
 			model := &agentdv1.ModelDescriptor{Id: id, DisplayName: entry.DisplayName}
 			for _, effort := range entry.Efforts {
 				model.ReasoningEfforts = append(model.ReasoningEfforts, effort.Effort)
@@ -162,7 +177,7 @@ func (s *session) probeModels(ctx context.Context) []*agentdv1.ModelDescriptor {
 		}
 		seen[cursor] = true
 	}
-	return models
+	return models, defaultID
 }
 
 func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.RuntimeSession, error) {

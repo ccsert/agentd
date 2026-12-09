@@ -2,6 +2,7 @@ package claude
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"io"
@@ -46,11 +47,13 @@ type probeModel struct {
 	ResolvedModel string   `json:"resolvedModel"`
 	DisplayName   string   `json:"displayName"`
 	Efforts       []string `json:"supportedEffortLevels"`
+	IsDefault     bool     `json:"isDefault"`
 }
 
 type probeIdentity struct {
-	Account probeAccount    `json:"account"`
-	Models  json.RawMessage `json:"models"`
+	Account      probeAccount    `json:"account"`
+	Models       json.RawMessage `json:"models"`
+	DefaultModel string          `json:"defaultModel"`
 }
 
 func probeInitialize(ctx context.Context, path string, level agentdv1.ProbeLevel, desc *agentdv1.RuntimeDescriptor) {
@@ -108,7 +111,9 @@ func probeInitialize(ctx context.Context, path string, level agentdv1.ProbeLevel
 		desc.AccountLabel = identity.Account.label()
 	}
 	if level == agentdv1.ProbeLevel_PROBE_LEVEL_MODELS {
-		desc.Models = probeModels(identity.Models)
+		models, catalogDefault := probeModels(identity.Models)
+		desc.Models = models
+		runtimes.SetProbeDefaultModel(desc, cmp.Or(strings.TrimSpace(identity.DefaultModel), catalogDefault))
 	}
 }
 
@@ -140,20 +145,26 @@ func readProbeIdentity(output io.Reader) *probeIdentity {
 	}
 }
 
-func probeModels(raw json.RawMessage) []*agentdv1.ModelDescriptor {
+func probeModels(raw json.RawMessage) ([]*agentdv1.ModelDescriptor, string) {
 	var entries []probeModel
 	if json.Unmarshal(raw, &entries) != nil {
-		return nil
+		return nil, ""
 	}
+	var defaultID string
 	var models []*agentdv1.ModelDescriptor
 	byID := map[string]*agentdv1.ModelDescriptor{}
 	for _, entry := range entries {
-		id := strings.TrimSpace(entry.Value)
-		if id == "" {
-			id = strings.TrimSpace(entry.ResolvedModel)
+		value := strings.TrimSpace(entry.Value)
+		resolved := strings.TrimSpace(entry.ResolvedModel)
+		id := cmp.Or(value, resolved)
+		if value == "default" {
+			id = cmp.Or(resolved, value)
 		}
 		if id == "" {
 			continue
+		}
+		if entry.IsDefault || value == "default" {
+			defaultID = id
 		}
 		model := byID[id]
 		if model == nil {
@@ -170,5 +181,5 @@ func probeModels(raw json.RawMessage) []*agentdv1.ModelDescriptor {
 			}
 		}
 	}
-	return models
+	return models, defaultID
 }

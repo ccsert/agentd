@@ -28,6 +28,7 @@ type session struct {
 	diagnostics                 runtimes.DiagnosticScrubber
 	host                        spi.HostRuntime
 	hostQuestions               bool
+	lockedMCP                   map[string]bool
 
 	events                           chan *agentdv1.RecordEnvelope
 	writes                           chan writeRequest
@@ -57,12 +58,19 @@ type session struct {
 }
 
 func newSession(req spi.OpenRequest) *session {
+	lockedMCP := make(map[string]bool)
+	for _, srv := range req.Spec.GetMcpServers() {
+		if srv.GetLocked() && srv.GetName() != "" {
+			lockedMCP[srv.GetName()] = true
+		}
+	}
 	return &session{
 		streamID: uuid.NewString(), sessionID: req.Spec.GetSessionId(), runID: req.Spec.GetRunId(),
 		effort: req.Spec.GetReasoningEffort(), host: req.Host,
 		modelID: req.Spec.GetModel(), providerID: req.Spec.GetModelProvider().GetProviderId(),
 		diagnostics:   runtimes.NewDiagnosticScrubber(req.Spec),
 		hostQuestions: req.Spec.GetUserQuestionsMode() == "host",
+		lockedMCP:     lockedMCP,
 		events:        make(chan *agentdv1.RecordEnvelope, eventBuffer+terminalSlots),
 		writes:        make(chan writeRequest), wake: make(chan struct{}, 1),
 		stop: make(chan struct{}), readDone: make(chan struct{}),

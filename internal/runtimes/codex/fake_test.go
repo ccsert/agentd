@@ -149,6 +149,12 @@ func (s *fakeServer) handle(msg rpcMessage) {
 		default:
 			s.reply(msg.ID, map[string]any{"account": map[string]string{"type": "chatgpt", "email": "fake@example.invalid"}, "requiresOpenaiAuth": true})
 		}
+	case "config/read":
+		config := map[string]string{}
+		if s.scenario == "configured-default" {
+			config["model"] = "second"
+		}
+		s.reply(msg.ID, map[string]any{"config": config})
 	case "model/list":
 		if s.scenario == "offline" {
 			s.send(rpcMessage{ID: msg.ID, Error: &rpcError{Code: -32603, Message: "offline"}})
@@ -160,7 +166,7 @@ func (s *fakeServer) handle(msg rpcMessage) {
 		}
 		if p.Cursor == "" {
 			s.reply(msg.ID, map[string]any{"data": []any{map[string]any{
-				"id": "model", "model": "model", "displayName": "Model",
+				"id": "model", "model": "model", "displayName": "Model", "isDefault": true,
 				"supportedReasoningEfforts": []any{map[string]string{"reasoningEffort": "high"}},
 			}}, "nextCursor": "two"})
 		} else {

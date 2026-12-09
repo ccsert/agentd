@@ -27,6 +27,9 @@ type questionAnswer struct {
 type interaction struct {
 	wireID      json.RawMessage
 	method      string
+	serverName  string
+	mode        string
+	formFields  bool
 	at          recordLocation
 	permissions json.RawMessage
 	requests    []*agentdv1.InteractionRequest
@@ -35,13 +38,26 @@ type interaction struct {
 	sending     bool
 }
 
+func hasFormProperties(raw json.RawMessage) bool {
+	if len(raw) == 0 {
+		return false
+	}
+	var schema struct {
+		Properties map[string]json.RawMessage `json:"properties"`
+	}
+	return json.Unmarshal(raw, &schema) == nil && len(schema.Properties) > 0
+}
+
 func parseInteraction(msg rpcMessage, at recordLocation) (*interaction, error) {
 	var params struct {
-		Reason      string          `json:"reason"`
-		Command     string          `json:"command"`
-		Message     string          `json:"message"`
-		Permissions json.RawMessage `json:"permissions"`
-		Questions   []question      `json:"questions"`
+		ServerName      string          `json:"serverName"`
+		Mode            string          `json:"mode"`
+		RequestedSchema json.RawMessage `json:"requestedSchema"`
+		Reason          string          `json:"reason"`
+		Command         string          `json:"command"`
+		Message         string          `json:"message"`
+		Permissions     json.RawMessage `json:"permissions"`
+		Questions       []question      `json:"questions"`
 	}
 	if len(msg.Params) != 0 {
 		if err := json.Unmarshal(msg.Params, &params); err != nil {
@@ -93,8 +109,15 @@ func parseInteraction(msg rpcMessage, at recordLocation) (*interaction, error) {
 			p.requests = append(p.requests, ask)
 		}
 	case "mcpServer/elicitation/request":
+		p.serverName = params.ServerName
+		p.mode = params.Mode
+		p.formFields = hasFormProperties(params.RequestedSchema)
+		kind := "approval"
+		if p.formFields {
+			kind = "question"
+		}
 		p.requests = []*agentdv1.InteractionRequest{{
-			RequestId: id, Kind: "question", Prompt: boundedText(params.Message), AllowFreeText: true,
+			RequestId: id, Kind: kind, Prompt: boundedText(params.Message), AllowFreeText: p.formFields,
 		}}
 	default:
 		return nil, nil
@@ -147,7 +170,11 @@ func (s *session) handleInteraction(msg rpcMessage, at recordLocation) bool {
 	if s.hostQuestions {
 		return true
 	}
-	result, _ := p.result(nil)
+	var autoCmd *agentdv1.AnswerInteractionCommand
+	if p.method == "mcpServer/elicitation/request" && !p.formFields && s.lockedMCP[p.serverName] {
+		autoCmd = &agentdv1.AnswerInteractionCommand{Approved: true}
+	}
+	result, _ := p.result(autoCmd)
 	if !s.sendAutomaticResponse(p.wireID, result, nil) {
 		return false
 	}
@@ -263,6 +290,13 @@ func (p *interaction) result(cmd *agentdv1.AnswerInteractionCommand) (any, error
 		}{Action: "decline"}
 		if cmd.GetApproved() {
 			content := strings.TrimSpace(cmd.GetAnswerText())
+			if content == "" && !p.formFields {
+				result.Action = "accept"
+				if p.mode != "url" {
+					result.Content = json.RawMessage("{}")
+				}
+				return result, nil
+			}
 			if !strings.HasPrefix(content, "{") || !json.Valid([]byte(content)) {
 				return nil, errors.New("codex MCP elicitation requires a JSON object answer")
 			}

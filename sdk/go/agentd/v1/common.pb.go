@@ -445,6 +445,7 @@ const (
 	WorkspaceMode_WORKSPACE_MODE_LOCAL_DIR    WorkspaceMode = 2
 	WorkspaceMode_WORKSPACE_MODE_DOCKER       WorkspaceMode = 3
 	WorkspaceMode_WORKSPACE_MODE_PLUGIN       WorkspaceMode = 4
+	WorkspaceMode_WORKSPACE_MODE_EPHEMERAL    WorkspaceMode = 5
 )
 
 // Enum value maps for WorkspaceMode.
@@ -455,6 +456,7 @@ var (
 		2: "WORKSPACE_MODE_LOCAL_DIR",
 		3: "WORKSPACE_MODE_DOCKER",
 		4: "WORKSPACE_MODE_PLUGIN",
+		5: "WORKSPACE_MODE_EPHEMERAL",
 	}
 	WorkspaceMode_value = map[string]int32{
 		"WORKSPACE_MODE_UNSPECIFIED":  0,
@@ -462,6 +464,7 @@ var (
 		"WORKSPACE_MODE_LOCAL_DIR":    2,
 		"WORKSPACE_MODE_DOCKER":       3,
 		"WORKSPACE_MODE_PLUGIN":       4,
+		"WORKSPACE_MODE_EPHEMERAL":    5,
 	}
 )
 
@@ -2528,6 +2531,7 @@ type ModelDescriptor struct {
 	DisplayName      string                 `protobuf:"bytes,2,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
 	ReasoningEfforts []string               `protobuf:"bytes,3,rep,name=reasoning_efforts,json=reasoningEfforts,proto3" json:"reasoning_efforts,omitempty"`
 	ContextWindow    int64                  `protobuf:"varint,4,opt,name=context_window,json=contextWindow,proto3" json:"context_window,omitempty"`
+	IsDefault        bool                   `protobuf:"varint,5,opt,name=is_default,json=isDefault,proto3" json:"is_default,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -2588,6 +2592,13 @@ func (x *ModelDescriptor) GetContextWindow() int64 {
 		return x.ContextWindow
 	}
 	return 0
+}
+
+func (x *ModelDescriptor) GetIsDefault() bool {
+	if x != nil {
+		return x.IsDefault
+	}
+	return false
 }
 
 type RuntimeQuotaWindow struct {
@@ -2699,6 +2710,7 @@ type RuntimeDescriptor struct {
 	ProbeError     string                 `protobuf:"bytes,13,opt,name=probe_error,json=probeError,proto3" json:"probe_error,omitempty"`
 	ProbedAt       *timestamppb.Timestamp `protobuf:"bytes,14,opt,name=probed_at,json=probedAt,proto3" json:"probed_at,omitempty"`
 	QuotaWindows   []*RuntimeQuotaWindow  `protobuf:"bytes,15,rep,name=quota_windows,json=quotaWindows,proto3" json:"quota_windows,omitempty"`
+	DefaultModel   string                 `protobuf:"bytes,16,opt,name=default_model,json=defaultModel,proto3" json:"default_model,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -2836,6 +2848,13 @@ func (x *RuntimeDescriptor) GetQuotaWindows() []*RuntimeQuotaWindow {
 		return x.QuotaWindows
 	}
 	return nil
+}
+
+func (x *RuntimeDescriptor) GetDefaultModel() string {
+	if x != nil {
+		return x.DefaultModel
+	}
+	return ""
 }
 
 type MachineDescriptor struct {
@@ -3515,6 +3534,7 @@ type RunSpec struct {
 	InteractionTimeoutSeconds int32                  `protobuf:"varint,29,opt,name=interaction_timeout_seconds,json=interactionTimeoutSeconds,proto3" json:"interaction_timeout_seconds,omitempty"`
 	OutputSchemaJson          string                 `protobuf:"bytes,30,opt,name=output_schema_json,json=outputSchemaJson,proto3" json:"output_schema_json,omitempty"`
 	StrictOutputSchema        bool                   `protobuf:"varint,31,opt,name=strict_output_schema,json=strictOutputSchema,proto3" json:"strict_output_schema,omitempty"`
+	CloseAfterTurn            bool                   `protobuf:"varint,32,opt,name=close_after_turn,json=closeAfterTurn,proto3" json:"close_after_turn,omitempty"`
 	unknownFields             protoimpl.UnknownFields
 	sizeCache                 protoimpl.SizeCache
 }
@@ -3762,6 +3782,13 @@ func (x *RunSpec) GetOutputSchemaJson() string {
 func (x *RunSpec) GetStrictOutputSchema() bool {
 	if x != nil {
 		return x.StrictOutputSchema
+	}
+	return false
+}
+
+func (x *RunSpec) GetCloseAfterTurn() bool {
+	if x != nil {
+		return x.CloseAfterTurn
 	}
 	return false
 }
@@ -6178,12 +6205,14 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\x14supports_image_input\x18\r \x01(\bR\x12supportsImageInput\x1aA\n" +
 	"\x13RefusedOptionsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x98\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xb7\x01\n" +
 	"\x0fModelDescriptor\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12!\n" +
 	"\fdisplay_name\x18\x02 \x01(\tR\vdisplayName\x12+\n" +
 	"\x11reasoning_efforts\x18\x03 \x03(\tR\x10reasoningEfforts\x12%\n" +
-	"\x0econtext_window\x18\x04 \x01(\x03R\rcontextWindow\"\xeb\x01\n" +
+	"\x0econtext_window\x18\x04 \x01(\x03R\rcontextWindow\x12\x1d\n" +
+	"\n" +
+	"is_default\x18\x05 \x01(\bR\tisDefault\"\xeb\x01\n" +
 	"\x12RuntimeQuotaWindow\x12\x1b\n" +
 	"\twindow_id\x18\x01 \x01(\tR\bwindowId\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12!\n" +
@@ -6191,7 +6220,7 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\tremaining\x18\x04 \x01(\x03R\tremaining\x12\x14\n" +
 	"\x05limit\x18\x05 \x01(\x03R\x05limit\x12\x12\n" +
 	"\x04unit\x18\x06 \x01(\tR\x04unit\x127\n" +
-	"\tresets_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\bresetsAt\"\xaf\x05\n" +
+	"\tresets_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\bresetsAt\"\xd4\x05\n" +
 	"\x11RuntimeDescriptor\x12\x1d\n" +
 	"\n" +
 	"runtime_id\x18\x01 \x01(\tR\truntimeId\x12!\n" +
@@ -6211,7 +6240,8 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\vprobe_error\x18\r \x01(\tR\n" +
 	"probeError\x127\n" +
 	"\tprobed_at\x18\x0e \x01(\v2\x1a.google.protobuf.TimestampR\bprobedAt\x12B\n" +
-	"\rquota_windows\x18\x0f \x03(\v2\x1d.agentd.v1.RuntimeQuotaWindowR\fquotaWindows\"\xd8\x03\n" +
+	"\rquota_windows\x18\x0f \x03(\v2\x1d.agentd.v1.RuntimeQuotaWindowR\fquotaWindows\x12#\n" +
+	"\rdefault_model\x18\x10 \x01(\tR\fdefaultModel\"\xd8\x03\n" +
 	"\x11MachineDescriptor\x12\x1d\n" +
 	"\n" +
 	"machine_id\x18\x01 \x01(\tR\tmachineId\x12!\n" +
@@ -6287,7 +6317,7 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\x0ftarget_runtimes\x18\x06 \x03(\tR\x0etargetRuntimes\x12\x18\n" +
 	"\aversion\x18\a \x01(\tR\aversion\x12J\n" +
 	"\x0fbundle_transfer\x18\b \x01(\v2!.agentd.v1.ArtifactTransferTargetR\x0ebundleTransfer\x12*\n" +
-	"\x05files\x18\t \x03(\v2\x14.agentd.v1.SkillFileR\x05files\"\xef\r\n" +
+	"\x05files\x18\t \x03(\v2\x14.agentd.v1.SkillFileR\x05files\"\x99\x0e\n" +
 	"\aRunSpec\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x1d\n" +
 	"\n" +
@@ -6324,7 +6354,8 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\x19tool_idle_timeout_seconds\x18\x1c \x01(\x05R\x16toolIdleTimeoutSeconds\x12>\n" +
 	"\x1binteraction_timeout_seconds\x18\x1d \x01(\x05R\x19interactionTimeoutSeconds\x12,\n" +
 	"\x12output_schema_json\x18\x1e \x01(\tR\x10outputSchemaJson\x120\n" +
-	"\x14strict_output_schema\x18\x1f \x01(\bR\x12strictOutputSchema\x1aA\n" +
+	"\x14strict_output_schema\x18\x1f \x01(\bR\x12strictOutputSchema\x12(\n" +
+	"\x10close_after_turn\x18  \x01(\bR\x0ecloseAfterTurn\x1aA\n" +
 	"\x13CorrelationRefEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a;\n" +
@@ -6632,13 +6663,14 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\x19CLEANUP_STATE_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17CLEANUP_STATE_CONFIRMED\x10\x01\x12\x19\n" +
 	"\x15CLEANUP_STATE_TIMEOUT\x10\x02\x12\x19\n" +
-	"\x15CLEANUP_STATE_UNKNOWN\x10\x03*\xa4\x01\n" +
+	"\x15CLEANUP_STATE_UNKNOWN\x10\x03*\xc2\x01\n" +
 	"\rWorkspaceMode\x12\x1e\n" +
 	"\x1aWORKSPACE_MODE_UNSPECIFIED\x10\x00\x12\x1f\n" +
 	"\x1bWORKSPACE_MODE_GIT_WORKTREE\x10\x01\x12\x1c\n" +
 	"\x18WORKSPACE_MODE_LOCAL_DIR\x10\x02\x12\x19\n" +
 	"\x15WORKSPACE_MODE_DOCKER\x10\x03\x12\x19\n" +
-	"\x15WORKSPACE_MODE_PLUGIN\x10\x04*\xeb\x05\n" +
+	"\x15WORKSPACE_MODE_PLUGIN\x10\x04\x12\x1c\n" +
+	"\x18WORKSPACE_MODE_EPHEMERAL\x10\x05*\xeb\x05\n" +
 	"\vFailureCode\x12\x1c\n" +
 	"\x18FAILURE_CODE_UNSPECIFIED\x10\x00\x12&\n" +
 	"\"FAILURE_CODE_RUNTIME_NOT_INSTALLED\x10\x01\x12#\n" +

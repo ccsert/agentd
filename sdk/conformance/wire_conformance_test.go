@@ -439,6 +439,8 @@ func wireFixtures() []wireFixture {
 					RuntimeId:      "pi",
 					ProtocolFamily: pb.ProtocolFamily_PROTOCOL_FAMILY_PI,
 					Capabilities:   &pb.RuntimeCapabilities{SupportsCompact: true},
+					DefaultModel:   "local/default-model",
+					Models:         []*pb.ModelDescriptor{{Id: "local/default-model", IsDefault: true}, {Id: "local/alternate-model"}},
 				},
 				{
 					RuntimeId:      "cursor",

@@ -108,6 +108,9 @@ func (d *Driver) Probe(ctx context.Context, level pb.ProbeLevel) (*pb.RuntimeDes
 				}
 			}
 		}
+		if state.Model != nil && state.Model.ID != "unknown" && state.Model.Provider != "unknown" {
+			runtimes.SetProbeDefaultModel(desc, state.Model.qualifiedID())
+		}
 	}
 	return desc, nil
 }

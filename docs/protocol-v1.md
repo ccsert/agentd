@@ -159,7 +159,8 @@ RecordEnvelope {
 
 - **默认安全监听与最小权限闭环**：
   - Profile 默认启用 `local_auth = true`；无鉴权状态下严格拒绝非回环 TCP 监听，且签发 Scoped Run Token 前强制确认主鉴权已启用；
-  - `remote_dispatch_mode` 空值统一收敛至 `isolated_only`；
+  - `remote_dispatch_mode` 空值统一收敛至 `isolated_only`。未选择仓库、宿主目录或其他工作区后端的远程 Run 在 `scratch/ephemeral/<run_id>` 使用逐 Run 私有空目录（`WORKSPACE_MODE_EPHEMERAL`），退出时回收；显式宿主目录仍受隔离策略约束。
+  - 本地事件流遇到永久拒绝，或 Run 已终态且服务端找不到目标时，将拒绝写入本地 SQLite，保留 WAL 与已确认游标。
   - Run 进入终态前立即吊销 Scoped Run Token 并终止关联订阅，且在目标锁内复验令牌有效性。
 - **合并写盘分离与幂等重放契约**：
   - `DaemonService` 新增独立 `ApplyWorkspaceMerge(ApplyWorkspaceMergeRequest) returns (ApplyWorkspaceMergeResponse)`，要求显式携带 `expected_merged_tree_sha`，可选携带 `idempotency_key`（将只读预检 `CheckMergeWorkspaces` 与写盘应用彻底分离）；
@@ -251,7 +252,7 @@ RecordEnvelope {
 避免一次探测引发意外联网或启动重型进程：
 - `PROBE_LEVEL_LOCAL`：仅探测本机可执行文件是否存在、版本号与静态能力基线（零联网、低延迟）。
 - `PROBE_LEVEL_ACCOUNT`：检查本机 CLI 登录/认证态与账号配额（可能联网或刷新令牌，需显式请求）。
-- `PROBE_LEVEL_MODELS`：拉取可用模型与 effort/reasoning 选项列表（可能拉起短时子进程）。
+- `PROBE_LEVEL_MODELS`：拉取可用模型与 effort/reasoning 选项列表（可能拉起短时子进程）。上游明确提供默认模型时，返回 `RuntimeDescriptor.default_model`，并在匹配的 `ModelDescriptor` 上设置 `is_default`。没有上游默认值时字段留空。
 
 ### 3.2 显式 `Deliver` 模式（取代模糊的 `send`）
 调用方向正在运行或空闲的会话发送新消息（包括**跨同事接管后的发言**）时，必须显式声明 `DeliveryMode` 与 `sender_actor`（不透明发言人标识与元数据）：

@@ -81,6 +81,7 @@ enum WorkspaceMode {
   WORKSPACE_MODE_LOCAL_DIR = 2;
   WORKSPACE_MODE_DOCKER = 3;
   WORKSPACE_MODE_PLUGIN = 4;
+  WORKSPACE_MODE_EPHEMERAL = 5;
 }
 
 enum FailureCode {
@@ -269,6 +270,7 @@ message ModelDescriptor {
   string display_name = 2;
   repeated string reasoning_efforts = 3;
   int64 context_window = 4;
+  bool is_default = 5;
 }
 
 enum RuntimeAuthState {
@@ -305,6 +307,7 @@ message RuntimeDescriptor {
   string probe_error = 13;
   google.protobuf.Timestamp probed_at = 14;
   repeated RuntimeQuotaWindow quota_windows = 15;
+  string default_model = 16;
 }
 
 message MachineDescriptor {
@@ -416,6 +419,7 @@ message RunSpec {
   int32 interaction_timeout_seconds = 29;
   string output_schema_json = 30;
   bool strict_output_schema = 31;
+  bool close_after_turn = 32;
 }
 
 message DeliverInputCommand {
