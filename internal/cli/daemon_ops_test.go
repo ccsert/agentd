@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -67,6 +68,54 @@ func TestRotatingLogWriter(t *testing.T) {
 	got, err = os.ReadFile(path + ".1")
 	if err != nil || string(got) != "123\n456\n" {
 		t.Fatalf("backup after oversized write = %q, %v", got, err)
+	}
+}
+
+func TestRotatingLogWriterCopiesInUseLog(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "agentd.log")
+	writer, err := newRotatingLogWriter(path, 12)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close()
+	writer.renameActive = func(string, string) error { return errDaemonLogInUse }
+
+	const initial = "old line\n"
+	const replacement = "replacement\n"
+	const later = "later\n"
+	appendDaemonLog(t, writer, initial)
+	file, info, err := openDaemonLog(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cursor := logCursor{file: file, offset: info.Size(), marker: []byte(initial)}
+	defer func() { cursor.file.Close() }()
+	var followed []string
+	emit := func(line string) error {
+		followed = append(followed, line)
+		return nil
+	}
+
+	// The new log regrows beyond the old offset before the follower polls.
+	for _, line := range []string{replacement, later} {
+		appendDaemonLog(t, writer, line)
+		if err := cursor.poll(path, emit); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := followed; !slices.Equal(got, []string{replacement, later}) {
+		t.Fatalf("followed = %q", got)
+	}
+	current, err := os.Stat(path)
+	if err != nil || !os.SameFile(info, current) {
+		t.Fatalf("active log was replaced: %v", err)
+	}
+	for suffix, want := range map[string]string{"": later, ".1": replacement, ".2": initial} {
+		got, err := os.ReadFile(path + suffix)
+		if err != nil || string(got) != want {
+			t.Fatalf("%s = %q, %v; want %q", path+suffix, got, err, want)
+		}
+		assertLogMode(t, path+suffix, 0o600)
 	}
 }
 
@@ -188,7 +237,7 @@ func TestDaemonLogsCLI(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "agentd.log")
 	cfg := writeDaemonOpsConfig(t, fmt.Sprintf("log_file: %q\n", path))
 	args := []string{"--config", cfg, "daemon", "logs"}
-	if _, err := runDaemonOpsCLI(t, args...); err == nil || !strings.Contains(err.Error(), "does not exist") || !strings.Contains(err.Error(), path) {
+	if _, err := runDaemonOpsCLI(t, args...); err == nil || !strings.Contains(err.Error(), "does not exist") || !strings.Contains(err.Error(), fmt.Sprintf("%q", path)) {
 		t.Fatalf("missing log error = %v", err)
 	}
 	longLine := strings.Repeat("长", 24000)
@@ -282,6 +331,71 @@ func TestDaemonLogsFollowCLI(t *testing.T) {
 	}
 }
 
+func TestLogCursorDetectsTruncationDuringEmit(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "agentd.log")
+	if err := os.WriteFile(path, []byte("after rotation\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	file, _, err := openDaemonLog(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cursor := logCursor{file: file}
+	defer func() { cursor.file.Close() }()
+	var lines []string
+	truncated := false
+	emit := func(line string) error {
+		lines = append(lines, strings.TrimSuffix(line, "\n"))
+		if !truncated {
+			truncated = true
+			// Simulate in-place truncation + regrowth racing right after emit
+			// (before cursor.read reaches EOF).
+			if err := os.WriteFile(path, []byte("after truncation\n"), 0o600); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if err := cursor.poll(path, emit); err != nil {
+		t.Fatalf("first poll: %v", err)
+	}
+	if err := cursor.poll(path, emit); err != nil {
+		t.Fatalf("second poll: %v", err)
+	}
+	want := []string{"after rotation", "after truncation"}
+	if !slices.Equal(lines, want) {
+		t.Fatalf("emitted lines = %q; want %q", lines, want)
+	}
+	// Verify rolling 64-byte marker across >64B reads and subsequent truncation.
+	longLine := strings.Repeat("a", 80)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(longLine + "\n"); err != nil {
+		f.Close()
+		t.Fatal(err)
+	}
+	f.Close()
+	if err := cursor.poll(path, emit); err != nil {
+		t.Fatalf("third poll: %v", err)
+	}
+	if len(cursor.marker) != logMarkerBytes {
+		t.Fatalf("marker len = %d; want %d", len(cursor.marker), logMarkerBytes)
+	}
+	replacement := strings.Repeat("b", 120)
+	if err := os.WriteFile(path, []byte(replacement+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := cursor.poll(path, emit); err != nil {
+		t.Fatalf("fourth poll: %v", err)
+	}
+	want = append(want, longLine, replacement)
+	if !slices.Equal(lines, want) {
+		t.Fatalf("emitted lines after long rewrite = %q; want %q", lines, want)
+	}
+}
+
 func writeDaemonOpsConfig(t *testing.T, content string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "config.yaml")
@@ -309,10 +423,44 @@ func TestRuntimeAuthLabel(t *testing.T) {
 		pb.RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED:   "authenticated",
 		pb.RuntimeAuthState_RUNTIME_AUTH_STATE_UNAUTHENTICATED: "unauthenticated",
 		pb.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED:    "probe_failed",
+		pb.RuntimeAuthState_RUNTIME_AUTH_STATE_UNKNOWN:         "unknown",
 	}
 	for state, want := range tests {
 		if got := runtimeAuthLabel(state); got != want {
 			t.Errorf("auth %v = %q, want %q", state, got, want)
 		}
+	}
+}
+
+func TestDaemonLogOutputDeDuplicatesSameFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "agentd.log")
+	writer, err := newRotatingLogWriter(path, 16)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close()
+	redirected, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer redirected.Close()
+	out := composeDaemonLogOutput(redirected, writer)
+	for _, line := range []string{"one line\n", "next line\n"} {
+		if _, err := io.WriteString(out, line); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for file, want := range map[string]string{path: "next line\n", path + ".1": "one line\n"} {
+		got, err := os.ReadFile(file)
+		if err != nil || string(got) != want {
+			t.Fatalf("log %s = %q, %v", file, got, err)
+		}
+	}
+	var console bytes.Buffer
+	if _, err := io.WriteString(composeDaemonLogOutput(&console, writer), "console\n"); err != nil {
+		t.Fatal(err)
+	}
+	if console.String() != "console\n" {
+		t.Fatalf("foreground output: %q", console.String())
 	}
 }

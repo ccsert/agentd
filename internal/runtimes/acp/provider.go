@@ -38,7 +38,7 @@ type providerConfig struct {
 func (d *Driver) configureProvider(req spi.OpenRequest) (providerConfig, error) {
 	mp := req.Spec.GetModelProvider()
 	if d.spec.ID != "opencode" && len(mp.GetHeaders()) != 0 {
-		return providerConfig{}, fmt.Errorf("%s: ACP runtime %s does not support custom model_provider headers", pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, d.spec.ID)
+		return providerConfig{}, &spi.StartupError{Code: pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: fmt.Sprintf("ACP runtime %s does not support custom model_provider headers", d.spec.ID)}
 	}
 	baseURL := strings.TrimSpace(mp.GetBaseUrl())
 	if baseURL == "" {
@@ -67,12 +67,12 @@ func (d *Driver) configureProvider(req spi.OpenRequest) (providerConfig, error) 
 		npm = "@ai-sdk/openai-compatible"
 	case pb.ModelWireAPI_MODEL_WIRE_API_OPENAI_RESPONSES:
 		if d.spec.ID != "opencode" {
-			return providerConfig{}, fmt.Errorf("%s: ACP runtime %s cannot select the OpenAI Responses wire API via environment variables", pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, d.spec.ID)
+			return providerConfig{}, &spi.StartupError{Code: pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: fmt.Sprintf("ACP runtime %s cannot select the OpenAI Responses wire API via environment variables", d.spec.ID)}
 		}
 		env = []string{"OPENAI_BASE_URL=" + baseURL, "OPENAI_API_KEY=" + key}
 		npm = "@ai-sdk/openai"
 	default:
-		return providerConfig{}, fmt.Errorf("%s: ACP does not support model wire API %s", pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, mp.GetWireApi())
+		return providerConfig{}, &spi.StartupError{Code: pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: fmt.Sprintf("ACP does not support model wire API %s", mp.GetWireApi())}
 	}
 	if d.spec.ID != "opencode" {
 		return providerConfig{env: env}, nil
@@ -83,14 +83,14 @@ func (d *Driver) configureProvider(req spi.OpenRequest) (providerConfig, error) 
 		id = "agentd_provider"
 	}
 	if strings.Contains(id, "/") {
-		return providerConfig{}, fmt.Errorf("%s: invalid OpenCode model provider ID", pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION)
+		return providerConfig{}, &spi.StartupError{Code: pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: "invalid OpenCode model provider ID"}
 	}
 	model := strings.TrimPrefix(req.Spec.GetModel(), id+"/")
 	if model == "" {
 		model = "default"
 	}
 	if !literalOpenCodeValue(baseURL) || !literalOpenCodeValue(id) || !literalOpenCodeValue(model) {
-		return providerConfig{}, fmt.Errorf("%s: OpenCode provider values must be literal", pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION)
+		return providerConfig{}, &spi.StartupError{Code: pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: "OpenCode provider values must be literal"}
 	}
 	var keyRef string
 	if key != "" {
@@ -100,7 +100,7 @@ func (d *Driver) configureProvider(req spi.OpenRequest) (providerConfig, error) 
 	for i, name := range slices.Sorted(maps.Keys(mp.GetHeaders())) {
 		value := mp.GetHeaders()[name]
 		if !literalOpenCodeValue(name) || !literalOpenCodeValue(value) {
-			return providerConfig{}, fmt.Errorf("%s: OpenCode provider values must be literal", pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION)
+			return providerConfig{}, &spi.StartupError{Code: pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: "OpenCode provider values must be literal"}
 		}
 		headers[name] = openCodeReference(&env, fmt.Sprintf("AGENTD_OPENCODE_HEADER_%d", i+1), value)
 	}

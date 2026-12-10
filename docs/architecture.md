@@ -1,6 +1,7 @@
 # agentd 系统架构规格说明书
 
-> **状态**：v1.8（覆盖 `v0.18.1` 混合直连同步、插件热重载、密钥库、托管存储快照、通用网关兼容与长任务可靠性规格）  
+> **状态**：v1.8（覆盖 `v0.18.2` 混合直连同步、插件热重载、密钥库、托管存储快照、通用网关兼容与长任务可靠性规格）
+>
 > **定位**：100% 业务无关、开放、纯原生 Go 单二进制（`CGO_ENABLED=0`）的通用 AI Agent 执行守护进程、CLI 与多语言 SDK 底座。
 
 ---
@@ -141,7 +142,7 @@ flowchart LR
 
 ### 远端接单保护边界（Resource & Isolation Guardrails）
 - 每个 Profile 可独立配置远端派单保护策略，确保多端协作绝不拖垮或污染本地开发工作流：
-  - `remote_dispatch_mode`：`disabled`（仅同步与拉取能力，不接收平台派单）/ `isolated_only`（默认：接收平台派单但强制 Worktree 或 Docker 隔离工作区，禁止触碰本地原地目录）/ `allow_all`；
+  - `remote_dispatch_mode`：`disabled`（仅同步与拉取能力，不接收平台派单）/ `isolated_only`（默认：接收平台派单但强制 Worktree、Docker 或逐 Run 的私有空工作区，禁止触碰本地原地目录）/ `allow_all`；
   - `max_remote_concurrent_runs`：独立于总 `max_concurrent_runs` 的远端并发上限，为本地直连编排保留专属执行槽位。
 
 ---

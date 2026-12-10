@@ -1,0 +1,19 @@
+{
+  "enrollmentToken": "enroll-token-35",
+  "machine": {
+    "machineId": "machine-35",
+    "profileName": "work",
+    "hostname": "ws-35.local",
+    "os": "darwin",
+    "arch": "arm64",
+    "agentdVersion": "0.18.1",
+    "trustTier": "TRUST_TIER_PERSONAL",
+    "labels": {
+      "env": "dev",
+      "gpu": "apple"
+    },
+    "maxConcurrentRuns": 4
+  },
+  "requestedMachineId": "machine-35",
+  "displayName": "Workstation 35"
+}

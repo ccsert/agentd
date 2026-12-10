@@ -280,6 +280,13 @@ func (s *session) handleFrame(raw []byte, size int) bool {
 		_ = json.Unmarshal(msg.Params, &notice)
 	}
 	s.mu.Lock()
+	if s.ignoreParkedFrameLocked(msg, notice, request) {
+		s.mu.Unlock()
+		if request {
+			return s.rejectRequest(msg.ID, -32600, "Codex tool interaction is outside an active run")
+		}
+		return true
+	}
 	links := s.recordLinksLocked(msg.Method, notice)
 	location := s.locationLocked(notice)
 	s.emitLocked(location, &agentdv1.NativeFrame{

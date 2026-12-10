@@ -1,22 +1,30 @@
 # agentd CLI command reference
 
-These commands apply to agentd v0.18.1. Run `agentd <command> --help` for the command's complete flags. Run `agentd completion --help` for shell completions.
+These commands apply to agentd v0.18.2. Run `agentd <command> --help` for the command's complete flags. Run `agentd completion --help` for shell completions.
 
 ## Global flags
 
 | Flag | Default | Purpose |
 |---|---|---|
 | `--profile <name>` | `default` | Choose the Profile, with its own configuration, SQLite state, endpoint, and credentials. |
-| `--config <path>` | Profile's `config.yaml` | Load a custom configuration file. |
+| `--config <path>` | Profile's `config.yaml` | Load an existing custom configuration file. |
 | `--addr <endpoint>` | `AGENTD_ENDPOINT` or Profile listener | Accepts `host:port`, `http(s)://`, `unix://`, `npipe://`, or `auto`. |
-| `--token <token>` | `AGENTD_LOCAL_TOKEN`, `AGENTD_RUN_TOKEN`, or the Profile token | Provide the bearer token for the local daemon. |
+| `--token <token>` | `AGENTD_LOCAL_TOKEN`, `AGENTD_RUN_TOKEN`, or the matching local Profile token | Provide the bearer token for the local daemon. |
 | `--json` | `false` | Use machine-readable JSON output where supported. |
+| `--lang auto\|zh\|en` | `auto` | Language for human-readable output, help, and hints. |
+| `--color auto\|always\|never` | `auto` | ANSI color for terminal output. |
+
+An explicit `--lang` overrides `AGENTD_LANG`. With `auto`, the first non-empty value of `LC_ALL`, `LC_MESSAGES`, and `LANG` determines the language. Locales starting with `zh` use Chinese, and all others use English.
+
+For terminal color, `--color` selects `auto`, `always`, or `never`. Without the flag, a non-empty `NO_COLOR` selects `never`, otherwise a non-empty `CLICOLOR_FORCE` other than `0` selects `always`. `--json` always suppresses ANSI and keeps its original keys and enum values. Under `auto`, redirected streams, `NO_COLOR`, and `TERM=dumb` suppress ANSI; `--color always` forces ANSI even over pipes such as `less -R`.
+
+When overriding the listener with `daemon run --listen`, use the matching endpoint in the Profile configuration or pass both `--addr` and `--token` to clients.
 
 ## Daemon and diagnostics
 
 | Command | Purpose |
 |---|---|
-| `agentd daemon run [--local] [--listen <addr>] [--local-auth]` | Start a foreground daemon. `--local` disables the outbound control-plane connection. |
+| `agentd daemon run [--local] [--listen <addr>] [--local-auth]` | Start the foreground daemon. Only one daemon can own a Profile data directory. `--local` disables the outbound control-plane connection. |
 | `agentd daemon install` / `agentd daemon uninstall` | Register or remove the current Profile's OS background service. |
 | `agentd daemon status` | Inspect the OS service, local RPC, version, active Runs, and tunnel status. |
 | `agentd daemon logs [-n 100] [-f]` | Read or follow Profile logs. The default file is `<data_dir>/logs/agentd.log`. |
@@ -32,38 +40,62 @@ These commands apply to agentd v0.18.1. Run `agentd <command> --help` for the co
 | Command | Purpose |
 |---|---|
 | `agentd run [flags] <prompt>` | Start a Run. Select a runtime, model, workspace, model provider, Skill, MCP server, or sync mode. Run `agentd run --help` for all flags. |
-| `agentd chat [flags]` | Open an interactive, multi-turn terminal session. |
+| `agentd chat --runtime <runtime> [--keep-alive]` | Open a multi-turn session. Use `/help` to list commands and `/detach` to leave the Run active. `--keep-alive` preserves the Run when chat exits. |
 | `agentd watch [run-id] [--after-seq <n>] [--follow=false] [--reveal-secrets]` | Replay and follow WAL records. Use `--stream <id>` to address a stream directly. The reveal flag substitutes locally stored plaintext, so use it only in a trusted terminal. |
 | `agentd steer <run_id> <message> [--mode now\|after_turn\|when_idle\|interrupt]` | Deliver input to a Run and return its delivery receipt. |
 | `agentd abort <run_id>` | Abort the current turn and leave the session available for further interaction. |
 | `agentd cancel <run_id> [--complete-if-idle] [--force]` | Close the Run. Complete an idle Run successfully, or force process-tree cleanup. |
-| `agentd compact <run_id> [instructions]` | Request native context compaction. |
+| `agentd compact <run_id> [--instructions <text>]` | Request native context compaction. |
 | `agentd withdraw <run_id> <input_id>` | Withdraw an input that is still queued. |
 | `agentd answer <run_id> <request_id>` | Answer a user question or permission request. Use `--text`, `--option`, `--approve`, or `--deny` as appropriate. |
-| `agentd fork <source_run_id> [prompt]` | Create an independent Run from a native session that supports forking. |
+| `agentd fork <source_run_id> [prompt]` | Create an independent Run from a native session that supports forking. Keep the source checkout available when forking a local worktree, or supply `--workdir` explicitly. |
 | `agentd sessions --runtime <runtime> [--workdir <dir>] [--limit 20] [--cursor <cursor>]` | Page through a runtime's discoverable native session history. |
 | `agentd runs [--origin local\|control_plane] [--limit 20] [--cursor <cursor>]` | Page through active and historical Runs known to the daemon. |
 
-Common `run` flags include `--workdir`, `--local-worktree`, `--shadow-git`, `--worktree-cleanup keep|on_success|always`, `--docker-image`, `--workspace-plugin`, `--provider-api-key-env`, `--provider-api-key-secret`, `--skill`, `--skill-bundle`, `--mcp`, `--secret`, and `--auto-vault-secrets`. Use `--idle-timeout`, `--tool-idle-timeout`, or `--interaction-timeout` for watchdog overrides, `--output-schema` and `--strict-output-schema` for structured results, and `--close-after-turn` for single-turn execution with cleanup.
+Common `run` flags include `--workdir`, `--local-worktree`, `--shadow-git`, `--worktree-cleanup keep|on_success|always`, `--docker-image`, `--workspace-plugin`, `--provider-api-key-env`, `--provider-api-key-secret`, `--skill`, `--skill-bundle`, `--mcp`, `--secret`, and `--auto-vault-secrets`. Use `--idle-timeout`, `--tool-idle-timeout`, or `--interaction-timeout` for watchdog overrides, `--output-schema` and `--strict-output-schema` for structured results, and `--close-after-turn` for single-turn execution with cleanup. Use `--watch=false` to return after submission and manage the session separately. `--close-after-turn` requires a prompt or attachment and watches the initial turn until it ends.
+
+`--secret` and `--provider-api-key-secret` use the [Secret Vault hook](../../cmd/agentd-hook-secret-vault/README.md) to inject credentials into a run. Enable it for the daemon before using these flags.
 
 ## Workspaces and storage
 
 | Command | Purpose |
 |---|---|
-| `agentd diff <run_id>` | Get a redacted patch including uncommitted workspace changes. |
+| `agentd diff <run_id> [--patch]` | Summarize uncommitted workspace changes. `--patch` includes the redacted unified diff. |
 | `agentd merge-check <run_id...> [--base <ref>]` | Calculate a three-way merge without applying it. A successful check returns `merged_tree_sha`. |
-| `agentd merge-apply <run_id...> --expected-tree <sha>` | Apply the verified tree with optimistic concurrency protection. |
-| `agentd siblings <run_id>` | List visible Runs in the same workspace group. |
+| `agentd merge-apply <run_id...> --expected-tree <sha>` | Apply the verified tree back to the original directory for Shadow Git workspaces. Use ordinary Git merges for local Git worktrees. |
+| `agentd siblings --run-id <run_id>` | List visible Runs in the same workspace group. |
 | `agentd workspace-cleanup <run_id> [--snapshot] [--delete-branch] [--force]` | Clean a daemon-managed worktree after its Run is terminal. External worktrees retain external ownership. |
 | `agentd workspace-restore <snapshot_id> --to <path>` | Restore a local snapshot. For a remote transfer, use `--download-url <url> --sha256 <digest>` in place of a local snapshot ID. |
-| `agentd storage list [--status orphan] [--include-cleaned]` | Compare the artifact ledger with the managed filesystem. |
+| `agentd storage list [--status orphan] [--include-cleaned]` | Compare the artifact ledger with the managed filesystem. `storage inventory` is an alias for `storage list`. |
 | `agentd storage snapshots [--run <run_id>]` | List workspace snapshots and summary metadata. |
-| `agentd storage snapshot <run_id> [--out <file.tar.gz> \| --upload-url <url>]` | Archive a Run workspace locally, export it, or upload it to a presigned URL. |
+| `agentd storage snapshot <run_id> [--out <file.tar.gz> \| --upload-url <url>]` | Save a workspace snapshot. `--out` exports an archive directly without retaining a snapshot. `--upload-url` uploads to a presigned URL. |
 | `agentd storage export <snapshot_id> --out <file.tar.gz>` | Export a saved snapshot and verify its SHA-256. |
 | `agentd storage import <file.tar.gz>` | Import a snapshot archive into the Profile's storage in chunks. |
 | `agentd gc [--older-than 168h] [--prune-worktrees] [--dry-run]` | Preview or reclaim eligible terminal records, managed worktrees, caches, and orphaned artifacts. The age here is an example. |
 
 ## Hybrid sync and collaboration
+
+### Control plane binding
+
+| Command | Purpose |
+|---|---|
+| `agentd connect <control-plane-url> (--enroll-token <token> or --machine-token <token>)` | Bind the current Profile to a control plane. Save non-secret settings and machine identity, and store the token in the OS credential store or a local credential file with mode `0600`. |
+| `agentd disconnect [--keep-config]` | Delete the current Profile's stored machine token and clear the endpoint from its configuration file by default. Pass `--keep-config` to retain the endpoint. |
+
+`--enroll-token` exchanges a one-time token through `EnrollMachine`. A blank endpoint in the response retains the validated CLI URL. A valid non-empty endpoint overrides that URL. An invalid non-empty endpoint causes enrollment to fail. `--machine-token` verifies the existing credential with `RegisterMachine` by default. Pass `--skip-verify` to save that credential offline.
+
+`connect` also accepts `--name`, repeatable `--label key=value`, and the following flags.
+
+| Flag | Accepted values or behavior |
+|---|---|
+| `--trust-tier` | `personal`, `shared_isolated` |
+| `--local-sync` | `off`, `metadata_usage`, `full_redacted` |
+| `--remote-dispatch` | `disabled`, `isolated_only`, `allow_all` |
+| `--install-service` | Register the OS background service |
+
+Explicit sync and dispatch flags take precedence over control plane recommendations. Restart a running daemon to load binding changes. Revoke machine credentials on the control plane. See [integration modes and machine enrollment](integration-modes.md) for examples.
+
+### Local collaboration and events
 
 | Command | Purpose |
 |---|---|
@@ -99,3 +131,15 @@ Common `run` flags include `--workdir`, `--local-worktree`, `--shadow-git`, `--w
 | `agentd secret export-magpie [--include-values] [--out <file>]` | Export gateway redaction rules. By default, the rules omit values. |
 
 See [Profile configuration](configuration.md) and [the operations guide](operations.md) for deployment examples.
+
+## Run diagnostics and warm reuse
+
+```bash
+agentd --profile local diag <run_id>
+agentd --profile local diag <run_id> --json
+agentd --profile local run --runtime codex --workdir . --session-id <session_id>   --close-after-turn --warm-idle-seconds 30 --approval auto_safe "Inspect this directory"
+```
+
+`diag` reads the existing Run and WAL through the local daemon. It reports state, cleanup, failure codes, redacted failure and warning summaries, capabilities, and structured recovery facts. It scans the first 64 and latest 128 records and displays up to 24 recent entries. Native frames, prompts, tool arguments and results, conversation excerpts, and credentials are excluded.
+
+For the next Run, use a new `--run-id` with the same `--session-id` and pass the previous `native_session_handle` from `agentd status <run_id> --json` as `--resume`. `--warm-idle-seconds` defaults to zero and accepts 0–600. A positive value tells the CLI to wait for the daemon to persist the terminal.

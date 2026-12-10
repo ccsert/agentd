@@ -1,6 +1,7 @@
 package codex
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -74,41 +75,49 @@ func (d *Driver) Probe(ctx context.Context, level agentdv1.ProbeLevel) (*agentdv
 		desc.Version = strings.TrimSpace(strings.SplitN(string(out), "\n", 2)[0])
 	}
 	cancelVersion()
-	if level != agentdv1.ProbeLevel_PROBE_LEVEL_ACCOUNT && level != agentdv1.ProbeLevel_PROBE_LEVEL_MODELS {
+	modelsProbe := level == agentdv1.ProbeLevel_PROBE_LEVEL_MODELS
+	if level != agentdv1.ProbeLevel_PROBE_LEVEL_ACCOUNT && !modelsProbe {
 		return desc, nil
 	}
 
-	probeCtx, cancelProbe := context.WithTimeout(ctx, 5*time.Second)
-	defer cancelProbe()
+	startupCtx, cancelStartup := context.WithTimeout(ctx, 12*time.Second)
+	defer cancelStartup()
 	desc.AuthState = agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED
-	s, err := d.spawn(probeCtx, path, spi.OpenRequest{}, nil, "")
+	s, err := d.spawn(context.WithoutCancel(startupCtx), path, spi.OpenRequest{}, nil, "")
 	if err != nil {
 		desc.ProbeError = "could not start Codex account probe"
 		return desc, nil
 	}
 	defer s.Close(context.Background(), true)
-	if err := s.initialize(probeCtx); err != nil {
+	if err := s.initialize(startupCtx); err != nil {
 		desc.ProbeError = "Codex initialize handshake failed"
 		return desc, nil
 	}
+	cancelStartup()
 	var account *struct {
+		probeRateLimits
 		Account *struct {
 			Type  string `json:"type"`
 			Email string `json:"email"`
 		} `json:"account"`
 		RequiresAuth *bool           `json:"requiresOpenaiAuth"`
-		RateLimits   json.RawMessage `json:"rateLimits"`
 		QuotaWindows json.RawMessage `json:"quotaWindows"`
 	}
-	if err := s.call(probeCtx, "account/read", struct {
+	accountCtx, cancelAccount := context.WithTimeout(ctx, 10*time.Second)
+	accountErr := s.call(accountCtx, "account/read", struct {
 		RefreshToken bool `json:"refreshToken"`
-	}{}, &account); err != nil || account == nil {
+	}{}, &account)
+	cancelAccount()
+	if accountErr != nil || account == nil {
 		desc.ProbeError = "Codex account/read failed"
+		if d.probeNativeLogin(ctx, path) {
+			runtimes.SetProbeAuthentication(desc, true)
+		}
 	} else {
 		runtimes.SetProbeAuthentication(desc, account.Account != nil || (account.RequiresAuth != nil && !*account.RequiresAuth))
 		desc.QuotaWindows = probeQuotaWindows(account.QuotaWindows)
 		if len(desc.QuotaWindows) == 0 {
-			desc.QuotaWindows = probeQuotaWindows(account.RateLimits)
+			desc.QuotaWindows = account.windows()
 		}
 		if account.Account != nil {
 			desc.AccountLabel = account.Account.Type
@@ -117,22 +126,72 @@ func (d *Driver) Probe(ctx context.Context, level agentdv1.ProbeLevel) (*agentdv
 			}
 		}
 	}
-	if level == agentdv1.ProbeLevel_PROBE_LEVEL_MODELS {
-		desc.Models = s.probeModels(probeCtx)
+	var catalogDefault string
+	if modelsProbe {
+		modelsCtx, cancelModels := context.WithTimeout(ctx, 6*time.Second)
+		desc.Models, catalogDefault = s.probeModels(modelsCtx)
+		cancelModels()
+	}
+	if desc.Authenticated && len(desc.QuotaWindows) == 0 {
+		// Quota is optional. Give it a bounded budget after readiness and models.
+		quotaCtx, cancelQuota := context.WithTimeout(ctx, 3*time.Second)
+		var limits probeRateLimits
+		if s.call(quotaCtx, "account/rateLimits/read", struct{}{}, &limits) == nil {
+			desc.QuotaWindows = limits.windows()
+		}
+		cancelQuota()
+	}
+	if modelsProbe {
+		var config struct {
+			Config struct {
+				Model string `json:"model"`
+			} `json:"config"`
+		}
+		// The user's configured selection takes precedence over the catalog default.
+		configCtx, cancelConfig := context.WithTimeout(ctx, 2*time.Second)
+		_ = s.call(configCtx, "config/read", struct{}{}, &config)
+		cancelConfig()
+		runtimes.SetProbeDefaultModel(desc, cmp.Or(strings.TrimSpace(config.Config.Model), catalogDefault))
 	}
 	return desc, nil
 }
 
-func (s *session) probeModels(ctx context.Context) []*agentdv1.ModelDescriptor {
+// Native login status reads local credentials independently of the account RPC.
+func (d *Driver) probeNativeLogin(ctx context.Context, path string) bool {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, path, d.args("login", "status")...)
+	procgroup.Configure(cmd)
+	cmd.Cancel = func() error {
+		procgroup.Terminate(cmd, cleanupGrace)
+		return nil
+	}
+	cmd.WaitDelay = cleanupGrace
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return false
+	}
+	for line := range strings.SplitSeq(string(out), "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "Logged in using ") {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *session) probeModels(ctx context.Context) ([]*agentdv1.ModelDescriptor, string) {
 	var models []*agentdv1.ModelDescriptor
+	var defaultID string
 	cursor := ""
 	seen := map[string]bool{"": true}
 	for range 16 {
 		var page struct {
 			Data []struct {
+				runtimes.ModelContextLimit
 				ID          string `json:"id"`
 				Model       string `json:"model"`
 				DisplayName string `json:"displayName"`
+				IsDefault   bool   `json:"isDefault"`
 				Efforts     []struct {
 					Effort string `json:"reasoningEffort"`
 				} `json:"supportedReasoningEfforts"`
@@ -146,11 +205,14 @@ func (s *session) probeModels(ctx context.Context) []*agentdv1.ModelDescriptor {
 			break
 		}
 		for _, entry := range page.Data {
-			id := entry.Model
+			id := cmp.Or(entry.Model, entry.ID)
 			if id == "" {
-				id = entry.ID
+				continue
 			}
-			model := &agentdv1.ModelDescriptor{Id: id, DisplayName: entry.DisplayName}
+			if entry.IsDefault {
+				defaultID = id
+			}
+			model := &agentdv1.ModelDescriptor{Id: id, DisplayName: entry.DisplayName, ContextWindow: entry.ContextTokens()}
 			for _, effort := range entry.Efforts {
 				model.ReasoningEfforts = append(model.ReasoningEfforts, effort.Effort)
 			}
@@ -162,7 +224,7 @@ func (s *session) probeModels(ctx context.Context) []*agentdv1.ModelDescriptor {
 		}
 		seen[cursor] = true
 	}
-	return models
+	return models, defaultID
 }
 
 func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.RuntimeSession, error) {
@@ -178,7 +240,7 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	if spec.GetPrompt() != "" || len(spec.GetInputParts()) != 0 {
 		initial, err = newDelivery("", spec.GetInputId(), spec.GetSender(), spec.GetPrompt(), spec.GetInputParts())
 		if err != nil {
-			return nil, fmt.Errorf("unsupported option: %w", err)
+			return nil, &spi.StartupError{Code: agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: err.Error()}
 		}
 	}
 	path, err := exec.LookPath(d.executable)
@@ -201,6 +263,14 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	defer cancel()
 	if err := s.open(openCtx, params, initial, spec.GetForkSession()); err != nil {
 		s.Close(context.Background(), true)
+		var rejected *rpcError
+		if errors.As(err, &rejected) {
+			const fallback = agentdv1.FailureCode_FAILURE_CODE_INTERNAL
+			failure := classifyCodexError(rejected.Message, rejected.Code, fallback, rejected.Data)
+			if failure.GetCode() != fallback {
+				return nil, &spi.StartupError{Code: failure.GetCode(), Message: "Codex request failed during startup"}
+			}
+		}
 		return nil, err
 	}
 	return s, nil
@@ -225,10 +295,10 @@ func (s *session) open(ctx context.Context, params threadParams, input delivery,
 		var rejected *rpcError
 		if errors.As(err, &rejected) {
 			if fork && rejected.Code == -32601 {
-				return fmt.Errorf("%s: Codex server does not support thread/fork", agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION)
+				return &spi.StartupError{Code: agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: "Codex server does not support thread/fork"}
 			}
 			if method == "thread/resume" && explicitResumeRejection(rejected) {
-				return fmt.Errorf("%s: %w", agentdv1.FailureCode_FAILURE_CODE_RESUME_REJECTED, err)
+				return &spi.StartupError{Code: agentdv1.FailureCode_FAILURE_CODE_RESUME_REJECTED, Message: "Codex thread could not be resumed"}
 			}
 		}
 		return err
@@ -248,6 +318,9 @@ func (s *session) open(ctx context.Context, params threadParams, input delivery,
 	}
 	if result.ModelProvider != "" {
 		s.providerID = result.ModelProvider
+	}
+	if s.approvalMode == "auto_safe" {
+		s.autoSafeWarningLocked()
 	}
 	if len(input.items) == 0 {
 		s.mu.Unlock()
@@ -319,9 +392,9 @@ func sessionConfig(req spi.OpenRequest) ([]string, threadParams, error) {
 	switch spec.GetUserConfigurationMode() {
 	case "", "include":
 	case "exclude":
-		return nil, threadParams{}, errors.New("unsupported option user_configuration=exclude on codex: temporary-home exclusion corrupts shared rollout indexes")
+		return nil, threadParams{}, &spi.StartupError{Code: agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: "unsupported option user_configuration=exclude on codex: temporary-home exclusion corrupts shared rollout indexes"}
 	default:
-		return nil, threadParams{}, fmt.Errorf("unsupported option user_configuration=%q on codex", spec.GetUserConfigurationMode())
+		return nil, threadParams{}, &spi.StartupError{Code: agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: fmt.Sprintf("unsupported option user_configuration=%q on codex", spec.GetUserConfigurationMode())}
 	}
 	params := threadParams{
 		ThreadID: spec.GetNativeSessionHandle(), Model: spec.GetModel(), Cwd: req.ResolvedWorkdir,
@@ -333,12 +406,16 @@ func sessionConfig(req spi.OpenRequest) ([]string, threadParams, error) {
 		}
 		params.BaseInstructions += skills
 	}
-	switch spec.GetUserQuestionsMode() {
+	switch spi.EffectiveUserQuestionsMode(spec) {
 	case "", "unattended":
 	case "host":
 		params.ApprovalPolicy = "on-request"
 	default:
-		return nil, threadParams{}, fmt.Errorf("unsupported option user_questions_mode=%q on codex", spec.GetUserQuestionsMode())
+		return nil, threadParams{}, &spi.StartupError{Code: agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: fmt.Sprintf("unsupported option user_questions_mode=%q on codex", spec.GetUserQuestionsMode())}
+	}
+
+	if spec.GetApprovalMode() == "auto" || spec.GetApprovalMode() == "unattended" {
+		params.ApprovalPolicy = "never"
 	}
 
 	env := make(map[string]string)

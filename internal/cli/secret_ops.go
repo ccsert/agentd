@@ -87,19 +87,17 @@ func writeSecretMetadata(out io.Writer, jsonOut bool, item vault.SecretSummary) 
 	return w.Flush()
 }
 
-func writeSecretList(out io.Writer, items []vault.SecretSummary) error {
-	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
-	if _, err := fmt.Fprintln(w, "NAME\tPLACEHOLDER\tENV_VAR\tVERSION\tIS SET\tFINGERPRINT\tALLOWED RUNTIMES\tTAGS"); err != nil {
-		return err
-	}
+func writeSecretList(out io.Writer, ui terminalUI, items []vault.SecretSummary) error {
+	t := uiTable{ui: ui}
+	t.header(ui.text("NAME", "名称"), ui.text("PLACEHOLDER", "占位符"), ui.text("ENV_VAR", "环境变量"),
+		ui.text("VERSION", "版本"), ui.text("IS SET", "已设置"), ui.text("FINGERPRINT", "指纹"),
+		ui.text("ALLOWED RUNTIMES", "允许的运行时"), ui.text("TAGS", "标签"))
 	for _, item := range items {
-		if _, err := fmt.Fprintf(w, "%s\t%s\t%s\t%d\t%t\t%s\t%s\t%s\n",
-			item.Name, item.Placeholder, item.EnvVar, item.Version, item.IsSet, item.Fingerprint,
-			strings.Join(item.AllowedRuntimes, ", "), strings.Join(item.Tags, ", ")); err != nil {
-			return err
-		}
+		t.row(textCell(item.Name), textCell(item.Placeholder), textCell(item.EnvVar), fmt.Sprintf("%d", item.Version),
+			ui.boolean(item.IsSet), ui.paint(dim, textCell(item.Fingerprint)),
+			textCell(strings.Join(item.AllowedRuntimes, ", ")), textCell(strings.Join(item.Tags, ", ")))
 	}
-	return w.Flush()
+	return t.writeTo(out)
 }
 
 func exportMagpieRules(out io.Writer, jsonOut bool, cfg config.Config, path string, opts vault.ExportOptions) error {

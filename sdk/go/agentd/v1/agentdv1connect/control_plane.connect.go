@@ -33,6 +33,9 @@ const (
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
+	// ControlPlaneServiceEnrollMachineProcedure is the fully-qualified name of the
+	// ControlPlaneService's EnrollMachine RPC.
+	ControlPlaneServiceEnrollMachineProcedure = "/agentd.v1.ControlPlaneService/EnrollMachine"
 	// ControlPlaneServiceRegisterMachineProcedure is the fully-qualified name of the
 	// ControlPlaneService's RegisterMachine RPC.
 	ControlPlaneServiceRegisterMachineProcedure = "/agentd.v1.ControlPlaneService/RegisterMachine"
@@ -73,6 +76,9 @@ const (
 
 // ControlPlaneServiceClient is a client for the agentd.v1.ControlPlaneService service.
 type ControlPlaneServiceClient interface {
+	// EnrollMachine exchanges a one-time enrollment token for a machine identity
+	// and a machine-scoped bearer token.
+	EnrollMachine(context.Context, *connect.Request[v1.EnrollMachineRequest]) (*connect.Response[v1.EnrollMachineResponse], error)
 	RegisterMachine(context.Context, *connect.Request[v1.RegisterMachineRequest]) (*connect.Response[v1.RegisterMachineResponse], error)
 	Heartbeat(context.Context, *connect.Request[v1.HeartbeatRequest]) (*connect.Response[v1.HeartbeatResponse], error)
 	Attach(context.Context) *connect.BidiStreamForClient[v1.AttachRequest, v1.AttachResponse]
@@ -98,6 +104,12 @@ func NewControlPlaneServiceClient(httpClient connect.HTTPClient, baseURL string,
 	baseURL = strings.TrimRight(baseURL, "/")
 	controlPlaneServiceMethods := v1.File_agentd_v1_control_plane_proto.Services().ByName("ControlPlaneService").Methods()
 	return &controlPlaneServiceClient{
+		enrollMachine: connect.NewClient[v1.EnrollMachineRequest, v1.EnrollMachineResponse](
+			httpClient,
+			baseURL+ControlPlaneServiceEnrollMachineProcedure,
+			connect.WithSchema(controlPlaneServiceMethods.ByName("EnrollMachine")),
+			connect.WithClientOptions(opts...),
+		),
 		registerMachine: connect.NewClient[v1.RegisterMachineRequest, v1.RegisterMachineResponse](
 			httpClient,
 			baseURL+ControlPlaneServiceRegisterMachineProcedure,
@@ -175,6 +187,7 @@ func NewControlPlaneServiceClient(httpClient connect.HTTPClient, baseURL string,
 
 // controlPlaneServiceClient implements ControlPlaneServiceClient.
 type controlPlaneServiceClient struct {
+	enrollMachine        *connect.Client[v1.EnrollMachineRequest, v1.EnrollMachineResponse]
 	registerMachine      *connect.Client[v1.RegisterMachineRequest, v1.RegisterMachineResponse]
 	heartbeat            *connect.Client[v1.HeartbeatRequest, v1.HeartbeatResponse]
 	attach               *connect.Client[v1.AttachRequest, v1.AttachResponse]
@@ -187,6 +200,11 @@ type controlPlaneServiceClient struct {
 	syncLocalRun         *connect.Client[v1.SyncLocalRunRequest, v1.SyncLocalRunResponse]
 	pushLocalEvents      *connect.Client[v1.PushLocalEventsRequest, v1.PushLocalEventsResponse]
 	syncCapabilityBundle *connect.Client[v1.SyncCapabilityBundleRequest, v1.SyncCapabilityBundleResponse]
+}
+
+// EnrollMachine calls agentd.v1.ControlPlaneService.EnrollMachine.
+func (c *controlPlaneServiceClient) EnrollMachine(ctx context.Context, req *connect.Request[v1.EnrollMachineRequest]) (*connect.Response[v1.EnrollMachineResponse], error) {
+	return c.enrollMachine.CallUnary(ctx, req)
 }
 
 // RegisterMachine calls agentd.v1.ControlPlaneService.RegisterMachine.
@@ -251,6 +269,9 @@ func (c *controlPlaneServiceClient) SyncCapabilityBundle(ctx context.Context, re
 
 // ControlPlaneServiceHandler is an implementation of the agentd.v1.ControlPlaneService service.
 type ControlPlaneServiceHandler interface {
+	// EnrollMachine exchanges a one-time enrollment token for a machine identity
+	// and a machine-scoped bearer token.
+	EnrollMachine(context.Context, *connect.Request[v1.EnrollMachineRequest]) (*connect.Response[v1.EnrollMachineResponse], error)
 	RegisterMachine(context.Context, *connect.Request[v1.RegisterMachineRequest]) (*connect.Response[v1.RegisterMachineResponse], error)
 	Heartbeat(context.Context, *connect.Request[v1.HeartbeatRequest]) (*connect.Response[v1.HeartbeatResponse], error)
 	Attach(context.Context, *connect.BidiStream[v1.AttachRequest, v1.AttachResponse]) error
@@ -272,6 +293,12 @@ type ControlPlaneServiceHandler interface {
 // and JSON codecs. They also support gzip compression.
 func NewControlPlaneServiceHandler(svc ControlPlaneServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
 	controlPlaneServiceMethods := v1.File_agentd_v1_control_plane_proto.Services().ByName("ControlPlaneService").Methods()
+	controlPlaneServiceEnrollMachineHandler := connect.NewUnaryHandler(
+		ControlPlaneServiceEnrollMachineProcedure,
+		svc.EnrollMachine,
+		connect.WithSchema(controlPlaneServiceMethods.ByName("EnrollMachine")),
+		connect.WithHandlerOptions(opts...),
+	)
 	controlPlaneServiceRegisterMachineHandler := connect.NewUnaryHandler(
 		ControlPlaneServiceRegisterMachineProcedure,
 		svc.RegisterMachine,
@@ -346,6 +373,8 @@ func NewControlPlaneServiceHandler(svc ControlPlaneServiceHandler, opts ...conne
 	)
 	return "/agentd.v1.ControlPlaneService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case ControlPlaneServiceEnrollMachineProcedure:
+			controlPlaneServiceEnrollMachineHandler.ServeHTTP(w, r)
 		case ControlPlaneServiceRegisterMachineProcedure:
 			controlPlaneServiceRegisterMachineHandler.ServeHTTP(w, r)
 		case ControlPlaneServiceHeartbeatProcedure:
@@ -378,6 +407,10 @@ func NewControlPlaneServiceHandler(svc ControlPlaneServiceHandler, opts ...conne
 
 // UnimplementedControlPlaneServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedControlPlaneServiceHandler struct{}
+
+func (UnimplementedControlPlaneServiceHandler) EnrollMachine(context.Context, *connect.Request[v1.EnrollMachineRequest]) (*connect.Response[v1.EnrollMachineResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.ControlPlaneService.EnrollMachine is not implemented"))
+}
 
 func (UnimplementedControlPlaneServiceHandler) RegisterMachine(context.Context, *connect.Request[v1.RegisterMachineRequest]) (*connect.Response[v1.RegisterMachineResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.ControlPlaneService.RegisterMachine is not implemented"))

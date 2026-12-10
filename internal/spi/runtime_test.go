@@ -3,6 +3,7 @@ package spi
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -102,9 +103,9 @@ type barrierProbeDriver struct {
 	release <-chan struct{}
 }
 
-func (d *barrierProbeDriver) ID() string              { return d.id }
+func (d *barrierProbeDriver) ID() string                { return d.id }
 func (d *barrierProbeDriver) Family() pb.ProtocolFamily { return pb.ProtocolFamily_PROTOCOL_FAMILY_ACP }
-func (d *barrierProbeDriver) Source() string          { return "test" }
+func (d *barrierProbeDriver) Source() string            { return "test" }
 func (d *barrierProbeDriver) Probe(ctx context.Context, _ pb.ProbeLevel) (*pb.RuntimeDescriptor, error) {
 	d.entered <- struct{}{}
 	select {
@@ -117,9 +118,10 @@ func (d *barrierProbeDriver) Probe(ctx context.Context, _ pb.ProbeLevel) (*pb.Ru
 
 func TestProbeAllRunsConcurrentlyInOrder(t *testing.T) {
 	r := NewRuntimeRegistry()
-	entered := make(chan struct{}, 3)
+	entered := make(chan struct{}, 12)
 	release := make(chan struct{})
-	for _, id := range []string{"zeta", "alpha", "mid"} {
+	want := []string{"alpha", "beta", "delta", "epsilon", "eta", "gamma", "iota", "kappa", "lambda", "mid", "theta", "zeta"}
+	for _, id := range slices.Backward(want) {
 		r.MustRegister(&barrierProbeDriver{id: id, entered: entered, release: release})
 	}
 	var wg sync.WaitGroup
@@ -135,12 +137,16 @@ func TestProbeAllRunsConcurrentlyInOrder(t *testing.T) {
 			t.Fatal("ProbeAll did not start all driver probes concurrently")
 		}
 	}
+	select {
+	case <-entered:
+		t.Fatal("more than three probes started while the first batch was blocked")
+	case <-time.After(50 * time.Millisecond):
+	}
 	close(release)
 	wg.Wait()
-	if err != nil || len(descs) != 3 {
+	if err != nil || len(descs) != len(want) {
 		t.Fatalf("ProbeAll = %v, %v", descs, err)
 	}
-	want := []string{"alpha", "mid", "zeta"}
 	for i, id := range want {
 		if descs[i].GetRuntimeId() != id {
 			t.Fatalf("descs[%d] = %q, want %q", i, descs[i].GetRuntimeId(), id)

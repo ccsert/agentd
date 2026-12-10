@@ -47,14 +47,28 @@ ORDER BY h.updated_at ASC, h.run_id ASC
 LIMIT ?;
 
 -- name: ListUnackedLocalEventStreams :many
-SELECT es.stream_id, es.run_id, es.session_id, es.latest_seq, es.acked_seq
+SELECT es.stream_id, es.run_id, es.session_id, es.latest_seq, es.acked_seq, r.state
 FROM event_streams es
 JOIN runs r ON r.run_id = es.run_id
 JOIN run_hybrid_meta h ON h.run_id = r.run_id
 WHERE h.origin = 'local' AND h.local_sync_mode = 'full_redacted'
-  AND es.latest_seq > es.acked_seq
+  AND es.local_upload_rejected = 0 AND es.latest_seq > es.acked_seq
 ORDER BY es.updated_at ASC, es.stream_id ASC
 LIMIT ?;
+
+-- name: RejectLocalEventStream :execrows
+UPDATE event_streams SET local_upload_rejected = 1
+WHERE stream_id = ? AND local_upload_rejected = 0
+  AND EXISTS (SELECT 1 FROM run_hybrid_meta h WHERE h.run_id = event_streams.run_id AND h.origin = 'local');
+
+-- name: RetryRejectedActiveLocalEventStreams :exec
+UPDATE event_streams SET local_upload_rejected = 0
+WHERE local_upload_rejected = 1 AND EXISTS (
+    SELECT 1 FROM runs r JOIN run_hybrid_meta h ON h.run_id = r.run_id
+    WHERE r.run_id = event_streams.run_id
+      AND r.state IN ('claimed', 'running', 'waiting_interaction', 'aborting')
+      AND h.origin = 'local' AND h.local_sync_mode = 'full_redacted'
+);
 
 -- name: ListRunsPaged :many
 SELECT sqlc.embed(r),

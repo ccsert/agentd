@@ -73,7 +73,12 @@ func (k *Kernel) ApplyCapabilityBundle(ctx context.Context, bundle *agentdv1.Cap
 	bundle = proto.CloneOf(bundle)
 	cached := capabilityBundleForCache(bundle)
 	k.hybrid.mu.Lock()
-	err := k.store.UpsertCapabilityBundle(ctx, k.hybrid.policy.Profile, cached)
+	guard := bundle.GetPolicy()
+	_, ceiling := syncBounds(k.hybrid.policy, guard)
+	retryLocalStreams := bundle.GetBundleVersion() != "" &&
+		bundle.GetBundleVersion() != k.hybrid.bundle.GetBundleVersion() &&
+		guard.GetAllowSharedLocalCollaboration() && ceiling == syncFull
+	err := k.store.UpsertCapabilityBundle(ctx, k.hybrid.policy.Profile, cached, retryLocalStreams)
 	if err == nil {
 		k.hybrid.bundle = bundle
 	}
@@ -84,6 +89,16 @@ func (k *Kernel) ApplyCapabilityBundle(ctx context.Context, bundle *agentdv1.Cap
 		})
 	}
 	return err
+}
+
+// RejectLocalUpload records only denials issued under the still-current bundle.
+func (k *Kernel) RejectLocalUpload(ctx context.Context, streamID, bundleVersion string) (bool, error) {
+	k.hybrid.mu.RLock()
+	defer k.hybrid.mu.RUnlock()
+	if k.hybrid.bundle.GetBundleVersion() != bundleVersion {
+		return false, nil
+	}
+	return k.store.RejectLocalEventStream(ctx, streamID)
 }
 
 func (k *Kernel) CapabilityBundleVersion() string {

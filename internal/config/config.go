@@ -49,6 +49,10 @@ type Config struct {
 	MaxRemoteConcurrentRuns       int    `koanf:"max_remote_concurrent_runs"` // 0 inherits MaxConcurrentRuns.
 	HeartbeatProbeLevel           string `koanf:"heartbeat_probe_level" yaml:"heartbeat_probe_level"`
 	HeartbeatProbeIntervalSeconds int    `koanf:"heartbeat_probe_interval_seconds" yaml:"heartbeat_probe_interval_seconds"`
+
+	loadedProfile           string
+	loadedPath              string
+	fileHeartbeatProbeLevel string
 }
 
 const (
@@ -133,17 +137,19 @@ func Load(profile, configPath string) (Config, error) {
 		return Config{}, fmt.Errorf("load default config: %w", err)
 	}
 
-	if configPath == "" {
+	explicitConfig := configPath != ""
+	if !explicitConfig {
 		configPath = filepath.Join(defaults.DataDir, "config.yaml")
 	}
 	if _, statErr := os.Stat(configPath); statErr == nil {
 		if err := k.Load(file.Provider(configPath), yaml.Parser()); err != nil {
 			return Config{}, fmt.Errorf("load config file %s: %w", configPath, err)
 		}
-	} else if !errors.Is(statErr, os.ErrNotExist) {
+	} else if explicitConfig || !errors.Is(statErr, os.ErrNotExist) {
 		return Config{}, fmt.Errorf("stat config file %s: %w", configPath, statErr)
 	}
 
+	fileProbeLevel := k.String("heartbeat_probe_level")
 	if err := k.Load(env.Provider("AGENTD_", ".", func(s string) string {
 		return strings.ToLower(strings.TrimPrefix(s, "AGENTD_"))
 	}), nil); err != nil {
@@ -160,7 +166,34 @@ func Load(profile, configPath string) (Config, error) {
 	if err := cfg.Validate(); err != nil {
 		return Config{}, fmt.Errorf("invalid config: %w", err)
 	}
+	cfg.loadedProfile, cfg.loadedPath = defaults.Profile, configPath
+	cfg.fileHeartbeatProbeLevel = fileProbeLevel
 	return cfg, nil
+}
+
+// HasFileHeartbeatProbeLevel reports whether the profile already sets a probe level.
+func (c Config) HasFileHeartbeatProbeLevel() bool {
+	return strings.TrimSpace(c.fileHeartbeatProbeLevel) != ""
+}
+
+// ConfigFile returns the profile selector and path used for file operations.
+// DataDir may be overridden independently of the path selected by Load.
+func (c Config) ConfigFile(path string) (profile, configPath string, err error) {
+	profile = c.loadedProfile
+	if profile == "" {
+		profile = c.Profile
+	}
+	if path != "" {
+		return profile, path, nil
+	}
+	if c.loadedPath != "" {
+		return profile, c.loadedPath, nil
+	}
+	defaults, err := DefaultConfig(profile)
+	if err != nil {
+		return "", "", err
+	}
+	return defaults.Profile, filepath.Join(defaults.DataDir, "config.yaml"), nil
 }
 
 const (

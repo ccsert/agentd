@@ -1,6 +1,6 @@
 # agentd CLI 命令参考
 
-本文档整理 `agentd`（`v0.18.1`）全部全局标志与子命令。任何子命令均可通过 `agentd <command> --help` 查看完整参数说明。
+本文档整理 `agentd`（`v0.18.2`）全部全局标志与子命令。任何子命令均可通过 `agentd <command> --help` 查看完整参数说明。
 
 ---
 
@@ -9,10 +9,16 @@
 | 标志 | 默认值 | 说明 |
 |---|---|---|
 | `--profile <name>` | `default` | 指定隔离的 Profile 名称（独立配置、SQLite、socket 与凭据空间） |
-| `--config <path>` | Profile 内 `config.yaml` | 显式覆盖配置文件路径 |
+| `--config <path>` | Profile 内 `config.yaml` | 显式加载已存在的配置文件 |
 | `--addr <endpoint>` | `AGENTD_ENDPOINT` 或 Profile 配置 | 守护进程地址（支持 `host:port`、`http(s)://`、`unix://`、`npipe://` 或 `auto`） |
-| `--token <token>` | `AGENTD_LOCAL_TOKEN` / `AGENTD_RUN_TOKEN` / `daemon.token` | 本机 API 鉴权 Bearer Token |
+| `--token <token>` | `AGENTD_LOCAL_TOKEN` / `AGENTD_RUN_TOKEN` / `daemon.token` | 本机 API 鉴权 Bearer Token，仅自动读取与目标端点匹配的 Profile 令牌 |
 | `--json` | `false` | 以机器可读的 JSON 格式输出结果 |
+| `--lang auto\|zh\|en` | `auto` | 设置人类可读输出、帮助和错误提示的语言 |
+| `--color auto\|always\|never` | `auto` | 控制终端的 ANSI 颜色 |
+
+显式指定 `--lang` 时优先于 `AGENTD_LANG`。选择 `auto` 时，依次读取 `LC_ALL`、`LC_MESSAGES`、`LANG` 中首个非空值。以 `zh` 开头时使用中文，其余使用英文。
+
+可用 `--color` 指定颜色模式（`auto` / `always` / `never`）。省略该标志时，非空 `NO_COLOR` 选择 `never`，否则非空且非 `0` 的 `CLICOLOR_FORCE` 选择 `always`。`--json` 始终禁用 ANSI 且保留原有键名和枚举值；`auto` 模式下非 TTY 重定向流、`NO_COLOR` 与 `TERM=dumb` 自动禁用 ANSI，`--color always` 可用于 `less -R` 等支持色彩的管道查看。
 
 ---
 
@@ -20,13 +26,15 @@
 
 | 命令 | 说明 |
 |---|---|
-| `agentd daemon run [--local] [--listen <addr>] [--local-auth]` | 前台运行 `agentd` 守护进程。`--local` 禁用出站控制面隧道仅开放本机 API |
+| `agentd daemon run [--local] [--listen <addr>] [--local-auth]` | 前台运行 `agentd` 守护进程。同一个 Profile 数据目录只允许一个守护进程。`--local` 禁用出站控制面隧道仅开放本机 API |
 | `agentd daemon install` | 注册当前 Profile 为 OS 后台服务（macOS `launchd` / Linux `systemd` / Windows Service） |
 | `agentd daemon uninstall` | 卸载当前 Profile 的 OS 后台服务 |
 | `agentd daemon status` | 同时查询 OS 服务状态与本机 API 连通性、版本、活跃 Run 数与隧道状态 |
 | `agentd daemon logs [-n 100] [-f]` | 查看或实时追踪 Profile 私有轮转日志（默认 `<data_dir>/logs/agentd.log`，10 MiB 轮转） |
 
 ---
+
+使用 `daemon run --listen` 临时覆盖监听地址时，请让客户端 Profile 配置与监听地址一致，或同时传入 `--addr` 和 `--token`。
 
 ## 2. 环境诊断、配置与 Runtime 发现
 
@@ -46,28 +54,32 @@
 | 命令 | 说明 |
 |---|---|
 | `agentd run [flags] <prompt>` | 发起新 Run（支持 `--runtime`、`--model`、`--workdir`、Worktree/Docker/Plugin 工作区、模型供应商 `--provider-*`、`--skill`、`--skill-bundle`、`--mcp`、`--secret`、`--auto-vault-secrets`、超时看门狗 `--idle-timeout`/`--tool-idle-timeout`/`--interaction-timeout`、`--output-schema`/`--strict-output-schema`、`--close-after-turn`、`--sync-mode` 等） |
-| `agentd chat [flags]` | 启动多轮交互式终端对话会话 |
+| `agentd chat --runtime <runtime> [--keep-alive]` | 启动多轮会话。用 `/help` 查看会话命令，`/detach` 退出并保留后台任务。`--keep-alive` 在聊天退出时保留任务 |
 | `agentd watch <run_id> [--after-seq <n>] [--follow=false] [--reveal-secrets]` | 从 SQLite WAL 游标持续流式观看或回放 Run 事件（`--reveal-secrets` 仅在受信本地终端显式还原 Vault 占位符） |
 | `agentd steer <run_id> <message> [--mode now\|after_turn\|when_idle\|interrupt]` | 向活跃或排队中的 Run 投递输入（支持投递模式与 `--auto-vault-secrets`） |
 | `agentd abort <run_id>` | 中止当前正在执行的 Turn（保持会话可继续交互） |
 | `agentd cancel <run_id> [--complete-if-idle] [--force]` | 结束整个 Run；`--complete-if-idle` 在空闲时保留成功终态，`--force` 强制回收进程树 |
-| `agentd compact <run_id> [instructions]` | 触发底层 Runtime 原生上下文压缩 |
+| `agentd compact <run_id> [--instructions <text>]` | 触发底层 Runtime 原生上下文压缩 |
 | `agentd withdraw <run_id> <input_id>` | 撤回尚未进入执行的排队输入 |
 | `agentd answer <run_id> <request_id>` | 应答 Agent 发出的用户提问或受控审批请求 |
-| `agentd fork <source_run_id> [prompt]` | 基于已有 Run 的原生会话句柄派生独立新会话 |
+| `agentd fork <source_run_id> [prompt]` | 基于已有 Run 的原生会话句柄派生独立会话。从本地 worktree 派生时，需保留源工作区或显式指定 `--workdir` |
 | `agentd sessions --runtime <runtime> [--workdir <dir>] [--limit 20] [--cursor <c>]` | 分页发现底层 Runtime 的历史原生会话列表 |
 | `agentd runs [--origin local\|control_plane] [--limit 20]` | 分页列出本机全部活跃与历史 Run |
 
 ---
 
+`--watch=false` 会在提交后立即返回，后续需自行管理会话。`--close-after-turn` 需要提示词或附件来触发首轮，并持续观察首轮结果，因此不能与 `--watch=false` 同时使用。
+
+`--secret` 和 `--provider-api-key-secret` 通过 [Secret Vault Hook](../cmd/agentd-hook-secret-vault/README.md) 注入凭据。使用这些标志前，需为守护进程启用该 Hook。
+
 ## 4. 并发工作区、合并与同伴感知
 
 | 命令 | 说明 |
 |---|---|
-| `agentd diff <run_id>` | 查看 Run 的脱敏工作区补丁（包含未提交改动，支持普通与 Shadow Git Worktree） |
+| `agentd diff <run_id> [--patch]` | 查看工作区未提交改动的摘要，使用 `--patch` 查看脱敏补丁 |
 | `agentd merge-check <run_id...> [--base <ref>]` | 基于 `git merge-tree` 无副作用预检多个并行 Run 的三方合并冲突并输出 `merged_tree_sha` |
-| `agentd merge-apply <run_id...> --expected-tree <sha>` | 在乐观锁保护下将已预检干净的合并树安全回写到目标工作目录 |
-| `agentd siblings <run_id>` | 列出同一 `workspace_group` 下的同伴 Run |
+| `agentd merge-apply <run_id...> --expected-tree <sha>` | 将预检通过的合并树回写到 Shadow Git 的原始目录。普通 Git worktree 使用标准 Git 合并 |
+| `agentd siblings --run-id <run_id>` | 列出同一 `workspace_group` 下的同伴 Run |
 | `agentd workspace-cleanup <run_id> [--snapshot] [--delete-branch] [--force]` | 显式清理已终止的托管工作区（可选清理前存档快照或删除托管分支；绝不误删外部自管目录） |
 | `agentd workspace-restore <snapshot_id> --to <path>` | 从本地快照或预签名 URL（强制 SHA-256 校验）无损还原工作区到获准目录 |
 
@@ -77,9 +89,9 @@
 
 | 命令 | 说明 |
 |---|---|
-| `agentd storage list [--status orphan] [--include-cleaned]` | 结合 SQLite 台账与磁盘实测盘点全部托管工作区、临时目录、快照与孤儿制品 |
+| `agentd storage list [--status orphan] [--include-cleaned]` | 结合 SQLite 台账与磁盘实测盘点全部托管工作区、临时目录、快照与孤儿制品。也可用别名 `storage inventory`。 |
 | `agentd storage snapshots [--run <run_id>]` | 列出已存档的工作区快照及摘要元数据 |
-| `agentd storage snapshot <run_id> [--out <file.tar.gz> \| --upload-url <url>]` | 为指定 Run 创建便携 `.tar.gz` 工作区快照（支持本地保存、文件导出或预签名上传） |
+| `agentd storage snapshot <run_id> [--out <file.tar.gz> \| --upload-url <url>]` | 保存工作区快照。`--out` 直接导出归档且不保留快照记录，`--upload-url` 上传到预签名 URL |
 | `agentd storage export <snapshot_id> --out <file.tar.gz>` | 流式导出已有快照为 `.tar.gz`（完成后校验 SHA-256） |
 | `agentd storage import <file.tar.gz>` | 分块导入外部 `.tar.gz` 快照到当前 Profile 存储 |
 | `agentd gc [--older-than 168h] [--prune-worktrees] [--dry-run]` | 受控回收过期终态记录、孤立托管 Worktree、bare-repo 缓存、Skill 缓存与孤儿快照 |
@@ -87,6 +99,29 @@
 ---
 
 ## 6. 混合同步与跨端协作
+
+### 控制面绑定
+
+| 命令 | 说明 |
+|---|---|
+| `agentd connect <control-plane-url> (--enroll-token <token> 或 --machine-token <token>)` | 为当前 Profile 建立控制面绑定，保存非密配置及机器身份，令牌存入系统凭据存储或权限为 `0600` 的本地凭据文件。 |
+| `agentd disconnect [--keep-config]` | 删除当前 Profile 保存的机器令牌，默认同时清除配置文件中的控制面地址。使用 `--keep-config` 时保留地址。 |
+
+`--enroll-token` 调用 `EnrollMachine` 交换一次性令牌。控制面返回的地址留空时沿用已校验的命令行地址，合法的非空地址覆盖命令行地址，非法的非空地址会使入网失败。`--machine-token` 默认调用 `RegisterMachine` 校验已有机器凭据，可附加 `--skip-verify` 离线保存。
+
+`connect` 还支持 `--name`、可重复的 `--label key=value` 和以下选项。
+
+| 标志 | 可用值或行为 |
+|---|---|
+| `--trust-tier` | `personal`、`shared_isolated` |
+| `--local-sync` | `off`、`metadata_usage`、`full_redacted` |
+| `--remote-dispatch` | `disabled`、`isolated_only`、`allow_all` |
+| `--probe-level` | `none`、`local`、`account`、`models`。首次入网且配置文件尚未指定时保存为 `models`。 |
+| `--install-service` | 安装并启动系统后台服务，或重启已有服务以加载新绑定。 |
+
+显式同步和派单选项优先于控制面的建议。已有守护进程需重启以加载绑定变更。服务端吊销机器令牌由控制面处理。用法示例见[接入模式与一键入网](integration-modes.md)。
+
+### 本地协作与事件
 
 | 命令 | 说明 |
 |---|---|
@@ -123,3 +158,15 @@
 | `agentd secret rm <alias>` | 删除本机密钥副本 |
 | `agentd secret tokenize` | 将输入文本中的已知密钥或常见凭据替换为 `{{agentd:secret:<alias>}}` 占位符 |
 | `agentd secret export-magpie [--include-values] [--out <file>]` | 导出占位符与域名规则供本机网关联动 |
+
+## 诊断与热会话
+
+```bash
+agentd --profile local diag <run_id>
+agentd --profile local diag <run_id> --json
+agentd --profile local run --runtime codex --workdir . --session-id <session_id>   --close-after-turn --warm-idle-seconds 30 --approval auto_safe "检查当前目录"
+```
+
+`diag` 通过本机守护进程读取已有 Run 和 WAL。输出包含状态、清理、失败码、已脱敏的失败与告警摘要、能力和结构化恢复交接事实。事件扫描限于开头 64 条与最近 128 条，摘要最多 24 项。它省略原生帧、提示词、工具参数和结果、对话摘录及凭据。
+
+后续 Run 使用新的 `--run-id`，保持 `--session-id`，并将上轮 `agentd status <run_id> --json` 的 `native_session_handle` 传给 `--resume`。`--warm-idle-seconds` 默认为 0，取值 0–600。指定正值时，CLI 等待守护进程写入本轮终态。

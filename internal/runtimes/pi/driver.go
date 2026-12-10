@@ -108,6 +108,9 @@ func (d *Driver) Probe(ctx context.Context, level pb.ProbeLevel) (*pb.RuntimeDes
 				}
 			}
 		}
+		if state.Model != nil && state.Model.ID != "unknown" && state.Model.Provider != "unknown" {
+			runtimes.SetProbeDefaultModel(desc, state.Model.qualifiedID())
+		}
 	}
 	return desc, nil
 }
@@ -151,7 +154,7 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	if len(spec.GetMcpServers()) != 0 {
 		return nil, unsupported("Pi does not support injecting MCP servers")
 	}
-	if mode := spec.GetUserQuestionsMode(); mode != "" && mode != "unattended" {
+	if mode := spec.GetUserQuestionsMode(); mode != "" && mode != "unattended" && spec.GetApprovalMode() != "unattended" && spec.GetApprovalMode() != "auto_safe" {
 		return nil, unsupported(fmt.Sprintf("Pi does not support user_questions_mode=%q", mode))
 	}
 	if mode := spec.GetUserConfigurationMode(); mode != "" && mode != "include" {
@@ -205,6 +208,9 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 		_ = os.RemoveAll(provider.dir)
 		return nil, err
 	}
+	if spec.GetApprovalMode() == "ask" || spec.GetApprovalMode() == "auto_safe" {
+		s.emitControl(&pb.ControlEvent{Kind: pb.ControlEventKind_CONTROL_EVENT_KIND_WARNING, Message: "Pi does not support host approval"})
+	}
 	if err := s.open(ctx, input); err != nil {
 		s.Close(context.Background(), true)
 		return nil, err
@@ -213,7 +219,7 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 }
 
 func unsupported(message string) error {
-	return fmt.Errorf("%s: %s", pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, message)
+	return &spi.StartupError{Code: pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: message}
 }
 
 func runEnvironment(req spi.OpenRequest) ([]string, error) {

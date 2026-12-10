@@ -49,6 +49,14 @@ type WorkspaceProvider interface {
 	Prepare(ctx context.Context, sessionID string, spec *agentdv1.WorkspaceSpec) (PreparedWorkspace, error)
 }
 
+// RunWorkspaceProvider creates a fresh work directory per run and releases it
+// before the run publishes its terminal cleanup state.
+type RunWorkspaceProvider interface {
+	WorkspaceProvider
+	WorkspaceCleaner
+	PrepareRun(ctx context.Context, runID string, spec *agentdv1.WorkspaceSpec) (PreparedWorkspace, error)
+}
+
 type WorkspaceDiffer interface {
 	Diff(ctx context.Context, workdir string, includePatch bool, maxPatchBytes int) (*agentdv1.GetRunDiffResponse, error)
 }

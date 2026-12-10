@@ -223,6 +223,12 @@ func deliver(t *testing.T, s spi.RuntimeSession, mode v1.DeliveryMode, id string
 		result.GetAccepted() != accepted(wanted) {
 		t.Fatalf("deliver %s/%s: got %v (%v), want %s", id, mode, result, err, wanted)
 	}
+	if wanted == v1.DeliveryStatus_DELIVERY_STATUS_REJECTED_NO_ACTIVE_TURN {
+		if f := result.GetFailure(); f.GetCode() != v1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION ||
+			f.GetMessage() != "No active turn to steer. Send a new turn or queue the input." {
+			t.Fatalf("unhelpful steering rejection: %v", f)
+		}
+	}
 }
 
 func TestCodexDeliveryModes(t *testing.T) {
@@ -230,6 +236,14 @@ func TestCodexDeliveryModes(t *testing.T) {
 	r := &eventReader{t: t, ch: s.Events()}
 	deliver(t, s, v1.DeliveryMode_DELIVERY_MODE_NOW, "steer", v1.DeliveryStatus_DELIVERY_STATUS_INJECTED)
 	deliver(t, s, v1.DeliveryMode_DELIVERY_MODE_NOW, "stale", v1.DeliveryStatus_DELIVERY_STATUS_REJECTED_NO_ACTIVE_TURN)
+	ack := r.find(func(record *v1.RecordEnvelope) bool {
+		event := record.GetControlEvent()
+		return event.GetKind() == v1.ControlEventKind_CONTROL_EVENT_KIND_DELIVERY_ACK && event.GetInputId() == "stale"
+	}).GetControlEvent()
+	if ack.GetDeliveryStatus() != v1.DeliveryStatus_DELIVERY_STATUS_REJECTED_NO_ACTIVE_TURN ||
+		ack.GetFailure().GetCode() != v1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION {
+		t.Fatalf("unexpected stale-turn acknowledgement: %v", ack)
+	}
 	deliver(t, s, v1.DeliveryMode_DELIVERY_MODE_WHEN_IDLE, "busy", v1.DeliveryStatus_DELIVERY_STATUS_REJECTED_BUSY)
 	deliver(t, s, v1.DeliveryMode_DELIVERY_MODE_AFTER_TURN, "next", v1.DeliveryStatus_DELIVERY_STATUS_QUEUED_LOCAL_WAL)
 	deliver(t, s, v1.DeliveryMode_DELIVERY_MODE_UNSPECIFIED, "withdraw-me", v1.DeliveryStatus_DELIVERY_STATUS_QUEUED_LOCAL_WAL)
@@ -387,14 +401,14 @@ func TestCodexProcessExit(t *testing.T) {
 }
 
 func TestCodexProbe(t *testing.T) {
-	for _, scenario := range []string{"online", "offline"} {
+	for _, scenario := range []string{"online", "offline", "configured-default"} {
 		for _, level := range []v1.ProbeLevel{v1.ProbeLevel_PROBE_LEVEL_LOCAL, v1.ProbeLevel_PROBE_LEVEL_ACCOUNT, v1.ProbeLevel_PROBE_LEVEL_MODELS} {
 			t.Run(fmt.Sprintf("%s/%s", scenario, level), func(t *testing.T) {
 				desc, err := fakeDriver(t, scenario).Probe(t.Context(), level)
 				if err != nil || !desc.GetInstalled() || desc.GetVersion() != "codex-cli fake" {
 					t.Fatalf("probe: %v, %v", desc, err)
 				}
-				account := scenario == "online" && level != v1.ProbeLevel_PROBE_LEVEL_LOCAL
+				account := scenario != "offline" && level != v1.ProbeLevel_PROBE_LEVEL_LOCAL
 				want := v1.RuntimeAuthState_RUNTIME_AUTH_STATE_NOT_PROBED
 				if account {
 					want = v1.RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED
@@ -406,17 +420,46 @@ func TestCodexProbe(t *testing.T) {
 					strings.Contains(desc.GetProbeError(), "raw-secret") || len(desc.GetQuotaWindows()) != 0 {
 					t.Fatalf("probe auth: %v", desc)
 				}
-				if scenario == "online" && level == v1.ProbeLevel_PROBE_LEVEL_MODELS {
+				if scenario != "offline" && level == v1.ProbeLevel_PROBE_LEVEL_MODELS {
 					models := desc.GetModels()
 					if len(models) != 2 || models[0].GetId() != "model" || !reflect.DeepEqual(models[0].GetReasoningEfforts(), []string{"high"}) ||
-						models[1].GetId() != "second" {
+						models[0].GetContextWindow() != 12345 || models[1].GetId() != "second" || models[1].GetContextWindow() != 0 {
 						t.Fatalf("probe models: %v", models)
 					}
-				} else if len(desc.GetModels()) != 0 {
-					t.Fatalf("unexpected probe models: %v", desc.GetModels())
+					wantDefault := "model"
+					if scenario == "configured-default" {
+						wantDefault = "second"
+					}
+					if desc.GetDefaultModel() != wantDefault ||
+						models[0].GetIsDefault() != (wantDefault == "model") ||
+						models[1].GetIsDefault() != (wantDefault == "second") {
+						t.Fatalf("unexpected default model: %v", desc)
+					}
+				} else if len(desc.GetModels()) != 0 || desc.GetDefaultModel() != "" {
+					t.Fatalf("unexpected probe models: %v", desc)
 				}
 			})
 		}
+	}
+}
+
+func TestCodexModelsProbeIsolatesFollowUpTimeouts(t *testing.T) {
+	for _, tc := range []struct {
+		scenario    string
+		wantModels  int
+		wantWindows int
+	}{
+		{"quota-unresponsive", 2, 0},
+		{"models-unresponsive", 0, 1},
+	} {
+		t.Run(tc.scenario, func(t *testing.T) {
+			desc, err := fakeDriver(t, tc.scenario).Probe(t.Context(), v1.ProbeLevel_PROBE_LEVEL_MODELS)
+			if err != nil || desc.GetAuthState() != v1.RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED ||
+				!desc.GetAuthenticated() || desc.GetProbeError() != "" ||
+				len(desc.GetModels()) != tc.wantModels || len(desc.GetQuotaWindows()) != tc.wantWindows {
+				t.Fatalf("unexpected probe result: %v, %v", desc, err)
+			}
+		})
 	}
 }
 
@@ -429,6 +472,8 @@ func TestCodexAccountReadinessAndQuota(t *testing.T) {
 		{"initialize-error", v1.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED},
 		{"quota-object", v1.RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED},
 		{"quota-array", v1.RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED},
+		{"quota-rpc", v1.RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED},
+		{"quota-rpc-buckets", v1.RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED},
 	} {
 		t.Run(tc.scenario, func(t *testing.T) {
 			desc, err := fakeDriver(t, tc.scenario).Probe(t.Context(), v1.ProbeLevel_PROBE_LEVEL_ACCOUNT)
@@ -440,6 +485,17 @@ func TestCodexAccountReadinessAndQuota(t *testing.T) {
 			}
 			windows := desc.GetQuotaWindows()
 			switch tc.scenario {
+			case "quota-rpc":
+				if len(windows) != 1 || windows[0].WindowId != "primary" || windows[0].UsedPercent != 15 ||
+					windows[0].ResetsAt.GetSeconds() != 1780000000 {
+					t.Fatalf("unexpected quota windows %v", windows)
+				}
+			case "quota-rpc-buckets":
+				if len(windows) != 3 || windows[0].WindowId != "codex/primary" || windows[0].UsedPercent != 15 ||
+					windows[1].WindowId != "codex/secondary" || windows[1].UsedPercent != 0 ||
+					windows[2].WindowId != "extra/primary" || windows[2].UsedPercent != 30 {
+					t.Fatalf("unexpected quota windows %v", windows)
+				}
 			case "quota-object":
 				if len(windows) != 2 || windows[0].WindowId != "primary" || windows[0].UsedPercent != 0 ||
 					windows[0].Label != "300 min" || windows[0].ResetsAt.GetSeconds() != 1780000000 ||
@@ -459,5 +515,13 @@ func TestCodexAccountReadinessAndQuota(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestCodexNativeLoginSurvivesAccountRPCError(t *testing.T) {
+	desc, err := fakeDriver(t, "account-rpc-error").Probe(t.Context(), v1.ProbeLevel_PROBE_LEVEL_MODELS)
+	if err != nil || desc.GetAuthState() != v1.RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED ||
+		!desc.GetAuthenticated() || desc.GetAccountLabel() != "" || desc.GetProbeError() != "" || len(desc.GetModels()) != 2 {
+		t.Fatalf("unexpected probe result: %v, %v", desc, err)
 	}
 }

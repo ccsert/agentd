@@ -28,6 +28,30 @@ func (c Config) Validate() error {
 	if err := c.ValidateListen(); err != nil {
 		return err
 	}
+	if err := c.validateHybridModes(); err != nil {
+		return err
+	}
+	switch mode := c.EffectiveDefaultWorkspaceMode(); mode {
+	case DefaultWorkspaceGitWorktree, DefaultWorkspaceLocalDir:
+	default:
+		return fmt.Errorf("default_workspace_mode %q must be git_worktree or local_dir", mode)
+	}
+	if c.MaxRemoteConcurrentRuns < 0 {
+		return fmt.Errorf("max_remote_concurrent_runs must be non-negative, got %d", c.MaxRemoteConcurrentRuns)
+	}
+	if err := c.validateHeartbeatProbeLevel(); err != nil {
+		return err
+	}
+	if c.HeartbeatProbeIntervalSeconds < 0 {
+		return fmt.Errorf("heartbeat_probe_interval_seconds must be non-negative, got %d", c.HeartbeatProbeIntervalSeconds)
+	}
+	if strings.ContainsRune(c.LogFile, 0) {
+		return fmt.Errorf("log_file contains a null byte")
+	}
+	return validateRepoCABundle(c.RepoCABundlePath)
+}
+
+func (c Config) validateHybridModes() error {
 	switch mode := c.EffectiveLocalSyncMode(); mode {
 	case LocalSyncModeOff, LocalSyncModeMetadataUsage, LocalSyncModeFullRedacted:
 	default:
@@ -38,26 +62,7 @@ func (c Config) Validate() error {
 	default:
 		return fmt.Errorf("remote_dispatch_mode %q must be disabled, isolated_only, or allow_all", mode)
 	}
-	switch mode := c.EffectiveDefaultWorkspaceMode(); mode {
-	case DefaultWorkspaceGitWorktree, DefaultWorkspaceLocalDir:
-	default:
-		return fmt.Errorf("default_workspace_mode %q must be git_worktree or local_dir", mode)
-	}
-	if c.MaxRemoteConcurrentRuns < 0 {
-		return fmt.Errorf("max_remote_concurrent_runs must be non-negative, got %d", c.MaxRemoteConcurrentRuns)
-	}
-	switch level := c.EffectiveHeartbeatProbeLevel(); level {
-	case HeartbeatProbeLevelNone, HeartbeatProbeLevelLocal, HeartbeatProbeLevelAccount, HeartbeatProbeLevelModels:
-	default:
-		return fmt.Errorf("heartbeat_probe_level %q must be none, local, account, or models", level)
-	}
-	if c.HeartbeatProbeIntervalSeconds < 0 {
-		return fmt.Errorf("heartbeat_probe_interval_seconds must be non-negative, got %d", c.HeartbeatProbeIntervalSeconds)
-	}
-	if strings.ContainsRune(c.LogFile, 0) {
-		return fmt.Errorf("log_file contains a null byte")
-	}
-	return validateRepoCABundle(c.RepoCABundlePath)
+	return nil
 }
 
 // ValidateListen checks the listener after configuration and flag overrides.
@@ -96,6 +101,15 @@ func (c Config) EffectiveMaxRemoteConcurrentRuns() int {
 		return c.MaxRemoteConcurrentRuns
 	}
 	return max(c.MaxConcurrentRuns, 1)
+}
+
+func (c Config) validateHeartbeatProbeLevel() error {
+	switch level := c.EffectiveHeartbeatProbeLevel(); level {
+	case HeartbeatProbeLevelNone, HeartbeatProbeLevelLocal, HeartbeatProbeLevelAccount, HeartbeatProbeLevelModels:
+		return nil
+	default:
+		return fmt.Errorf("heartbeat_probe_level %q must be none, local, account, or models", level)
+	}
 }
 
 // EffectiveHeartbeatProbeLevel defaults to "local" so heartbeats carry installed runtime readiness.

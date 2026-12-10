@@ -20,12 +20,14 @@ import (
 	"agentd.dev/agentd/internal/spi"
 	"agentd.dev/agentd/internal/store/sqlite"
 	"agentd.dev/agentd/internal/transport"
+	"agentd.dev/agentd/internal/workspaces/ephemeral"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 	"agentd.dev/agentd/sdk/go/agentd/v1/agentdv1connect"
 	"connectrpc.com/connect"
 )
 
 type tunnelDriver struct {
+	openErr  error
 	sessions chan *tunnelSession
 	probe    func(context.Context, agentdv1.ProbeLevel) (*agentdv1.RuntimeDescriptor, error)
 }
@@ -42,6 +44,9 @@ func (d *tunnelDriver) Probe(ctx context.Context, level agentdv1.ProbeLevel) (*a
 	return &agentdv1.RuntimeDescriptor{RuntimeId: d.ID(), Installed: true}, nil
 }
 func (d *tunnelDriver) OpenSession(_ context.Context, req spi.OpenRequest) (spi.RuntimeSession, error) {
+	if d.openErr != nil {
+		return nil, d.openErr
+	}
 	s := &tunnelSession{runID: req.Spec.GetRunId(), events: make(chan *agentdv1.RecordEnvelope, 512)}
 	d.sessions <- s
 	return s, nil
@@ -229,6 +234,7 @@ func tunnelFixtureWithConfig(t *testing.T, cfg config.Config, providers ...spi.W
 	runtimes := spi.NewRuntimeRegistry()
 	runtimes.MustRegister(driver)
 	workspaces := spi.NewWorkspaceRegistry(agentdv1.WorkspaceMode_WORKSPACE_MODE_LOCAL_DIR)
+	workspaces.MustRegister(ephemeral.New(filepath.Join(t.TempDir(), "scratch")))
 	for _, provider := range providers {
 		workspaces.MustRegister(provider)
 	}

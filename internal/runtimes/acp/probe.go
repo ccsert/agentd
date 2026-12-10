@@ -87,11 +87,12 @@ func (d *Driver) probeInitialize(ctx context.Context, path string, level agentdv
 type probeExtensions struct {
 	Authenticated *bool           `json:"authenticated"`
 	Account       json.RawMessage `json:"account"`
-	// Use method IDs, which are shared by the legacy and tagged ACP shapes.
-	AuthMethods []struct {
-		ID string `json:"id"`
-	} `json:"authMethods"`
-	Models       json.RawMessage `json:"models"`
+	Models        json.RawMessage `json:"models"`
+	DefaultModel  string          `json:"defaultModel"`
+	CurrentModel  string          `json:"currentModelId"`
+	Meta          struct {
+		ModelState json.RawMessage `json:"modelState"`
+	} `json:"_meta"`
 	Capabilities struct {
 		LoadSession         bool            `json:"load_session"`
 		SessionCapabilities acpsdk.Meta     `json:"sessionCapabilities"`
@@ -112,78 +113,91 @@ func applyProbeResult(desc *agentdv1.RuntimeDescriptor, level agentdv1.ProbeLeve
 	desc.Capabilities.SupportsResume = agent.LoadSession || extra.Capabilities.LoadSession || agent.SessionCapabilities.Resume != nil
 	desc.Capabilities.SupportsMcpHttp = agent.McpCapabilities.Http
 	desc.Capabilities.SupportsSteer = advertisesSteering(init, extra.Capabilities.SessionCapabilities)
-	authenticated, label := extra.accountState()
-	runtimes.SetProbeAuthentication(desc, authenticated)
-	desc.AccountLabel = label
+	// Authentication methods advertise supported flows without reporting the
+	// result of those flows. Keep readiness unknown without account evidence.
+	desc.AuthState = agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_UNKNOWN
+	desc.ProbeError = ""
+	if ready, label, known := extra.accountState(); known {
+		runtimes.SetProbeAuthentication(desc, ready)
+		desc.AccountLabel = label
+	}
 	if level == agentdv1.ProbeLevel_PROBE_LEVEL_MODELS {
-		desc.Models = probeModels(extra.Models)
-		if len(desc.Models) == 0 {
-			desc.Models = probeModels(extra.Capabilities.Models)
+		defaultID := firstNonEmpty(extra.CurrentModel, extra.DefaultModel)
+		for _, rawModels := range []json.RawMessage{extra.Models, extra.Capabilities.Models, extra.Meta.ModelState} {
+			models, reportedDefault := probeModels(rawModels)
+			defaultID = firstNonEmpty(defaultID, reportedDefault)
+			if len(desc.Models) == 0 {
+				desc.Models = models
+			}
 		}
+		runtimes.SetProbeDefaultModel(desc, defaultID)
 	}
 }
 
-func (extra probeExtensions) accountState() (bool, string) {
+func (extra probeExtensions) accountState() (bool, string, bool) {
 	var account *struct {
 		ID, Email, Name, Provider, Type string
 		Authenticated                   *bool `json:"authenticated"`
 	}
-	_ = json.Unmarshal(extra.Account, &account)
-	ready := len(extra.AuthMethods) == 0
+	accountReported := extra.Account != nil && json.Unmarshal(extra.Account, &account) == nil
 	label := ""
-	if extra.Account != nil {
-		ready = account != nil && (account.ID != "" || account.Email != "" ||
-			account.Name != "" || account.Provider != "" || account.Type != "")
-		if account != nil {
-			label = firstNonEmpty(account.Email, account.Name, account.Provider, account.Type)
-			if account.Authenticated != nil {
-				ready = *account.Authenticated
-			}
-		}
+	if account != nil {
+		label = firstNonEmpty(account.Email, account.Name, account.Provider, account.Type)
 	}
 	if extra.Authenticated != nil {
-		ready = *extra.Authenticated
+		return *extra.Authenticated, label, true
 	}
-	if !ready && len(extra.AuthMethods) != 0 {
-		label = extra.AuthMethods[0].ID
+	if account != nil && account.Authenticated != nil {
+		return *account.Authenticated, label, true
 	}
-	return ready, label
+	ready := account != nil && (account.ID != "" || label != "")
+	known := ready || accountReported && account == nil
+	return ready, label, known
 }
 
 type probeModel struct {
+	runtimes.ModelContextLimit
 	ID               string   `json:"id"`
 	ModelID          string   `json:"modelId"`
 	Name             string   `json:"name"`
 	DisplayName      string   `json:"displayName"`
 	ReasoningEfforts []string `json:"reasoningEfforts"`
-	ContextWindow    int64    `json:"contextWindow"`
+	IsDefault        bool     `json:"isDefault"`
 }
 
-func probeModels(raw json.RawMessage) []*agentdv1.ModelDescriptor {
+func probeModels(raw json.RawMessage) ([]*agentdv1.ModelDescriptor, string) {
 	var entries []probeModel
+	var defaultID string
 	if json.Unmarshal(raw, &entries) != nil {
 		var catalog struct {
 			AvailableModels []probeModel `json:"availableModels"`
+			CurrentModelID  string       `json:"currentModelId"`
+			DefaultModel    string       `json:"defaultModel"`
 		}
 		if json.Unmarshal(raw, &catalog) != nil {
-			return nil
+			return nil, ""
 		}
 		entries = catalog.AvailableModels
+		defaultID = firstNonEmpty(catalog.CurrentModelID, catalog.DefaultModel)
 	}
 	var models []*agentdv1.ModelDescriptor
 	seen := make(map[string]bool)
+	var flaggedDefault string
 	for _, entry := range entries {
 		id := firstNonEmpty(entry.ModelID, entry.ID)
 		if id == "" || seen[id] {
 			continue
 		}
 		seen[id] = true
+		if entry.IsDefault {
+			flaggedDefault = id
+		}
 		models = append(models, &agentdv1.ModelDescriptor{
 			Id: id, DisplayName: firstNonEmpty(entry.DisplayName, entry.Name),
-			ReasoningEfforts: entry.ReasoningEfforts, ContextWindow: entry.ContextWindow,
+			ReasoningEfforts: entry.ReasoningEfforts, ContextWindow: entry.ContextTokens(),
 		})
 	}
-	return models
+	return models, firstNonEmpty(defaultID, flaggedDefault)
 }
 
 func firstNonEmpty(values ...string) string {
