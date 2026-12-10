@@ -56,7 +56,7 @@ jobs:
           syft-version: v1.42.3
 
       - name: Package and publish release
-        uses: goreleaser/goreleaser-action@v6
+        uses: goreleaser/goreleaser-action@v7
         with:
           version: v2.20.5
           args: release --clean
