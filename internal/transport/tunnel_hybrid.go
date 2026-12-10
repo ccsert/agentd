@@ -111,10 +111,25 @@ func (t *TunnelClient) uploadLocalStream(ctx context.Context, reg *registration,
 	}
 	rpcCtx, cancel := context.WithTimeout(ctx, rpcTimeout)
 	defer cancel()
+	bundleVersion := t.kernel.CapabilityBundleVersion()
 	resp, err := reg.client.PushLocalEvents(rpcCtx, connect.NewRequest(&agentdv1.PushLocalEventsRequest{
 		MachineId: reg.machineID, RunId: stream.RunID, StreamId: stream.StreamID, Records: records,
 	}))
 	if err != nil {
+		code := connect.CodeOf(err)
+		if code == connect.CodePermissionDenied || (code == connect.CodeNotFound && stream.Terminal) {
+			var changed bool
+			var storeErr error
+			if code == connect.CodePermissionDenied {
+				changed, storeErr = t.kernel.RejectLocalUpload(ctx, stream.StreamID, bundleVersion)
+			} else {
+				changed, storeErr = t.store.RejectLocalEventStream(ctx, stream.StreamID)
+			}
+			if changed {
+				t.logger.Warn("disabled upload for rejected local stream", "stream_id", stream.StreamID, "code", code.String())
+			}
+			return storeErr
+		}
 		err = hybridRPCFailure(err)
 		if errors.Is(err, errHybridRPCUnsupported) {
 			return err

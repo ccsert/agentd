@@ -190,7 +190,7 @@ func TestDoctorExtensionInventory(t *testing.T) {
 		}
 		t.Fatalf("missing check %q (%s, %q): %s", name, status, detail, out)
 	}
-	check("workspace inventory", "OK", "docker, git_worktree, local_dir")
+	check("workspace inventory", "OK", "docker, ephemeral, git_worktree, local_dir")
 	check("lifecycle hooks", "OK", "0 configured")
 
 	manifest := `apiVersion: agentd/v1

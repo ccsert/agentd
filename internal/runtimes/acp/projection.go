@@ -51,6 +51,9 @@ func (s *acpSession) SessionUpdate(ctx context.Context, params acpsdk.SessionNot
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.parked {
+		return nil
+	}
 	s.notificationEnd = ctx.Done()
 	if s.nativeID == "" {
 		// session/new can send updates before returning the root ID.

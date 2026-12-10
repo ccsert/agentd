@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"agentd.dev/agentd/internal/config"
+	"agentd.dev/agentd/internal/filelock"
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
 )
 
@@ -124,17 +125,5 @@ func lockDirectory(dir, name string) (func(), error) {
 	if dir == "" {
 		return nil, errors.New("plugin directory is not configured")
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, err
-	}
-	f, err := os.OpenFile(filepath.Join(dir, "."+name+".lock"), os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		return nil, err
-	}
-	if err := lockFile(f); err != nil {
-		f.Close()
-		return nil, err
-	}
-	// The OS releases the lock on close, including after a process crash.
-	return func() { _ = f.Close() }, nil
+	return filelock.Acquire(filepath.Join(dir, "."+name+".lock"))
 }

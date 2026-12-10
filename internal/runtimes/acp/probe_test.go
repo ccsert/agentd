@@ -134,7 +134,7 @@ func runProbeAgent(pidFile string) int {
 }
 
 func TestProbeLevels(t *testing.T) {
-	const topModels = `{"protocolVersion":1,"account":{"email":"user@example.invalid","token":"raw-secret"},"authMethods":[{"id":"login"}],"agentCapabilities":{"loadSession":true,"mcpCapabilities":{"http":true},"_meta":{"_session/steering":{"supported":true}}},"models":[{"modelId":"one","name":"First","contextWindow":100,"reasoningEfforts":["high"]},{"id":"two","displayName":"Second"},{"id":"two"},{"name":"missing id"}]}`
+	const topModels = `{"protocolVersion":1,"account":{"email":"user@example.invalid","token":"raw-secret"},"authMethods":[{"id":"login"}],"agentCapabilities":{"loadSession":true,"mcpCapabilities":{"http":true},"_meta":{"_session/steering":{"supported":true}}},"models":[{"modelId":"one","name":"First","contextWindow":100,"reasoningEfforts":["high"]},{"id":"two","displayName":"Second","isDefault":true,"contextWindow":"unsupported","context_window":200},{"id":"two"},{"name":"missing id"}]}`
 	for _, tc := range []struct {
 		name, scenario, result, label string
 		level                         pb.ProbeLevel
@@ -143,15 +143,15 @@ func TestProbeLevels(t *testing.T) {
 	}{
 		{name: "unspecified", resume: true, http: true, steer: true, level: pb.ProbeLevel_PROBE_LEVEL_UNSPECIFIED},
 		{name: "local", resume: true, http: true, steer: true, level: pb.ProbeLevel_PROBE_LEVEL_LOCAL},
-		{name: "ready_by_default", result: `{"protocolVersion":1,"authMethods":[]}`, ready: true, level: pb.ProbeLevel_PROBE_LEVEL_ACCOUNT},
-		{name: "needs_login", result: `{"protocolVersion":1,"authMethods":[{"id":"device","name":"Device sign-in"}]}`, label: "device", level: pb.ProbeLevel_PROBE_LEVEL_ACCOUNT},
+		{name: "no_advertised_auth_methods", result: `{"protocolVersion":1,"authMethods":[]}`, level: pb.ProbeLevel_PROBE_LEVEL_ACCOUNT},
+		{name: "advertised_login", result: `{"protocolVersion":1,"authMethods":[{"id":"device","name":"Device sign-in"}]}`, level: pb.ProbeLevel_PROBE_LEVEL_ACCOUNT},
 		{name: "explicit_not_ready", result: `{"protocolVersion":1,"authenticated":false,"authMethods":[]}`, level: pb.ProbeLevel_PROBE_LEVEL_ACCOUNT},
 		{name: "explicit_ready", result: `{"protocolVersion":1,"authenticated":true,"authMethods":[{"id":"device"}]}`, ready: true, level: pb.ProbeLevel_PROBE_LEVEL_ACCOUNT},
 		{name: "null_account", result: `{"protocolVersion":1,"account":null}`, level: pb.ProbeLevel_PROBE_LEVEL_ACCOUNT},
 		{name: "account_omits_models", result: topModels, ready: true, resume: true, http: true, steer: true, label: "user@example.invalid", level: pb.ProbeLevel_PROBE_LEVEL_ACCOUNT},
 		{name: "top_level_models", result: topModels, ready: true, resume: true, http: true, steer: true, label: "user@example.invalid", level: pb.ProbeLevel_PROBE_LEVEL_MODELS, modelIDs: []string{"one", "two"}},
 		{name: "capability_models", result: `{"protocolVersion":1,"agentCapabilities":{"load_session":true,"sessionCapabilities":{"steering":{"supported":true}},"models":{"availableModels":[{"modelId":"nested","name":"Nested"}]}}}`,
-			ready: true, resume: true, steer: true, level: pb.ProbeLevel_PROBE_LEVEL_MODELS, modelIDs: []string{"nested"}},
+			resume: true, steer: true, level: pb.ProbeLevel_PROBE_LEVEL_MODELS, modelIDs: []string{"nested"}},
 		{name: "exit", scenario: "exit", resume: true, http: true, steer: true, level: pb.ProbeLevel_PROBE_LEVEL_ACCOUNT},
 		{name: "invalid", scenario: "invalid", resume: true, http: true, steer: true, level: pb.ProbeLevel_PROBE_LEVEL_MODELS},
 		{name: "rpc_error", scenario: "rpc-error", resume: true, http: true, steer: true, level: pb.ProbeLevel_PROBE_LEVEL_ACCOUNT},
@@ -183,8 +183,10 @@ func TestProbeLevels(t *testing.T) {
 				want = pb.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED
 			case tc.ready:
 				want = pb.RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED
-			case tc.result != "":
+			case tc.name == "explicit_not_ready" || tc.name == "null_account":
 				want = pb.RuntimeAuthState_RUNTIME_AUTH_STATE_UNAUTHENTICATED
+			case tc.result != "":
+				want = pb.RuntimeAuthState_RUNTIME_AUTH_STATE_UNKNOWN
 			}
 			if desc.GetAuthState() != want || !desc.GetProbedAt().IsValid() ||
 				(desc.GetProbeError() != "") != (want == pb.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED) ||
@@ -208,7 +210,8 @@ func TestProbeLevels(t *testing.T) {
 			if tc.name == "top_level_models" {
 				first := desc.Models[0]
 				if first.DisplayName != "First" || first.ContextWindow != 100 ||
-					!slices.Equal(first.ReasoningEfforts, []string{"high"}) || desc.Models[1].DisplayName != "Second" {
+					!slices.Equal(first.ReasoningEfforts, []string{"high"}) || desc.Models[1].DisplayName != "Second" || desc.Models[1].GetContextWindow() != 200 ||
+					first.GetIsDefault() || !desc.Models[1].GetIsDefault() || desc.GetDefaultModel() != "two" {
 					t.Fatalf("unexpected model details %v", desc.Models)
 				}
 			}
@@ -291,5 +294,23 @@ func TestExampleRuntimeManifests(t *testing.T) {
 	}
 	if len(expected) != 0 {
 		t.Fatalf("missing manifests: %v", expected)
+	}
+}
+
+func TestProbeReadsModelStateWithoutInferringAuthentication(t *testing.T) {
+	raw := json.RawMessage(`{
+		"protocolVersion": 1,
+		"authMethods": [{"id": "provider-login"}],
+		"_meta": {"modelState": {
+			"currentModelId": "selected",
+			"availableModels": [{"modelId": "selected"}, {"modelId": "alternate"}]
+		}}
+	}`)
+	desc := &pb.RuntimeDescriptor{Capabilities: &pb.RuntimeCapabilities{}, ProbeError: "initialize pending"}
+	applyProbeResult(desc, pb.ProbeLevel_PROBE_LEVEL_MODELS, raw)
+	if desc.GetAuthState() != pb.RuntimeAuthState_RUNTIME_AUTH_STATE_UNKNOWN ||
+		desc.GetProbeError() != "" || desc.GetDefaultModel() != "selected" || len(desc.GetModels()) != 2 ||
+		!desc.GetModels()[0].GetIsDefault() || desc.GetModels()[1].GetIsDefault() {
+		t.Fatalf("unexpected descriptor: %v", desc)
 	}
 }

@@ -49,6 +49,14 @@
     "toolCallsStarted": 3,
     "toolCallsCompleted": 2,
     "lastSeq": "9007199254740993",
-    "recommendation": "Inspect workspace changes before resuming"
+    "recommendation": "Inspect workspace changes before resuming",
+    "changedFiles": [
+      "notes.md"
+    ],
+    "workspaceDiffSummary": "1 files changed, +12/-3",
+    "lastAssistantExcerpt": "Updated notes.",
+    "recentToolSummaries": [
+      "edit: completed"
+    ]
   }
 }

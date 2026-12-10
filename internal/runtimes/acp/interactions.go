@@ -10,8 +10,6 @@ import (
 	"github.com/google/uuid"
 )
 
-var _ acpsdk.Client = (*acpSession)(nil)
-
 type interactionReply struct {
 	accepted   bool
 	permission acpsdk.PermissionOptionId
@@ -24,6 +22,28 @@ type pendingInteraction struct {
 }
 
 func (s *acpSession) RequestPermission(ctx context.Context, params acpsdk.RequestPermissionRequest) (acpsdk.RequestPermissionResponse, error) {
+	if s.approvalMode == "auto" || s.approvalMode == "unattended" {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.closing || ctx.Err() != nil || (s.active != nil && disconnected(s.active.interactions)) {
+			return selectPermission(nil), nil
+		}
+		if s.approvalMode == "auto" {
+			return selectPermission(params.Options, acpsdk.PermissionOptionKindAllowOnce, acpsdk.PermissionOptionKindAllowAlways), nil
+		}
+		return selectPermission(params.Options, acpsdk.PermissionOptionKindRejectOnce), nil
+	}
+	if s.approvalMode == "auto_safe" {
+		s.mu.Lock()
+		approved := s.canAutoApproveLocked(ctx, params)
+		s.mu.Unlock()
+		if approved {
+			result := selectPermission(params.Options, acpsdk.PermissionOptionKindAllowOnce)
+			if result.Outcome.Selected != nil {
+				return result, nil
+			}
+		}
+	}
 	req := &agentdv1.InteractionRequest{
 		Kind:   "approval",
 		Prompt: value(params.ToolCall.Title.Ptr()),
@@ -40,6 +60,17 @@ func (s *acpSession) RequestPermission(ctx context.Context, params acpsdk.Reques
 		outcome = acpsdk.NewRequestPermissionOutcomeSelected(reply.permission)
 	}
 	return acpsdk.RequestPermissionResponse{Outcome: outcome}, nil
+}
+
+func selectPermission(options []acpsdk.PermissionOption, preferred ...acpsdk.PermissionOptionKind) acpsdk.RequestPermissionResponse {
+	for _, kind := range preferred {
+		for _, option := range options {
+			if option.Kind == kind {
+				return acpsdk.RequestPermissionResponse{Outcome: acpsdk.NewRequestPermissionOutcomeSelected(option.OptionId)}
+			}
+		}
+	}
+	return acpsdk.RequestPermissionResponse{Outcome: acpsdk.NewRequestPermissionOutcomeCancelled()}
 }
 
 func permissionAnswer(options []acpsdk.PermissionOption, cmd *agentdv1.AnswerInteractionCommand) (interactionReply, error) {
@@ -77,7 +108,7 @@ func permissionAnswer(options []acpsdk.PermissionOption, cmd *agentdv1.AnswerInt
 
 func (s *acpSession) ask(ctx context.Context, nativeID acpsdk.SessionId, tags sessionTags, req *agentdv1.InteractionRequest, resolve func(*agentdv1.AnswerInteractionCommand) (interactionReply, error)) (interactionReply, bool) {
 	s.mu.Lock()
-	if s.closing {
+	if s.closing || s.parked {
 		s.mu.Unlock()
 		return interactionReply{}, false
 	}
@@ -188,30 +219,14 @@ func (s *acpSession) CompleteElicitation(_ context.Context, _ acpsdk.CompleteEli
 	return nil
 }
 
-func (s *acpSession) ReadTextFile(_ context.Context, _ acpsdk.ReadTextFileRequest) (acpsdk.ReadTextFileResponse, error) {
-	return acpsdk.ReadTextFileResponse{}, errors.New("client fs.readTextFile disabled by host policy")
-}
-
-func (s *acpSession) WriteTextFile(_ context.Context, _ acpsdk.WriteTextFileRequest) (acpsdk.WriteTextFileResponse, error) {
-	return acpsdk.WriteTextFileResponse{}, errors.New("client fs.writeTextFile disabled by host policy")
-}
-
-func (s *acpSession) CreateTerminal(_ context.Context, _ acpsdk.CreateTerminalRequest) (acpsdk.CreateTerminalResponse, error) {
-	return acpsdk.CreateTerminalResponse{}, errors.New("client terminal capability disabled by host policy")
-}
-
-func (s *acpSession) KillTerminal(_ context.Context, _ acpsdk.KillTerminalRequest) (acpsdk.KillTerminalResponse, error) {
-	return acpsdk.KillTerminalResponse{}, errors.New("client terminal capability disabled")
-}
-
-func (s *acpSession) TerminalOutput(_ context.Context, _ acpsdk.TerminalOutputRequest) (acpsdk.TerminalOutputResponse, error) {
-	return acpsdk.TerminalOutputResponse{}, errors.New("client terminal capability disabled")
-}
-
-func (s *acpSession) ReleaseTerminal(_ context.Context, _ acpsdk.ReleaseTerminalRequest) (acpsdk.ReleaseTerminalResponse, error) {
-	return acpsdk.ReleaseTerminalResponse{}, errors.New("client terminal capability disabled")
-}
-
-func (s *acpSession) WaitForTerminalExit(_ context.Context, _ acpsdk.WaitForTerminalExitRequest) (acpsdk.WaitForTerminalExitResponse, error) {
-	return acpsdk.WaitForTerminalExitResponse{}, errors.New("client terminal capability disabled")
+func (s *acpSession) canAutoApproveLocked(ctx context.Context, req acpsdk.RequestPermissionRequest) bool {
+	if s.closing || ctx.Err() != nil || s.active == nil || disconnected(s.active.interactions) || req.SessionId != s.nativeID {
+		return false
+	}
+	switch value(req.ToolCall.Kind.Ptr()) {
+	case acpsdk.ToolKindRead, acpsdk.ToolKindSearch, acpsdk.ToolKindFetch:
+		return s.lockedTools.Allows(value(req.ToolCall.Name.Ptr()))
+	default:
+		return false
+	}
 }

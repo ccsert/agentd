@@ -172,9 +172,20 @@ FROM event_streams
 WHERE stream_id = ?
 `
 
-func (q *Queries) GetEventStream(ctx context.Context, streamID string) (EventStream, error) {
+type GetEventStreamRow struct {
+	StreamID       string `json:"stream_id"`
+	ParentStreamID string `json:"parent_stream_id"`
+	RunID          string `json:"run_id"`
+	SessionID      string `json:"session_id"`
+	LatestSeq      int64  `json:"latest_seq"`
+	AckedSeq       int64  `json:"acked_seq"`
+	CreatedAt      string `json:"created_at"`
+	UpdatedAt      string `json:"updated_at"`
+}
+
+func (q *Queries) GetEventStream(ctx context.Context, streamID string) (GetEventStreamRow, error) {
 	row := q.db.QueryRowContext(ctx, getEventStream, streamID)
-	var i EventStream
+	var i GetEventStreamRow
 	err := row.Scan(
 		&i.StreamID,
 		&i.ParentStreamID,

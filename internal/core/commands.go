@@ -29,8 +29,27 @@ func (k *Kernel) deliverInput(commandID string, sender *agentdv1.ActorRef, input
 		if record := inputWALRecord(input.GetInputId(), sender, input.GetContent(), input.GetParts()); record != nil {
 			pending = ar.inputs.expect(record, input.GetContent() == "")
 		}
+		ar.stopMu.Lock()
+		ar.delivering++
+		ar.stopMu.Unlock()
 		res, err := ar.session.Deliver(ctx, commandID, sender, input)
 		ar.inputs.resolve(pending, err == nil && res.GetAccepted())
+		ar.stopMu.Lock()
+		ar.delivering--
+		if err == nil && res.GetAccepted() {
+			switch res.GetDeliveryStatus() {
+			case agentdv1.DeliveryStatus_DELIVERY_STATUS_QUEUED_NATIVE,
+				agentdv1.DeliveryStatus_DELIVERY_STATUS_QUEUED_LOCAL_WAL,
+				agentdv1.DeliveryStatus_DELIVERY_STATUS_STARTED,
+				agentdv1.DeliveryStatus_DELIVERY_STATUS_INTERRUPTED_AND_STARTED:
+				ar.pendingTurns++
+				ar.turnIdle = false
+			}
+		}
+		if ar.closeAfterTurn && ar.turnIdle && ar.delivering == 0 && ar.pendingTurns == 0 {
+			ar.requestStopLocked(runStop{reason: "turn completed"})
+		}
+		ar.stopMu.Unlock()
 		return res, err
 	}
 }
@@ -70,7 +89,18 @@ func (k *Kernel) WithdrawInput(ctx context.Context, runID, commandID, inputID st
 
 func withdrawInput(inputID string) runCommand {
 	return sessionCommand(func(ctx context.Context, ar *activeRun) error {
-		return ar.session.Withdraw(ctx, inputID)
+		if err := ar.session.Withdraw(ctx, inputID); err != nil {
+			return err
+		}
+		ar.stopMu.Lock()
+		if ar.pendingTurns > 0 {
+			ar.pendingTurns--
+		}
+		if ar.closeAfterTurn && ar.turnIdle && ar.delivering == 0 && ar.pendingTurns == 0 {
+			ar.requestStopLocked(runStop{reason: "turn completed"})
+		}
+		ar.stopMu.Unlock()
+		return nil
 	})
 }
 

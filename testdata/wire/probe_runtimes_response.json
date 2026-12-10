@@ -5,7 +5,17 @@
       "protocolFamily": "PROTOCOL_FAMILY_PI",
       "capabilities": {
         "supportsCompact": true
-      }
+      },
+      "models": [
+        {
+          "id": "local/default-model",
+          "isDefault": true
+        },
+        {
+          "id": "local/alternate-model"
+        }
+      ],
+      "defaultModel": "local/default-model"
     },
     {
       "runtimeId": "cursor",

@@ -60,7 +60,8 @@ func TestProbe(t *testing.T) {
 			if level == pb.ProbeLevel_PROBE_LEVEL_MODELS {
 				models := desc.GetModels()
 				if len(models) != 1 || models[0].GetId() != "local/test-model" ||
-					models[0].GetDisplayName() != "Test Model" || models[0].GetContextWindow() != 64000 {
+					models[0].GetDisplayName() != "Test Model" || models[0].GetContextWindow() != 64000 ||
+					!models[0].GetIsDefault() || desc.GetDefaultModel() != "local/test-model" {
 					t.Fatalf("models = %v", models)
 				}
 			} else if len(desc.GetModels()) != 0 {

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"strings"
 	"testing"
 
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
@@ -50,5 +51,36 @@ func TestRunOutcomeMergesUsage(t *testing.T) {
 	}
 	if !proto.Equal(outcome.usage, want) {
 		t.Fatalf("usage = %v, want %v", outcome.usage, want)
+	}
+}
+
+func TestRecoveryFactsFromRedactedSemanticRecords(t *testing.T) {
+	const secret = "fixture-private-value"
+	r := NewRedactor(secret)
+	record := func(kind pb.SemanticEventKind, text, name string) *pb.RecordEnvelope {
+		env := &pb.RecordEnvelope{Payload: &pb.RecordEnvelope_SemanticEvent{SemanticEvent: &pb.SemanticEvent{
+			Kind: kind, Text: text, ToolName: name, ArgumentsJson: `{"ref":"never-copy-arguments"}`,
+		}}}
+		if err := r.Process(t.Context(), env); err != nil {
+			t.Fatal(err)
+		}
+		return env
+	}
+	var outcome runOutcome
+	outcome.observe(record(pb.SemanticEventKind_SEMANTIC_EVENT_KIND_ASSISTANT_TEXT_DELTA, "partial "+secret, ""))
+	for range 10 {
+		outcome.observe(record(pb.SemanticEventKind_SEMANTIC_EVENT_KIND_TOOL_CALL_COMPLETED, "", "tool-"+secret))
+	}
+	handoff := &pb.RecoveryHandoff{}
+	outcome.fillHandoffText(handoff, r)
+	fillHandoffDiff(handoff, &pb.WorkspaceDiffStats{
+		Dirty: true, FilesChanged: 2, Additions: 4, Deletions: 1,
+		Files: []*pb.WorkspaceDiffFile{{Path: "/private/absolute"}, {Path: "notes.md"}},
+	})
+	if handoff.GetToolCallsCompleted() != 10 || len(handoff.GetRecentToolSummaries()) != 8 ||
+		!strings.Contains(handoff.GetLastAssistantExcerpt(), "partial") ||
+		len(handoff.GetChangedFiles()) != 1 || handoff.GetChangedFiles()[0] != "notes.md" ||
+		strings.Contains(handoff.String(), secret) || strings.Contains(handoff.String(), "never-copy-arguments") {
+		t.Fatalf("unexpected handoff: %v", handoff)
 	}
 }

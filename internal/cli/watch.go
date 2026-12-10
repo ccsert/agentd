@@ -15,22 +15,21 @@ func newWatchCmd(flags *globalFlags) *cobra.Command {
 	var req agentdv1.SubscribeEventsRequest
 	var revealSecrets bool
 	cmd := &cobra.Command{
-		Use:          "watch [run-id]",
-		Short:        "Replay and follow records from a local run or stream",
-		Args:         cobra.MaximumNArgs(1),
-		SilenceUsage: true,
+		Use:   "watch [run-id]",
+		Short: "Replay and follow records from a local run or stream",
+		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			runID := req.GetRunId()
 			if len(args) == 1 {
 				if runID != "" {
-					return fmt.Errorf("provide the run ID once")
+					return fmt.Errorf("%s", flags.language().text("provide the run ID once", "请只指定一次任务 ID"))
 				}
 				runID = args[0]
 			}
 			if (runID == "") == (req.GetStreamId() == "") {
-				return fmt.Errorf("provide exactly one run ID or --stream")
+				return fmt.Errorf("%s", flags.language().text("provide exactly one run ID or --stream", "请指定一个任务 ID 或使用 --stream"))
 			}
-			renderer := &recordRenderer{out: cmd.OutOrStdout(), jsonOut: flags.jsonOut}
+			renderer := &recordRenderer{out: cmd.OutOrStdout(), jsonOut: flags.jsonOut, ui: flags.outputUI(cmd)}
 			if revealSecrets {
 				cfg, err := config.Load(flags.profile, flags.configPath)
 				if err != nil {

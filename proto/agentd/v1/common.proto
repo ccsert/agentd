@@ -73,6 +73,8 @@ enum CleanupState {
   CLEANUP_STATE_CONFIRMED = 1;
   CLEANUP_STATE_TIMEOUT = 2;
   CLEANUP_STATE_UNKNOWN = 3;
+  // Runtime resources are retained in the idle session pool.
+  CLEANUP_STATE_DEFERRED = 4;
 }
 
 enum WorkspaceMode {
@@ -81,6 +83,7 @@ enum WorkspaceMode {
   WORKSPACE_MODE_LOCAL_DIR = 2;
   WORKSPACE_MODE_DOCKER = 3;
   WORKSPACE_MODE_PLUGIN = 4;
+  WORKSPACE_MODE_EPHEMERAL = 5;
 }
 
 enum FailureCode {
@@ -269,14 +272,18 @@ message ModelDescriptor {
   string display_name = 2;
   repeated string reasoning_efforts = 3;
   int64 context_window = 4;
+  bool is_default = 5;
 }
 
 enum RuntimeAuthState {
   RUNTIME_AUTH_STATE_UNSPECIFIED = 0;
+  // Only the local installation check ran, or the executable is missing.
   RUNTIME_AUTH_STATE_NOT_PROBED = 1;
   RUNTIME_AUTH_STATE_AUTHENTICATED = 2;
   RUNTIME_AUTH_STATE_UNAUTHENTICATED = 3;
   RUNTIME_AUTH_STATE_PROBE_FAILED = 4;
+  // Deep probing succeeded without conclusive authentication evidence.
+  RUNTIME_AUTH_STATE_UNKNOWN = 5;
 }
 
 message RuntimeQuotaWindow {
@@ -305,6 +312,7 @@ message RuntimeDescriptor {
   string probe_error = 13;
   google.protobuf.Timestamp probed_at = 14;
   repeated RuntimeQuotaWindow quota_windows = 15;
+  string default_model = 16;
 }
 
 message MachineDescriptor {
@@ -416,6 +424,10 @@ message RunSpec {
   int32 interaction_timeout_seconds = 29;
   string output_schema_json = 30;
   bool strict_output_schema = 31;
+  bool close_after_turn = 32;
+  string approval_mode = 33; // "", "auto", "ask", "auto_safe", or "unattended"
+  // Idle retention for eligible close_after_turn sessions (0 disables it, maximum 600).
+  int32 warm_idle_seconds = 34;
 }
 
 message DeliverInputCommand {
@@ -565,6 +577,10 @@ message RecoveryHandoff {
   bool pending_interaction = 9;
   uint64 last_seq = 10;
   string recommendation = 11;
+  repeated string changed_files = 12;
+  string workspace_diff_summary = 13;
+  string last_assistant_excerpt = 14;
+  repeated string recent_tool_summaries = 15;
 }
 
 message WorkspaceSummary {

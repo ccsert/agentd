@@ -111,7 +111,7 @@ func (k *Kernel) reconcileInterruptedRun(ctx context.Context, runID string) (*sp
 		},
 		CompletedAt: timestamppb.Now(), RecoveryHandoff: handoff, AppliedSkills: meta.AppliedSkills,
 	}
-	terminal, err := k.persistTerminal(ctx, rec, report, seq, false, nil)
+	terminal, err := k.persistTerminal(ctx, rec, report, seq, false)
 	if err != nil {
 		return nil, fmt.Errorf("persist reconciliation terminal: %w", err)
 	}
@@ -161,6 +161,7 @@ func (k *Kernel) scanRecoveryRecords(ctx context.Context, streamID string, hando
 	const pageSize, scanLimit = 200, 10000
 	pending := make(map[string]struct{})
 	var tools openToolCalls
+	var outcome runOutcome
 	var after uint64
 	for scanned := 0; scanned < scanLimit && after < handoff.LastSeq; {
 		records, err := k.store.ListRecordsAfter(ctx, streamID, after, int64(min(pageSize, scanLimit-scanned)))
@@ -172,12 +173,7 @@ func (k *Kernel) scanRecoveryRecords(ctx context.Context, streamID string, hando
 		}
 		for _, record := range records {
 			event := record.GetSemanticEvent()
-			switch event.GetKind() {
-			case agentdv1.SemanticEventKind_SEMANTIC_EVENT_KIND_TOOL_CALL_STARTED:
-				handoff.ToolCallsStarted++
-			case agentdv1.SemanticEventKind_SEMANTIC_EVENT_KIND_TOOL_CALL_COMPLETED:
-				handoff.ToolCallsCompleted++
-			}
+			outcome.observe(record)
 			tools.observe(event.GetKind(), event.GetToolCallId())
 			control := record.GetControlEvent()
 			if id := control.GetInteraction().GetRequestId(); id != "" {
@@ -192,6 +188,7 @@ func (k *Kernel) scanRecoveryRecords(ctx context.Context, streamID string, hando
 		scanned += len(records)
 		after = records[len(records)-1].GetSeq()
 	}
+	outcome.fillHandoffText(handoff, k.newRedactor())
 	handoff.PendingInteraction = len(pending) > 0
 	return tools.count(), after < handoff.LastSeq, nil
 }
@@ -217,7 +214,7 @@ func (k *Kernel) inspectRecoveryWorkspace(ctx context.Context, workdir string, s
 	if err != nil || diff == nil {
 		return true
 	}
-	handoff.FilesChanged = int32(len(diff.GetFiles()))
+	fillHandoffDiff(handoff, workspaceDiffStats(diff, k.newRedactor()))
 	handoff.WorkspaceDirty = diff.GetDirty()
 	return false
 }

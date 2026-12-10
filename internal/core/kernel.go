@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/maphash"
+	"strings"
 	"sync"
 	"time"
 
@@ -53,15 +54,43 @@ type Kernel struct {
 	hybrid       hybridConfiguration
 	mergeMu      sync.Mutex
 	storage      kernelStorage
+	warm         warmPool
 }
 
 type sessionHost struct {
-	redactor *Redactor
-	bus      spi.EventBus
+	mu                 sync.Mutex
+	redactor           *Redactor
+	retainSecrets      bool
+	secretLimitReached bool
+	processSecrets     map[string]struct{}
+	bus                spi.EventBus
 }
 
 func (h *sessionHost) RegisterSecret(secret string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.redactor == nil {
+		return
+	}
 	h.redactor.RegisterSecret(secret)
+	if h.retainSecrets && len(strings.TrimSpace(secret)) >= 8 {
+		if len(h.processSecrets) >= 128 {
+			h.secretLimitReached = true
+			return
+		}
+		h.processSecrets[secret] = struct{}{}
+	}
+}
+
+func (h *sessionHost) useRedactor(redactor *Redactor) {
+	h.mu.Lock()
+	h.redactor = redactor
+	if redactor != nil {
+		for secret := range h.processSecrets {
+			redactor.RegisterSecret(secret)
+		}
+	}
+	h.mu.Unlock()
 }
 
 func (h *sessionHost) PublishEvent(ctx context.Context, ev spi.Event) {
@@ -157,6 +186,7 @@ func (k *Kernel) startRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoc
 	}
 	defer end()
 	origin := originForEpoch(leaseEpoch)
+	k.selectRemoteWorkspace(spec, origin)
 	prepareWorkspace := spec.GetWorkspace() != nil
 
 	var redactor *Redactor

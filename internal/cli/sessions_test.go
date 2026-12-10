@@ -247,7 +247,7 @@ func TestSessionCommandValidation(t *testing.T) {
 	} {
 		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
 			out, _, err := execCLI(t, addr, nil, tc.args...)
-			if err == nil || out != "" {
+			if err == nil || (out != "" && !strings.HasPrefix(out, "Usage:")) {
 				t.Fatalf("output = %q, error = %v", out, err)
 			}
 			mustContain(t, err.Error(), tc.message)

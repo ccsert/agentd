@@ -130,7 +130,12 @@ func forkWorkspace(workdir string, source *agentdv1.WorkspaceSummary) (*agentdv1
 	case localDir:
 		return &agentdv1.WorkspaceSpec{Mode: localDir, LocalPath: workdir}, nil
 	case agentdv1.WorkspaceMode_WORKSPACE_MODE_GIT_WORKTREE:
-		return &agentdv1.WorkspaceSpec{Mode: source.GetMode(), RepoUrl: source.GetRepoUrl(), BaseRef: source.GetBaseRef()}, nil
+		if source.GetRepoUrl() != "" {
+			return &agentdv1.WorkspaceSpec{Mode: source.GetMode(), RepoUrl: source.GetRepoUrl(), BaseRef: source.GetBaseRef()}, nil
+		}
+		// A local worktree can serve as the Git source for a separate checkout.
+		// The provider revalidates the path and uses the source's committed HEAD.
+		return &agentdv1.WorkspaceSpec{Mode: source.GetMode(), LocalPath: workdir, BaseRef: "HEAD"}, nil
 	default:
 		return nil, unsupportedSessionOption("source workspace requires an explicit workspace override to fork")
 	}

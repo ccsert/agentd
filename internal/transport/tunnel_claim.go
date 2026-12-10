@@ -246,39 +246,88 @@ func (t *TunnelClient) startClaim(ctx context.Context, reg *registration, p *cla
 			delete(p.starts, id)
 		}
 	}()
-	if cause == errClaimSuperseded || !time.Now().Before(job.expires) || err.Error() == errClaimSuperseded.Error() {
-		return
-	}
+	superseded := cause == errClaimSuperseded || err.Error() == errClaimSuperseded.Error()
 	if cause == errClaimCancelled || cause == errClaimReleased {
 		ctx = context.WithoutCancel(ctx)
 		err = context.Canceled
 	}
-	if ctx.Err() == nil {
-		t.reportClaimFailure(ctx, reg, p, job, claimFailure(err))
+	failure := claimFailure(err)
+	if superseded {
+		failure = startupFailure(pb.FailureCode_FAILURE_CODE_FENCING_REJECTED)
+	}
+	// Diagnostic values must not include any text returned by the subprocess.
+	redactor := core.NewRedactor(t.token)
+	for _, secret := range job.spec.GetRunCredentials() {
+		redactor.RegisterSecret(secret)
+	}
+	runID, _ := redactor.Scrub(id)
+	runtimeID, _ := redactor.Scrub(job.spec.GetRuntimeId())
+	t.logger.Warn("assigned run could not start", "run_id", runID, "runtime_id", runtimeID,
+		"epoch", job.epoch, "code", failure.GetCode().String(), "reason", failure.GetMessage())
+	if !superseded && time.Now().Before(job.expires) && ctx.Err() == nil {
+		t.reportClaimFailure(ctx, reg, p, job, failure)
 	}
 }
 
 func claimFailure(err error) *pb.FailureDetail {
 	const busy = pb.FailureCode_FAILURE_CODE_WORKSPACE_BUSY
 	var policy *core.PolicyError
-	// Startup errors may contain subprocess output or unregistered secrets.
-	// Send stable diagnostics without copying raw error text into the receipt.
+	var startup *spi.StartupError
 	switch {
 	case errors.Is(err, spi.ErrWorkspaceBusy), errors.As(err, &policy) && policy.Code == busy:
-		return &pb.FailureDetail{Code: busy, Message: "workspace is busy", Retryable: true}
+		return startupFailure(busy)
 	case errors.As(err, &policy):
 		return &pb.FailureDetail{Code: policy.Code, Message: "run startup rejected by policy"}
 	case errors.Is(err, core.ErrRuntimeNotRegistered):
 		return &pb.FailureDetail{Code: pb.FailureCode_FAILURE_CODE_RUNTIME_NOT_INSTALLED, Message: "runtime is not registered"}
 	case errors.Is(err, core.ErrWorkspacePrecondition):
-		return &pb.FailureDetail{Code: pb.FailureCode_FAILURE_CODE_WORKSPACE_ERROR, Message: "workspace preparation failed"}
+		return startupFailure(pb.FailureCode_FAILURE_CODE_WORKSPACE_ERROR)
+	case errors.As(err, &startup):
+		return startupFailure(startup.Code)
 	case errors.Is(err, context.DeadlineExceeded):
-		return &pb.FailureDetail{Code: pb.FailureCode_FAILURE_CODE_TIMEOUT, Message: "run startup timed out", Retryable: true}
+		return startupFailure(pb.FailureCode_FAILURE_CODE_TIMEOUT)
 	case errors.Is(err, context.Canceled):
-		return &pb.FailureDetail{Code: pb.FailureCode_FAILURE_CODE_CANCELLED, Message: "run startup was cancelled"}
+		return startupFailure(pb.FailureCode_FAILURE_CODE_CANCELLED)
 	default:
-		return &pb.FailureDetail{Code: pb.FailureCode_FAILURE_CODE_INTERNAL, Message: "run startup failed"}
+		return startupFailure(pb.FailureCode_FAILURE_CODE_INTERNAL)
 	}
+}
+
+func startupFailure(code pb.FailureCode) *pb.FailureDetail {
+	failure := &pb.FailureDetail{Code: code}
+	switch code {
+	case pb.FailureCode_FAILURE_CODE_RUNTIME_NOT_INSTALLED:
+		failure.Message = "runtime executable was not found"
+	case pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION:
+		failure.Message = "runtime could not apply a requested option"
+	case pb.FailureCode_FAILURE_CODE_AUTH_EXPIRED:
+		failure.Message = "runtime authentication is required or has expired"
+	case pb.FailureCode_FAILURE_CODE_RATE_LIMITED:
+		failure.Message, failure.Retryable = "runtime was rate limited during startup", true
+	case pb.FailureCode_FAILURE_CODE_BUDGET_EXCEEDED:
+		failure.Message = "runtime budget was exceeded during startup"
+	case pb.FailureCode_FAILURE_CODE_POLICY_REJECTED:
+		failure.Message = "runtime startup was rejected by policy"
+	case pb.FailureCode_FAILURE_CODE_RESUME_REJECTED:
+		failure.Message = "runtime could not resume the native session; verify the runtime, machine and session handle"
+	case pb.FailureCode_FAILURE_CODE_RESUME_UNSAFE:
+		failure.Message = "runtime could not safely resume the native session"
+	case pb.FailureCode_FAILURE_CODE_WORKSPACE_BUSY:
+		failure.Message, failure.Retryable = "workspace is busy", true
+	case pb.FailureCode_FAILURE_CODE_WORKSPACE_ERROR:
+		failure.Message = "workspace preparation failed"
+	case pb.FailureCode_FAILURE_CODE_TIMEOUT:
+		failure.Message, failure.Retryable = "run startup timed out", true
+	case pb.FailureCode_FAILURE_CODE_CANCELLED:
+		failure.Message = "run startup was cancelled"
+	case pb.FailureCode_FAILURE_CODE_FENCING_REJECTED:
+		failure.Message = "run startup lease was superseded"
+	case pb.FailureCode_FAILURE_CODE_PROCESS_CRASHED:
+		failure.Message = "runtime process exited during startup"
+	default:
+		failure.Message = "run startup failed"
+	}
+	return failure
 }
 
 func (t *TunnelClient) reportClaimFailure(ctx context.Context, reg *registration, p *claimPool, job *claimStart, failure *pb.FailureDetail) {

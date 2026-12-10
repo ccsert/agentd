@@ -58,16 +58,16 @@ func newRunsCmd(flags *globalFlags) *cobra.Command {
 		if flags.jsonOut {
 			return writeProtoLine(out, resp.Msg)
 		}
-		return writeRuns(out, resp.Msg)
+		return writeRuns(out, flags.outputUI(cmd), resp.Msg)
 	}
 
 	cmd := &cobra.Command{
 		Use: "runs", Short: "List active and historical runs", Args: cobra.NoArgs,
-		SilenceUsage: true, RunE: list,
+		RunE: list,
 	}
 	cmd.AddCommand(&cobra.Command{
 		Use: "list", Short: "List active and historical runs", Args: cobra.NoArgs,
-		SilenceUsage: true, RunE: list,
+		RunE: list,
 	})
 	f := cmd.PersistentFlags()
 	f.StringVar(&origin, "origin", "", "filter by origin: local | control_plane")
@@ -79,29 +79,18 @@ func newRunsCmd(flags *globalFlags) *cobra.Command {
 	return cmd
 }
 
-func writeRuns(out io.Writer, resp *agentdv1.ListRunsResponse) error {
-	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
-	if _, err := fmt.Fprintln(w, "RUN_ID\tSESSION_ID\tRUNTIME\tORIGIN\tCOLLAB\tSYNC\tSTATE\tSEQ"); err != nil {
-		return err
-	}
+func writeRuns(out io.Writer, ui terminalUI, resp *agentdv1.ListRunsResponse) error {
+	t := uiTable{ui: ui}
+	t.header(ui.text("RUN_ID", "任务 ID"), ui.text("SESSION_ID", "会话 ID"), ui.text("RUNTIME", "运行时"),
+		ui.text("ORIGIN", "来源"), ui.text("COLLAB", "协作模式"), ui.text("SYNC", "同步模式"),
+		ui.text("STATE", "状态"), ui.text("SEQ", "序号"))
 	for _, run := range resp.GetRuns() {
-		if _, err := fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%d\n",
-			run.GetRunId(), run.GetSessionId(), run.GetRuntimeId(),
-			enumLabel(run.GetOrigin(), originPrefix),
-			enumLabel(run.GetCollaborationMode(), collaborationPrefix),
-			enumLabel(run.GetLocalSyncMode(), syncModePrefix),
-			enumLabel(run.GetState(), statePrefix), run.GetLatestSeq()); err != nil {
-			return err
-		}
+		t.row(ui.paint(dim, textCell(run.GetRunId())), ui.paint(dim, textCell(run.GetSessionId())), textCell(run.GetRuntimeId()),
+			enumLabel(run.GetOrigin(), originPrefix), enumLabel(run.GetCollaborationMode(), collaborationPrefix),
+			enumLabel(run.GetLocalSyncMode(), syncModePrefix), ui.status(enumLabel(run.GetState(), statePrefix)),
+			ui.paint(dim, fmt.Sprintf("%d", run.GetLatestSeq())))
 	}
-	if err := w.Flush(); err != nil {
-		return err
-	}
-	if cursor := resp.GetNextCursor(); cursor != "" {
-		_, err := fmt.Fprintf(out, "Next cursor: %s\n", cursor)
-		return err
-	}
-	return nil
+	return writeTablePage(out, &t, resp.GetNextCursor())
 }
 
 func newShareCmd(flags *globalFlags) *cobra.Command {
@@ -109,7 +98,7 @@ func newShareCmd(flags *globalFlags) *cobra.Command {
 	var on, off bool
 	cmd := &cobra.Command{
 		Use: "share <run-id>", Short: "Change collaboration mode for a local run",
-		Args: cobra.ExactArgs(1), SilenceUsage: true,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if strings.TrimSpace(args[0]) == "" {
 				return fmt.Errorf("a run ID is required")
@@ -159,7 +148,7 @@ func newShareCmd(flags *globalFlags) *cobra.Command {
 func newCapabilitiesCmd(flags *globalFlags) *cobra.Command {
 	return &cobra.Command{
 		Use: "capabilities", Short: "Show the daemon's effective capabilities and policy",
-		Args: cobra.NoArgs, SilenceUsage: true,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			client, err := flags.daemonClient()
 			if err != nil {
@@ -246,7 +235,7 @@ func writeGuardrails(out io.Writer, policy *agentdv1.PolicyGuardrails) error {
 func newEventsCmd(flags *globalFlags) *cobra.Command {
 	return &cobra.Command{
 		Use: "events", Short: "Watch live daemon events until interrupted",
-		Args: cobra.NoArgs, SilenceUsage: true,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			client, err := flags.daemonClient()
 			if err != nil {

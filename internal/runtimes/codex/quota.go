@@ -3,11 +3,34 @@ package codex
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"time"
 
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
+
+type probeRateLimits struct {
+	RateLimits          json.RawMessage `json:"rateLimits"`
+	RateLimitsByLimitID json.RawMessage `json:"rateLimitsByLimitId"`
+}
+
+func (r probeRateLimits) windows() []*agentdv1.RuntimeQuotaWindow {
+	var buckets map[string]json.RawMessage
+	_ = json.Unmarshal(r.RateLimitsByLimitID, &buckets)
+	var windows []*agentdv1.RuntimeQuotaWindow
+	for _, id := range slices.Sorted(maps.Keys(buckets)) {
+		for _, window := range probeQuotaWindows(buckets[id]) {
+			window.WindowId = id + "/" + window.WindowId
+			windows = append(windows, window)
+		}
+	}
+	if len(windows) == 0 {
+		return probeQuotaWindows(r.RateLimits)
+	}
+	return windows
+}
 
 // The account response may include native primary/secondary rate limits or a
 // list of windows. Treat this extension as best-effort account metadata.

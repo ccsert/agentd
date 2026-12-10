@@ -28,6 +28,8 @@ type session struct {
 	diagnostics                 runtimes.DiagnosticScrubber
 	host                        spi.HostRuntime
 	hostQuestions               bool
+	approvalMode                string
+	lockedMCP                   map[string]bool
 
 	events                           chan *agentdv1.RecordEnvelope
 	writes                           chan writeRequest
@@ -39,32 +41,41 @@ type session struct {
 	waitErr                          error
 	cleanup                          agentdv1.CleanupState
 
-	mu               sync.Mutex
-	nativeID         string
-	seq              uint64
-	nextID           int64
-	calls            map[int64]rpcCall
-	children         map[string]childLink
-	interactions     map[string]*interaction
-	active, starting *turnState
-	interrupting     bool
-	queue            []delivery
-	lastState        agentdv1.RunState
-	lastFailure      *agentdv1.FailureDetail
-	lastTurnID       string
-	turnFailures     map[turnKey]*agentdv1.FailureDetail
-	eventsClosed     bool
+	mu                  sync.Mutex
+	nativeID            string
+	seq                 uint64
+	nextID              int64
+	calls               map[int64]rpcCall
+	children            map[string]childLink
+	interactions        map[string]*interaction
+	active, starting    *turnState
+	interrupting        bool
+	queue               []delivery
+	lastState           agentdv1.RunState
+	lastFailure         *agentdv1.FailureDetail
+	lastTurnID          string
+	turnFailures        map[turnKey]*agentdv1.FailureDetail
+	eventsClosed        bool
+	parked, resumedWarm bool
+	previousWarmTurnID  string
 }
 
 func newSession(req spi.OpenRequest) *session {
+	lockedMCP := make(map[string]bool)
+	for _, srv := range req.Spec.GetMcpServers() {
+		if srv.GetLocked() && srv.GetName() != "" {
+			lockedMCP[srv.GetName()] = true
+		}
+	}
 	return &session{
 		streamID: uuid.NewString(), sessionID: req.Spec.GetSessionId(), runID: req.Spec.GetRunId(),
 		effort: req.Spec.GetReasoningEffort(), host: req.Host,
 		modelID: req.Spec.GetModel(), providerID: req.Spec.GetModelProvider().GetProviderId(),
 		diagnostics:   runtimes.NewDiagnosticScrubber(req.Spec),
-		hostQuestions: req.Spec.GetUserQuestionsMode() == "host",
-		events:        make(chan *agentdv1.RecordEnvelope, eventBuffer+terminalSlots),
-		writes:        make(chan writeRequest), wake: make(chan struct{}, 1),
+		hostQuestions: spi.EffectiveUserQuestionsMode(req.Spec) == "host", approvalMode: req.Spec.GetApprovalMode(),
+		lockedMCP: lockedMCP,
+		events:    make(chan *agentdv1.RecordEnvelope, eventBuffer+terminalSlots),
+		writes:    make(chan writeRequest), wake: make(chan struct{}, 1),
 		stop: make(chan struct{}), readDone: make(chan struct{}),
 		exited: make(chan struct{}), finished: make(chan struct{}),
 		calls: make(map[int64]rpcCall), children: make(map[string]childLink),
@@ -86,7 +97,11 @@ func (s *session) EffectiveCapabilities() *agentdv1.RuntimeCapabilities {
 	return caps
 }
 
-func (s *session) Events() <-chan *agentdv1.RecordEnvelope { return s.events }
+func (s *session) Events() <-chan *agentdv1.RecordEnvelope {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.events
+}
 
 type recordLocation struct {
 	threadID, turnID, spanID string
@@ -94,7 +109,7 @@ type recordLocation struct {
 }
 
 func (s *session) emitLocked(location recordLocation, payload proto.Message) {
-	if s.eventsClosed {
+	if s.eventsClosed || s.parked {
 		return
 	}
 	if len(s.events) >= eventBuffer {
@@ -131,6 +146,10 @@ func (s *session) appendLocked(location recordLocation, payload proto.Message) {
 func (s *session) finish(failure *agentdv1.FailureDetail) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.parked {
+		s.eventsClosed = true
+		return
+	}
 	state, turnID := s.lastState, s.lastTurnID
 	switch {
 	case failure != nil:

@@ -9,7 +9,7 @@ description: A pure-Go execution microkernel, daemon, and polyglot SDK for AI ag
 
 - [Getting started](getting-started.md)
 - [CLI reference](cli-reference.md) · [Profile configuration](configuration.md)
-- [SDKs and control plane integration](sdk-guide.md) · [Operations and hardening](operations.md)
-- [System architecture](architecture.md) · [Protocol specification](protocol-v1.md) · [Runtime drivers and extensions](driver-spec.md)
+- [Integration modes and machine enrollment](integration-modes.md) · [SDKs and control plane integration](sdk-guide.md) · [Operations and hardening](operations.md)
+- [System architecture](architecture.md) · [Protocol specification](protocol-v1.md) · [Runtime drivers and extensions](driver-spec.md) · [Runtime compatibility matrix](runtime-compatibility.md)
 - [Changelog](../../CHANGELOG.md) · [Contributing](../../CONTRIBUTING.md)
 - [简体中文文档](../index.md)

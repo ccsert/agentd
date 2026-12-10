@@ -184,6 +184,26 @@ func TestCodexProviderPersistentSessions(t *testing.T) {
 	}
 }
 
+func TestCodexDefaultProviderPreservesHostCodexHome(t *testing.T) {
+	store := t.TempDir()
+	var params threadParams
+	launch, err := configureProvider(spi.OpenRequest{
+		Spec:            &pb.RunSpec{RuntimeId: "codex"},
+		SessionStoreDir: store,
+	}, &params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if launch.tempDir != "" || len(launch.args) != 0 {
+		t.Fatalf("unexpected custom launch for default provider: %+v", launch)
+	}
+	for _, entry := range launch.env {
+		if strings.HasPrefix(entry, "CODEX_HOME=") {
+			t.Fatalf("default provider must not override CODEX_HOME: %v", launch.env)
+		}
+	}
+}
+
 func TestCodexCustomProviderResumeRequiresPersistentHome(t *testing.T) {
 	s, err := fakeDriver(t, "provider").OpenSession(t.Context(), spi.OpenRequest{Spec: &pb.RunSpec{
 		NativeSessionHandle: "existing", ModelProvider: &pb.ModelProviderConfig{BaseUrl: "https://gateway.invalid/v1"},

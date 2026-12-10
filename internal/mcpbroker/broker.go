@@ -33,6 +33,10 @@ type Broker struct {
 // Start creates and starts an isolated loopback HTTP MCP server backed by the
 // official modelcontextprotocol/go-sdk.
 func Start(name, version string, register func(srv *mcp.Server)) (*Broker, error) {
+	return startBroker(name, version, register, 60*time.Second)
+}
+
+func startBroker(name, version string, register func(*mcp.Server), sessionTimeout time.Duration) (*Broker, error) {
 	srv := mcp.NewServer(&mcp.Implementation{
 		Name:    name,
 		Version: version,
@@ -55,7 +59,7 @@ func Start(name, version string, register func(srv *mcp.Server)) (*Broker, error
 	ln = netutil.LimitListener(ln, 32)
 	mcpHandler := mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server {
 		return srv
-	}, &mcp.StreamableHTTPOptions{SessionTimeout: 60 * time.Second})
+	}, &mcp.StreamableHTTPOptions{SessionTimeout: sessionTimeout})
 	var newSession sync.Mutex
 
 	secured := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

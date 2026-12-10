@@ -197,7 +197,13 @@ func (k *Kernel) prepareRunWorkspace(ctx context.Context, spec *pb.RunSpec, prov
 		}
 		return prepared, nil
 	}
-	prepared, err := provider.Prepare(ctx, spec.GetSessionId(), ws)
+	var prepared spi.PreparedWorkspace
+	var err error
+	if runWorkspace, ok := provider.(spi.RunWorkspaceProvider); ok {
+		prepared, err = runWorkspace.PrepareRun(ctx, spec.GetRunId(), ws)
+	} else {
+		prepared, err = provider.Prepare(ctx, spec.GetSessionId(), ws)
+	}
 	if err != nil {
 		return spi.PreparedWorkspace{}, fmt.Errorf("%w: prepare workspace via %s: %w", ErrWorkspacePrecondition, provider.Name(), scrubAgentOpenError(r, err))
 	}

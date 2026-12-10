@@ -83,7 +83,11 @@ class WireConformanceTest {
             Map.entry("heartbeat_readiness_v18",
                     new Fixture<>(HeartbeatRequest.parser(), WireConformanceTest::assertHeartbeatReadiness, true)),
             Map.entry("record_envelope_interaction_ttl_v18",
-                    new Fixture<>(RecordEnvelope.parser(), WireConformanceTest::assertInteractionTtl, true)));
+                    new Fixture<>(RecordEnvelope.parser(), WireConformanceTest::assertInteractionTtl, true)),
+            Map.entry("enroll_machine_request",
+                    new Fixture<>(EnrollMachineRequest.parser(), WireConformanceTest::assertEnrollRequest, true)),
+            Map.entry("enroll_machine_response",
+                    new Fixture<>(EnrollMachineResponse.parser(), WireConformanceTest::assertEnrollResponse, true)));
 
     private static void assertReliabilityRun(RunSpec run) {
         assertEquals("run-31", run.getRunId());
@@ -141,7 +145,7 @@ class WireConformanceTest {
 
     private static void assertHeartbeatReadiness(HeartbeatRequest heartbeat) {
         assertEquals("machine-33", heartbeat.getMachineId());
-        assertEquals(2, heartbeat.getRuntimesCount());
+        assertEquals(3, heartbeat.getRuntimesCount());
         var ready = heartbeat.getRuntimes(0);
         assertEquals(RuntimeAuthState.RUNTIME_AUTH_STATE_AUTHENTICATED, ready.getAuthState());
         assertTimestamp(ready.getProbedAt(), 1735787045L, 123456789);
@@ -154,7 +158,12 @@ class WireConformanceTest {
         assertEquals(10293942005418278L, quota.getLimit());
         assertEquals("tokens", quota.getUnit());
         assertTimestamp(quota.getResetsAt(), 1735787047L, 654321000);
-        var failed = heartbeat.getRuntimes(1);
+        var unknown = heartbeat.getRuntimes(1);
+        assertEquals(RuntimeAuthState.RUNTIME_AUTH_STATE_UNKNOWN, unknown.getAuthState());
+        assertTrue(unknown.getInstalled());
+        assertEquals(false, unknown.getAuthenticated());
+        assertEquals("", unknown.getProbeError());
+        var failed = heartbeat.getRuntimes(2);
         assertEquals(RuntimeAuthState.RUNTIME_AUTH_STATE_PROBE_FAILED, failed.getAuthState());
         assertEquals("probe deadline exceeded", failed.getProbeError());
         assertTimestamp(failed.getProbedAt(), 1735787046L, 120000000);
@@ -171,6 +180,32 @@ class WireConformanceTest {
         assertEquals(90, interaction.getTimeoutSeconds());
         assertEquals("abort_run", interaction.getTimeoutAction());
         assertTimestamp(interaction.getExpiresAt(), 1735787135L, 123456789);
+    }
+
+    private static void assertEnrollRequest(EnrollMachineRequest req) {
+        assertEquals("enroll-token-35", req.getEnrollmentToken());
+        assertEquals("machine-35", req.getRequestedMachineId());
+        assertEquals("Workstation 35", req.getDisplayName());
+        var machine = req.getMachine();
+        assertEquals("machine-35", machine.getMachineId());
+        assertEquals("work", machine.getProfileName());
+        assertEquals("ws-35.local", machine.getHostname());
+        assertEquals("darwin", machine.getOs());
+        assertEquals("arm64", machine.getArch());
+        assertEquals("0.18.1", machine.getAgentdVersion());
+        assertEquals(TrustTier.TRUST_TIER_PERSONAL, machine.getTrustTier());
+        assertEquals(Map.of("env", "dev", "gpu", "apple"), machine.getLabelsMap());
+        assertEquals(4, machine.getMaxConcurrentRuns());
+    }
+
+    private static void assertEnrollResponse(EnrollMachineResponse resp) {
+        assertEquals("machine-35", resp.getMachineId());
+        assertEquals("machine-token-36", resp.getControlPlaneToken());
+        assertEquals("https://cp.example.test/api/v1/agent-rpc", resp.getControlPlaneEndpoint());
+        assertEquals(LocalSyncMode.LOCAL_SYNC_MODE_FULL_REDACTED, resp.getRecommendedLocalSyncMode());
+        assertEquals("isolated_only", resp.getRecommendedRemoteDispatchMode());
+        assertEquals("bundle-36", resp.getCapabilityBundle().getBundleVersion());
+        assertTimestamp(resp.getCapabilityBundle().getUpdatedAt(), 1735787045L, 123456789);
     }
 
     private static void assertGatewayRun(RunSpec run) {
