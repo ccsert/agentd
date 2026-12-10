@@ -8,6 +8,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.19.0] - 2026-12-10
+
+### Added
+- Discover models and authentication through the native CLIs for OpenCode, Gemini, Kimi, Antigravity, and Grok with ACP fallback. Add the built-in DeepSeek Harness (`dsh`) runtime and report `RUNTIME_AUTH_STATE_UNKNOWN` when the probe cannot establish authentication state.
+- Add per-Run approval modes and structured `RecoveryHandoff` facts for completed, failed, and recovered Runs. `auto_safe` lets supported drivers approve eligible locked MCP operations once and routes other requests to the host.
+- Reuse eligible Codex, Claude, and ACP sessions through `warm_idle_seconds`. Parked Runs release their workspace leases and report `CLEANUP_STATE_DEFERRED`. Locked HTTP MCP tools use Run-scoped upstream sessions and credentials.
+- Add `agentd diag <run_id>` with optional JSON output for redacted Run diagnostics.
+
+### Fixed
+- Harden ACP model selection and startup error reporting, allow up to 15 seconds for native session resume within the startup budget, and preserve structured failures when reporting rejected Run claims.
+- Honor delivery modes across active and idle turns, and bound concurrent runtime probes. Resume syncing active local WAL streams when a capability policy update permits it.
+- Deduplicate daemon log output when the foreground stream already points at the log file. If Windows blocks rename because the file is in use, publish a complete backup before truncating in place so later writes and `daemon logs -f` can continue.
+
+### Changed
+- Update Go dependencies to pflag 1.1.0 and x/sys 0.51.0, and build the TypeScript SDK with TypeScript 7.0.2.
+- Generate and run the Java SDK with Protobuf 4.36.2. Build its tests with Maven Surefire 3.6.1 and JUnit Jupiter 6.1.3.
+- Update the release workflow to `goreleaser-action` v7 and the Syft installer action v0.24.4.
+
+---
+
 ## [0.18.2] - 2026-12-09
 
 ### Added
