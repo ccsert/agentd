@@ -1,6 +1,6 @@
 # Getting started with agentd
 
-Install the daemon, check your environment, and run a coding agent in an isolated Git worktree. This walkthrough uses Codex. Install the Codex CLI and set up its authentication before starting, or select another installed runtime from `3.
+Install the daemon, check your environment, and run a coding agent in an isolated Git worktree. This walkthrough uses Codex. Install the Codex CLI and set up its authentication before starting, or use another installed runtime shown by `agentd runtime list --level local`.
 
 ## 1. Install agentd
 
@@ -32,7 +32,7 @@ allowed_workspace_roots:
 agentd daemon run --local
 ```
 
-Leave this running in the first terminal. See [system services](operations.md#system-services-and-logs) for launchd, systemd, and Windows Service.
+Leave this running in the first terminal. Use `agentd daemon status` to inspect it from another terminal. Each Profile data directory has one active daemon. See [system services](operations.md#system-services-and-logs) for launchd, systemd, and Windows Service.
 
 ## 3. Check the environment
 
@@ -59,7 +59,7 @@ Copy the printed Run ID to a shell variable called `run_id`. Replay the persiste
 
 ```bash
 agentd watch "$run_id" --follow=false
-agentd diff "$run_id"
+agentd diff "$run_id" --patch
 ```
 
 For a multi-turn terminal session, use:
@@ -68,7 +68,11 @@ For a multi-turn terminal session, use:
 agentd chat --runtime codex --workdir "$PWD"
 ```
 
-On an active Run, `agentd steer "$run_id" --mode after_turn "Focus on internal/"` schedules another turn. `agentd compact "$run_id" "Keep the conclusions"` requests native context compaction where supported. `agentd abort "$run_id"` aborts the current turn and `agentd cancel "$run_id" --complete-if-idle` closes an idle Run successfully.
+Enter `/help` to see the chat commands. `/quit` or `/exit` closes the session and ends the Run. Use `/detach` to leave the Run active and follow it again with `agentd watch <run_id>`. Start chat with `--keep-alive` to preserve the Run on quit or end of input.
+
+Try `agentd --lang zh --help` or `agentd --lang en --help`. Set `AGENTD_LANG=en` to prefer English across commands, or use `--lang auto` to follow the system locale. Terminal colors use `--color auto|always|never`. `NO_COLOR=1` disables ANSI and `CLICOLOR_FORCE=1` requests it for an eligible terminal.
+
+On an active Run, `agentd steer "$run_id" --mode after_turn "Focus on internal/"` schedules another turn. `agentd compact "$run_id" --instructions "Keep the conclusions"` requests native context compaction where supported. `agentd abort "$run_id"` aborts the current turn and `agentd cancel "$run_id" --complete-if-idle` closes an idle Run successfully.
 
 ## 5. Worktrees, Docker, providers, and integrations
 
@@ -86,6 +90,8 @@ agentd run --runtime codex --docker-image golang:1.26-alpine \
 This selects the Docker workspace provider. Check which operations need network access before setting `--docker-network none`.
 
 ### Per-Run model provider, Skill, and MCP server
+
+Using `--provider-api-key-secret` requires the [Secret Vault hook](../../cmd/agentd-hook-secret-vault/README.md) to be enabled for the running daemon. Authorize the selected runtime when storing the alias.
 
 Set the key in `MY_GATEWAY_KEY` in your shell before running the command. You can also replace `--provider-api-key-env MY_GATEWAY_KEY` with `--provider-api-key-secret my-gateway` to use a Profile Vault alias. The two key sources are mutually exclusive. The driver projects provider settings and credentials onto the session without rewriting the host's existing sign-in.
 

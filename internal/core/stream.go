@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"log/slog"
+	"os"
 	"sync"
 	"time"
 
@@ -145,6 +146,7 @@ func (k *Kernel) consumeSession(ar *activeRun) {
 	defer k.closeAgentScope(ar.scopeToken, ar.broker)
 	interactionCtx, cancelInteractions := context.WithCancel(context.Background())
 	defer cancelInteractions()
+	events := ar.session.Events()
 	var closer sync.WaitGroup
 	closed := make(chan struct{})
 	closer.Go(func() {
@@ -160,7 +162,7 @@ func (k *Kernel) consumeSession(ar *activeRun) {
 		outcome.summaryLimit = maxStructuredSummaryBytes
 	}
 	var seq uint64
-	events := ar.session.Events()
+	rootTurnsSeen := 0
 	persist := func(rec *agentdv1.RecordEnvelope) {
 		rec = proto.CloneOf(rec)
 		rec.StreamId, rec.RunId, rec.SessionId = ar.streamID, ar.runID, ar.sessionID
@@ -194,6 +196,26 @@ func (k *Kernel) consumeSession(ar *activeRun) {
 				}
 				k.evaluateInteraction(interactionCtx, ar, rec.GetControlEvent(), requestID)
 				k.publishRecord(bg, ar, rec)
+			}
+		}
+		if len(rec.GetAgentPath()) == 0 {
+			switch rec.GetControlEvent().GetKind() {
+			case agentdv1.ControlEventKind_CONTROL_EVENT_KIND_TURN_STARTED:
+				rootTurnsSeen++
+				ar.stopMu.Lock()
+				ar.turnIdle = false
+				if rootTurnsSeen > 1 && ar.pendingTurns > 0 {
+					ar.pendingTurns--
+				}
+				ar.stopMu.Unlock()
+			case agentdv1.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED:
+				ar.stopMu.Lock()
+				ar.turnIdle = true
+				ar.warmTurn = rec.GetControlEvent().GetRunState() == agentdv1.RunState_RUN_STATE_SUCCEEDED
+				if ar.closeAfterTurn && ar.delivering == 0 && ar.pendingTurns == 0 {
+					ar.requestStopLocked(runStop{reason: "turn completed"})
+				}
+				ar.stopMu.Unlock()
 			}
 		}
 		if runtimeTerminalState(rec.GetControlEvent().GetRunState()) &&
@@ -235,6 +257,12 @@ drain:
 		case <-ar.watchdog.resolved:
 			flushInputs()
 		case <-closed:
+			if ar.parked {
+				for rec := range events {
+					consume(rec)
+				}
+				break drain
+			}
 			// Close may finish while records are still buffered, or the driver may
 			// leave its events channel open. Persist everything already emitted.
 			for {
@@ -262,14 +290,33 @@ drain:
 		broker.Revoke()
 	}
 	report := outcome.report(ar)
+	report.RecoveryHandoff.LastSeq = seq
+	if workspace := ar.inspectWorkspace(bg); workspace != nil {
+		report.WorkspaceSummary = workspace
+		report.WorkspaceBranch, report.WorkspaceHeadSha = workspace.GetCheckoutBranch(), workspace.GetHeadSha()
+		info, err := os.Stat(ar.record.Workdir)
+		report.RecoveryHandoff.WorkspaceExists = err == nil && info.IsDir()
+		fillHandoffDiff(report.RecoveryHandoff, workspace.GetDiffStats())
+	}
 	defer ar.workspaceLease.release()
-	defer k.cleanupSkills(bg, ar.skills)
-	defer k.cleanupWorkspace(bg, ar.workspace, ar.record, ar.prepared, report.GetTerminalState(), ar.snapshotBeforeCleanup, ar.redactor)
-	terminal, err := k.persistTerminal(bg, ar.record, report, seq, ar.stopReason().fenced, ar)
+	if !ar.parked {
+		defer k.cleanupSkills(bg, ar.skills)
+		if ar.warm != nil {
+			defer closeWarmBridge(ar.warm.bridge)
+		}
+	}
+	if workspace, ok := ar.workspace.(spi.RunWorkspaceProvider); ok {
+		ctx, cancel := context.WithTimeout(bg, 10*time.Second)
+		if err := workspace.Cleanup(ctx, ar.sessionID, ar.prepared); err != nil {
+			report.CleanupState = agentdv1.CleanupState_CLEANUP_STATE_UNKNOWN
+			slog.Warn("run workspace cleanup failed", "run_id", ar.runID)
+		}
+		cancel()
+	} else {
+		defer k.cleanupWorkspace(bg, ar.workspace, ar.record, ar.prepared, report.GetTerminalState(), ar.snapshotBeforeCleanup, ar.redactor)
+	}
+	terminal, err := k.finishSessionRun(bg, ar, report, seq)
 	ar.finishErr = err
-	k.mu.Lock()
-	delete(k.activeRuns, ar.runID)
-	k.mu.Unlock()
 	if err != nil {
 		slog.Error("persist run terminal", "run_id", ar.runID, "err", err)
 	}

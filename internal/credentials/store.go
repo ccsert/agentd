@@ -1,6 +1,7 @@
 package credentials
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
@@ -14,19 +15,31 @@ var errInvalidKey = errors.New("invalid credential key")
 
 const keyringServicePrefix = "dev.agentd.profile."
 
-// Store persists profile-scoped control-plane credentials using the OS keyring
+// Store persists instance-scoped credentials using the OS keyring
 // (macOS Keychain / Windows Credential Manager / Linux Secret Service) and
 // transparently falls back to 0600 local files in headless environments.
 type Store struct {
-	profile     string
-	fallbackDir string
+	service       string
+	legacyService string
+	fallbackDir   string
 }
 
 func NewStore(profile, profileDataDir string) *Store {
-	return &Store{
-		profile:     profile,
-		fallbackDir: filepath.Join(profileDataDir, "credentials"),
+	s := &Store{fallbackDir: filepath.Join(profileDataDir, "credentials")}
+	dir, err := filepath.Abs(profileDataDir)
+	if err != nil {
+		return s
 	}
+	sum := sha256.Sum256([]byte(dir))
+	legacy := keyringServicePrefix + profile
+	s.service = fmt.Sprintf("%s:%x", legacy, sum[:6])
+	s.fallbackDir = filepath.Join(dir, "credentials")
+	if home, err := os.UserHomeDir(); err == nil {
+		if standard, err := filepath.Abs(filepath.Join(home, ".agentd", "profiles", profile)); err == nil && dir == standard {
+			s.legacyService = legacy
+		}
+	}
+	return s
 }
 
 func (s *Store) Set(key, secret string) error {
@@ -39,14 +52,12 @@ func (s *Store) Set(key, secret string) error {
 	if !validKey(key) {
 		return errInvalidKey
 	}
-	service := keyringServicePrefix + s.profile
-	if err := keyring.Set(service, key, secret); err == nil {
-		return nil
+	if s.service != "" {
+		if err := keyring.Set(s.service, key, secret); err == nil {
+			return nil
+		}
 	}
-	if err := os.MkdirAll(s.fallbackDir, 0o700); err != nil {
-		return fmt.Errorf("create credential fallback dir: %w", err)
-	}
-	return os.WriteFile(s.fallbackPath(key), []byte(secret), 0o600)
+	return writePrivateCredential(s.fallbackPath(key), secret)
 }
 
 func (s *Store) Get(key string) (string, error) {
@@ -59,12 +70,21 @@ func (s *Store) Get(key string) (string, error) {
 	if !validKey(key) {
 		return "", errInvalidKey
 	}
-	service := keyringServicePrefix + s.profile
-	if val, err := keyring.Get(service, key); err == nil {
-		return val, nil
+	var keyringErr error
+	if s.service != "" {
+		val, err := keyring.Get(s.service, key)
+		if err == nil {
+			return val, nil
+		}
+		keyringErr = err
 	}
 	raw, err := os.ReadFile(s.fallbackPath(key))
 	if errors.Is(err, os.ErrNotExist) {
+		if s.legacyService != "" && errors.Is(keyringErr, keyring.ErrNotFound) {
+			if val, err := keyring.Get(s.legacyService, key); err == nil {
+				return val, nil
+			}
+		}
 		return "", ErrNotFound
 	}
 	if err != nil {
@@ -83,8 +103,12 @@ func (s *Store) Delete(key string) error {
 	if !validKey(key) {
 		return errInvalidKey
 	}
-	service := keyringServicePrefix + s.profile
-	_ = keyring.Delete(service, key)
+	if s.service != "" {
+		_ = keyring.Delete(s.service, key)
+	}
+	if s.legacyService != "" {
+		_ = keyring.Delete(s.legacyService, key)
+	}
 	return removeCredential(s.fallbackPath(key))
 }
 

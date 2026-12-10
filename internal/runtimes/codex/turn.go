@@ -337,6 +337,12 @@ func deliveryFailure(status agentdv1.DeliveryStatus, err error) *agentdv1.Failur
 	if accepted(status) {
 		return nil
 	}
+	if status == agentdv1.DeliveryStatus_DELIVERY_STATUS_REJECTED_NO_ACTIVE_TURN {
+		return &agentdv1.FailureDetail{
+			Code:    agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION,
+			Message: "No active turn to steer. Send a new turn or queue the input.",
+		}
+	}
 	code := agentdv1.FailureCode_FAILURE_CODE_INTERNAL
 	switch {
 	case status == agentdv1.DeliveryStatus_DELIVERY_STATUS_REJECTED_UNSUPPORTED:

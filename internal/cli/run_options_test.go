@@ -310,6 +310,8 @@ func (*cleanupDaemon) GetRun(_ context.Context, req *connect.Request[agentdv1.Ge
 		},
 	}
 	switch req.Msg.GetRunId() {
+	case "usage":
+		run.Usage = &agentdv1.UsageMetrics{InputTokens: 120, OutputTokens: 30, ContextUsedTokens: 77700, ContextWindowTokens: 475000}
 	case "handoff":
 		run.WorkspaceSummary.DiffStats = &agentdv1.WorkspaceDiffStats{FilesChanged: 2, Additions: 5, Deletions: 1, Dirty: true}
 		run.AppliedSkills = []*agentdv1.SkillReceipt{{Name: "review"}, {Name: "lint"}}
@@ -324,6 +326,20 @@ func (*cleanupDaemon) GetRun(_ context.Context, req *connect.Request[agentdv1.Ge
 		run.StructuredOutput = &agentdv1.StructuredOutputResult{}
 	}
 	return connect.NewResponse(run), nil
+}
+
+func TestUsageRunStatus(t *testing.T) {
+	addr := serveCLI(t, &cleanupDaemon{})
+	for _, tc := range []struct{ lang, usage, context string }{
+		{"en", "Token usage", "Context window"},
+		{"zh", "Token 用量", "上下文占用"},
+	} {
+		out, _, err := execCLI(t, addr, nil, "--lang", tc.lang, "status", "usage")
+		if err != nil {
+			t.Fatal(err)
+		}
+		mustContain(t, out, tc.usage, tc.context, "77.7k / 475k (16%)")
+	}
 }
 
 func TestRunReliabilityStatusCLI(t *testing.T) {

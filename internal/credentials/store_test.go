@@ -3,11 +3,64 @@ package credentials
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"runtime"
 	"testing"
 
 	"github.com/zalando/go-keyring"
 )
+
+func TestKeyringIsolationAndLegacyDefault(t *testing.T) {
+	keyring.MockInit()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	const profile = "default"
+	const key = "control_plane_token"
+	legacy := keyringServicePrefix + profile
+	if err := keyring.Set(legacy, key, "legacy"); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(home, ".agentd", "profiles", profile)
+	standard := NewStore(profile, dir)
+	firstDir := t.TempDir()
+	first := NewStore(profile, firstDir)
+	alias := NewStore(profile, firstDir+string(filepath.Separator)+".")
+	second := NewStore(profile, t.TempDir())
+	check := func(store *Store, want string, wantErr error) {
+		t.Helper()
+		if value, err := store.Get(key); value != want || !errors.Is(err, wantErr) {
+			t.Fatalf("get %s = %q, %v; want %q, %v", store.fallbackDir, value, err, want, wantErr)
+		}
+	}
+	check(standard, "legacy", nil)
+	check(first, "", ErrNotFound)
+	check(second, "", ErrNotFound)
+	for _, entry := range []struct {
+		store *Store
+		value string
+	}{{first, "first"}, {second, "second"}, {standard, "new"}} {
+		if err := entry.store.Set(key, entry.value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check(alias, "first", nil)
+	check(second, "second", nil)
+	check(standard, "new", nil)
+	if err := alias.Delete(key); err != nil {
+		t.Fatal(err)
+	}
+	check(first, "", ErrNotFound)
+	check(second, "second", nil)
+	if value, err := keyring.Get(legacy, key); value != "legacy" || err != nil {
+		t.Fatalf("legacy slot = %q, %v", value, err)
+	}
+	if err := standard.Delete(key); err != nil {
+		t.Fatal(err)
+	}
+	check(standard, "", ErrNotFound)
+	check(second, "second", nil)
+}
 
 func TestFileFallback(t *testing.T) {
 	keyring.MockInitWithError(errors.New("keychain unavailable"))

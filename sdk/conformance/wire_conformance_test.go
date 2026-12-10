@@ -439,6 +439,8 @@ func wireFixtures() []wireFixture {
 					RuntimeId:      "pi",
 					ProtocolFamily: pb.ProtocolFamily_PROTOCOL_FAMILY_PI,
 					Capabilities:   &pb.RuntimeCapabilities{SupportsCompact: true},
+					DefaultModel:   "local/default-model",
+					Models:         []*pb.ModelDescriptor{{Id: "local/default-model", IsDefault: true}, {Id: "local/alternate-model"}},
 				},
 				{
 					RuntimeId:      "cursor",
@@ -567,7 +569,7 @@ func wireFixtures() []wireFixture {
 			NamedRedactions: map[string]string{vaultPlaceholder: vaultValue},
 		}},
 		{"run_spec_orchestrator_v14", &pb.RunSpec{
-			RunId: "run-orchestrator-25", RuntimeId: "codex",
+			RunId: "run-orchestrator-25", RuntimeId: "codex", ApprovalMode: "ask",
 			Workspace: &pb.WorkspaceSpec{
 				Mode:                  pb.WorkspaceMode_WORKSPACE_MODE_GIT_WORKTREE,
 				WorktreePath:          "/workspace/wt1",
@@ -688,6 +690,8 @@ func wireFixtures() []wireFixture {
 				PreviousState:  pb.RunState_RUN_STATE_RUNNING, HasNativeSessionHandle: true, WorkspaceExists: true,
 				WorkspaceDirty: true, FilesChanged: 1, ToolCallsStarted: 3, ToolCallsCompleted: 2,
 				LastSeq: 9007199254740993, Recommendation: "Inspect workspace changes before resuming",
+				ChangedFiles: []string{"notes.md"}, WorkspaceDiffSummary: "1 files changed, +12/-3",
+				LastAssistantExcerpt: "Updated notes.", RecentToolSummaries: []string{"edit: completed"},
 			},
 		}},
 		{"heartbeat_readiness_v18", &pb.HeartbeatRequest{
@@ -699,6 +703,8 @@ func wireFixtures() []wireFixture {
 						WindowId: "daily", Label: "Daily quota", UsedPercent: 12.5,
 						Remaining: 9007199254740993, Limit: 10293942005418278, Unit: "tokens", ResetsAt: finished,
 					}}},
+				{RuntimeId: "fixture-auth-unknown", Installed: true,
+					AuthState: pb.RuntimeAuthState_RUNTIME_AUTH_STATE_UNKNOWN, ProbedAt: observed},
 				{RuntimeId: "fixture-probe-error", Installed: true,
 					AuthState: pb.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED, ProbeError: "probe deadline exceeded", ProbedAt: issued},
 			},
@@ -713,6 +719,33 @@ func wireFixtures() []wireFixture {
 					TimeoutSeconds: 90, ExpiresAt: &timestamppb.Timestamp{Seconds: 1735787135, Nanos: 123456789}, TimeoutAction: "abort_run",
 				},
 			}},
+		}},
+		{"enroll_machine_request", &pb.EnrollMachineRequest{
+			EnrollmentToken:    "enroll-token-35",
+			RequestedMachineId: "machine-35",
+			DisplayName:        "Workstation 35",
+			Machine: &pb.MachineDescriptor{
+				MachineId:         "machine-35",
+				ProfileName:       "work",
+				Hostname:          "ws-35.local",
+				Os:                "darwin",
+				Arch:              "arm64",
+				AgentdVersion:     "0.18.1",
+				TrustTier:         pb.TrustTier_TRUST_TIER_PERSONAL,
+				Labels:            map[string]string{"env": "dev", "gpu": "apple"},
+				MaxConcurrentRuns: 4,
+			},
+		}},
+		{"enroll_machine_response", &pb.EnrollMachineResponse{
+			MachineId:                     "machine-35",
+			ControlPlaneToken:             "machine-token-36",
+			ControlPlaneEndpoint:          "https://cp.example.test/api/v1/agent-rpc",
+			RecommendedLocalSyncMode:      pb.LocalSyncMode_LOCAL_SYNC_MODE_FULL_REDACTED,
+			RecommendedRemoteDispatchMode: "isolated_only",
+			CapabilityBundle: &pb.CapabilityBundle{
+				BundleVersion: "bundle-36",
+				UpdatedAt:     observed,
+			},
 		}},
 	}
 }

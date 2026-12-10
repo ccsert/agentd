@@ -24,6 +24,8 @@ type runOptions struct {
 	visibility                                     agentdv1.AgentVisibility
 	runtime, prompt, model, effort, system, resume string
 	sessionID, runID, inputID, actor, questions    string
+	approval                                       string
+	warmIdleSeconds                                int32
 	workdir, repoURL, baseRef, branch              string
 	dockerImage, dockerNetwork, dockerWorkdir      string
 	workspacePlugin                                string
@@ -45,6 +47,7 @@ func (opts *runOptions) bind(cmd *cobra.Command) {
 	f.StringVar(&opts.resume, "resume", "", "native session handle to resume")
 	f.StringVar(&opts.workdir, "workdir", "", "local workspace directory")
 	f.StringVar(&opts.actor, "actor", "", "actor ID for input attribution")
+	f.StringVar(&opts.approval, "approval", "", "approval mode: auto | ask | auto_safe | unattended")
 	f.StringVar(&opts.questions, "user-questions", "unattended", "interaction mode: unattended | host")
 	_ = cmd.MarkFlagRequired("runtime")
 }
@@ -69,7 +72,7 @@ func (opts runOptions) spec() (*agentdv1.RunSpec, error) {
 		RunId: opts.runID, SessionId: opts.sessionID, InputId: id, RuntimeId: opts.runtime,
 		Prompt: opts.prompt, Model: opts.model, ReasoningEffort: opts.effort,
 		SystemInstructions: opts.system, NativeSessionHandle: opts.resume,
-		Sender: cliActor(opts.actor), UserQuestionsMode: opts.questions,
+		Sender: cliActor(opts.actor), UserQuestionsMode: opts.questions, ApprovalMode: opts.approval,
 		WorkspaceGroup: opts.workspaceGroup, AgentVisibility: opts.visibility,
 		CollaborationMode: opts.collaboration, LocalSyncMode: opts.syncMode,
 	}
@@ -199,9 +202,17 @@ func newRunCmd(flags *globalFlags) *cobra.Command {
 	var watch bool
 	var collaboration, syncMode, visibility string
 	cmd := &cobra.Command{
-		Use:          "run [prompt...]",
-		Short:        "Start a local run and watch its initial turn",
-		SilenceUsage: true,
+		Use:   "run [prompt...]",
+		Short: "Start a local run and watch its initial turn",
+		PreRunE: func(_ *cobra.Command, _ []string) error {
+			if opts.warmIdleSeconds < 0 || opts.warmIdleSeconds > 600 || (opts.warmIdleSeconds > 0 && !opts.closeAfterTurn) {
+				return fmt.Errorf("--warm-idle-seconds accepts 0–600 and requires --close-after-turn when positive")
+			}
+			if opts.closeAfterTurn && !watch {
+				return fmt.Errorf("--close-after-turn requires watching the initial turn (remove --watch=false)")
+			}
+			return nil
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 0 {
 				if cmd.Flags().Changed("prompt") {
@@ -209,8 +220,16 @@ func newRunCmd(flags *globalFlags) *cobra.Command {
 				}
 				opts.prompt = strings.Join(args, " ")
 			}
-			if strings.TrimSpace(opts.prompt) == "" && strings.TrimSpace(opts.resume) == "" && len(opts.attachments) == 0 {
-				return fmt.Errorf("a prompt, --attach, or --resume is required")
+			if opts.approval == "ask" && !cmd.Flags().Changed("user-questions") {
+				opts.questions = "host"
+			}
+			if strings.TrimSpace(opts.prompt) == "" && len(opts.attachments) == 0 {
+				if strings.TrimSpace(opts.resume) == "" {
+					return fmt.Errorf("a prompt, --attach, or --resume is required")
+				}
+				if opts.closeAfterTurn {
+					return fmt.Errorf("--close-after-turn requires a prompt or --attach")
+				}
 			}
 			run := opts
 			var err error
@@ -266,6 +285,7 @@ func newRunCmd(flags *globalFlags) *cobra.Command {
 	f.BoolVar(&opts.autoVaultSecrets, "auto-vault-secrets", false, "store recognized secrets and replace them with placeholders before sending input")
 	f.StringVar(&collaboration, "collaboration", "", "collaboration mode: local_only | shared (defaults to daemon policy)")
 	f.StringVar(&syncMode, "sync-mode", "", "local sync mode: off | metadata_usage | full_redacted (defaults to daemon policy)")
+	f.Int32Var(&opts.warmIdleSeconds, "warm-idle-seconds", 0, "idle retention in seconds for eligible --close-after-turn sessions")
 	f.BoolVar(&watch, "watch", true, "follow events for the initial turn")
 	opts.bindRunExtensions(cmd)
 	return cmd
@@ -356,6 +376,9 @@ func runDirect(cmd *cobra.Command, flags *globalFlags, opts runOptions, watch bo
 	}
 	ctx, cancel := interruptContext(cmd)
 	defer cancel()
+	if opts.warmIdleSeconds > 0 {
+		spec.CloseAfterTurn, spec.WarmIdleSeconds = true, opts.warmIdleSeconds
+	}
 	started, err := startRun(ctx, client, spec)
 	if err != nil {
 		return err
@@ -374,8 +397,8 @@ func runDirect(cmd *cobra.Command, flags *globalFlags, opts runOptions, watch bo
 		initialInput = spec.GetInputId()
 	}
 	ended, streamErr := streamRunEvents(ctx, client, &agentdv1.SubscribeEventsRequest{RunId: started.GetRunId(), Follow: true},
-		&recordRenderer{out: cmd.OutOrStdout(), jsonOut: flags.jsonOut}, initialInput, true)
-	if !opts.closeAfterTurn || !ended || ctx.Err() != nil {
+		&recordRenderer{out: cmd.OutOrStdout(), jsonOut: flags.jsonOut, ui: flags.outputUI(cmd)}, initialInputForWatch(initialInput, opts.warmIdleSeconds), true)
+	if !opts.closeAfterTurn || opts.warmIdleSeconds > 0 || !ended || ctx.Err() != nil {
 		return streamErr
 	}
 	res, closeErr := (runControls{client: client, runID: started.GetRunId()}).cancel(ctx, "turn completed", "", false, true)
@@ -414,4 +437,11 @@ func startRun(ctx context.Context, client agentdv1connect.DaemonServiceClient, s
 		return nil, fmt.Errorf("start run: %w", err)
 	}
 	return resp.Msg, nil
+}
+
+func initialInputForWatch(id string, warmIdleSeconds int32) string {
+	if warmIdleSeconds > 0 {
+		return ""
+	} // Follow through the daemon's durable terminal.
+	return id
 }

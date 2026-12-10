@@ -21,6 +21,7 @@ import (
 	"agentd.dev/agentd/internal/spi"
 	"agentd.dev/agentd/internal/store/sqlite"
 	"agentd.dev/agentd/internal/transport"
+	"agentd.dev/agentd/internal/workspaces/ephemeral"
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
 	"agentd.dev/agentd/sdk/go/agentd/v1/agentdv1connect"
 	"connectrpc.com/connect"
@@ -363,7 +364,9 @@ func startTunnel(t *testing.T, endpoint string, logger *slog.Logger) (*sqlite.St
 	driver := &testDriver{sessions: make(chan *testSession, 4)}
 	registry := spi.NewRuntimeRegistry()
 	registry.MustRegister(driver)
-	kernel := core.NewKernel(registry, nil, store, nil)
+	workspaces := spi.NewWorkspaceRegistry(pb.WorkspaceMode_WORKSPACE_MODE_UNSPECIFIED)
+	workspaces.MustRegister(ephemeral.New(filepath.Join(t.TempDir(), "scratch")))
+	kernel := core.NewKernel(registry, workspaces, store, nil)
 	client := transport.NewTunnelClient(config.Config{
 		ControlPlaneEndpoint: endpoint, Profile: "test", MaxConcurrentRuns: 1,
 	}, "machine-1", "", kernel, store, logger)

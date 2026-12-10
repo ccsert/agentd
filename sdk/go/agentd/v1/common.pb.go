@@ -392,6 +392,8 @@ const (
 	CleanupState_CLEANUP_STATE_CONFIRMED   CleanupState = 1
 	CleanupState_CLEANUP_STATE_TIMEOUT     CleanupState = 2
 	CleanupState_CLEANUP_STATE_UNKNOWN     CleanupState = 3
+	// Runtime resources are retained in the idle session pool.
+	CleanupState_CLEANUP_STATE_DEFERRED CleanupState = 4
 )
 
 // Enum value maps for CleanupState.
@@ -401,12 +403,14 @@ var (
 		1: "CLEANUP_STATE_CONFIRMED",
 		2: "CLEANUP_STATE_TIMEOUT",
 		3: "CLEANUP_STATE_UNKNOWN",
+		4: "CLEANUP_STATE_DEFERRED",
 	}
 	CleanupState_value = map[string]int32{
 		"CLEANUP_STATE_UNSPECIFIED": 0,
 		"CLEANUP_STATE_CONFIRMED":   1,
 		"CLEANUP_STATE_TIMEOUT":     2,
 		"CLEANUP_STATE_UNKNOWN":     3,
+		"CLEANUP_STATE_DEFERRED":    4,
 	}
 )
 
@@ -445,6 +449,7 @@ const (
 	WorkspaceMode_WORKSPACE_MODE_LOCAL_DIR    WorkspaceMode = 2
 	WorkspaceMode_WORKSPACE_MODE_DOCKER       WorkspaceMode = 3
 	WorkspaceMode_WORKSPACE_MODE_PLUGIN       WorkspaceMode = 4
+	WorkspaceMode_WORKSPACE_MODE_EPHEMERAL    WorkspaceMode = 5
 )
 
 // Enum value maps for WorkspaceMode.
@@ -455,6 +460,7 @@ var (
 		2: "WORKSPACE_MODE_LOCAL_DIR",
 		3: "WORKSPACE_MODE_DOCKER",
 		4: "WORKSPACE_MODE_PLUGIN",
+		5: "WORKSPACE_MODE_EPHEMERAL",
 	}
 	WorkspaceMode_value = map[string]int32{
 		"WORKSPACE_MODE_UNSPECIFIED":  0,
@@ -462,6 +468,7 @@ var (
 		"WORKSPACE_MODE_LOCAL_DIR":    2,
 		"WORKSPACE_MODE_DOCKER":       3,
 		"WORKSPACE_MODE_PLUGIN":       4,
+		"WORKSPACE_MODE_EPHEMERAL":    5,
 	}
 )
 
@@ -827,11 +834,14 @@ func (ManagedArtifactStatus) EnumDescriptor() ([]byte, []int) {
 type RuntimeAuthState int32
 
 const (
-	RuntimeAuthState_RUNTIME_AUTH_STATE_UNSPECIFIED     RuntimeAuthState = 0
+	RuntimeAuthState_RUNTIME_AUTH_STATE_UNSPECIFIED RuntimeAuthState = 0
+	// Only the local installation check ran, or the executable is missing.
 	RuntimeAuthState_RUNTIME_AUTH_STATE_NOT_PROBED      RuntimeAuthState = 1
 	RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED   RuntimeAuthState = 2
 	RuntimeAuthState_RUNTIME_AUTH_STATE_UNAUTHENTICATED RuntimeAuthState = 3
 	RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED    RuntimeAuthState = 4
+	// Deep probing succeeded without conclusive authentication evidence.
+	RuntimeAuthState_RUNTIME_AUTH_STATE_UNKNOWN RuntimeAuthState = 5
 )
 
 // Enum value maps for RuntimeAuthState.
@@ -842,6 +852,7 @@ var (
 		2: "RUNTIME_AUTH_STATE_AUTHENTICATED",
 		3: "RUNTIME_AUTH_STATE_UNAUTHENTICATED",
 		4: "RUNTIME_AUTH_STATE_PROBE_FAILED",
+		5: "RUNTIME_AUTH_STATE_UNKNOWN",
 	}
 	RuntimeAuthState_value = map[string]int32{
 		"RUNTIME_AUTH_STATE_UNSPECIFIED":     0,
@@ -849,6 +860,7 @@ var (
 		"RUNTIME_AUTH_STATE_AUTHENTICATED":   2,
 		"RUNTIME_AUTH_STATE_UNAUTHENTICATED": 3,
 		"RUNTIME_AUTH_STATE_PROBE_FAILED":    4,
+		"RUNTIME_AUTH_STATE_UNKNOWN":         5,
 	}
 )
 
@@ -2528,6 +2540,7 @@ type ModelDescriptor struct {
 	DisplayName      string                 `protobuf:"bytes,2,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
 	ReasoningEfforts []string               `protobuf:"bytes,3,rep,name=reasoning_efforts,json=reasoningEfforts,proto3" json:"reasoning_efforts,omitempty"`
 	ContextWindow    int64                  `protobuf:"varint,4,opt,name=context_window,json=contextWindow,proto3" json:"context_window,omitempty"`
+	IsDefault        bool                   `protobuf:"varint,5,opt,name=is_default,json=isDefault,proto3" json:"is_default,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -2588,6 +2601,13 @@ func (x *ModelDescriptor) GetContextWindow() int64 {
 		return x.ContextWindow
 	}
 	return 0
+}
+
+func (x *ModelDescriptor) GetIsDefault() bool {
+	if x != nil {
+		return x.IsDefault
+	}
+	return false
 }
 
 type RuntimeQuotaWindow struct {
@@ -2699,6 +2719,7 @@ type RuntimeDescriptor struct {
 	ProbeError     string                 `protobuf:"bytes,13,opt,name=probe_error,json=probeError,proto3" json:"probe_error,omitempty"`
 	ProbedAt       *timestamppb.Timestamp `protobuf:"bytes,14,opt,name=probed_at,json=probedAt,proto3" json:"probed_at,omitempty"`
 	QuotaWindows   []*RuntimeQuotaWindow  `protobuf:"bytes,15,rep,name=quota_windows,json=quotaWindows,proto3" json:"quota_windows,omitempty"`
+	DefaultModel   string                 `protobuf:"bytes,16,opt,name=default_model,json=defaultModel,proto3" json:"default_model,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -2836,6 +2857,13 @@ func (x *RuntimeDescriptor) GetQuotaWindows() []*RuntimeQuotaWindow {
 		return x.QuotaWindows
 	}
 	return nil
+}
+
+func (x *RuntimeDescriptor) GetDefaultModel() string {
+	if x != nil {
+		return x.DefaultModel
+	}
+	return ""
 }
 
 type MachineDescriptor struct {
@@ -3515,8 +3543,12 @@ type RunSpec struct {
 	InteractionTimeoutSeconds int32                  `protobuf:"varint,29,opt,name=interaction_timeout_seconds,json=interactionTimeoutSeconds,proto3" json:"interaction_timeout_seconds,omitempty"`
 	OutputSchemaJson          string                 `protobuf:"bytes,30,opt,name=output_schema_json,json=outputSchemaJson,proto3" json:"output_schema_json,omitempty"`
 	StrictOutputSchema        bool                   `protobuf:"varint,31,opt,name=strict_output_schema,json=strictOutputSchema,proto3" json:"strict_output_schema,omitempty"`
-	unknownFields             protoimpl.UnknownFields
-	sizeCache                 protoimpl.SizeCache
+	CloseAfterTurn            bool                   `protobuf:"varint,32,opt,name=close_after_turn,json=closeAfterTurn,proto3" json:"close_after_turn,omitempty"`
+	ApprovalMode              string                 `protobuf:"bytes,33,opt,name=approval_mode,json=approvalMode,proto3" json:"approval_mode,omitempty"` // "", "auto", "ask", "auto_safe", or "unattended"
+	// Idle retention for eligible close_after_turn sessions (0 disables it, maximum 600).
+	WarmIdleSeconds int32 `protobuf:"varint,34,opt,name=warm_idle_seconds,json=warmIdleSeconds,proto3" json:"warm_idle_seconds,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *RunSpec) Reset() {
@@ -3764,6 +3796,27 @@ func (x *RunSpec) GetStrictOutputSchema() bool {
 		return x.StrictOutputSchema
 	}
 	return false
+}
+
+func (x *RunSpec) GetCloseAfterTurn() bool {
+	if x != nil {
+		return x.CloseAfterTurn
+	}
+	return false
+}
+
+func (x *RunSpec) GetApprovalMode() string {
+	if x != nil {
+		return x.ApprovalMode
+	}
+	return ""
+}
+
+func (x *RunSpec) GetWarmIdleSeconds() int32 {
+	if x != nil {
+		return x.WarmIdleSeconds
+	}
+	return 0
 }
 
 type DeliverInputCommand struct {
@@ -4737,6 +4790,10 @@ type RecoveryHandoff struct {
 	PendingInteraction     bool                   `protobuf:"varint,9,opt,name=pending_interaction,json=pendingInteraction,proto3" json:"pending_interaction,omitempty"`
 	LastSeq                uint64                 `protobuf:"varint,10,opt,name=last_seq,json=lastSeq,proto3" json:"last_seq,omitempty"`
 	Recommendation         string                 `protobuf:"bytes,11,opt,name=recommendation,proto3" json:"recommendation,omitempty"`
+	ChangedFiles           []string               `protobuf:"bytes,12,rep,name=changed_files,json=changedFiles,proto3" json:"changed_files,omitempty"`
+	WorkspaceDiffSummary   string                 `protobuf:"bytes,13,opt,name=workspace_diff_summary,json=workspaceDiffSummary,proto3" json:"workspace_diff_summary,omitempty"`
+	LastAssistantExcerpt   string                 `protobuf:"bytes,14,opt,name=last_assistant_excerpt,json=lastAssistantExcerpt,proto3" json:"last_assistant_excerpt,omitempty"`
+	RecentToolSummaries    []string               `protobuf:"bytes,15,rep,name=recent_tool_summaries,json=recentToolSummaries,proto3" json:"recent_tool_summaries,omitempty"`
 	unknownFields          protoimpl.UnknownFields
 	sizeCache              protoimpl.SizeCache
 }
@@ -4846,6 +4903,34 @@ func (x *RecoveryHandoff) GetRecommendation() string {
 		return x.Recommendation
 	}
 	return ""
+}
+
+func (x *RecoveryHandoff) GetChangedFiles() []string {
+	if x != nil {
+		return x.ChangedFiles
+	}
+	return nil
+}
+
+func (x *RecoveryHandoff) GetWorkspaceDiffSummary() string {
+	if x != nil {
+		return x.WorkspaceDiffSummary
+	}
+	return ""
+}
+
+func (x *RecoveryHandoff) GetLastAssistantExcerpt() string {
+	if x != nil {
+		return x.LastAssistantExcerpt
+	}
+	return ""
+}
+
+func (x *RecoveryHandoff) GetRecentToolSummaries() []string {
+	if x != nil {
+		return x.RecentToolSummaries
+	}
+	return nil
 }
 
 type WorkspaceSummary struct {
@@ -6178,12 +6263,14 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\x14supports_image_input\x18\r \x01(\bR\x12supportsImageInput\x1aA\n" +
 	"\x13RefusedOptionsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x98\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xb7\x01\n" +
 	"\x0fModelDescriptor\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12!\n" +
 	"\fdisplay_name\x18\x02 \x01(\tR\vdisplayName\x12+\n" +
 	"\x11reasoning_efforts\x18\x03 \x03(\tR\x10reasoningEfforts\x12%\n" +
-	"\x0econtext_window\x18\x04 \x01(\x03R\rcontextWindow\"\xeb\x01\n" +
+	"\x0econtext_window\x18\x04 \x01(\x03R\rcontextWindow\x12\x1d\n" +
+	"\n" +
+	"is_default\x18\x05 \x01(\bR\tisDefault\"\xeb\x01\n" +
 	"\x12RuntimeQuotaWindow\x12\x1b\n" +
 	"\twindow_id\x18\x01 \x01(\tR\bwindowId\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12!\n" +
@@ -6191,7 +6278,7 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\tremaining\x18\x04 \x01(\x03R\tremaining\x12\x14\n" +
 	"\x05limit\x18\x05 \x01(\x03R\x05limit\x12\x12\n" +
 	"\x04unit\x18\x06 \x01(\tR\x04unit\x127\n" +
-	"\tresets_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\bresetsAt\"\xaf\x05\n" +
+	"\tresets_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\bresetsAt\"\xd4\x05\n" +
 	"\x11RuntimeDescriptor\x12\x1d\n" +
 	"\n" +
 	"runtime_id\x18\x01 \x01(\tR\truntimeId\x12!\n" +
@@ -6211,7 +6298,8 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\vprobe_error\x18\r \x01(\tR\n" +
 	"probeError\x127\n" +
 	"\tprobed_at\x18\x0e \x01(\v2\x1a.google.protobuf.TimestampR\bprobedAt\x12B\n" +
-	"\rquota_windows\x18\x0f \x03(\v2\x1d.agentd.v1.RuntimeQuotaWindowR\fquotaWindows\"\xd8\x03\n" +
+	"\rquota_windows\x18\x0f \x03(\v2\x1d.agentd.v1.RuntimeQuotaWindowR\fquotaWindows\x12#\n" +
+	"\rdefault_model\x18\x10 \x01(\tR\fdefaultModel\"\xd8\x03\n" +
 	"\x11MachineDescriptor\x12\x1d\n" +
 	"\n" +
 	"machine_id\x18\x01 \x01(\tR\tmachineId\x12!\n" +
@@ -6287,7 +6375,7 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\x0ftarget_runtimes\x18\x06 \x03(\tR\x0etargetRuntimes\x12\x18\n" +
 	"\aversion\x18\a \x01(\tR\aversion\x12J\n" +
 	"\x0fbundle_transfer\x18\b \x01(\v2!.agentd.v1.ArtifactTransferTargetR\x0ebundleTransfer\x12*\n" +
-	"\x05files\x18\t \x03(\v2\x14.agentd.v1.SkillFileR\x05files\"\xef\r\n" +
+	"\x05files\x18\t \x03(\v2\x14.agentd.v1.SkillFileR\x05files\"\xea\x0e\n" +
 	"\aRunSpec\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x1d\n" +
 	"\n" +
@@ -6324,7 +6412,10 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\x19tool_idle_timeout_seconds\x18\x1c \x01(\x05R\x16toolIdleTimeoutSeconds\x12>\n" +
 	"\x1binteraction_timeout_seconds\x18\x1d \x01(\x05R\x19interactionTimeoutSeconds\x12,\n" +
 	"\x12output_schema_json\x18\x1e \x01(\tR\x10outputSchemaJson\x120\n" +
-	"\x14strict_output_schema\x18\x1f \x01(\bR\x12strictOutputSchema\x1aA\n" +
+	"\x14strict_output_schema\x18\x1f \x01(\bR\x12strictOutputSchema\x12(\n" +
+	"\x10close_after_turn\x18  \x01(\bR\x0ecloseAfterTurn\x12#\n" +
+	"\rapproval_mode\x18! \x01(\tR\fapprovalMode\x12*\n" +
+	"\x11warm_idle_seconds\x18\" \x01(\x05R\x0fwarmIdleSeconds\x1aA\n" +
 	"\x13CorrelationRefEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a;\n" +
@@ -6414,7 +6505,7 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\tvalidated\x18\x01 \x01(\bR\tvalidated\x12\x14\n" +
 	"\x05valid\x18\x02 \x01(\bR\x05valid\x12!\n" +
 	"\fjson_payload\x18\x03 \x01(\tR\vjsonPayload\x12)\n" +
-	"\x10validation_error\x18\x04 \x01(\tR\x0fvalidationError\"\xa0\x04\n" +
+	"\x10validation_error\x18\x04 \x01(\tR\x0fvalidationError\"\xe5\x05\n" +
 	"\x0fRecoveryHandoff\x12I\n" +
 	"\x0eclassification\x18\x01 \x01(\x0e2!.agentd.v1.RecoveryClassificationR\x0eclassification\x12:\n" +
 	"\x0eprevious_state\x18\x02 \x01(\x0e2\x13.agentd.v1.RunStateR\rpreviousState\x129\n" +
@@ -6427,7 +6518,11 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\x13pending_interaction\x18\t \x01(\bR\x12pendingInteraction\x12\x19\n" +
 	"\blast_seq\x18\n" +
 	" \x01(\x04R\alastSeq\x12&\n" +
-	"\x0erecommendation\x18\v \x01(\tR\x0erecommendation\"\xe3\x03\n" +
+	"\x0erecommendation\x18\v \x01(\tR\x0erecommendation\x12#\n" +
+	"\rchanged_files\x18\f \x03(\tR\fchangedFiles\x124\n" +
+	"\x16workspace_diff_summary\x18\r \x01(\tR\x14workspaceDiffSummary\x124\n" +
+	"\x16last_assistant_excerpt\x18\x0e \x01(\tR\x14lastAssistantExcerpt\x122\n" +
+	"\x15recent_tool_summaries\x18\x0f \x03(\tR\x13recentToolSummaries\"\xe3\x03\n" +
 	"\x10WorkspaceSummary\x12,\n" +
 	"\x04mode\x18\x01 \x01(\x0e2\x18.agentd.v1.WorkspaceModeR\x04mode\x12\x19\n" +
 	"\brepo_url\x18\x02 \x01(\tR\arepoUrl\x12\x19\n" +
@@ -6627,18 +6722,20 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\x13RUN_STATE_SUCCEEDED\x10\x05\x12\x14\n" +
 	"\x10RUN_STATE_FAILED\x10\x06\x12\x17\n" +
 	"\x13RUN_STATE_CANCELLED\x10\a\x12!\n" +
-	"\x1dRUN_STATE_UNKNOWN_RECONCILING\x10\b*\x80\x01\n" +
+	"\x1dRUN_STATE_UNKNOWN_RECONCILING\x10\b*\x9c\x01\n" +
 	"\fCleanupState\x12\x1d\n" +
 	"\x19CLEANUP_STATE_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17CLEANUP_STATE_CONFIRMED\x10\x01\x12\x19\n" +
 	"\x15CLEANUP_STATE_TIMEOUT\x10\x02\x12\x19\n" +
-	"\x15CLEANUP_STATE_UNKNOWN\x10\x03*\xa4\x01\n" +
+	"\x15CLEANUP_STATE_UNKNOWN\x10\x03\x12\x1a\n" +
+	"\x16CLEANUP_STATE_DEFERRED\x10\x04*\xc2\x01\n" +
 	"\rWorkspaceMode\x12\x1e\n" +
 	"\x1aWORKSPACE_MODE_UNSPECIFIED\x10\x00\x12\x1f\n" +
 	"\x1bWORKSPACE_MODE_GIT_WORKTREE\x10\x01\x12\x1c\n" +
 	"\x18WORKSPACE_MODE_LOCAL_DIR\x10\x02\x12\x19\n" +
 	"\x15WORKSPACE_MODE_DOCKER\x10\x03\x12\x19\n" +
-	"\x15WORKSPACE_MODE_PLUGIN\x10\x04*\xeb\x05\n" +
+	"\x15WORKSPACE_MODE_PLUGIN\x10\x04\x12\x1c\n" +
+	"\x18WORKSPACE_MODE_EPHEMERAL\x10\x05*\xeb\x05\n" +
 	"\vFailureCode\x12\x1c\n" +
 	"\x18FAILURE_CODE_UNSPECIFIED\x10\x00\x12&\n" +
 	"\"FAILURE_CODE_RUNTIME_NOT_INSTALLED\x10\x01\x12#\n" +
@@ -6688,13 +6785,14 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	" MANAGED_ARTIFACT_STATUS_RETAINED\x10\x02\x12$\n" +
 	" MANAGED_ARTIFACT_STATUS_ARCHIVED\x10\x03\x12#\n" +
 	"\x1fMANAGED_ARTIFACT_STATUS_CLEANED\x10\x04\x12\"\n" +
-	"\x1eMANAGED_ARTIFACT_STATUS_ORPHAN\x10\x05*\xcc\x01\n" +
+	"\x1eMANAGED_ARTIFACT_STATUS_ORPHAN\x10\x05*\xec\x01\n" +
 	"\x10RuntimeAuthState\x12\"\n" +
 	"\x1eRUNTIME_AUTH_STATE_UNSPECIFIED\x10\x00\x12!\n" +
 	"\x1dRUNTIME_AUTH_STATE_NOT_PROBED\x10\x01\x12$\n" +
 	" RUNTIME_AUTH_STATE_AUTHENTICATED\x10\x02\x12&\n" +
 	"\"RUNTIME_AUTH_STATE_UNAUTHENTICATED\x10\x03\x12#\n" +
-	"\x1fRUNTIME_AUTH_STATE_PROBE_FAILED\x10\x04*\x9a\x01\n" +
+	"\x1fRUNTIME_AUTH_STATE_PROBE_FAILED\x10\x04\x12\x1e\n" +
+	"\x1aRUNTIME_AUTH_STATE_UNKNOWN\x10\x05*\x9a\x01\n" +
 	"\fModelWireAPI\x12\x1e\n" +
 	"\x1aMODEL_WIRE_API_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x1aMODEL_WIRE_API_OPENAI_CHAT\x10\x01\x12#\n" +

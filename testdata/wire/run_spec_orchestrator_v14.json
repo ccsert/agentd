@@ -48,5 +48,6 @@
       "description": "Build the project",
       "sourceDir": "/fixtures/skills/build"
     }
-  ]
+  ],
+  "approvalMode": "ask"
 }

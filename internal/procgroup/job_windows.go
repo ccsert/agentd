@@ -36,6 +36,9 @@ func Assign(cmd *exec.Cmd) error {
 	if cmd == nil || cmd.Process == nil {
 		return errors.New("assign Windows job: command has not started")
 	}
+	if cmd.ProcessState != nil {
+		return nil
+	}
 	process := cmd.Process
 	pid := process.Pid
 	jobsMu.Lock()
@@ -50,7 +53,7 @@ func Assign(cmd *exec.Cmd) error {
 	err := process.WithHandle(func(handle uintptr) {
 		assignErr = assignJob(process, windows.Handle(handle))
 	})
-	if errors.Is(err, os.ErrProcessDone) {
+	if errors.Is(err, os.ErrProcessDone) || (err != nil && processHasExited(pid)) {
 		return nil
 	}
 	if err != nil {

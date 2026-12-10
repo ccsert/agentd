@@ -165,6 +165,13 @@ func (k *Kernel) activeArtifactPaths(ctx context.Context) (map[string]struct{}, 
 		return nil, false, false, err
 	}
 	paths := make(map[string]struct{}, len(dirs))
+	k.warm.mu.Lock()
+	defer k.warm.mu.Unlock()
+	for _, entry := range k.warm.entries {
+		if entry.skills != nil {
+			paths[artifactPathKey(entry.skills.RootDir)] = struct{}{}
+		}
+	}
 	for _, path := range dirs {
 		if path != "" {
 			paths[artifactPathKey(path)] = struct{}{}
@@ -180,7 +187,7 @@ func (k *Kernel) activeArtifactPaths(ctx context.Context) (map[string]struct{}, 
 			paths[artifactPathKey(ar.skills.RootDir)] = struct{}{}
 		}
 	}
-	return paths, len(k.pumps) > 0 || len(k.openingRuns) > 0 || len(dirs) > 0, len(dirs) >= limit, nil
+	return paths, len(k.warm.entries) > 0 || len(k.pumps) > 0 || len(k.openingRuns) > 0 || len(dirs) > 0, len(dirs) >= limit, nil
 }
 
 func (k *Kernel) ListManagedArtifacts(ctx context.Context, req *pb.ListManagedArtifactsRequest) (*pb.ListManagedArtifactsResponse, error) {

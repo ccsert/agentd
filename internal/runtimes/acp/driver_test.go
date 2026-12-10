@@ -21,6 +21,10 @@ func TestACPFakeAgent(t *testing.T) {
 	if scenario == "" {
 		return
 	}
+	if strings.HasPrefix(scenario, "legacy-model-") {
+		runLegacyModelAgent(scenario)
+		os.Exit(0)
+	}
 	agent := &fakeAgent{scenario: scenario, ready: make(chan struct{})}
 	agent.conn = acpsdk.NewAgentSideConnection(agent, os.Stdout, os.Stdin)
 	close(agent.ready)

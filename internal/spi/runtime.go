@@ -2,9 +2,11 @@ package spi
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"sync"
+	"time"
 
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 	"google.golang.org/protobuf/proto"
@@ -67,14 +69,21 @@ type SessionLister interface {
 }
 
 // RuntimeRegistry is the dynamic runtime dispatch table owned by the micro-kernel.
+const (
+	runtimeProbeParallelism = 3
+	runtimeProbeBudget      = 40 * time.Second
+)
+
 type RuntimeRegistry struct {
-	mu      sync.RWMutex
-	drivers map[string]RuntimeDriver
+	mu         sync.RWMutex
+	drivers    map[string]RuntimeDriver
+	probeSlots chan struct{}
 }
 
 func NewRuntimeRegistry() *RuntimeRegistry {
 	return &RuntimeRegistry{
-		drivers: make(map[string]RuntimeDriver),
+		drivers:    make(map[string]RuntimeDriver),
+		probeSlots: make(chan struct{}, runtimeProbeParallelism),
 	}
 }
 
@@ -153,12 +162,24 @@ func (r *RuntimeRegistry) ProbeAll(ctx context.Context, level agentdv1.ProbeLeve
 
 	out := make([]*agentdv1.RuntimeDescriptor, len(targets))
 	var wg sync.WaitGroup
+schedule:
 	for i, item := range targets {
+		select {
+		case <-ctx.Done():
+			break schedule
+		case r.probeSlots <- struct{}{}:
+		}
 		wg.Go(func() {
-			out[i] = probeDriver(ctx, item.id, item.driver, level)
+			defer func() { <-r.probeSlots }()
+			probeCtx, cancel := context.WithTimeout(ctx, runtimeProbeBudget)
+			defer cancel()
+			out[i] = probeDriver(probeCtx, item.id, item.driver, level)
 		})
 	}
 	wg.Wait()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 
@@ -198,3 +219,33 @@ func probeDriver(ctx context.Context, id string, d RuntimeDriver, level agentdv1
 	}
 	return desc
 }
+
+// ErrWarmUnavailable means the parked process cannot accept input and no
+// input was sent. The kernel may safely launch a replacement.
+var ErrWarmUnavailable = errors.New("parked runtime session is unavailable")
+
+// WarmRuntimeDriver opts a driver in to keeping successful sessions open.
+type WarmRuntimeDriver interface {
+	RuntimeDriver
+	SupportsWarmReuse() bool
+}
+
+// WarmRuntimeSession deliberately separates record streams at the turn
+// boundary. ParkForReuse seals Events and leaves the process idle. ResumeWarm
+// attaches a fresh Events stream and may accept the new Run's first input.
+type WarmRuntimeSession interface {
+	RuntimeSession
+	ParkForReuse() bool
+	ResumeWarm(ctx context.Context, req OpenRequest) error
+}
+
+// WarmMCPBridge holds loopback tool endpoints for one native session. Revoke
+// must disable upstream access and cancel in-flight calls before returning.
+type WarmMCPBridge interface {
+	Servers() []*agentdv1.McpServerSpec
+	Activate(ctx context.Context, servers []*agentdv1.McpServerSpec) error
+	Revoke()
+	Close(ctx context.Context) error
+}
+
+type WarmMCPBridgeFactory func(ctx context.Context, servers []*agentdv1.McpServerSpec) (WarmMCPBridge, error)

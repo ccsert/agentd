@@ -1,6 +1,6 @@
 # Go, TypeScript, and Java SDKs
 
-The SDKs are generated from [`proto/agentd/v1`](../../proto/agentd/v1). The 34 shared [wire fixtures](../../testdata/wire) verify binary Protobuf and ProtoJSON interoperability across Go, TypeScript, and Java 17.
+The SDKs are generated from [`proto/agentd/v1`](../../proto/agentd/v1). The 36 shared [wire fixtures](../../testdata/wire) verify binary Protobuf and ProtoJSON interoperability across Go, TypeScript, and Java 17.
 
 | Integration | Service | Examples |
 |---|---|---|
@@ -124,6 +124,12 @@ try {
 ```
 
 See the [runnable Java example](../../examples/java-direct-client/README.md) for Maven commands and Run control.
+
+### Runtime context and token limits for orchestrators
+
+Use `ProbeRuntimes(PROBE_LEVEL_MODELS)` locally for `RuntimeDescriptor.default_model`, `models[].context_window`, and `quota_windows`. Remote control planes receive these fields in `HeartbeatRequest.runtimes` from nodes configured with `heartbeat_probe_level: models`.
+
+Use `SubscribeEvents` or `PushEvents` to read `UsageMetrics.context_window_tokens` and `context_used_tokens` from live usage events. Read the terminal summary from local `GetRun` or remote `CompleteRun`. A gateway model catalog can fill gaps in pre-run limits. Live occupancy comes from reported events. See the [orchestrator runtime context guide](runtime-compatibility.md#runtime-context-and-token-limits) for per-runtime support.
 
 ## Implement a remote control plane
 

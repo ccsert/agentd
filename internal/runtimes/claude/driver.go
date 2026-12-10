@@ -74,20 +74,23 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	}
 	args := []string{"-p", "--output-format", "stream-json", "--input-format", "stream-json",
 		"--verbose", "--include-partial-messages", "--forward-subagent-text"}
-	switch spec.GetUserQuestionsMode() {
+	switch spi.EffectiveUserQuestionsMode(spec) {
 	case "host":
 		args = append(args, "--permission-prompts", "host", "--permission-prompt-tool", "stdio")
 	case "", "unattended":
 		args = append(args, "--permission-prompts", "none")
 	default:
-		return nil, fmt.Errorf("unsupported Claude user questions mode %q", spec.GetUserQuestionsMode())
+		return nil, &spi.StartupError{Code: agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: fmt.Sprintf("unsupported Claude user questions mode %q", spec.GetUserQuestionsMode())}
+	}
+	if spec.GetApprovalMode() == "auto" {
+		args = append(args, "--permission-mode", "bypassPermissions")
 	}
 	switch spec.GetUserConfigurationMode() {
 	case "exclude":
 		args = append(args, "--setting-sources", "", "--strict-mcp-config")
 	case "", "include":
 	default:
-		return nil, fmt.Errorf("unsupported Claude user configuration mode %q", spec.GetUserConfigurationMode())
+		return nil, &spi.StartupError{Code: agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: fmt.Sprintf("unsupported Claude user configuration mode %q", spec.GetUserConfigurationMode())}
 	}
 	providerEnv, err := providerEnvironment(req)
 	if err != nil {
@@ -162,7 +165,7 @@ func mcpConfig(req spi.OpenRequest) (string, error) {
 	servers := make(map[string]claudeMCPServer)
 	for _, spec := range req.Spec.GetMcpServers() {
 		if len(spec.GetAllowedTools()) != 0 {
-			return "", fmt.Errorf("%s: claude runtime does not enforce per-server MCP allowed_tools", agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION)
+			return "", &spi.StartupError{Code: agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: "claude runtime does not enforce per-server MCP allowed_tools"}
 		}
 		name := spec.GetName()
 		if name == "" {
