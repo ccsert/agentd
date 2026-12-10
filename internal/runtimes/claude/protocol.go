@@ -137,6 +137,12 @@ func (s *session) handleFrame(line []byte, tooLarge bool) error {
 		}
 		decodeErr = fmt.Errorf("could not decode Claude frame: %w", err)
 	}
+	if s.parked {
+		if f.Type == "control_request" && f.RequestID != "" {
+			return s.deny(context.Background(), f.RequestID, "Claude interaction is outside an active run")
+		}
+		return nil
+	}
 	if decodeErr == nil && f.Parent == "" && f.SessionID != "" {
 		s.nativeID = f.SessionID
 	}

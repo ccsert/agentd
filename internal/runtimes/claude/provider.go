@@ -1,7 +1,6 @@
 package claude
 
 import (
-	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -19,7 +18,7 @@ func providerEnvironment(req spi.OpenRequest) ([]string, error) {
 	switch mp.GetWireApi() {
 	case pb.ModelWireAPI_MODEL_WIRE_API_UNSPECIFIED, pb.ModelWireAPI_MODEL_WIRE_API_ANTHROPIC_MESSAGES:
 	default:
-		return nil, fmt.Errorf("%s: Claude only supports the Anthropic Messages API", pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION)
+		return nil, &spi.StartupError{Code: pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: "Claude only supports the Anthropic Messages API"}
 	}
 	key := mp.GetApiKey()
 	if req.Host != nil && key != "" {
@@ -32,7 +31,7 @@ func providerEnvironment(req spi.OpenRequest) ([]string, error) {
 			req.Host.RegisterSecret(value)
 		}
 		if name == "" || strings.ContainsAny(name, " \t:\r\n\x00") || strings.ContainsAny(value, "\r\n\x00") {
-			return nil, fmt.Errorf("%s: invalid Claude provider header", pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION)
+			return nil, &spi.StartupError{Code: pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: "invalid Claude provider header"}
 		}
 		headers = append(headers, name+": "+value)
 	}

@@ -9,15 +9,15 @@
 ## 核心特性
 
 - **纯原生 Go 静态单二进制（`CGO_ENABLED=0`，零 Node.js / Python 运行时依赖）**：跨平台一键分发（macOS / Linux / Windows），内置 `kardianos/service` 系统后台服务管理（`launchd` / `systemd` / Windows Service）。
-- **5 大内置协议族（12 个内置 Runtime）+ 零代码与多语言插件扩展**：
-  - 内置 Clean-Room 驱动覆盖 `codex`、`claude`、`pi`、`cursor` 与通用 `acp`（基于 Apache-2.0 `acp-go-sdk`，覆盖 OpenCode / Antigravity / Gemini CLI / Qwen Code / Kimi / Grok / Devin / CodeBuddy）；
+- **5 大内置协议族（13 个内置 Runtime）+ 零代码与多语言插件扩展**：
+  - 内置 Clean-Room 驱动覆盖 `codex`、`claude`、`pi`、`cursor` 与通用 `acp`（基于 Apache-2.0 `acp-go-sdk`，覆盖 OpenCode / Antigravity / Gemini CLI / Qwen Code / Kimi / Grok / DeepSeek Harness / Devin / CodeBuddy）；
   - 通过 `~/.agentd/runtimes.d/*.yaml` **零代码声明式挂载**任意兼容 ACP 的新 CLI，通过 `~/.agentd/hooks.d/*.yaml` 挂载轻量 ProtoJSON stdio 生命周期钩子；
   - 通过 **`hashicorp/go-plugin`（gRPC）** 支持 Go / TypeScript / Python / Rust 编写三类进程外插件（`agentd-driver-*`、`agentd-workspace-*`、`agentd-hook-*`），统一 SHA-256 白名单 fail-closed 强校验并支持按插件排空热重载。
 - **无损单流与严格分布式可靠性**：
   - 无损单流 `RecordEnvelope`（控制帧、语义帧与原生帧共用单调 `(stream_id, seq)`）、分级诚实能力探测、`agent_path` 子代理归因与 `deliver(now|after_turn|when_idle|interrupt)` 投递原语；
   - 基于纯 Go **`modernc.org/sqlite`（WAL 模式）** 实现事件持久落盘、断线游标续传、终态可靠重报队列、幂等去重、`lease_epoch` 租约围栏、停滞看门狗与结构化崩溃恢复交接（`RecoveryHandoff`）。
 - **开放协议与三语言一等 SDK**：
-  - `proto/agentd/v1` + Buf v2 为唯一事实源，由 34 组共享黄金 Wire 夹具在 Go / TypeScript / Java 三端持续校验；
+  - `proto/agentd/v1` + Buf v2 为唯一事实源，由 36 组共享黄金 Wire 夹具在 Go / TypeScript / Java 三端持续校验；
   - 单端口 **`connect-go`** 同时原生支持 **Connect（HTTP/1.1 + HTTP/2）**、标准 **gRPC** 与 **gRPC-Web**。
 - **三类融合拓扑、可插拔工作区与密钥安全体系**：
   - **纯本机直连模式**：UDS / Windows Named Pipe / 回环 TCP + 高熵本机 Bearer Token，零服务端部署；
@@ -89,6 +89,7 @@ agentd chat --runtime codex --workdir "$PWD"
 - [CLI 命令参考](docs/cli-reference.md)：全部 `agentd` 子命令、全局标志与常用示例
 - [Profile 配置参考](docs/configuration.md)：`config.yaml` 全部配置项、默认值、`AGENTD_*` 环境变量与典型配置模板
 - [多语言 SDK 与控制面接入指南](docs/sdk-guide.md)：Go / TypeScript / Java 直连与控制面接入指南
+- [接入模式与一键注册方案](docs/integration-modes.md)：4 种典型接入拓扑、`EnrollMachine` / `agentd connect` 一键接入流程与多语言控制面实现清单
 - [运维与隔离验证手册](docs/operations.md)：Multi-Profile 部署、混合同步、系统服务、GC/备份、快照回退、密钥库与 Pre-1.0 发布
 
 ### 架构与规格文档

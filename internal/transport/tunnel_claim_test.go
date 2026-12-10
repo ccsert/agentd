@@ -3,7 +3,9 @@ package transport_test
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -33,7 +35,7 @@ func (p *slowWorkspace) Prepare(ctx context.Context, _ string, _ *pb.WorkspaceSp
 
 func slowWorkspaceClaim(id string) *pb.ClaimedRun {
 	claim := claimedRun(id)
-	claim.Spec.Workspace = &pb.WorkspaceSpec{Mode: pb.WorkspaceMode_WORKSPACE_MODE_LOCAL_DIR}
+	claim.Spec.Workspace = &pb.WorkspaceSpec{Mode: pb.WorkspaceMode_WORKSPACE_MODE_LOCAL_DIR, LocalPath: "fixture"}
 	return claim
 }
 
@@ -202,4 +204,67 @@ type busyWorkspace struct{ slowWorkspace }
 
 func (*busyWorkspace) Prepare(context.Context, string, *pb.WorkspaceSpec) (spi.PreparedWorkspace, error) {
 	return spi.PreparedWorkspace{}, spi.ErrWorkspaceBusy
+}
+
+func TestPollingReportsAndLogsDriverStartupFailure(t *testing.T) {
+	reports := make(chan *pb.CompleteRunRequest, 1)
+	var claims atomic.Int32
+	const secret = "fixture-secret-from-runtime"
+	plane := &testPlane{
+		claim: func(*pb.ClaimRunsRequest) (*pb.ClaimRunsResponse, error) {
+			if claims.Add(1) != 1 {
+				return &pb.ClaimRunsResponse{}, nil
+			}
+			claim := claimedRun("driver-rejection")
+			claim.Spec.RunCredentials = map[string]string{"API_TOKEN": secret}
+			return &pb.ClaimRunsResponse{Runs: []*pb.ClaimedRun{claim}}, nil
+		},
+		complete: func(req *pb.CompleteRunRequest) (*pb.CompleteRunResponse, error) {
+			reports <- req
+			return &pb.CompleteRunResponse{Accepted: true}, nil
+		},
+	}
+	server := servePlane(t, plane, false, nil)
+	_, kernel, store, driver := tunnelFixture(t, server.URL)
+	const code = pb.FailureCode_FAILURE_CODE_RESUME_REJECTED
+	driver.openErr = &spi.StartupError{Code: code, Message: "runtime rejected credential " + secret}
+	logs := make(captureClaimLogs, 16)
+	cfg := config.Config{ControlPlaneEndpoint: server.URL, Profile: "test", MaxConcurrentRuns: 2}
+	tunnel := transport.NewTunnelClient(cfg, "configured-machine", "test-token", kernel, store,
+		slog.New(slog.NewJSONHandler(logs, nil)))
+	runTunnel(t, tunnel)
+	report := receive(t, reports)
+	assertClaimFailure(t, report, "driver-rejection", code)
+	failure := report.GetFailure()
+	if failure.GetRetryable() || strings.Contains(failure.GetMessage(), secret) || !strings.Contains(failure.GetMessage(), "native session") {
+		t.Fatalf("unexpected failure detail: %v", failure)
+	}
+
+	for {
+		line := receive(t, logs)
+		if !strings.Contains(line, "assigned run could not start") {
+			continue
+		}
+		for _, want := range []string{`"level":"WARN"`, `"run_id":"driver-rejection"`,
+			`"runtime_id":"test-runtime"`, `"epoch":`, `"code":"` + code.String() + `"`,
+			`"reason":"` + failure.GetMessage() + `"`} {
+			if !strings.Contains(line, want) {
+				t.Fatalf("missing %s in startup diagnostic: %s", want, line)
+			}
+		}
+		if strings.Contains(line, secret) || strings.Contains(line, "rejected credential") {
+			t.Fatalf("startup diagnostic contains raw runtime output: %s", line)
+		}
+		return
+	}
+}
+
+type captureClaimLogs chan string
+
+func (c captureClaimLogs) Write(p []byte) (int, error) {
+	select {
+	case c <- string(p):
+	default:
+	}
+	return len(p), nil
 }

@@ -122,9 +122,8 @@ func newSteerCmd(flags *globalFlags) *cobra.Command {
 	var runFlag, messageFlag, modeFlag, inputID, commandID, actor string
 	var autoVaultSecrets bool
 	cmd := &cobra.Command{
-		Use:          "steer [run-id] [message...]",
-		Short:        "Deliver input to a local run",
-		SilenceUsage: true,
+		Use:   "steer [run-id] [message...]",
+		Short: "Deliver input to a local run",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			runID, message := runFlag, messageFlag
 			if !cmd.Flags().Changed("run") && len(args) > 0 {
@@ -251,10 +250,9 @@ func newAnswerCmd(flags *globalFlags) *cobra.Command {
 func newControlCmd(flags *globalFlags, use, short string, argc int, invoke func(context.Context, runControls, string, []string) (*agentdv1.CommandResult, error)) *cobra.Command {
 	var commandID string
 	cmd := &cobra.Command{
-		Use:          use,
-		Short:        short,
-		Args:         cobra.ExactArgs(argc),
-		SilenceUsage: true,
+		Use:   use,
+		Short: short,
+		Args:  cobra.ExactArgs(argc),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if strings.TrimSpace(args[0]) == "" {
 				return fmt.Errorf("run ID is required")
@@ -303,7 +301,11 @@ func writeHumanReceipt(out io.Writer, result *agentdv1.CommandResult, inputID st
 	if result == nil {
 		return fmt.Errorf("daemon returned no command receipt")
 	}
-	line := fmt.Sprintf("accepted=%t status=%s command_id=%s", result.GetAccepted(), deliveryStatus(result), result.GetCommandId())
+	line := fmt.Sprintf("accepted=%t", result.GetAccepted())
+	if !result.GetAccepted() || result.GetDeliveryStatus() != agentdv1.DeliveryStatus_DELIVERY_STATUS_UNSPECIFIED {
+		line += " status=" + deliveryStatus(result)
+	}
+	line += " command_id=" + result.GetCommandId()
 	if inputID != "" {
 		line += " input_id=" + inputID
 	}

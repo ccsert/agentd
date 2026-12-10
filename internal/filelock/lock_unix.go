@@ -1,6 +1,6 @@
 //go:build !windows
 
-package pluginmgr
+package filelock
 
 import (
 	"errors"

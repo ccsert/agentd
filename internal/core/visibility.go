@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"os/exec"
 	"strings"
 	"time"
 
@@ -375,7 +376,25 @@ func (k *Kernel) DeliverScopedInput(ctx context.Context, principal ScopedRunPrin
 
 func scrubAgentOpenError(r *Redactor, err error) error {
 	if message, changed := r.Scrub(err.Error()); changed {
+		var startup *spi.StartupError
+		if errors.As(err, &startup) {
+			return &spi.StartupError{Code: startup.Code, Message: strings.TrimPrefix(message, startup.Code.String()+": ")}
+		}
 		return errors.New(message)
 	}
 	return err
+}
+
+func runtimeOpenError(redactor *Redactor, err error) error {
+	if errors.Is(err, context.Canceled) {
+		return context.Canceled
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return context.DeadlineExceeded
+	}
+	if errors.Is(err, exec.ErrNotFound) {
+		return &spi.StartupError{Code: pb.FailureCode_FAILURE_CODE_RUNTIME_NOT_INSTALLED,
+			Message: "runtime executable was not found"}
+	}
+	return scrubAgentOpenError(redactor, err)
 }

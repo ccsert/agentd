@@ -1,0 +1,11 @@
+{
+  "machineId": "machine-35",
+  "controlPlaneToken": "machine-token-36",
+  "controlPlaneEndpoint": "https://cp.example.test/api/v1/agent-rpc",
+  "recommendedLocalSyncMode": "LOCAL_SYNC_MODE_FULL_REDACTED",
+  "recommendedRemoteDispatchMode": "isolated_only",
+  "capabilityBundle": {
+    "bundleVersion": "bundle-36",
+    "updatedAt": "2025-01-02T03:04:05.123456789Z"
+  }
+}

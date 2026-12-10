@@ -22,9 +22,11 @@ type promptTurn struct {
 }
 
 type acpSession struct {
-	conn           *acpsdk.ClientSideConnection
+	conn           sessionConn
 	streamID       string
 	hostQuestions  bool
+	approvalMode   string
+	lockedTools    spi.LockedMCPToolPolicy
 	imageSupported bool
 	records        *recordStream
 	cancel         context.CancelFunc
@@ -50,6 +52,7 @@ type acpSession struct {
 	tools               map[toolKey]toolState
 	notificationEnd     <-chan struct{}
 	prompted            bool
+	parked              bool
 	diagnostics         runtimes.DiagnosticScrubber
 	stderr              *runtimes.StderrTail
 	modelID, providerID string
@@ -70,7 +73,11 @@ func (s *acpSession) EffectiveCapabilities() *agentdv1.RuntimeCapabilities {
 	defer s.mu.Unlock()
 	return proto.CloneOf(s.caps)
 }
-func (s *acpSession) Events() <-chan *agentdv1.RecordEnvelope { return s.records.events() }
+func (s *acpSession) Events() <-chan *agentdv1.RecordEnvelope {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.records.events()
+}
 
 func (s *acpSession) controlLocked(event *agentdv1.ControlEvent) {
 	s.recordLocked(&agentdv1.RecordEnvelope{Payload: &agentdv1.RecordEnvelope_ControlEvent{ControlEvent: event}})

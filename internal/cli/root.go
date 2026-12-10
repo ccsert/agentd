@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
-	"text/tabwriter"
 
 	"agentd.dev/agentd/internal/app"
 	"agentd.dev/agentd/internal/config"
@@ -22,20 +21,24 @@ import (
 )
 
 type globalFlags struct {
-	profile    string
-	configPath string
-	addr       string
-	token      string
-	jsonOut    bool
+	profile           string
+	configPath        string
+	addr              string
+	token             string
+	jsonOut           bool
+	lang, color       string
+	langSet, colorSet bool
 }
 
 // NewRootCmd builds the thin Cobra CLI delegating assembly to internal/app.
-func NewRootCmd() *cobra.Command {
-	flags := &globalFlags{}
+func NewRootCmd() *RootCommand {
+	flags := &globalFlags{lang: "auto", color: "auto"}
 	root := &cobra.Command{
-		Use:   "agentd",
-		Short: "Open universal AI Agent execution micro-kernel daemon & CLI (pure native Go)",
-		Long:  "agentd connects local and shared coding-agent CLIs (Codex, Claude Code, OpenCode, ACP runtimes, and polyglot gRPC plugins) to arbitrary control planes or local SDKs.",
+		Use:           "agentd",
+		SilenceErrors: true,
+		SilenceUsage:  true,
+		Short:         "Open universal AI Agent execution micro-kernel daemon & CLI (pure native Go)",
+		Long:          "agentd connects local and shared coding-agent CLIs (Codex, Claude Code, OpenCode, ACP runtimes, and polyglot gRPC plugins) to arbitrary control planes or local SDKs.",
 	}
 	root.PersistentFlags().StringVar(&flags.profile, "profile", "default", "isolated profile name")
 	root.PersistentFlags().StringVar(&flags.configPath, "config", "", "optional config.yaml override path")
@@ -43,8 +46,13 @@ func NewRootCmd() *cobra.Command {
 	root.PersistentFlags().StringVar(&flags.token, "token", "", "daemon Bearer token (defaults to AGENTD_LOCAL_TOKEN, AGENTD_RUN_TOKEN, or the local profile token)")
 	root.PersistentFlags().BoolVar(&flags.jsonOut, "json", false, "output machine-readable JSON")
 
+	root.PersistentFlags().Var(choiceFlag{&flags.lang, &flags.langSet, []string{"auto", "zh", "en"}}, "lang", "display language: auto | zh | en (AGENTD_LANG)")
+	root.PersistentFlags().Var(choiceFlag{&flags.color, &flags.colorSet, []string{"auto", "always", "never"}}, "color", "terminal color: auto | always | never")
+
 	root.AddCommand(
 		newDaemonCmd(flags),
+		newConnectCmd(flags),
+		newDisconnectCmd(flags),
 		newRuntimeCmd(flags),
 		newProfileCmd(flags),
 		newVersionCmd(flags),
@@ -53,6 +61,7 @@ func NewRootCmd() *cobra.Command {
 		newPluginCmd(flags),
 		newSecretCmd(flags),
 		newStatusCmd(flags),
+		newDiagCmd(flags),
 		newDoctorCmd(flags),
 		newRunCmd(flags),
 		newRunsCmd(flags),
@@ -76,7 +85,23 @@ func NewRootCmd() *cobra.Command {
 		newAnswerCmd(flags),
 		newChatCmd(flags),
 	)
-	return root
+	configureHelp(root, flags)
+	silenceRuntimeUsage(root)
+	return &RootCommand{root, flags}
+}
+
+// Cobra performs argument, required-flag, and flag-group validation before RunE.
+func silenceRuntimeUsage(cmd *cobra.Command) {
+	if run := cmd.RunE; run != nil {
+		cmd.RunE = func(cmd *cobra.Command, args []string) error {
+			err := run(cmd, args)
+			cmd.SilenceUsage = err != nil
+			return err
+		}
+	}
+	for _, child := range cmd.Commands() {
+		silenceRuntimeUsage(child)
+	}
 }
 
 func newDaemonCmd(flags *globalFlags) *cobra.Command {
@@ -90,6 +115,7 @@ func newDaemonCmd(flags *globalFlags) *cobra.Command {
 	runCmd := &cobra.Command{
 		Use:   "run",
 		Short: "Run agentd in the foreground (Connect/gRPC local API + optional outbound control-plane tunnel)",
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
@@ -103,6 +129,7 @@ func newDaemonCmd(flags *globalFlags) *cobra.Command {
 	installCmd := &cobra.Command{
 		Use:   "install",
 		Short: "Install agentd as a user background service (launchd / systemd / Windows Service)",
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			configPath, err := installConfigPath(flags.profile, flags.configPath)
 			if err != nil {
@@ -148,9 +175,24 @@ func newRuntimeCmd(flags *globalFlags) *cobra.Command {
 		Short: "Discover and probe installed built-in, YAML manifest, and plugin runtimes",
 	}
 	var levelStr string
+	var level agentdv1.ProbeLevel
 	listCmd := &cobra.Command{
 		Use:   "list",
 		Short: "List all registered runtimes and their probed capabilities",
+		Args:  cobra.NoArgs,
+		PreRunE: func(_ *cobra.Command, _ []string) error {
+			switch levelStr {
+			case "local":
+				level = agentdv1.ProbeLevel_PROBE_LEVEL_LOCAL
+			case "account":
+				level = agentdv1.ProbeLevel_PROBE_LEVEL_ACCOUNT
+			case "models":
+				level = agentdv1.ProbeLevel_PROBE_LEVEL_MODELS
+			default:
+				return fmt.Errorf("invalid --level %q (want local, account, or models)", levelStr)
+			}
+			return nil
+		},
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cfg, err := config.Load(flags.profile, flags.configPath)
 			if err != nil {
@@ -165,13 +207,6 @@ func newRuntimeCmd(flags *globalFlags) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			level := agentdv1.ProbeLevel_PROBE_LEVEL_LOCAL
-			switch levelStr {
-			case "account":
-				level = agentdv1.ProbeLevel_PROBE_LEVEL_ACCOUNT
-			case "models":
-				level = agentdv1.ProbeLevel_PROBE_LEVEL_MODELS
-			}
 			runtimes, err := reg.ProbeAll(cmd.Context(), level, nil)
 			if err != nil {
 				return err
@@ -181,21 +216,27 @@ func newRuntimeCmd(flags *globalFlags) *cobra.Command {
 				enc.SetIndent("", "  ")
 				return enc.Encode(runtimes)
 			}
-			w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
-			_, _ = fmt.Fprintln(w, "RUNTIME\tFAMILY\tSOURCE\tINSTALLED\tVERSION\tSTEER\tATTRIBUTION\tAUTH")
-			for _, rt := range runtimes {
-				_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%v\t%s\t%v\t%s\t%s\n",
-					rt.GetRuntimeId(),
-					rt.GetProtocolFamily().String(),
-					rt.GetSource(),
-					rt.GetInstalled(),
-					rt.GetVersion(),
-					rt.GetCapabilities().GetSupportsSteer(),
-					rt.GetCapabilities().GetAttributionTier().String(),
-					runtimeAuthLabel(rt.GetAuthState()),
-				)
+			ui := flags.outputUI(cmd)
+			t := uiTable{ui: ui}
+			columns := []string{ui.text("RUNTIME", "运行时"), ui.text("FAMILY", "协议族"), ui.text("SOURCE", "来源"),
+				ui.text("INSTALLED", "已安装"), ui.text("VERSION", "版本"), ui.text("STEER", "即时输入"),
+				ui.text("ATTRIBUTION", "归属级别"), ui.text("AUTH", "认证")}
+			showModels := level == agentdv1.ProbeLevel_PROBE_LEVEL_MODELS
+			if showModels {
+				columns = append(columns, ui.text("MODEL (CONTEXT)", "模型（上下文）"))
 			}
-			return w.Flush()
+			t.header(columns...)
+			for _, rt := range runtimes {
+				cells := []string{textCell(rt.GetRuntimeId()), rt.GetProtocolFamily().String(), textCell(rt.GetSource()),
+					ui.boolean(rt.GetInstalled()), ui.paint(dim, textCell(rt.GetVersion())),
+					ui.boolean(rt.GetCapabilities().GetSupportsSteer()),
+					rt.GetCapabilities().GetAttributionTier().String(), ui.status(runtimeAuthLabel(rt.GetAuthState()))}
+				if showModels {
+					cells = append(cells, modelContextSummary(rt))
+				}
+				t.row(cells...)
+			}
+			return t.writeTo(cmd.OutOrStdout())
 		},
 	}
 	listCmd.Flags().StringVar(&levelStr, "level", "local", "probe depth: local | account | models")
@@ -218,6 +259,7 @@ func newProfileCmd(flags *globalFlags) *cobra.Command {
 	showCmd := &cobra.Command{
 		Use:   "show",
 		Short: "Print resolved profile configuration",
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cfg, err := config.Load(flags.profile, flags.configPath)
 			if err != nil {
@@ -236,6 +278,7 @@ func newVersionCmd(flags *globalFlags) *cobra.Command {
 	return &cobra.Command{
 		Use:   "version",
 		Short: "Print agentd version information",
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if flags.jsonOut {
 				return json.NewEncoder(cmd.OutOrStdout()).Encode(map[string]string{"version": version.Version, "commit": version.Commit})
@@ -258,7 +301,7 @@ func runDaemon(ctx context.Context, flags *globalFlags, localOnly bool, listen s
 	logWriter, logErr := newRotatingLogWriter(logPath, daemonLogMaxBytes)
 	if logErr == nil {
 		defer logWriter.Close()
-		out = io.MultiWriter(out, logWriter)
+		out = composeDaemonLogOutput(out, logWriter)
 	}
 	logger := slog.New(slog.NewTextHandler(out, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	if logErr != nil {

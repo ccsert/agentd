@@ -178,9 +178,33 @@ message SyncCapabilityBundleResponse {
   CapabilityBundle bundle = 2;
 }
 
+message EnrollMachineRequest {
+  string enrollment_token = 1;
+  MachineDescriptor machine = 2;
+  string requested_machine_id = 3;
+  string display_name = 4;
+}
+
+message EnrollMachineResponse {
+  string machine_id = 1;
+  string control_plane_token = 2;
+  // Optional HTTP(S) base URL override. Blank keeps the validated URL used to
+  // enroll. Clients must reject invalid non-blank overrides.
+  string control_plane_endpoint = 3;
+  int32 heartbeat_interval_seconds = 4;
+  int32 lease_ttl_seconds = 5;
+  LocalSyncMode recommended_local_sync_mode = 6;
+  string recommended_remote_dispatch_mode = 7;
+  CapabilityBundle capability_bundle = 8;
+  repeated string server_capabilities = 9;
+}
+
 // ControlPlaneService is implemented by any orchestration platform (Go,
 // Java/Spring Boot, TypeScript/Node, etc.). agentd always connects outbound.
 service ControlPlaneService {
+  // EnrollMachine exchanges a one-time enrollment token for a machine identity
+  // and a machine-scoped bearer token.
+  rpc EnrollMachine(EnrollMachineRequest) returns (EnrollMachineResponse);
   rpc RegisterMachine(RegisterMachineRequest) returns (RegisterMachineResponse);
   rpc Heartbeat(HeartbeatRequest) returns (HeartbeatResponse);
   rpc Attach(stream AttachRequest) returns (stream AttachResponse);

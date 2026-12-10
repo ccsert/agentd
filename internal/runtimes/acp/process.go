@@ -55,6 +55,7 @@ func startSession(cmd *exec.Cmd, nativeID acpsdk.SessionId, hostQuestions bool, 
 		streamID:      streamID,
 		nativeID:      nativeID,
 		hostQuestions: hostQuestions,
+		approvalMode:  spec.GetApprovalMode(),
 		diagnostics:   runtimes.NewDiagnosticScrubber(spec), stderr: stderr,
 		modelID: spec.GetModel(), providerID: spec.GetModelProvider().GetProviderId(),
 		records:      newRecordStream(streamID),
@@ -73,7 +74,7 @@ func startSession(cmd *exec.Cmd, nativeID acpsdk.SessionId, hostQuestions bool, 
 		Handler: slog.NewTextHandler(io.Discard, nil),
 		closed:  make(chan struct{}),
 	}
-	s.conn = acpsdk.NewClientSideConnection(s, promptWriter{File: input, session: s}, diagnosticReader{Reader: output, ready: ready})
+	s.conn = sessionConn{acpsdk.NewConnection(s.handleClientRequest, promptWriter{File: input, session: s}, diagnosticReader{Reader: output, ready: ready})}
 	s.conn.SetLogger(slog.New(diagnostics))
 	close(ready)
 

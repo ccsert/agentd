@@ -11,3 +11,11 @@ func SetProbeAuthentication(desc *pb.RuntimeDescriptor, authenticated bool) {
 	}
 	desc.ProbeError = ""
 }
+
+// SetProbeDefaultModel marks the known default on matching catalog entries.
+func SetProbeDefaultModel(desc *pb.RuntimeDescriptor, id string) {
+	desc.DefaultModel = id
+	for _, model := range desc.Models {
+		model.IsDefault = id != "" && model.GetId() == id
+	}
+}

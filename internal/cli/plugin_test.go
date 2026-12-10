@@ -311,7 +311,7 @@ func TestPluginLiveListAndInspect(t *testing.T) {
 			if jsonOut {
 				mustContain(t, out, `"generation":3`, `"generation":2`, `"active_uses":4`, `"api_version":"1"`, `"source":`)
 			} else if args[0] == "inspect" {
-				mustContain(t, out, "compact", binary)
+				mustContain(t, out, "compact", fmt.Sprintf("%q", binary))
 			}
 		}
 	}

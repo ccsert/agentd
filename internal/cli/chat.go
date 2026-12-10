@@ -9,27 +9,32 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"time"
+	"unicode/utf8"
 
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
+	"connectrpc.com/connect"
 	"github.com/spf13/cobra"
 )
 
 func newChatCmd(flags *globalFlags) *cobra.Command {
 	var opts runOptions
+	var keepAlive bool
 	cmd := &cobra.Command{
-		Use:          "chat",
-		Short:        "Start an interactive multi-turn session with the local daemon",
-		Args:         cobra.NoArgs,
-		SilenceUsage: true,
+		Use:   "chat",
+		Short: "Start an interactive multi-turn session with the local daemon",
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return chatDirect(cmd, flags, opts)
+			return chatDirect(cmd, flags, opts, keepAlive)
 		},
 	}
 	opts.bind(cmd)
+	cmd.Flags().BoolVar(&keepAlive, "keep-alive", false, "leave the run active in the daemon after exiting chat")
 	return cmd
 }
 
-func chatDirect(cmd *cobra.Command, flags *globalFlags, opts runOptions) (err error) {
+func chatDirect(cmd *cobra.Command, flags *globalFlags, opts runOptions, keepAlive bool) (err error) {
 	spec, err := opts.spec()
 	if err != nil {
 		return err
@@ -44,43 +49,96 @@ func chatDirect(cmd *cobra.Command, flags *globalFlags, opts runOptions) (err er
 	if err != nil {
 		return err
 	}
-	if err := writeRunHeader(cmd.ErrOrStderr(), started); err != nil {
-		return err
+	stdout, stderr, stdin := cmd.OutOrStdout(), cmd.ErrOrStderr(), cmd.InOrStdin()
+	outUI, errUI := flags.ui(stdout), flags.ui(stderr)
+	terminal, bannerUI := stderr, errUI
+	if !errUI.interactive && outUI.interactive {
+		terminal, bannerUI = stdout, outUI
 	}
-
-	var outputMu sync.Mutex
-	out := chatOutput{out: cmd.OutOrStdout(), mu: &outputMu}
-	diagnostics := chatOutput{out: cmd.ErrOrStderr(), mu: &outputMu}
+	console := newChatConsole(stdin, terminal, bannerUI)
+	out := chatOutput{out: stdout, console: console, sharesPrompt: sameTerminal(stdout, terminal)}
+	diagnostics := chatOutput{out: stderr, console: console, sharesPrompt: sameTerminal(stderr, terminal)}
 	var wg sync.WaitGroup
 	var streamErr error
-	wg.Go(func() {
-		streamErr = streamEvents(ctx, client, &agentdv1.SubscribeEventsRequest{RunId: started.GetRunId(), Follow: true},
-			&recordRenderer{out: out, jsonOut: flags.jsonOut}, "", false)
-		cancel()
-	})
+	var runEnded atomic.Bool
+	detached := false
+	controls := runControls{client: client, runID: started.GetRunId(), sender: spec.GetSender()}
 	defer func() {
 		cancel()
 		wg.Wait()
+		if !keepAlive && !detached && !runEnded.Load() {
+			closeCtx, closeCancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer closeCancel()
+			if _, closeErr := controls.cancel(closeCtx, "chat session closed", "", false, true); closeErr != nil &&
+				connect.CodeOf(closeErr) != connect.CodeUnimplemented &&
+				connect.CodeOf(closeErr) != connect.CodeFailedPrecondition {
+				_, _ = fmt.Fprintf(diagnostics, "%s %s\n", errUI.paint(yellow, errUI.text("warning: close run", "警告：关闭任务失败")),
+					textCell(started.GetRunId()+": "+closeErr.Error()))
+			}
+		}
 		err = errors.Join(err, streamErr)
 	}()
 
-	controls := runControls{client: client, runID: started.GetRunId(), sender: spec.GetSender()}
-	scanner := bufio.NewScanner(chatInput{read: cmd.InOrStdin(), done: ctx.Done()})
+	if bannerUI.interactive {
+		if err := writeChatBanner(terminal, bannerUI, spec, started); err != nil {
+			return err
+		}
+	} else if err := writeRunHeader(diagnostics, started); err != nil {
+		return err
+	}
+
+	wg.Go(func() {
+		var ended bool
+		ended, streamErr = streamRunEvents(ctx, client, &agentdv1.SubscribeEventsRequest{RunId: started.GetRunId(), Follow: true},
+			&recordRenderer{out: out, jsonOut: flags.jsonOut, ui: outUI, afterBlock: console.redraw}, "", false)
+		if ended {
+			runEnded.Store(true)
+		}
+		cancel()
+	})
+	restoreTTY := enableChatTTYUTF8(stdin)
+	defer restoreTTY()
+	scanner := bufio.NewScanner(chatInput{read: stdin, done: ctx.Done()})
 	scanner.Buffer(make([]byte, 4096), 1024*1024)
-	for scanner.Scan() {
+	for ctx.Err() == nil {
+		if err := console.beginInput(); err != nil {
+			return err
+		}
+		scanned := scanner.Scan()
+		console.endInput()
+		if !scanned {
+			break
+		}
 		if ctx.Err() != nil {
 			return nil
 		}
-		line := strings.TrimSpace(scanner.Text())
+		line, sanitized := sanitizeChatLine(scanner.Text())
+		if sanitized {
+			if _, writeErr := fmt.Fprintln(diagnostics, errUI.paint(yellow, errUI.text("warning: stripped invalid UTF-8 bytes from terminal input", "警告：已移除终端输入中的无效 UTF-8 字节"))); writeErr != nil {
+				return writeErr
+			}
+		}
 		if line == "" {
 			continue
 		}
 		name, rest := splitChatWord(line)
+		if name == "/help" {
+			if err := writeChatHelp(diagnostics, errUI); err != nil {
+				return err
+			}
+			continue
+		}
 		if name == "/quit" || name == "/exit" {
 			return nil
 		}
-		if err := dispatchChat(ctx, controls, diagnostics, line, name, rest); err != nil && ctx.Err() == nil {
-			if _, writeErr := fmt.Fprintln(diagnostics, err); writeErr != nil {
+		if name == "/detach" {
+			detached = true
+			_, _ = fmt.Fprintf(diagnostics, errUI.text("detached from run %[1]s (still active; use 'agentd watch %[1]s' or 'agentd cancel %[1]s --complete-if-idle')\n",
+				"已退出会话，任务 %[1]s 仍在后台运行。使用 'agentd watch %[1]s' 查看，或使用 'agentd cancel %[1]s --complete-if-idle' 关闭。\n"), textCell(started.GetRunId()))
+			return nil
+		}
+		if err := dispatchChat(ctx, controls, diagnostics, errUI, line, name, rest); err != nil && ctx.Err() == nil {
+			if writeErr := flags.writeError(diagnostics, errUI, err); writeErr != nil {
 				return writeErr
 			}
 		}
@@ -94,7 +152,7 @@ func chatDirect(cmd *cobra.Command, flags *globalFlags, opts runOptions) (err er
 	return nil
 }
 
-func dispatchChat(ctx context.Context, controls runControls, out io.Writer, line, name, rest string) error {
+func dispatchChat(ctx context.Context, controls runControls, out io.Writer, ui terminalUI, line, name, rest string) error {
 	var result *agentdv1.CommandResult
 	var inputID string
 	var err error
@@ -105,14 +163,14 @@ func dispatchChat(ctx context.Context, controls runControls, out io.Writer, line
 		request, answer := splitChatWord(rest)
 		decision, text := splitChatWord(answer)
 		if request == "" || (decision != "approve" && decision != "deny") {
-			return fmt.Errorf("usage: /answer <request-id> <approve|deny> [text]")
+			return errors.New(ui.text("usage: ", "用法: ") + "/answer <request_id> <approve|deny> [text]")
 		}
 		result, err = controls.answer(ctx, &agentdv1.AnswerInteractionCommand{
 			RequestId: request, Approved: decision == "approve", AnswerText: text,
 		}, "")
 	case "/steer", "/interrupt":
 		if rest == "" {
-			return fmt.Errorf("usage: %s <text>", name)
+			return fmt.Errorf("%s%s <text>", ui.text("usage: ", "用法: "), name)
 		}
 		mode := agentdv1.DeliveryMode_DELIVERY_MODE_NOW
 		if name == "/interrupt" {
@@ -125,7 +183,14 @@ func dispatchChat(ctx context.Context, controls runControls, out io.Writer, line
 	if err != nil {
 		return err
 	}
-	return writeHumanReceipt(out, result, inputID)
+	return writeChatReceipt(out, ui, result, inputID)
+}
+
+func sanitizeChatLine(raw string) (string, bool) {
+	if utf8.ValidString(raw) {
+		return strings.TrimSpace(raw), false
+	}
+	return strings.TrimSpace(strings.ToValidUTF8(raw, "")), true
 }
 
 func splitChatWord(s string) (string, string) {
@@ -133,17 +198,6 @@ func splitChatWord(s string) (string, string) {
 		return s[:i], strings.TrimSpace(s[i+1:])
 	}
 	return s, ""
-}
-
-type chatOutput struct {
-	out io.Writer
-	mu  *sync.Mutex
-}
-
-func (w chatOutput) Write(p []byte) (int, error) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.out.Write(p)
 }
 
 // Reading stays on Cobra's calling goroutine. Cancellation can interrupt a

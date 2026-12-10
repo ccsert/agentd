@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -22,6 +23,8 @@ import (
 
 var _ spi.RuntimeDriver = (*Driver)(nil)
 
+const sessionStartupTimeout = 30 * time.Second
+
 // Spec describes an ACP-compatible CLI runtime (built-in preset or declarative
 // zero-code YAML loaded from ~/.agentd/runtimes.d/*.yaml).
 type Spec struct {
@@ -35,6 +38,7 @@ type Spec struct {
 	SupportsResume bool
 	SupportsSteer  bool
 	Attribution    agentdv1.AttributionTier
+	discover       nativeDiscovery
 }
 
 // BuiltinPresets returns the built-in ACP-family runtimes supported out of the box.
@@ -42,23 +46,32 @@ func BuiltinPresets() []Spec {
 	return []Spec{
 		{
 			ID: "opencode", DisplayName: "OpenCode (ACP)", Executable: "opencode",
-			Args: []string{"acp"}, VersionArgs: []string{"--version"}, Source: "builtin",
+			discover: discoverOpenCode,
+			Args:     []string{"acp"}, VersionArgs: []string{"--version"}, Source: "builtin",
 			SupportsSteer: true, Attribution: agentdv1.AttributionTier_ATTRIBUTION_TIER_NESTED,
 		},
 		{
 			ID: "antigravity", DisplayName: "Antigravity (ACP)", Executable: "agy",
-			Args: []string{"acp"}, VersionArgs: []string{"--version"}, Source: "builtin",
+			discover: discoverAntigravity,
+			Args:     []string{"acp"}, VersionArgs: []string{"--version"}, Source: "builtin",
 			SupportsSteer: true, Attribution: agentdv1.AttributionTier_ATTRIBUTION_TIER_OPAQUE,
 		},
 		{
 			ID: "kimi", DisplayName: "Kimi CLI (ACP)", Executable: "kimi",
-			Args: []string{"acp"}, VersionArgs: []string{"--version"}, Source: "builtin",
+			discover: discoverKimi,
+			Args:     []string{"acp"}, VersionArgs: []string{"--version"}, Source: "builtin",
 			SupportsSteer: false, Attribution: agentdv1.AttributionTier_ATTRIBUTION_TIER_OPAQUE,
 		},
 		{
 			ID: "grok", DisplayName: "Grok CLI (ACP)", Executable: "grok",
-			Args: []string{"agent", "stdio"}, VersionArgs: []string{"--version"}, Source: "builtin",
+			discover: discoverGrok,
+			Args:     []string{"agent", "stdio"}, VersionArgs: []string{"--version"}, Source: "builtin",
 			SupportsSteer: true, Attribution: agentdv1.AttributionTier_ATTRIBUTION_TIER_NESTED,
+		},
+		{
+			ID: "dsh", DisplayName: "DeepSeek Harness (ACP)", Executable: "dsh",
+			Args: []string{"--profile", "acp"}, VersionArgs: []string{"--version"}, Source: "builtin",
+			discover: discoverDSH, Attribution: agentdv1.AttributionTier_ATTRIBUTION_TIER_OPAQUE,
 		},
 		{
 			ID: "devin", DisplayName: "Devin CLI (ACP)", Executable: "devin",
@@ -72,7 +85,8 @@ func BuiltinPresets() []Spec {
 		},
 		{
 			ID: "gemini", DisplayName: "Gemini CLI (ACP)", Executable: "gemini",
-			Args: []string{"--acp"}, VersionArgs: []string{"--version"}, Source: "builtin",
+			discover: discoverGemini,
+			Args:     []string{"--acp"}, VersionArgs: []string{"--version"}, Source: "builtin",
 			SupportsSteer: false, Attribution: agentdv1.AttributionTier_ATTRIBUTION_TIER_OPAQUE,
 		},
 		{
@@ -150,7 +164,9 @@ func (d *Driver) Probe(ctx context.Context, level agentdv1.ProbeLevel) (*agentdv
 		ProbedAt:       timestamppb.Now(),
 	}
 	if installed && (level == agentdv1.ProbeLevel_PROBE_LEVEL_ACCOUNT || level == agentdv1.ProbeLevel_PROBE_LEVEL_MODELS) {
+		native := d.probeNative(ctx, path, level)
 		d.probeInitialize(ctx, path, level, desc)
+		native.apply(desc)
 	}
 	if d.spec.Source == "manifest" {
 		desc.Capabilities.SupportsResume = d.spec.SupportsResume
@@ -168,7 +184,7 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 		return nil, errors.New("native_session_handle is required for ACP fork_session")
 	}
 	if req.Spec.GetUserConfigurationMode() == "exclude" {
-		return nil, fmt.Errorf("unsupported option user_configuration=exclude on ACP runtime %s", d.spec.ID)
+		return nil, unsupportedSelection("ACP does not support user_configuration=exclude")
 	}
 	servers, err := mcpServers(req)
 	if err != nil {
@@ -183,7 +199,7 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 		return nil, fmt.Errorf("resolve ACP workdir: %w", err)
 	}
 
-	hostQuestions := req.Spec.GetUserQuestionsMode() == "host"
+	hostQuestions := spi.EffectiveUserQuestionsMode(req.Spec) == "host"
 	cmd := exec.CommandContext(context.WithoutCancel(ctx), binPath, d.spec.Args...)
 	cmd.Dir = cwd
 	cmd.Env = d.filterEnvironment(cmd.Environ())
@@ -217,6 +233,8 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 		}
 	}()
 
+	ctx, cancel := context.WithTimeout(ctx, sessionStartupTimeout)
+	defer cancel()
 	var clientCaps acpsdk.ClientCapabilities
 	if hostQuestions {
 		clientCaps.Elicitation = &acpsdk.ElicitationCapabilities{
@@ -230,7 +248,7 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 		ClientCapabilities: clientCaps,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("acp initialize: %w", safeRPCError(err))
+		return nil, sessionStartupError("initialize", err)
 	}
 
 	caps := d.capabilities()
@@ -247,7 +265,7 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 				if req.Spec.GetMcpServers()[i].GetOptional() {
 					continue
 				}
-				return nil, fmt.Errorf("ACP agent does not support HTTP MCP server %q", server.Http.Name)
+				return nil, unsupportedSelection("ACP agent does not support HTTP MCP servers")
 			}
 			compatible = append(compatible, server)
 		}
@@ -260,16 +278,17 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	if hasInput {
 		input, err = newPromptInput(req.Spec.GetInputId(), req.Spec.GetSender(), prompt, parts, agent.PromptCapabilities.Image)
 		if err != nil {
-			return nil, fmt.Errorf("unsupported option: %w", err)
+			return nil, unsupportedSelection(err.Error())
 		}
 	}
 
-	var options []acpsdk.SessionConfigOption
+	var setup sessionSetup
 	if fork {
-		nativeID, options, err = forkNativeSession(ctx, sess.conn, handle, cwd, servers, caps.GetSupportsFork())
+		setup, err = forkNativeSession(ctx, sess.conn, handle, cwd, servers, caps.GetSupportsFork())
 	} else {
-		nativeID, options, err = openNativeSession(ctx, sess.conn, handle, cwd, servers, agent)
+		setup, err = openNativeSession(ctx, sess.conn, handle, cwd, servers, agent)
 	}
+	nativeID = setup.id
 	if err != nil {
 		return nil, err
 	}
@@ -277,14 +296,22 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 		return nil, errors.New("ACP agent returned an empty session ID")
 	}
 
-	if err := selectSessionModel(ctx, sess.conn, nativeID, req.Spec.GetModel(), provider.model, options); err != nil {
+	options, err := selectSessionModel(ctx, sess.conn, setup, req.Spec.GetModel(), provider.model)
+	if err != nil {
 		return nil, err
+	}
+
+	if effort := strings.TrimSpace(req.Spec.GetReasoningEffort()); d.spec.ID == "dsh" && effort != "" {
+		if err := selectSessionEffort(ctx, sess.conn, nativeID, effort, options); err != nil {
+			return nil, err
+		}
 	}
 
 	sess.mu.Lock()
 	defer sess.mu.Unlock()
 	if sess.closing || disconnected(sess.conn.Done()) {
-		return nil, errors.New("ACP process exited during session initialization")
+		return nil, &spi.StartupError{Code: agentdv1.FailureCode_FAILURE_CODE_PROCESS_CRASHED,
+			Message: "ACP process exited during session initialization"}
 	}
 	sess.instructions = req.Spec.GetSystemInstructions()
 	if skills := req.Skills.PromptSection(); skills != "" {
@@ -295,6 +322,12 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	}
 	sess.nativeID = nativeID
 	sess.caps = caps
+	// Only servers accepted by the negotiated transport can be trusted.
+	permissionSpec := proto.CloneOf(req.Spec)
+	if !caps.GetSupportsMcpHttp() {
+		permissionSpec.McpServers = slices.DeleteFunc(permissionSpec.McpServers, func(server *agentdv1.McpServerSpec) bool { return server.GetTransport() == "http" })
+	}
+	sess.lockedTools = spi.NewLockedMCPToolPolicy(permissionSpec)
 	sess.imageSupported = caps.GetSupportsImageInput()
 	sess.controlLocked(&agentdv1.ControlEvent{
 		Kind:         agentdv1.ControlEventKind_CONTROL_EVENT_KIND_SESSION_OPENED,
@@ -311,34 +344,6 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	go sess.runPrompts(runCtx)
 	opened = true
 	return sess, nil
-}
-
-func openNativeSession(ctx context.Context, conn *acpsdk.ClientSideConnection, handle acpsdk.SessionId, cwd string, servers []acpsdk.McpServer, caps acpsdk.AgentCapabilities) (acpsdk.SessionId, []acpsdk.SessionConfigOption, error) {
-	if handle == "" {
-		resp, err := conn.NewSession(ctx, acpsdk.NewSessionRequest{Cwd: cwd, McpServers: servers})
-		if err != nil {
-			return "", nil, fmt.Errorf("acp new session: %w", safeRPCError(err))
-		}
-		return resp.SessionId, resp.ConfigOptions, nil
-	}
-
-	if caps.SessionCapabilities.Resume != nil {
-		resp, err := conn.ResumeSession(ctx, acpsdk.ResumeSessionRequest{SessionId: handle, Cwd: cwd, McpServers: servers})
-		if err == nil {
-			return handle, resp.ConfigOptions, nil
-		}
-		if !caps.LoadSession || !rpcErrorCode(err, -32601) {
-			return "", nil, fmt.Errorf("acp resume session: %w", safeRPCError(err))
-		}
-	}
-	if caps.LoadSession {
-		resp, err := conn.LoadSession(ctx, acpsdk.LoadSessionRequest{SessionId: handle, Cwd: cwd, McpServers: servers})
-		if err != nil {
-			return "", nil, fmt.Errorf("acp load session: %w", safeRPCError(err))
-		}
-		return handle, resp.ConfigOptions, nil
-	}
-	return "", nil, errors.New("ACP agent does not advertise session resume or load")
 }
 
 const steeringMethod = "_session/steering"

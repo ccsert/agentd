@@ -23,14 +23,15 @@ type CommandDedup struct {
 }
 
 type EventStream struct {
-	StreamID       string `json:"stream_id"`
-	ParentStreamID string `json:"parent_stream_id"`
-	RunID          string `json:"run_id"`
-	SessionID      string `json:"session_id"`
-	LatestSeq      int64  `json:"latest_seq"`
-	AckedSeq       int64  `json:"acked_seq"`
-	CreatedAt      string `json:"created_at"`
-	UpdatedAt      string `json:"updated_at"`
+	StreamID            string `json:"stream_id"`
+	ParentStreamID      string `json:"parent_stream_id"`
+	RunID               string `json:"run_id"`
+	SessionID           string `json:"session_id"`
+	LatestSeq           int64  `json:"latest_seq"`
+	AckedSeq            int64  `json:"acked_seq"`
+	CreatedAt           string `json:"created_at"`
+	UpdatedAt           string `json:"updated_at"`
+	LocalUploadRejected int64  `json:"local_upload_rejected"`
 }
 
 type EventWal struct {

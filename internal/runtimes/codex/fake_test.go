@@ -21,6 +21,9 @@ func TestCodexFakeAppServer(t *testing.T) {
 	} else if slices.Equal(os.Args[i+1:], []string{"--version"}) {
 		fmt.Println("codex-cli fake")
 		os.Exit(0)
+	} else if scenario == "account-rpc-error" && slices.Equal(os.Args[i+1:], []string{"login", "status"}) {
+		fmt.Fprintln(os.Stderr, "Logged in using ChatGPT (raw-secret)")
+		os.Exit(0)
 	} else if !slices.Equal(os.Args[i+1:], []string{"app-server", "--listen", "stdio://"}) &&
 		!(scenario == "persistent" && len(os.Args) > i+4 &&
 			slices.Equal(os.Args[i+1:i+5], []string{"app-server", "--listen", "stdio://", "-c"})) {
@@ -138,6 +141,8 @@ func (s *fakeServer) handle(msg rpcMessage) {
 		}
 	case "account/read":
 		switch s.scenario {
+		case "account-rpc-error":
+			s.send(rpcMessage{ID: msg.ID, Error: &rpcError{Code: -32603, Message: "raw-secret unavailable"}})
 		case "offline":
 			s.send(rpcMessage{ID: msg.ID, Error: &rpcError{Code: -32603, Message: "raw-secret account error"}})
 		case "unauthenticated":
@@ -149,7 +154,31 @@ func (s *fakeServer) handle(msg rpcMessage) {
 		default:
 			s.reply(msg.ID, map[string]any{"account": map[string]string{"type": "chatgpt", "email": "fake@example.invalid"}, "requiresOpenaiAuth": true})
 		}
+	case "account/rateLimits/read":
+		switch s.scenario {
+		case "account-rpc-error":
+			s.reply(msg.ID, struct{}{})
+		case "quota-unresponsive":
+			return
+		case "quota-rpc", "models-unresponsive":
+			s.reply(msg.ID, json.RawMessage(`{"rateLimits":{"limitId":"codex","primary":{"usedPercent":15,"windowDurationMins":300,"resetsAt":1780000000},"secondary":null},"rateLimitsByLimitId":null}`))
+		case "quota-rpc-buckets":
+			s.reply(msg.ID, json.RawMessage(`{"rateLimits":{"limitId":"codex","primary":{"usedPercent":15}},"rateLimitsByLimitId":{"extra":{"limitId":"extra","primary":{"usedPercent":30},"secondary":null},"codex":{"limitId":"codex","primary":{"usedPercent":15},"secondary":{"usedPercent":0,"windowDurationMins":10080}}}}`))
+		case "online", "configured-default":
+			s.send(rpcMessage{ID: msg.ID, Error: &rpcError{Code: -32601, Message: "raw-secret unavailable"}})
+		default:
+			s.t.Fatalf("unexpected quota request for %s", s.scenario)
+		}
+	case "config/read":
+		config := map[string]string{}
+		if s.scenario == "configured-default" {
+			config["model"] = "second"
+		}
+		s.reply(msg.ID, map[string]any{"config": config})
 	case "model/list":
+		if s.scenario == "models-unresponsive" {
+			return
+		}
 		if s.scenario == "offline" {
 			s.send(rpcMessage{ID: msg.ID, Error: &rpcError{Code: -32603, Message: "offline"}})
 			return
@@ -160,7 +189,7 @@ func (s *fakeServer) handle(msg rpcMessage) {
 		}
 		if p.Cursor == "" {
 			s.reply(msg.ID, map[string]any{"data": []any{map[string]any{
-				"id": "model", "model": "model", "displayName": "Model",
+				"id": "model", "model": "model", "displayName": "Model", "isDefault": true, "maxContextTokens": 12345,
 				"supportedReasoningEfforts": []any{map[string]string{"reasoningEffort": "high"}},
 			}}, "nextCursor": "two"})
 		} else {

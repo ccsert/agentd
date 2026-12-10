@@ -28,10 +28,9 @@ func newSecretCmd(flags *globalFlags) *cobra.Command {
 
 func newVaultCommand(flags *globalFlags, use, short string, argc int, run func(*cobra.Command, config.Config, []string) error) *cobra.Command {
 	return &cobra.Command{
-		Use:          use,
-		Short:        short,
-		Args:         cobra.ExactArgs(argc),
-		SilenceUsage: true,
+		Use:   use,
+		Short: short,
+		Args:  cobra.ExactArgs(argc),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, err := config.Load(flags.profile, flags.configPath)
 			if err != nil {
@@ -99,14 +98,14 @@ func newSecretListCmd(flags *globalFlags) *cobra.Command {
 			if flags.jsonOut {
 				return json.NewEncoder(out).Encode(items)
 			}
-			return writeSecretList(out, items)
+			return writeSecretList(out, flags.outputUI(cmd), items)
 		})
 	cmd.Flags().StringVar(&tag, "tag", "", "filter by tag")
 	return cmd
 }
 
 func newSecretInspectCmd(flags *globalFlags) *cobra.Command {
-	return newVaultCommand(flags, "inspect <name>", "Show metadata for a secret", 1,
+	cmd := newVaultCommand(flags, "inspect <name>", "Show metadata for a secret", 1,
 		func(cmd *cobra.Command, cfg config.Config, args []string) error {
 			meta, err := vault.GetMeta(cfg, args[0])
 			if err != nil {
@@ -114,6 +113,8 @@ func newSecretInspectCmd(flags *globalFlags) *cobra.Command {
 			}
 			return writeSecretMetadata(cmd.OutOrStdout(), flags.jsonOut, meta)
 		})
+	cmd.Aliases = []string{"policy"}
+	return cmd
 }
 
 func newSecretRevealCmd(flags *globalFlags) *cobra.Command {

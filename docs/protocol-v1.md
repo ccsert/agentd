@@ -159,7 +159,8 @@ RecordEnvelope {
 
 - **默认安全监听与最小权限闭环**：
   - Profile 默认启用 `local_auth = true`；无鉴权状态下严格拒绝非回环 TCP 监听，且签发 Scoped Run Token 前强制确认主鉴权已启用；
-  - `remote_dispatch_mode` 空值统一收敛至 `isolated_only`；
+  - `remote_dispatch_mode` 空值统一收敛至 `isolated_only`。未选择仓库、宿主目录或其他工作区后端的远程 Run 在 `scratch/ephemeral/<run_id>` 使用逐 Run 私有空目录（`WORKSPACE_MODE_EPHEMERAL`），退出时回收；显式宿主目录仍受隔离策略约束。
+  - 本地事件流遇到永久拒绝，或 Run 已终态且服务端找不到目标时，将拒绝写入本地 SQLite，保留 WAL 与已确认游标。
   - Run 进入终态前立即吊销 Scoped Run Token 并终止关联订阅，且在目标锁内复验令牌有效性。
 - **合并写盘分离与幂等重放契约**：
   - `DaemonService` 新增独立 `ApplyWorkspaceMerge(ApplyWorkspaceMergeRequest) returns (ApplyWorkspaceMergeResponse)`，要求显式携带 `expected_merged_tree_sha`，可选携带 `idempotency_key`（将只读预检 `CheckMergeWorkspaces` 与写盘应用彻底分离）；
@@ -235,13 +236,27 @@ RecordEnvelope {
 
 ---
 
+## 2.14 控制面机器入网（`EnrollMachine`）
+
+`ControlPlaneService.EnrollMachine` 是新增的一元 RPC。客户端提交一次性 `enrollment_token`、`machine` 描述、`requested_machine_id` 和可选的 `display_name`。控制面校验并原子消费短时入网令牌，在响应中返回 `machine_id` 和非空的机器级 `control_plane_token`。后续控制面调用使用该机器令牌作为 Bearer 凭据。已有机器令牌的客户端可沿用 `RegisterMachine`。
+
+响应中的 `control_plane_endpoint`（字段 3）是可选覆盖。字段省略、为空字符串或去除首尾空白后为空时，CLI 沿用调用 `EnrollMachine` 前已校验并规范化的命令行地址。非空值须是带主机的 HTTP(S) 基地址，可含路径，不得含用户信息、查询参数、片段或内部空白。通过校验的地址去除尾部斜杠后覆盖原地址。非法的非空值导致 CLI 拒绝响应，在写入新凭据、发布 Profile 配置或保存机器绑定前退出。
+
+响应可建议 `recommended_local_sync_mode` 和 `recommended_remote_dispatch_mode`，显式 CLI 选项优先。带版本号的初始 `capability_bundle` 可在入网时缓存。`heartbeat_interval_seconds`、`lease_ttl_seconds` 与 `server_capabilities` 由协议保留供服务端传达，当前 CLI 入网流程不应用这三个字段。参见[接入模式与一键入网](integration-modes.md)。
+
+---
+
 ## 3. 诚实能力声明与 `Deliver` 投递原语
 
 ### 3.1 分层探测（`ProbeLevel`）
 避免一次探测引发意外联网或启动重型进程：
 - `PROBE_LEVEL_LOCAL`：仅探测本机可执行文件是否存在、版本号与静态能力基线（零联网、低延迟）。
 - `PROBE_LEVEL_ACCOUNT`：检查本机 CLI 登录/认证态与账号配额（可能联网或刷新令牌，需显式请求）。
-- `PROBE_LEVEL_MODELS`：拉取可用模型与 effort/reasoning 选项列表（可能拉起短时子进程）。
+- `PROBE_LEVEL_MODELS`：拉取可用模型与 effort/reasoning 选项列表（可能拉起短时子进程）。上游明确提供默认模型时，返回 `RuntimeDescriptor.default_model`，并在匹配的 `ModelDescriptor` 上设置 `is_default`。没有上游默认值时字段留空。
+
+`RUNTIME_AUTH_STATE_NOT_PROBED = 1` 表示只执行了本地安装探测，或可执行程序不在本机。`RUNTIME_AUTH_STATE_UNKNOWN = 5` 表示深度探测握手成功，上游未返回可确认的认证结果。模型目录和登录方式清单本身不构成认证证据。旧枚举编号保持兼容。
+
+新版能力包允许完整本地同步与共享协同时，已选择完整同步的活跃本地流可以从原确认序号恢复上传。运行结束的流、仅元数据同步的流和关闭同步的流保持原有处理。
 
 ### 3.2 显式 `Deliver` 模式（取代模糊的 `send`）
 调用方向正在运行或空闲的会话发送新消息（包括**跨同事接管后的发言**）时，必须显式声明 `DeliveryMode` 与 `sender_actor`（不透明发言人标识与元数据）：
@@ -252,6 +267,8 @@ RecordEnvelope {
 | `DELIVERY_MODE_AFTER_TURN` | 若忙碌则排入下一轮队列，空闲时立即开启新 Turn；标注队列是原生持久化还是 `agentd` 本地 WAL 托管 | `STARTED` / `QUEUED_NATIVE` / `QUEUED_LOCAL_WAL` |
 | `DELIVERY_MODE_WHEN_IDLE` | 仅当会话空闲时开启新 Turn，忙碌直接返回 `REJECTED_BUSY` | `STARTED` / `REJECTED_BUSY` |
 | `DELIVERY_MODE_INTERRUPT` | 先发送原生 `abort` 并等待原生 Turn 终态证据（或超时回退），确认结束后再开启新 Turn | `INTERRUPTED_AND_STARTED` / `ABORT_PENDING` / `FAILED` |
+
+`RUN_STATE_RUNNING` 表示会话仍然活跃，轮间空闲也属于该状态。普通续聊使用 `AFTER_TURN` 即可覆盖空闲起新轮与忙碌排队。调用方可根据投递回执的 `delivery_status` 处理拒绝。
 
 ---
 
@@ -278,7 +295,19 @@ RecordEnvelope {
 Go、Java、TypeScript 三套生成 SDK 均纳入同一仓库与 CI 门禁：
 1. **零漂移门禁**：`make check-drift` 执行 `buf lint` + `buf generate`，要求生成目录无未提交差异。
 2. **向后兼容门禁**：版本演进启用 `buf breaking --against '.git#branch=main'`，禁止破坏已发布字段号与类型。
-3. **跨语言编译与 Fixture 校验**：
+3. **跨语言编译与 Fixture 校验**：Go、TypeScript 与 Java 共享 [36 组黄金 Wire 夹具](../testdata/wire)，包括 `EnrollMachine` 请求和响应。
    - Go：`go test -race ./...`
    - TypeScript：`pnpm --dir sdk/ts typecheck`
    - Java：`mvn -f sdk/java/pom.xml test-compile`
+
+### 逐 Run 审批与交接事实
+
+- `RunSpec.approval_mode` 为空时沿用现有驱动行为。`auto` 使用原生非阻塞执行或自动批准工具。`ask` 在支持宿主交互的驱动上转发人工确认。`unattended` 禁止向宿主提问。在支持人工交互的驱动上，显式 `user_questions_mode` 仍可控制追问，`unattended` 优先关闭宿主交互。不支持宿主审批的驱动对单独的 `ask` 发告警，显式要求 `user_questions_mode=host` 时仍保留原有能力校验。
+- `RecoveryHandoff` 可用于正常完成、失败与崩溃恢复，提供有限长度的文件路径、diff 统计、最后的助手文字和近期工具名称及状态。文件和工具字段仅来自已脱敏的工作区统计或语义记录，不携带原始补丁、调用参数或工具输出。字段缺失表示未观测到。
+
+- `RunSpec.warm_idle_seconds = 34` 默认 0，允许 0–600 秒。配合 `close_after_turn` 使用。成功的本地目录会话可在新 Run 中按同一逻辑会话、原生句柄及启动配置复用。每个 Run 拥有独立 WAL 和终态。
+- `approval_mode=auto_safe` 保留宿主审批，仅在驱动的结构化回调能证明属于锁定 MCP 时自动准许符合规则的单次请求。其他操作走宿主确认。
+
+热池最多保留 4 个进程，按最早停放顺序驱逐。仅支持可持续使用的 `LOCAL_DIR` 和支持热复用的驱动。逐 Run 工作区、分叉、进程环境凭据、模型临时凭据以及无法桥接的 MCP 配置继续走冷启。下一轮使用新 `run_id`，复用 `session_id`，携带前一轮返回的 `native_session_handle`。启动参数或技能内容变化触发冷启。热停放的终态使用 `CLEANUP_STATE_DEFERRED`，并照常释放租约。空闲超时、淘汰、排空和停机会关闭保留的进程与临时投影。
+
+锁定的工具型 HTTP MCP 可以经过每会话回环桥。子进程只收到回环 URL 与随机本地令牌。桥在切轮时建立新的上游会话，绑定当轮端点和 Bearer Token。终态前撤销凭据并取消在途调用。收到不同工具目录时退回冷启。工具型桥支持工具发现与调用。
