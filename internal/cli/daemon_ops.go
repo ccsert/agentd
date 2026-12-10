@@ -23,13 +23,16 @@ import (
 
 const daemonLogMaxBytes int64 = 10 << 20
 
+var errDaemonLogInUse = errors.New("daemon log is in use")
+
 type rotatingLogWriter struct {
-	mu       sync.Mutex
-	path     string
-	maxBytes int64
-	file     *os.File
-	size     int64
-	closed   bool
+	mu           sync.Mutex
+	path         string
+	maxBytes     int64
+	file         *os.File
+	size         int64
+	closed       bool
+	renameActive func(string, string) error
 }
 
 func newRotatingLogWriter(path string, maxBytes int64) (*rotatingLogWriter, error) {
@@ -39,7 +42,7 @@ func newRotatingLogWriter(path string, maxBytes int64) (*rotatingLogWriter, erro
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
 	}
-	w := &rotatingLogWriter{path: path, maxBytes: maxBytes}
+	w := &rotatingLogWriter{path: path, maxBytes: maxBytes, renameActive: renameActiveDaemonLog}
 	if err := w.open(); err != nil {
 		return nil, err
 	}
@@ -83,19 +86,69 @@ func (w *rotatingLogWriter) open() error {
 	return nil
 }
 
-func (w *rotatingLogWriter) rotate() error {
-	err := w.file.Close()
+func (w *rotatingLogWriter) rotate() (err error) {
+	// Restore the append handle and refresh its size even if rotation fails.
+	defer func() {
+		if openErr := w.open(); openErr != nil {
+			err = errors.Join(err, openErr)
+		}
+	}()
+	closeErr := w.file.Close()
 	w.file = nil
-	if err != nil {
-		return err
+	if closeErr != nil {
+		return closeErr
 	}
 	if err := os.Rename(w.path+".1", w.path+".2"); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if err := os.Rename(w.path, w.path+".1"); err != nil {
+	err = w.renameActive(w.path, w.path+".1")
+	if errors.Is(err, errDaemonLogInUse) {
+		if copyErr := copyAndTruncateDaemonLog(w.path); copyErr != nil {
+			return errors.Join(err, fmt.Errorf("copy and truncate daemon log: %w", copyErr))
+		}
+		return nil
+	}
+	return err
+}
+
+func copyAndTruncateDaemonLog(path string) error {
+	info, err := os.Lstat(path)
+	if err != nil {
 		return err
 	}
-	return w.open()
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("daemon log %q must be a regular file", path)
+	}
+	src, err := os.OpenFile(path, os.O_RDWR, 0)
+	if err != nil {
+		return err
+	}
+	defer src.Close()
+	opened, err := src.Stat()
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(info, opened) {
+		return fmt.Errorf("daemon log %q changed during rotation", path)
+	}
+
+	backup, err := os.CreateTemp(filepath.Dir(path), ".agentd-log-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(backup.Name())
+	_, err = io.Copy(backup, src)
+	if err == nil {
+		err = backup.Sync()
+	}
+	if err := errors.Join(err, backup.Close()); err != nil {
+		return err
+	}
+	// Publish a complete backup before truncating the file held by other handles.
+	if err := os.Rename(backup.Name(), path+".1"); err != nil {
+		return err
+	}
+	return src.Truncate(0)
 }
 
 func (w *rotatingLogWriter) Write(p []byte) (int, error) {

@@ -71,6 +71,54 @@ func TestRotatingLogWriter(t *testing.T) {
 	}
 }
 
+func TestRotatingLogWriterCopiesInUseLog(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "agentd.log")
+	writer, err := newRotatingLogWriter(path, 12)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close()
+	writer.renameActive = func(string, string) error { return errDaemonLogInUse }
+
+	const initial = "old line\n"
+	const replacement = "replacement\n"
+	const later = "later\n"
+	appendDaemonLog(t, writer, initial)
+	file, info, err := openDaemonLog(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cursor := logCursor{file: file, offset: info.Size(), marker: []byte(initial)}
+	defer func() { cursor.file.Close() }()
+	var followed []string
+	emit := func(line string) error {
+		followed = append(followed, line)
+		return nil
+	}
+
+	// The new log regrows beyond the old offset before the follower polls.
+	for _, line := range []string{replacement, later} {
+		appendDaemonLog(t, writer, line)
+		if err := cursor.poll(path, emit); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := followed; !slices.Equal(got, []string{replacement, later}) {
+		t.Fatalf("followed = %q", got)
+	}
+	current, err := os.Stat(path)
+	if err != nil || !os.SameFile(info, current) {
+		t.Fatalf("active log was replaced: %v", err)
+	}
+	for suffix, want := range map[string]string{"": later, ".1": replacement, ".2": initial} {
+		got, err := os.ReadFile(path + suffix)
+		if err != nil || string(got) != want {
+			t.Fatalf("%s = %q, %v; want %q", path+suffix, got, err, want)
+		}
+		assertLogMode(t, path+suffix, 0o600)
+	}
+}
+
 func appendDaemonLog(t *testing.T, writer *rotatingLogWriter, text string) {
 	t.Helper()
 	if n, err := writer.Write([]byte(text)); err != nil || n != len(text) {
