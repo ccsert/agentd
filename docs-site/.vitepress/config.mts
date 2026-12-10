@@ -121,7 +121,7 @@ export default defineConfig<DefaultTheme.Config>({
   cleanUrls: true,
   assetsDir: '_assets',
   ignoreDeadLinks: false,
-  head: [['link', { rel: 'icon', type: 'image/svg+xml', href: base + 'assets/brand/agentd-icon.svg' }]],
+  head: [['link', { rel: 'icon', type: 'image/png', href: base + 'assets/brand/agentd-mark.png' }]],
   markdown: {
     config(md) {
       // Secret placeholders use literal double braces, including in inline code.
@@ -148,7 +148,7 @@ export default defineConfig<DefaultTheme.Config>({
   },
   themeConfig: {
     siteTitle: 'agentd',
-    logo: { src: '/assets/brand/agentd-mark.svg', alt: '' },
+    logo: { src: '/assets/brand/agentd-mark.png', alt: '' },
     socialLinks: [{ icon: 'github', link: github }],
     outline: { level: [2, 3] },
     search: {

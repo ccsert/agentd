@@ -1,119 +1,81 @@
-# agentd
+<p align="center">
+  <img src="docs/assets/brand/agentd-mark.png" width="108" height="108" alt="agentd 标识">
+</p>
 
-**开放、业务无关、纯原生 Go 单二进制的通用 AI Agent 执行守护进程、CLI 与多语言 SDK。**
+<h1 align="center">agentd</h1>
 
-[English](README.md) | 简体中文 | [中文文档站](https://ccsert.github.io/agentd/) | [English Docs](https://ccsert.github.io/agentd/en/)
+<p align="center"><strong>用一套 API 运行不同的 Agent CLI，跟踪并回放任务。</strong></p>
 
-`agentd` 将开发者本机或团队算力机上已有的各类编程与对话 Agent CLI（Codex、Claude Code、Pi、Cursor、OpenCode、Gemini CLI、Qwen Code 以及任意兼容 ACP 的运行时），通过一套开放、无损、可恢复的 Protobuf 契约（`agentd.v1`）暴露给任意控制面平台、本机编排壳或 Go / TypeScript / Java 应用。
+<p align="center">
+  <a href="https://github.com/ccsert/agentd/actions/workflows/ci.yml"><img src="https://github.com/ccsert/agentd/actions/workflows/ci.yml/badge.svg?branch=main" alt="主分支 CI"></a>
+  <a href="https://github.com/ccsert/agentd/releases/latest"><img src="https://img.shields.io/github/v/release/ccsert/agentd?label=release" alt="最新发布版本"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue" alt="Apache-2.0 许可"></a>
+</p>
 
-## 核心特性
+<p align="center">
+  <a href="https://ccsert.github.io/agentd/">中文文档</a> ·
+  <a href="https://github.com/ccsert/agentd/releases/latest">下载安装</a> ·
+  <a href="docs/runtime-compatibility.md">兼容性</a> ·
+  <a href="README.md">English</a>
+</p>
 
-- **纯原生 Go 静态单二进制（`CGO_ENABLED=0`，零 Node.js / Python 运行时依赖）**：跨平台一键分发（macOS / Linux / Windows），内置 `kardianos/service` 系统后台服务管理（`launchd` / `systemd` / Windows Service）。
-- **5 大内置协议族（13 个内置 Runtime）+ 零代码与多语言插件扩展**：
-  - 内置 Clean-Room 驱动覆盖 `codex`、`claude`、`pi`、`cursor` 与通用 `acp`（基于 Apache-2.0 `acp-go-sdk`，覆盖 OpenCode / Antigravity / Gemini CLI / Qwen Code / Kimi / Grok / DeepSeek Harness / Devin / CodeBuddy）；
-  - 通过 `~/.agentd/runtimes.d/*.yaml` **零代码声明式挂载**任意兼容 ACP 的新 CLI，通过 `~/.agentd/hooks.d/*.yaml` 挂载轻量 ProtoJSON stdio 生命周期钩子；
-  - 通过 **`hashicorp/go-plugin`（gRPC）** 支持 Go / TypeScript / Python / Rust 编写三类进程外插件（`agentd-driver-*`、`agentd-workspace-*`、`agentd-hook-*`），统一 SHA-256 白名单 fail-closed 强校验并支持按插件排空热重载。
-- **无损单流与严格分布式可靠性**：
-  - 无损单流 `RecordEnvelope`（控制帧、语义帧与原生帧共用单调 `(stream_id, seq)`）、分级诚实能力探测、`agent_path` 子代理归因与 `deliver(now|after_turn|when_idle|interrupt)` 投递原语；
-  - 基于纯 Go **`modernc.org/sqlite`（WAL 模式）** 实现事件持久落盘、断线游标续传、终态可靠重报队列、幂等去重、`lease_epoch` 租约围栏、停滞看门狗与结构化崩溃恢复交接（`RecoveryHandoff`）。
-- **开放协议与三语言一等 SDK**：
-  - `proto/agentd/v1` + Buf v2 为唯一事实源，由 36 组共享黄金 Wire 夹具在 Go / TypeScript / Java 三端持续校验；
-  - 单端口 **`connect-go`** 同时原生支持 **Connect（HTTP/1.1 + HTTP/2）**、标准 **gRPC** 与 **gRPC-Web**。
-- **三类融合拓扑、可插拔工作区与密钥安全体系**：
-  - **纯本机直连模式**：UDS / Windows Named Pipe / 回环 TCP + 高熵本机 Bearer Token，零服务端部署；
-  - **主动出站隧道模式**：宿主机主动出站连接任意控制面，零入站端口暴露，支持 Multi-Profile 物理隔离；
-  - **本地直连 + 平台异步融合模式**：本机编排壳直连 `agentd` 零延迟工作，同时异步经 SQLite WAL 上报脱敏记录流并接收平台能力与策略护栏；
-  - 内置 `localdir`、`gitworktree`（支持非 Git 目录影子 Worktree、三方 `merge-tree` 冲突预检与便携 `.tar.gz` 快照）与 `docker` 工作区；提供 Profile 级可复用密钥库（具名占位符 `{{agentd:secret:<name>}}`）与默认关闭的 OpenTelemetry（OTLP/HTTP）订阅器。
+`agentd` 是部署在开发者电脑或算力节点上的纯 Go 守护进程与 CLI。它启动机器上已安装的 Codex、Claude Code、Pi、OpenCode 等 Agent CLI，管理工作区与会话，并向本机应用和远程控制面提供统一的 Protobuf API。Agent CLI 使用自身账号或单次任务下发的配置连接模型服务。
 
 ## 快速上手
 
-### 1. 安装
+1. [下载最新发布包](https://github.com/ccsert/agentd/releases/latest)，选择 macOS、Linux 或 Windows 对应的归档。对照 `checksums.txt` 校验后，将 `agentd` 加入 `PATH`。[安装与源码编译](docs/getting-started.md)
+2. 安装并登录要使用的 Agent CLI。在[本机 Profile 配置](docs/configuration.md)中设置允许访问的工作区根目录，然后在一个终端启动守护进程。
 
-- **GitHub Releases**：在 Releases 页面下载对应平台的静态二进制归档（`darwin` / `linux` / `windows`），并用 `checksums.txt` 校验 SHA-256。
-- **从源码编译**（需要 Go 1.26+）：
+   ```bash
+   agentd daemon run --local
+   ```
 
-```bash
-make build
-./bin/agentd version
-```
+3. 在另一个终端进入允许范围内的 Git 仓库。先查看已安装的 Runtime，再运行任务。以下示例使用 Codex 为任务创建独立的 Git Worktree。
 
-`make build` 会在 `bin/` 下生成 `agentd`、官方密钥库插件 `agentd-hook-secret-vault` 以及参考控制面 `minimal-control-plane`。
+   ```bash
+   agentd runtime list --level local
+   agentd run --runtime codex --local-worktree --workdir "$PWD" \
+     --close-after-turn "总结这个仓库的目录结构。"
+   ```
 
-### 2. 启动本机守护进程并运行第一个任务
+用 `agentd watch <run_id> --follow=false` 回放任务记录，或用 `agentd chat --runtime codex --workdir "$PWD"` 开始交互式会话。配置、清理与排错见[完整上手指南](docs/getting-started.md)。
 
-```bash
-# 终端 1：启动纯本机模式守护进程（默认开启 local_auth）
-agentd daemon run --local
-```
+## 可以用 agentd 做什么
 
-```bash
-# 终端 2：一键自检环境与已安装的 Runtime
-agentd doctor
-agentd runtime list --level local
+| 场景 | agentd 提供的能力 |
+| --- | --- |
+| 本机运行 Agent | 单个静态二进制提供守护进程和 CLI，支持本机鉴权、运行时发现与会话控制。 |
+| 并行执行任务 | 支持本机目录、Git Worktree 与 Docker 工作区，可查看差异和预检合并冲突。 |
+| 记录与恢复任务 | 通过 SQLite WAL 保存有序事件流，支持凭据脱敏、游标回放与结构化恢复交接。 |
+| 接入远程控制面 | 节点主动出站连接，认领远程任务，并异步同步本机任务的脱敏事件。 |
+| 扩展执行节点 | 通过 YAML 注册 ACP Runtime，或用进程外插件扩展驱动、工作区与生命周期钩子。 |
 
-# 在允许的工作目录中发起一次任务
-agentd run --runtime codex --workdir "$PWD" "梳理当前仓库的目录结构。"
+## Runtime 兼容性
 
-# 或直接进入多轮交互式终端对话
-agentd chat --runtime codex --workdir "$PWD"
-```
+内置协议族包括 **Codex app-server**、**Claude stream-json**、**Pi RPC**、**Cursor stream-json** 和 **ACP**。ACP 预设包括 OpenCode、Antigravity、Gemini CLI、Qwen Code、Kimi、Grok、DeepSeek Harness、Devin 和 CodeBuddy。
 
-完整入门流程请阅读 [快速上手指南](docs/getting-started.md)。
+原生续聊、插话、审批与上下文指标取决于已安装的 CLI。[兼容性矩阵](docs/runtime-compatibility.md)列出了真实推理验收所用的操作系统与 CLI 版本，以及通过协议模拟覆盖的组合。
 
-## 内置与扩展 Runtime 矩阵
+## SDK 与接入
 
-| 协议族 | 通信方式 | 覆盖 Runtime | 核心能力 |
-|---|---|---|---|
-| **`acp`** | Agent Client Protocol（JSON-RPC 2.0 stdio，`acp-go-sdk`） | `opencode`、`antigravity`、`gemini`、`qwen`、`kimi`、`grok`、`devin`、`codebuddy` + 任意 `~/.agentd/runtimes.d/*.yaml` | 账号/模型探测、`session/fork`、`session/list`、多模态 `InputPart`、保留厂商扩展字段 |
-| **`codex`** | Codex `app-server` JSON-RPC 2.0 stdio | `codex` | `thread/start` / `resume` / `fork` / `list`、`turn/steer`、`compact`、`nested` 子代理归因 |
-| **`claude`** | Claude Code 双向 `stream-json` | `claude` | `--resume` / `--fork-session`、`steer`、`compact`、权限回调、`attributed` 归因 |
-| **`pi`** | Pi Coding Agent `--mode rpc` | `pi` | 多轮保活会话、`steer` / `follow_up` / `abort` / `compact`、原生 `--skill` |
-| **`cursor`** | Cursor Agent CLI `stream-json` | `cursor` | `--resume`、`--model`、增量文本与工具流、无损 `NativeFrame` |
-| **外置插件** | `hashicorp/go-plugin`（本机 gRPC） | 任意 `agentd-driver-*`（Go / TS / Python / Rust） | SHA-256 白名单、健康检查、排空热重载、独立进程故障隔离 |
+Go、TypeScript 和 Java SDK 共享 [`agentd.v1` Protobuf 契约](proto/agentd/v1)，守护进程支持 Connect、gRPC 和 gRPC-Web。
 
-## 多语言 SDK 与示例
+| 接入方式 | 参考入口 |
+| --- | --- |
+| Go | [Go SDK](sdk/go/agentd/v1) · [最小控制面示例](examples/minimal-control-plane/README.md) |
+| TypeScript | [TypeScript SDK](sdk/ts) · [直连客户端示例](examples/ts-direct-client/README.md) |
+| Java 17+ | [Java SDK](sdk/java) · [直连客户端示例](examples/java-direct-client/README.md) |
+| 插件 | [插件示例](examples/plugins/README.md) · [Secret Vault 钩子](cmd/agentd-hook-secret-vault/README.md) |
 
-| 目标语言 | 目录 / 包名 | 传输层 | 示例 |
-|---|---|---|---|
-| **Go** | `sdk/go/agentd/v1`（`connect-go`） | Connect（HTTP/1.1 & HTTP/2）、gRPC | [`examples/minimal-control-plane`](examples/minimal-control-plane/README.md) |
-| **TypeScript** | `sdk/ts`（`@agentd/sdk`） | `@connectrpc/connect` + `@bufbuild/protobuf` | [`examples/ts-direct-client`](examples/ts-direct-client/README.md) |
-| **Java 17+** | `sdk/java`（`dev.agentd:agentd-sdk-java`） | `grpc-java`（HTTP/2） | [`examples/java-direct-client`](examples/java-direct-client/README.md) |
-| **外置插件** | `proto/agentd/v1/*_plugin.proto` | `hashicorp/go-plugin`（gRPC） | [`examples/plugins`](examples/plugins/README.md) · [`cmd/agentd-hook-secret-vault`](cmd/agentd-hook-secret-vault/README.md) |
+[SDK 指南](docs/sdk-guide.md) · [接入模式与机器入网](docs/integration-modes.md) · [生成的 RPC 契约参考](https://ccsert.github.io/agentd/protocol-reference)
 
-## 文档索引
+## 项目资源
 
-访问[中文文档站](https://ccsert.github.io/agentd/)，或在仓库中浏览[中文文档首页](docs/index.md)。
-
-### 入门与参考文档
-- [快速上手指南](docs/getting-started.md)：安装、本地启动、首条任务、Worktree 隔离、自定义模型网关与 Skill/MCP
-- [CLI 命令参考](docs/cli-reference.md)：全部 `agentd` 子命令、全局标志与常用示例
-- [Profile 配置参考](docs/configuration.md)：`config.yaml` 全部配置项、默认值、`AGENTD_*` 环境变量与典型配置模板
-- [多语言 SDK 与控制面接入指南](docs/sdk-guide.md)：Go / TypeScript / Java 直连与控制面接入指南
-- [接入模式与一键注册方案](docs/integration-modes.md)：4 种典型接入拓扑、`EnrollMachine` / `agentd connect` 一键接入流程与多语言控制面实现清单
-- [运维与隔离验证手册](docs/operations.md)：Multi-Profile 部署、混合同步、系统服务、GC/备份、快照回退、密钥库与 Pre-1.0 发布
-
-### 架构与规格文档
-- [系统架构规格](docs/architecture.md)：微内核分层、三类拓扑、SQLite WAL 状态机与安全边界
-- [协议规格（`agentd.v1`）](docs/protocol-v1.md)：`ControlPlaneService`、`DaemonService`、插件 SPI、`RecordEnvelope` 与错误分类
-- [Runtime Driver 与扩展规范](docs/driver-spec.md)：5 大内置协议族、声明式 YAML 清单与多语言外置插件 SPI
-- [Protobuf RPC 契约参考](https://ccsert.github.io/agentd/protocol-reference)：由源文件生成的 RPC 索引与原始契约下载
-- [演进路线图与 Non-Goals](docs/ROADMAP.md)：`v0.1` -> `v1.0` 里程碑与严守边界
-- [工程规范](docs/CONVENTIONS.md) 与 [AGENTS.md](AGENTS.md)：框架白名单、微内核 AST 护栏（`internal/archtest`）与扩展 Playbooks
-- [变更日志](CHANGELOG.md)：`v0.1.0` 至 `v0.18.1` 完整发布记录
-
-## 开发与贡献
-
-```bash
-make generate       # 使用 Buf + sqlc 生成 Go / Java / TS SDK 与 SQLite 访问层
-make version-check  # 校验 VERSION (< 1.0.0 锁定) 与 Go / TS / Java 清单一致
-make check-drift    # 零契约漂移检查
-make test           # 运行 Go (-race) 单测与架构守卫、TS SDK 检查与 Java 17 Maven 测试
-make verify         # 全量门禁（lint-proto + version-check + check-drift + test）
-make build          # 编译静态单二进制到 bin/
-```
-
-欢迎参与贡献！详见 [CONTRIBUTING.md](CONTRIBUTING.md)、[SECURITY.md](SECURITY.md) 与 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)。
+- **使用与运维** · [CLI 命令](docs/cli-reference.md)、[Profile 配置](docs/configuration.md)、[运维与隔离](docs/operations.md)。
+- **设计与接入** · [系统架构](docs/architecture.md)、[协议规格](docs/protocol-v1.md)、[驱动与扩展](docs/driver-spec.md)。
+- **项目进展** · [发布记录](https://github.com/ccsert/agentd/releases)、[变更日志](CHANGELOG.md)、[路线图与范围边界](docs/ROADMAP.md)。
+- **参与贡献** · [贡献指南](CONTRIBUTING.md)、[提交 Issue](https://github.com/ccsert/agentd/issues/new/choose)、[私下报告安全问题](SECURITY.md)、[行为准则](CODE_OF_CONDUCT.md)。
 
 ## 开源许可
 
-本项目采用 [Apache License 2.0](LICENSE)。详见 [NOTICE](NOTICE)。
+[Apache License 2.0](LICENSE) · [NOTICE](NOTICE)

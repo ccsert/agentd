@@ -2,6 +2,13 @@
 
 Thank you for your interest in contributing to `agentd`! We welcome bug reports, documentation improvements, runtime/plugin templates, and pull requests.
 
+## Where to start
+
+- [Report a bug or request a feature](https://github.com/ccsert/agentd/issues/new/choose). For a runtime issue, include the `agentd` version, upstream CLI version, and operating system.
+- Use the [runtime compatibility matrix](docs/en/runtime-compatibility.md) to find combinations that need real CLI verification. Include the tested versions and the result of each acceptance check in your contribution.
+- To improve the documentation, edit the corresponding guides in `docs/` and `docs/en/` where both exist. Build and check the site with `make docs-build DOCS_OUT="$(mktemp -d)"`.
+- Follow the [security policy](SECURITY.md) to report vulnerabilities privately.
+
 Before making substantial code changes, please read:
 - [AGENTS.md](AGENTS.md) — micro-kernel architecture rules and extension playbooks
 - [docs/CONVENTIONS.md](docs/CONVENTIONS.md) — approved libraries, forbidden dependencies, and coding conventions

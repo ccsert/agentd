@@ -1,119 +1,81 @@
-# agentd
+<p align="center">
+  <img src="docs/assets/brand/agentd-mark.png" width="108" height="108" alt="agentd logo">
+</p>
 
-**Open, vendor-neutral, pure-Go single-binary AI Agent execution daemon, CLI, and multi-language SDK.**
+<h1 align="center">agentd</h1>
 
-English | [简体中文](README.zh-CN.md) | [Docs (中文)](https://ccsert.github.io/agentd/) | [Docs (EN)](https://ccsert.github.io/agentd/en/)
+<p align="center"><strong>Run agent CLIs through one API. Follow and replay every run.</strong></p>
 
-`agentd` turns coding and conversational agent CLIs installed on a developer workstation or shared compute host (Codex, Claude Code, Pi, Cursor, OpenCode, Gemini CLI, Qwen Code, and any ACP-compatible CLI) into a durable, observable, multi-language execution plane driven by an open Protobuf contract (`agentd.v1`).
+<p align="center">
+  <a href="https://github.com/ccsert/agentd/actions/workflows/ci.yml"><img src="https://github.com/ccsert/agentd/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI on main"></a>
+  <a href="https://github.com/ccsert/agentd/releases/latest"><img src="https://img.shields.io/github/v/release/ccsert/agentd?label=release" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue" alt="Apache-2.0 license"></a>
+</p>
 
-## Why agentd
+<p align="center">
+  <a href="https://ccsert.github.io/agentd/en/">Documentation</a> ·
+  <a href="https://github.com/ccsert/agentd/releases/latest">Download</a> ·
+  <a href="docs/en/runtime-compatibility.md">Compatibility</a> ·
+  <a href="README.zh-CN.md">简体中文</a>
+</p>
 
-- **Pure-Go static single binary (`CGO_ENABLED=0`, zero Node.js/Python runtime required)**: Cross-compiles cleanly to `darwin/{arm64,amd64}`, `linux/{arm64,amd64}`, and `windows/amd64`, with built-in OS service management (`launchd` / `systemd` / Windows Service).
-- **5 built-in protocol families (12 runtimes) + zero-code & polyglot extensions**:
-  - Built-in Clean-Room drivers for `codex`, `claude`, `pi`, `cursor`, and universal `acp` (powered by Apache-2.0 `acp-go-sdk`, covering OpenCode, Antigravity, Gemini CLI, Qwen Code, Kimi, Grok, DeepSeek Harness, Devin, and CodeBuddy).
-  - Zero-code declarative onboarding for any ACP-compatible CLI via `~/.agentd/runtimes.d/*.yaml`, and lightweight ProtoJSON stdio hooks via `~/.agentd/hooks.d/*.yaml`.
-  - Out-of-process polyglot plugins over `hashicorp/go-plugin` (gRPC) in Go, TypeScript, Python, or Rust for custom drivers (`agentd-driver-*`), sandboxes (`agentd-workspace-*`), and lifecycle hooks (`agentd-hook-*`), guarded by fail-closed SHA-256 allowlists.
-- **Lossless single-stream durability & distributed reliability**:
-  - Lossless `RecordEnvelope` stream (control, semantic, and raw native frames sharing a monotonic `(stream_id, seq)`), honest capability probing, subagent attribution (`agent_path`), and explicit delivery primitives (`now` / `after_turn` / `when_idle` / `interrupt`).
-  - Pure-Go `modernc.org/sqlite` (WAL mode) for local event persistence, disconnect cursor resumption, terminal outbox retries, idempotent commands, lease fencing (`lease_epoch`), stall watchdogs, and structured crash recovery handoff (`RecoveryHandoff`).
-- **Open Protobuf contract & first-class Go / TypeScript / Java SDKs**:
-  - `proto/agentd/v1` + Buf v2 is the single source of truth, verified across all 3 languages by 36 shared golden wire fixtures.
-  - Single-port `connect-go` server natively speaks **Connect (HTTP/1.1 + HTTP/2)**, standard **gRPC**, and **gRPC-Web**.
-- **Flexible topologies, pluggable workspaces & built-in secret hygiene**:
-  - **Local-only**: Unix Domain Socket / Windows Named Pipe / Loopback TCP + per-profile high-entropy Bearer token.
-  - **Outbound tunnel**: Agent host connects outbound to any control plane with zero inbound ports exposed.
-  - **Local-first hybrid**: Local orchestrators talk directly to `agentd` with zero network latency while `agentd` asynchronously syncs redacted streams and pulls policy/capability bundles.
-  - Built-in `localdir`, `gitworktree` (including non-Git shadow worktrees, 3-way `merge-tree` checks, and portable `.tar.gz` snapshots), and `docker` workspaces; optional OpenTelemetry (OTLP/HTTP); and a reusable Profile Secret Vault with named placeholder redaction (`{{agentd:secret:<name>}}`).
+`agentd` is a pure-Go daemon and CLI for running coding agents on a workstation or compute host. It starts installed agent CLIs such as Codex, Claude Code, Pi, and OpenCode, manages their workspaces and sessions, and exposes a shared Protobuf API to local applications and remote control planes. The installed CLI connects to its model provider using its own account or the configuration supplied for the run.
 
-## Quick Start
+## Quickstart
 
-### 1. Install
+1. [Download the latest release](https://github.com/ccsert/agentd/releases/latest) for macOS, Linux, or Windows. Verify the archive against `checksums.txt`, then put `agentd` on your `PATH`. [Installation and source builds](docs/en/getting-started.md#1-install-agentd)
+2. Install and authenticate the agent CLI you plan to use. [Configure a local Profile](docs/en/getting-started.md#2-configure-a-profile-and-start-the-daemon) with an allowed workspace root, then start the daemon in one terminal.
 
-- **GitHub Releases**: Download the prebuilt static archive (`darwin`, `linux`, `windows`) and verify `checksums.txt` from the Releases page.
-- **Build from source** (requires Go 1.26+):
+   ```bash
+   agentd daemon run --local
+   ```
 
-```bash
-make build
-./bin/agentd version
-```
+3. In another terminal, open a Git repository under the allowed root. List the runtimes installed on your machine, then run a task. This example uses Codex and creates a separate Git worktree.
 
-`make build` produces `bin/agentd`, `bin/agentd-hook-secret-vault` (official Secret Vault Hook plugin), and `bin/minimal-control-plane` (reference control plane).
+   ```bash
+   agentd runtime list --level local
+   agentd run --runtime codex --local-worktree --workdir "$PWD" \
+     --close-after-turn "Summarize this repository's structure."
+   ```
 
-### 2. Start a local daemon & run your first task
+Use `agentd watch <run_id> --follow=false` to replay the recorded events or `agentd chat --runtime codex --workdir "$PWD"` to start an interactive session. See the [full quickstart](docs/en/getting-started.md) for configuration, worktree cleanup, and troubleshooting.
 
-```bash
-# Terminal 1: start a local-only daemon (local_auth is enabled by default)
-agentd daemon run --local
-```
+## What you can build with agentd
 
-```bash
-# Terminal 2: check environment health and installed runtimes
-agentd doctor
-agentd runtime list --level local
+| Use case | What agentd provides |
+| --- | --- |
+| Run agents locally | A daemon and CLI in one static binary, with local authentication, runtime discovery, and session controls. |
+| Run tasks in parallel | Local directories, Git worktrees, and Docker workspace support. Inspect diffs and check merges before writing changes back. |
+| Record and recover runs | A sequenced event stream backed by SQLite WAL, with credential redaction, cursor-based replay, and structured recovery handoffs. |
+| Connect a control plane | Outbound machine connections, remote run claims, and asynchronous sync of redacted events from local runs. |
+| Extend the execution host | YAML registration for ACP runtimes and out-of-process plugins for drivers, workspaces, and lifecycle hooks. |
 
-# Run a task in an allowed directory
-agentd run --runtime codex --workdir "$PWD" "Summarize the repository structure."
+## Runtime compatibility
 
-# Or start an interactive multi-turn terminal session
-agentd chat --runtime codex --workdir "$PWD"
-```
+The built-in protocol families are **Codex app-server**, **Claude stream-json**, **Pi RPC**, **Cursor stream-json**, and **ACP**. ACP presets include OpenCode, Antigravity, Gemini CLI, Qwen Code, Kimi, Grok, DeepSeek Harness, Devin, and CodeBuddy.
 
-See [docs/getting-started.md](docs/getting-started.md) for a step-by-step walkthrough covering Multi-Profile isolation, Git Worktree parallelism, custom model gateways, Skills/MCP injection, and OS background services.
+Capabilities such as native resume, steering, approvals, and context metrics depend on the installed CLI. The [compatibility matrix](docs/en/runtime-compatibility.md) records the OS and CLI versions used for real inference tests and marks combinations covered by protocol simulation.
 
-## Supported Runtimes
+## SDKs and integration
 
-| Protocol Family | Transport | Built-in Runtimes | Highlights |
-|---|---|---|---|
-| **`acp`** | Agent Client Protocol (JSON-RPC 2.0 stdio via `acp-go-sdk`) | `opencode`, `antigravity`, `gemini`, `qwen`, `kimi`, `grok`, `devin`, `codebuddy` + any `~/.agentd/runtimes.d/*.yaml` | Account/model probing, `session/fork`, `session/list`, multimodal `InputPart`, vendor metadata preservation |
-| **`codex`** | Codex `app-server` JSON-RPC 2.0 stdio | `codex` | `thread/start`, `thread/resume`, `thread/fork`, `thread/list`, `turn/steer`, `compact`, `nested` subagent attribution |
-| **`claude`** | Claude Code bidirectional `stream-json` | `claude` | `--resume`, `--fork-session`, `steer`, `compact`, permission callbacks, `attributed` subagent attribution |
-| **`pi`** | Pi Coding Agent `--mode rpc` | `pi` | Persistent multi-turn sessions, `steer`, `follow_up`, `abort`, `compact`, native `--skill` support |
-| **`cursor`** | Cursor Agent CLI `stream-json` | `cursor` | `--resume`, `--model`, incremental text/tool streaming, lossless `NativeFrame` |
-| **External Plugin** | `hashicorp/go-plugin` over local gRPC | Any `agentd-driver-*` binary (Go / TS / Python / Rust) | SHA-256 allowlist, health checks, drain-safe hot reload, isolated crash domain |
+Go, TypeScript, and Java SDKs share the [`agentd.v1` Protobuf contract](proto/agentd/v1). The daemon serves Connect, gRPC, and gRPC-Web.
 
-## Multi-Language SDKs & Examples
+| Integration | Start here |
+| --- | --- |
+| Go | [Go SDK](sdk/go/agentd/v1) · [Minimal control plane example](examples/minimal-control-plane/README.md) |
+| TypeScript | [TypeScript SDK](sdk/ts) · [Direct client example](examples/ts-direct-client/README.md) |
+| Java 17+ | [Java SDK](sdk/java) · [Direct client example](examples/java-direct-client/README.md) |
+| Plugins | [Plugin examples](examples/plugins/README.md) · [Secret Vault hook](cmd/agentd-hook-secret-vault/README.md) |
 
-| Target | Package / Directory | Transport | Example |
-|---|---|---|---|
-| **Go** | `sdk/go/agentd/v1` (`connect-go`) | Connect (HTTP/1.1 & HTTP/2), gRPC | [`examples/minimal-control-plane`](examples/minimal-control-plane/README.md) |
-| **TypeScript** | `sdk/ts` (`@agentd/sdk`) | `@connectrpc/connect` + `@bufbuild/protobuf` | [`examples/ts-direct-client`](examples/ts-direct-client/README.md) |
-| **Java 17+** | `sdk/java` (`dev.agentd:agentd-sdk-java`) | `grpc-java` (HTTP/2) | [`examples/java-direct-client`](examples/java-direct-client/README.md) |
-| **Plugins** | `proto/agentd/v1/*_plugin.proto` | `hashicorp/go-plugin` (gRPC) | [`examples/plugins`](examples/plugins/README.md) · [`cmd/agentd-hook-secret-vault`](cmd/agentd-hook-secret-vault/README.md) |
+[SDK guide](docs/en/sdk-guide.md) · [Integration and machine enrollment](docs/en/integration-modes.md) · [Generated RPC reference](https://ccsert.github.io/agentd/en/protocol-reference)
 
-## Documentation
+## Project resources
 
-Read the [English documentation site](https://ccsert.github.io/agentd/en/) or browse the [English guides in this repository](docs/en/index.md).
-
-### Getting Started & Reference
-- [Getting Started Guide](docs/en/getting-started.md) — installation, local daemon setup, first runs, worktrees, model providers, Skills & MCP
-- [CLI Reference](docs/en/cli-reference.md) — complete guide to all `agentd` commands and flags
-- [Configuration Reference](docs/en/configuration.md) — `config.yaml` schema, defaults, `AGENTD_*` environment overrides, and templates
-- [Multi-Language SDK Guide](docs/en/sdk-guide.md) — Go, TypeScript, and Java direct clients & control-plane integration
-- [Integration Modes & Onboarding Guide (Chinese)](docs/integration-modes.md) — four integration patterns, one-click `EnrollMachine` / `agentd connect` enrollment, and hybrid sync playbooks
-- [Operations & Hardening Manual](docs/en/operations.md) — Multi-Profile deployment, hybrid sync, OS services, GC/backups, snapshots, secret vault, and pre-1.0 releases
-
-### Specifications & Engineering
-- [System Architecture](docs/en/architecture.md) — micro-kernel layering, topologies, SQLite WAL state machine, and security boundaries
-- [Protocol v1 Specification (`agentd.v1`)](docs/en/protocol-v1.md) — `ControlPlaneService`, `DaemonService`, plugin SPIs, `RecordEnvelope`, and error taxonomy
-- [Runtime Driver & Extension Spec](docs/en/driver-spec.md) — 5 protocol families, declarative YAML manifests, and polyglot plugin SPIs
-- [Protobuf RPC Reference](https://ccsert.github.io/agentd/en/protocol-reference) — generated method and streaming index with raw contract downloads
-- [Roadmap & Non-Goals (Chinese)](docs/ROADMAP.md) — `v0.1` -> `v1.0` milestones and explicit architectural boundaries
-- [Engineering Conventions (Chinese)](docs/CONVENTIONS.md) & [AGENTS.md](AGENTS.md) — framework whitelist, micro-kernel guardrails (`internal/archtest`), and extension playbooks
-- [Changelog](CHANGELOG.md) — version history from `v0.1.0` to `v0.18.1`
-
-## Development & Contributing
-
-```bash
-make generate       # Regenerate Go / Java / TS SDKs and SQLite sqlc layer from proto/ & db/
-make version-check  # Verify VERSION (< 1.0.0 locked) matches Go / TS / Java manifests
-make check-drift    # Zero contract drift check
-make test           # Go (-race) unit & archtest + TS SDK typecheck/tests + Java 17 Maven tests
-make verify         # Full gate (lint-proto + version-check + check-drift + test)
-make build          # Build static CGO_ENABLED=0 binaries in bin/
-```
-
-Contributions are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+- **Operate** · [CLI](docs/en/cli-reference.md), [Profile configuration](docs/en/configuration.md), [operations and hardening](docs/en/operations.md).
+- **Understand** · [Architecture](docs/en/architecture.md), [protocol](docs/en/protocol-v1.md), [driver and extension spec](docs/en/driver-spec.md).
+- **Follow development** · [Releases](https://github.com/ccsert/agentd/releases), [changelog](CHANGELOG.md), [roadmap and non-goals](docs/ROADMAP.md).
+- **Contribute** · [Contribution guide](CONTRIBUTING.md), [file an issue](https://github.com/ccsert/agentd/issues/new/choose), [private security reporting](SECURITY.md), [code of conduct](CODE_OF_CONDUCT.md).
 
 ## License
 
-Licensed under the [Apache License, Version 2.0](LICENSE). See [NOTICE](NOTICE) for architectural acknowledgements.
+[Apache License 2.0](LICENSE) · [NOTICE](NOTICE)

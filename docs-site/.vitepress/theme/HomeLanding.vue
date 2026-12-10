@@ -9,16 +9,15 @@ const english = computed(() => lang.value === 'en-US')
 const href = (path: string) => withBase((english.value ? '/en' : '') + path)
 
 const copy = computed(() => english.value ? {
-  category: 'UNIVERSAL AI AGENT EXECUTION MICROKERNEL',
-  headline: ['One pure-Go binary.', 'One open contract.', 'Every Agent CLI.'],
-  intro: 'Connect coding agents on laptops and compute hosts to any control plane or orchestration shell, with one lossless stream, SQLite WAL, no plaintext credentials in the ledger, and Go, TypeScript, and Java SDKs.',
-  start: '5-minute quickstart',
+  headline: ['Run agent CLIs.', 'One open API.', 'Replay your runs.'],
+  intro: 'Run Codex, Claude Code, Pi, OpenCode, and other supported CLIs on your machine. Manage workspaces and replay redacted run records through the CLI or the Go, TypeScript, and Java SDKs.',
+  start: 'Quickstart',
   sdk: 'Explore the SDKs',
   metrics: [
-    ['CGO_ENABLED=0', 'Static binary · 5 platform targets'],
-    ['5 families / 12+', 'Built-in runtimes, zero-code ACP & plugins'],
-    ['34 sets', 'Golden wire fixtures across Go, TS & Java'],
-    ['15 gates', 'Chaos and race recovery checks'],
+    ['Pure Go', 'Static builds for macOS, Linux & Windows'],
+    ['5 families', 'Built-in drivers with ACP & plugin extensions'],
+    ['agentd.v1', 'Shared Protobuf contract across all SDKs'],
+    ['SQLite WAL', 'Persisted records with cursor-based replay'],
   ],
   featuresTitle: 'Run, integrate, and operate agents',
   features: [
@@ -36,7 +35,7 @@ const copy = computed(() => english.value ? {
   ],
   showcase: 'Run locally or integrate with an SDK',
   quickstart: 'Run your first agent',
-  quickstartNote: 'Start the daemon in one terminal. Run the next two commands from a Git repository in a second terminal.',
+  quickstartNote: 'Follow the quickstart to configure a workspace root and authenticate Codex. Start the daemon in one terminal, then run the remaining commands from an allowed Git repository in another.',
   prompt: 'Summarize this repository.',
   cli: 'CLI command reference',
   sdkTitle: 'Polyglot SDKs & control planes',
@@ -48,16 +47,15 @@ const copy = computed(() => english.value ? {
   ],
   sdkLink: 'SDK & integration guide',
 } : {
-  category: '通用 AI AGENT 执行微内核',
-  headline: ['纯 Go 单二进制。', '一套开放协议。', '驱动所有 Agent CLI。'],
-  intro: '以无损单流、SQLite WAL 持久化、零明文凭据与 Go / TypeScript / Java 三语言 SDK，将本机或算力机上的编程 Agent 接入任意控制面与编排壳。',
-  start: '5 分钟快速上手',
+  headline: ['运行 Agent CLI。', '统一执行接口。', '任务记录可回放。'],
+  intro: '在自己的机器上运行 Codex、Claude Code、Pi、OpenCode 等受支持的 CLI。通过命令行或 Go、TypeScript、Java SDK 管理工作区并回放脱敏任务记录。',
+  start: '快速上手',
   sdk: '多语言 SDK 指南',
   metrics: [
-    ['CGO_ENABLED=0', '纯静态单二进制 · 5 大平台'],
-    ['5 协议族 / 12+', '内置 Runtime + 零代码 ACP 与插件'],
-    ['34 组', 'Go / TS / Java 黄金 Wire 夹具'],
-    ['15 项', '混沌故障与竞态恢复门禁'],
+    ['纯 Go', 'macOS、Linux 和 Windows 静态构建'],
+    ['5 个协议族', '内置驱动、ACP 与外置插件扩展'],
+    ['agentd.v1', '各语言 SDK 共享 Protobuf 契约'],
+    ['SQLite WAL', '任务记录持久化并按游标回放'],
   ],
   featuresTitle: '运行、接入与运维',
   features: [
@@ -65,7 +63,7 @@ const copy = computed(() => english.value ? {
     ['三类部署拓扑与混合同步', '纯本机直连、主动出站隧道与本地优先异步融合，零入站端口暴露。'],
     ['SQLite WAL 与长任务可靠性', '无损单流、断线游标续传、停滞看门狗、结构化崩溃恢复交接与租约围栏。'],
     ['并发 Worktree、快照与隔离', '本地与非 Git 影子 Worktree、三方合并预检、便携 .tar.gz 快照与 Docker 工作区。'],
-    ['零明文凭据与 Profile 密钥库', '内置不可绕过 Redactor、具名占位符密钥库与子进程环境变量凭据引用。'],
+    ['记录脱敏与 Profile 密钥库', '记录落盘前统一脱敏，支持具名密钥占位符与子进程环境变量引用。'],
     ['三语言一等 SDK 与 Protobuf 契约', '单端口兼容 Connect / gRPC / gRPC-Web，提供 Go、TypeScript 与 Java 17 SDK。'],
   ],
   diagramsTitle: '架构与持久性',
@@ -75,7 +73,7 @@ const copy = computed(() => english.value ? {
   ],
   showcase: '本机上手与 SDK 接入',
   quickstart: '运行第一个 Agent 任务',
-  quickstartNote: '在一个终端启动守护进程，再打开另一个终端，从 Git 仓库执行后两条命令。',
+  quickstartNote: '按上手指南配置工作区根目录，并登录 Codex。在一个终端启动守护进程，再从另一个终端进入允许访问的 Git 仓库并执行其余命令。',
   prompt: '总结当前仓库的模块划分。',
   cli: 'CLI 命令参考',
   sdkTitle: '多语言 SDK 与控制面',
@@ -116,7 +114,6 @@ const quickstart = computed(() => [
   <div class="agentd-home">
     <section class="agentd-hero agentd-wrap" aria-labelledby="agentd-headline">
       <div class="agentd-hero-copy">
-        <p class="agentd-category">{{ copy.category }}</p>
         <h1 id="agentd-headline">
           {{ copy.headline[0] }}<br>
           {{ copy.headline[1] }}<br>
@@ -130,8 +127,7 @@ const quickstart = computed(() => [
       </div>
       <div class="agentd-hero-art" aria-hidden="true">
         <div class="agentd-art-frame"></div>
-        <div class="agentd-art-ring"></div>
-        <img :src="withBase('/assets/brand/agentd-mark.svg')" alt="" width="208" height="208" fetchpriority="high">
+        <img :src="withBase('/assets/brand/agentd-mark.png')" alt="" width="208" height="208" fetchpriority="high">
       </div>
     </section>
 
