@@ -17,7 +17,7 @@ func newWorkspaceCleanupCmd(flags *globalFlags) *cobra.Command {
 	var snapshotBeforeCleanup bool
 	var upload snapshotUploadOptions
 	cmd := &cobra.Command{
-		Use: "workspace-cleanup <run_id>", Short: "Clean up a terminal run's managed worktree", Args: cobra.ExactArgs(1), SilenceUsage: true,
+		Use: "workspace-cleanup <run_id>", Short: "Clean up a terminal run's managed worktree", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			transfer, err := upload.transfer()
 			if err != nil {
@@ -58,7 +58,7 @@ func newDiffCmd(flags *globalFlags) *cobra.Command {
 	var patch bool
 	var maxPatchBytes int32
 	cmd := &cobra.Command{
-		Use: "diff <run_id>", Short: "Show workspace changes for a run", Args: cobra.ExactArgs(1), SilenceUsage: true,
+		Use: "diff <run_id>", Short: "Show workspace changes for a run", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client, err := flags.daemonClient()
 			if err != nil {
@@ -74,7 +74,7 @@ func newDiffCmd(flags *globalFlags) *cobra.Command {
 			if flags.jsonOut {
 				return writeProtoLine(out, resp.Msg)
 			}
-			return writeDiff(out, resp.Msg, patch)
+			return writeDiff(out, flags.outputUI(cmd), resp.Msg, patch)
 		},
 	}
 	cmd.Flags().BoolVar(&patch, "patch", false, "include the unified diff")
@@ -82,25 +82,30 @@ func newDiffCmd(flags *globalFlags) *cobra.Command {
 	return cmd
 }
 
-func writeDiff(out io.Writer, diff *agentdv1.GetRunDiffResponse, patch bool) error {
-	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(w, "BRANCH\tBASE SHA\tHEAD SHA\tSHADOW\tDIRTY")
-	fmt.Fprintf(w, "%s\t%s\t%s\t%t\t%t\n", diff.GetBranch(), diff.GetBaseSha(), diff.GetHeadSha(), diff.GetShadowGit(), diff.GetDirty())
-	fmt.Fprintln(w)
-	fmt.Fprintln(w, "STATUS\tADDITIONS\tDELETIONS\tPATH")
-	for _, file := range diff.GetFiles() {
-		fmt.Fprintf(w, "%s\t%d\t%d\t%q\n", file.GetStatus(), file.GetAdditions(), file.GetDeletions(), file.GetPath())
+func writeDiff(out io.Writer, ui terminalUI, diff *agentdv1.GetRunDiffResponse, patch bool) error {
+	t := uiTable{ui: ui}
+	t.header(ui.text("BRANCH", "分支"), ui.text("BASE SHA", "基础 SHA"), "HEAD SHA", ui.text("SHADOW", "影子仓库"), ui.text("DIRTY", "有未提交更改"))
+	t.row(textCell(diff.GetBranch()), ui.paint(dim, textCell(diff.GetBaseSha())), ui.paint(dim, textCell(diff.GetHeadSha())),
+		ui.boolean(diff.GetShadowGit()), ui.dirty(diff.GetDirty()))
+	t.row()
+	if err := t.writeTo(out); err != nil {
+		return err
 	}
-	if err := w.Flush(); err != nil {
+	files := uiTable{ui: ui}
+	files.header(ui.text("STATUS", "状态"), ui.text("ADDITIONS", "新增行"), ui.text("DELETIONS", "删除行"), ui.text("PATH", "路径"))
+	for _, file := range diff.GetFiles() {
+		files.row(textCell(file.GetStatus()), fmt.Sprintf("%d", file.GetAdditions()), fmt.Sprintf("%d", file.GetDeletions()), fmt.Sprintf("%q", file.GetPath()))
+	}
+	if err := files.writeTo(out); err != nil {
 		return err
 	}
 	if patch && diff.GetPatch() != "" {
-		if _, err := fmt.Fprintln(out, "\n"+strings.TrimSuffix(diff.GetPatch(), "\n")); err != nil {
+		if _, err := fmt.Fprintln(out, "\n"+strings.TrimSuffix(plainTerminalText(diff.GetPatch()), "\n")); err != nil {
 			return err
 		}
 	}
 	if patch && diff.GetPatchTruncated() {
-		_, err := fmt.Fprintln(out, "[patch truncated]")
+		_, err := fmt.Fprintln(out, ui.paint(yellow, ui.text("[patch truncated]", "[补丁已截断]")))
 		return err
 	}
 	return nil
@@ -110,7 +115,7 @@ func newMergeCheckCmd(flags *globalFlags) *cobra.Command {
 	var base string
 	var apply bool
 	cmd := &cobra.Command{
-		Use: "merge-check <run_id>...", Short: "Check whether run workspaces merge cleanly", Args: cobra.MinimumNArgs(1), SilenceUsage: true,
+		Use: "merge-check <run_id>...", Short: "Check whether run workspaces merge cleanly", Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client, err := flags.daemonClient()
 			if err != nil {
@@ -125,7 +130,7 @@ func newMergeCheckCmd(flags *globalFlags) *cobra.Command {
 			if flags.jsonOut {
 				err = writeProtoLine(cmd.OutOrStdout(), resp.Msg)
 			} else {
-				err = writeMergeCheck(cmd.OutOrStdout(), resp.Msg)
+				err = writeMergeCheck(cmd.OutOrStdout(), flags.outputUI(cmd), resp.Msg)
 			}
 			if err != nil {
 				return err
@@ -141,36 +146,45 @@ func newMergeCheckCmd(flags *globalFlags) *cobra.Command {
 	return cmd
 }
 
-func writeMergeCheck(out io.Writer, report *agentdv1.CheckMergeWorkspacesResponse) error {
-	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(w, "CLEAN\tMERGED TREE SHA\tAPPLIED")
-	fmt.Fprintf(w, "%t\t%s\t%t\n", report.GetClean(), report.GetMergedTreeSha(), report.GetApplied())
-	writeMergeDetails(w, report.GetChangedFiles(), report.GetConflictFiles(), report.GetConflicts(), report.GetMessage())
-	return w.Flush()
+func writeMergeCheck(out io.Writer, ui terminalUI, report *agentdv1.CheckMergeWorkspacesResponse) error {
+	t := uiTable{ui: ui}
+	t.header(ui.text("CLEAN", "无冲突"), ui.text("MERGED TREE SHA", "合并树 SHA"), ui.text("APPLIED", "已应用"))
+	clean := ui.boolean(report.GetClean())
+	if !report.GetClean() && ui.color {
+		clean = ui.paint(red, "✖ "+ui.text("false", "有冲突"))
+	}
+	t.row(clean, ui.paint(dim, textCell(report.GetMergedTreeSha())), ui.boolean(report.GetApplied()))
+	if err := t.writeTo(out); err != nil {
+		return err
+	}
+	return writeMergeDetails(out, ui, report.GetChangedFiles(), report.GetConflictFiles(), report.GetConflicts(), report.GetMessage())
 }
 
-func writeMergeDetails(w io.Writer, changedFiles, conflictFiles []string, conflicts []*agentdv1.MergeConflictDetail, message string) {
+func writeMergeDetails(out io.Writer, ui terminalUI, changedFiles, conflictFiles []string, conflicts []*agentdv1.MergeConflictDetail, message string) error {
+	t := uiTable{ui: ui}
 	for _, path := range changedFiles {
-		fmt.Fprintf(w, "CHANGED\t%q\n", path)
+		t.row(ui.text("CHANGED", "变更"), fmt.Sprintf("%q", path))
 	}
+	label := ui.paint(red, ui.text("CONFLICT", "冲突"))
 	if len(conflicts) == 0 {
 		for _, path := range conflictFiles {
-			fmt.Fprintf(w, "CONFLICT\t%q\n", path)
+			t.row(label, fmt.Sprintf("%q", path))
 		}
 	}
 	for _, conflict := range conflicts {
-		fmt.Fprintf(w, "CONFLICT\t%q\t%q\n", conflict.GetPath(), conflict.GetReason())
+		t.row(label, fmt.Sprintf("%q", conflict.GetPath()), fmt.Sprintf("%q", conflict.GetReason()))
 	}
 	if message != "" {
-		fmt.Fprintln(w, message)
+		t.row(textCell(message))
 	}
+	return t.writeTo(out)
 }
 
 func newSiblingsCmd(flags *globalFlags) *cobra.Command {
 	var runID, group string
 	var limit int32
 	cmd := &cobra.Command{
-		Use: "siblings", Short: "List runs in the same workspace group", Args: cobra.NoArgs, SilenceUsage: true,
+		Use: "siblings", Short: "List runs in the same workspace group", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			client, err := flags.daemonClient()
 			if err != nil {
@@ -186,15 +200,18 @@ func newSiblingsCmd(flags *globalFlags) *cobra.Command {
 			if flags.jsonOut {
 				return writeProtoLine(out, resp.Msg)
 			}
-			w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
-			fmt.Fprintln(w, "RUN_ID\tRUNTIME\tSTATE\tCOLLAB\tBRANCH\tSHADOW\tSUMMARY")
+			ui := flags.outputUI(cmd)
+			t := uiTable{ui: ui}
+			t.header(ui.text("RUN_ID", "任务 ID"), ui.text("RUNTIME", "运行时"), ui.text("STATE", "状态"),
+				ui.text("COLLAB", "协作模式"), ui.text("BRANCH", "分支"), ui.text("SHADOW", "影子仓库"), ui.text("SUMMARY", "摘要"))
 			for _, run := range resp.Msg.GetSiblings() {
-				fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%t\t%s\n", run.GetRunId(), run.GetRuntimeId(),
-					strings.TrimPrefix(run.GetState().String(), statePrefix),
+				t.row(ui.paint(dim, textCell(run.GetRunId())), textCell(run.GetRuntimeId()),
+					ui.status(strings.TrimPrefix(run.GetState().String(), statePrefix)),
 					strings.TrimPrefix(run.GetCollaborationMode().String(), collaborationPrefix),
-					run.GetBranch(), run.GetShadowGit(), strings.Join(strings.Fields(run.GetFinalSummary()), " "))
+					textCell(run.GetBranch()), ui.boolean(run.GetShadowGit()),
+					textCell(strings.Join(strings.Fields(run.GetFinalSummary()), " ")))
 			}
-			return w.Flush()
+			return t.writeTo(out)
 		},
 	}
 	cmd.Flags().StringVar(&runID, "run-id", os.Getenv("AGENTD_RUN_ID"), "reference run ID (defaults to AGENTD_RUN_ID)")

@@ -74,7 +74,7 @@ func newStorageSnapshotCmd(flags *globalFlags) *cobra.Command {
 	var ttl time.Duration
 	var out string
 	cmd := &cobra.Command{
-		Use: "snapshot <run_id>", Short: "Create or export a workspace snapshot", Args: cobra.ExactArgs(1), SilenceUsage: true,
+		Use: "snapshot <run_id>", Short: "Create or export a workspace snapshot", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if cmd.Flags().Changed("out") {
 				return exportSnapshot(cmd, flags, &pb.ExportWorkspaceSnapshotRequest{RunId: args[0]}, out)
@@ -114,7 +114,7 @@ func newWorkspaceRestoreCmd(flags *globalFlags) *cobra.Command {
 	var detach bool
 	var headers []string
 	cmd := &cobra.Command{
-		Use: "workspace-restore [snapshot_id]", Short: "Restore a workspace snapshot", Args: cobra.MaximumNArgs(1), SilenceUsage: true,
+		Use: "workspace-restore [snapshot_id]", Short: "Restore a workspace snapshot", Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			req, err := workspaceRestoreRequest(args, to, downloadURL, sha, headers)
 			if err != nil {

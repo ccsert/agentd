@@ -61,6 +61,9 @@ func (k *Kernel) Shutdown(ctx context.Context) error {
 }
 
 func (k *Kernel) finishShutdown(runs []*activeRun) {
+	for _, entry := range k.detachWarmSessions(true, true) {
+		k.closeWarm(entry)
+	}
 	k.wg.Wait()
 	k.pruneSnapshotImports(time.Now(), false)
 	for _, ar := range runs {

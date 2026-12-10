@@ -29,7 +29,7 @@ func newStorageListCmd(flags *globalFlags) *cobra.Command {
 	var includeCleaned bool
 	var limit int32
 	cmd := &cobra.Command{
-		Use: "list", Short: "List managed artifacts and disk usage", Args: cobra.NoArgs, SilenceUsage: true,
+		Use: "list", Aliases: []string{"inventory"}, Short: "List managed artifacts and disk usage", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			req := &pb.ListManagedArtifactsRequest{IncludeCleaned: includeCleaned, Limit: limit}
 			if limit < 0 {
@@ -63,7 +63,7 @@ func newStorageListCmd(flags *globalFlags) *cobra.Command {
 			if flags.jsonOut {
 				return writeProtoLine(cmd.OutOrStdout(), resp.Msg)
 			}
-			return renderManagedArtifacts(cmd.OutOrStdout(), resp.Msg)
+			return renderManagedArtifacts(cmd.OutOrStdout(), flags.outputUI(cmd), resp.Msg)
 		},
 	}
 	f := cmd.Flags()
@@ -75,24 +75,26 @@ func newStorageListCmd(flags *globalFlags) *cobra.Command {
 	return cmd
 }
 
-func renderManagedArtifacts(out io.Writer, resp *pb.ListManagedArtifactsResponse) error {
-	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(w, "ID\tKind\tStatus\tRun\tSize\tDisk\tPath")
+func renderManagedArtifacts(out io.Writer, ui terminalUI, resp *pb.ListManagedArtifactsResponse) error {
+	t := uiTable{ui: ui}
+	t.header("ID", ui.text("Kind", "类型"), ui.text("Status", "状态"), ui.text("Run", "任务"),
+		ui.text("Size", "大小"), ui.text("Disk", "在磁盘上"), ui.text("Path", "路径"))
 	for _, artifact := range resp.GetArtifacts() {
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%d B\t%t\t%s\n",
-			artifact.GetArtifactId(), enumLabel(artifact.GetKind(), artifactKindPrefix),
-			enumLabel(artifact.GetStatus(), artifactStatusPrefix), artifact.GetRunId(),
-			artifact.GetSizeBytes(), artifact.GetExistsOnDisk(), artifact.GetPath())
+		t.row(ui.paint(dim, textCell(artifact.GetArtifactId())), enumLabel(artifact.GetKind(), artifactKindPrefix),
+			ui.status(enumLabel(artifact.GetStatus(), artifactStatusPrefix)), ui.paint(dim, textCell(artifact.GetRunId())),
+			fmt.Sprintf("%d B", artifact.GetSizeBytes()), ui.boolean(artifact.GetExistsOnDisk()), textCell(artifact.GetPath()))
 	}
-	if err := w.Flush(); err != nil {
+	if err := t.writeTo(out); err != nil {
 		return err
 	}
-	if _, err := fmt.Fprintf(out, "\nTotal size  %d B\nScratch dir %s\nArtifacts dir %s\n",
-		resp.GetTotalSizeBytes(), resp.GetScratchDir(), resp.GetArtifactsDir()); err != nil {
+	if _, err := fmt.Fprintf(out, "\n%s  %d B\n%s %s\n%s %s\n",
+		ui.paint(bold, ui.text("Total size", "总大小")), resp.GetTotalSizeBytes(),
+		ui.paint(bold, ui.text("Scratch dir", "暂存目录")), textCell(resp.GetScratchDir()),
+		ui.paint(bold, ui.text("Artifacts dir", "制品目录")), textCell(resp.GetArtifactsDir())); err != nil {
 		return err
 	}
 	for _, warning := range resp.GetWarnings() {
-		if _, err := fmt.Fprintln(out, "Warning:", warning); err != nil {
+		if _, err := fmt.Fprintln(out, ui.paint(yellow, ui.text("Warning:", "警告:")), textCell(warning)); err != nil {
 			return err
 		}
 	}
@@ -103,7 +105,7 @@ func newStorageSnapshotsCmd(flags *globalFlags) *cobra.Command {
 	var run string
 	var limit int32
 	cmd := &cobra.Command{
-		Use: "snapshots", Short: "List workspace snapshots", Args: cobra.NoArgs, SilenceUsage: true,
+		Use: "snapshots", Short: "List workspace snapshots", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if limit < 0 {
 				return fmt.Errorf("--limit must be non-negative")

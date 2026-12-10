@@ -215,18 +215,35 @@ func TestForkRunInheritsWorktreeAnchors(t *testing.T) {
 	k := newHybridKernel(t, store, nil, driver)
 	const git = pb.WorkspaceMode_WORKSPACE_MODE_GIT_WORKTREE
 	k.Workspaces().MustRegister(hybridWorkspace{mode: git})
-	source, err := k.StartRun(ctx, &pb.RunSpec{RuntimeId: "fake", Workspace: &pb.WorkspaceSpec{
-		Mode: git, RepoUrl: "https://user:password@host.example/repo?token=private", BaseRef: "main", CheckoutBranch: "source-branch",
-	}}, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := k.ForkRun(ctx, source.GetRunId(), nil); err != nil {
-		t.Fatal(err)
-	}
-	want := &pb.WorkspaceSpec{Mode: git, RepoUrl: "https://host.example/repo", BaseRef: "main"}
-	if !proto.Equal(forkWorkspace, want) {
-		t.Fatalf("fork worktree = %v, want %v", forkWorkspace, want)
+	for _, tc := range []struct {
+		name string
+		spec *pb.WorkspaceSpec
+		want *pb.WorkspaceSpec
+	}{
+		{"remote", &pb.WorkspaceSpec{Mode: git, RepoUrl: "https://user:password@host.example/repo?token=private", BaseRef: "main", CheckoutBranch: "source-branch"},
+			&pb.WorkspaceSpec{Mode: git, RepoUrl: "https://host.example/repo", BaseRef: "main"}},
+		{"local", &pb.WorkspaceSpec{Mode: git, LocalPath: "/source/repo"},
+			&pb.WorkspaceSpec{Mode: git, BaseRef: "HEAD"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source, err := k.StartRun(ctx, &pb.RunSpec{RuntimeId: "fake", Workspace: tc.spec}, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.name == "local" {
+				rec, err := store.GetRun(ctx, source.GetRunId())
+				if err != nil || rec.Workdir == "" {
+					t.Fatalf("resolved source worktree: %q, %v", rec.Workdir, err)
+				}
+				tc.want.LocalPath = rec.Workdir
+			}
+			if _, err := k.ForkRun(ctx, source.GetRunId(), nil); err != nil {
+				t.Fatal(err)
+			}
+			if !proto.Equal(forkWorkspace, tc.want) {
+				t.Fatalf("fork worktree = %v, want %v", forkWorkspace, tc.want)
+			}
+		})
 	}
 }
 

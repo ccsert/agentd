@@ -62,7 +62,7 @@ func runProbeCLI(pidFile string) int {
 		fmt.Println(`{"type":"control_response","response":{"request_id":"unrelated","subtype":"success","response":{}}}`)
 		fmt.Println(`{"type":"control_response","response":{"request_id":"probe-init","subtype":"success","response":{"account":{"tokenSource":"oauth","apiProvider":"firstParty","email":"user@example.invalid","token":"raw-secret"},"models":[]}}}`)
 	case "models":
-		fmt.Println(`{"type":"control_response","response":{"request_id":"probe-init","subtype":"success","response":{"account":{"tokenSource":"oauth","apiProvider":"firstParty","token":"raw-secret"},"models":[{"value":"sonnet","resolvedModel":"sonnet-latest","displayName":"Sonnet","supportedEffortLevels":["low","high","high"]},{"value":"sonnet","supportedEffortLevels":["high","max"]},{"resolvedModel":"haiku","displayName":"Haiku"},{"displayName":"Missing ID"}]}}}`)
+		fmt.Println(`{"type":"control_response","response":{"request_id":"probe-init","subtype":"success","response":{"account":{"tokenSource":"oauth","apiProvider":"firstParty","token":"raw-secret"},"models":[{"value":"default","resolvedModel":"sonnet-latest","displayName":"Default","inputTokenLimit":64000},{"value":"sonnet","resolvedModel":"sonnet-latest","displayName":"Sonnet","supportedEffortLevels":["low","high","high"]},{"value":"sonnet","supportedEffortLevels":["high","max"]},{"resolvedModel":"haiku","displayName":"Haiku"},{"displayName":"Missing ID"}]}}}`)
 	default:
 		return 2
 	}
@@ -83,7 +83,7 @@ func TestProbeLevels(t *testing.T) {
 		{name: "authenticated", scenario: "authenticated", level: pb.ProbeLevel_PROBE_LEVEL_ACCOUNT, authenticated: true, label: "user@example.invalid"},
 		{name: "account_omits_models", scenario: "models", level: pb.ProbeLevel_PROBE_LEVEL_ACCOUNT, authenticated: true, label: "firstParty"},
 		{name: "unauthenticated", scenario: "unauthenticated", level: pb.ProbeLevel_PROBE_LEVEL_ACCOUNT},
-		{name: "models", scenario: "models", level: pb.ProbeLevel_PROBE_LEVEL_MODELS, authenticated: true, label: "firstParty", models: 2},
+		{name: "models", scenario: "models", level: pb.ProbeLevel_PROBE_LEVEL_MODELS, authenticated: true, label: "firstParty", models: 3},
 		{name: "exit", scenario: "exit", level: pb.ProbeLevel_PROBE_LEVEL_MODELS},
 		{name: "rejected", scenario: "rejected", level: pb.ProbeLevel_PROBE_LEVEL_ACCOUNT},
 		{name: "malformed", scenario: "malformed", level: pb.ProbeLevel_PROBE_LEVEL_MODELS},
@@ -131,11 +131,12 @@ func TestProbeLevels(t *testing.T) {
 			if tc.scenario == "timeout" && (ctx.Err() != context.DeadlineExceeded || time.Since(start) >= 4*time.Second) {
 				t.Fatalf("probe did not respect its caller deadline: %v, elapsed %v", ctx.Err(), time.Since(start))
 			}
-			if tc.models == 2 {
-				sonnet, haiku := desc.Models[0], desc.Models[1]
+			if tc.models == 3 {
+				defaultModel, sonnet, haiku := desc.Models[0], desc.Models[1], desc.Models[2]
 				if sonnet.Id != "sonnet" || sonnet.DisplayName != "Sonnet" ||
 					!slices.Equal(sonnet.ReasoningEfforts, []string{"low", "high", "max"}) ||
-					haiku.Id != "haiku" || haiku.DisplayName != "Haiku" {
+					haiku.Id != "haiku" || haiku.DisplayName != "Haiku" ||
+					defaultModel.GetContextWindow() != 64000 || haiku.GetContextWindow() != 0 || !defaultModel.GetIsDefault() || sonnet.GetIsDefault() || desc.GetDefaultModel() != "sonnet-latest" {
 					t.Fatalf("unexpected models %v", desc.Models)
 				}
 			}

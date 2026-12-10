@@ -14,6 +14,14 @@ The [Protobuf source](../../proto/agentd/v1) defines messages, RPCs, and wire co
 
 The local server accepts Connect, gRPC, and gRPC-Web. External plugin services use `hashicorp/go-plugin` with gRPC and a standard health service. See [driver and extension integration](driver-spec.md) for handshake and capability requirements.
 
+## Machine enrollment
+
+`ControlPlaneService.EnrollMachine` is an additive unary RPC. The client sends a one-time `enrollment_token`, a `machine` descriptor, a `requested_machine_id`, and an optional `display_name`. The control plane validates and atomically consumes the short-lived enrollment token, then returns `machine_id` and a non-empty machine-scoped `control_plane_token`. Subsequent control plane calls use the machine token as a Bearer credential. Clients with a pre-issued machine token can continue to use `RegisterMachine`.
+
+Response field 3, `control_plane_endpoint`, is an optional override. If omitted, empty, or blank after trimming, the CLI keeps the command-line URL it validated and normalized before calling `EnrollMachine`. A non-empty value must be an HTTP(S) base URL with a host. It may include a path and must be free of user information, query strings, fragments, and embedded whitespace. A valid URL overrides the original endpoint after trailing slashes are removed. An invalid non-empty value makes the CLI reject the response before writing the new credential, publishing the Profile configuration, or saving the machine binding.
+
+The response can recommend `recommended_local_sync_mode` and `recommended_remote_dispatch_mode`. Explicit CLI flags take precedence. The CLI can cache a versioned initial `capability_bundle`. The response also carries `heartbeat_interval_seconds`, `lease_ttl_seconds`, and `server_capabilities`, which the current CLI enrollment flow does not apply. See [integration modes and machine enrollment](integration-modes.md).
+
 ## Lossless RecordEnvelope
 
 | Field | Meaning |
@@ -53,7 +61,9 @@ Supply `command_id` for command idempotency, `input_id` for logical input attrib
 - `ACCOUNT` checks authentication and may report quota or contact services.
 - `MODELS` can start a bounded probe to discover models and effort options.
 
-Drivers advertise `RuntimeAuthState`, `probed_at`, and a redacted `probe_error`, where applicable. Readiness snapshots in heartbeats are cached and refreshed in the background.
+Drivers advertise `RuntimeAuthState`, `probed_at`, and a redacted `probe_error`, where applicable. `RUNTIME_AUTH_STATE_NOT_PROBED = 1` covers local-only probes and missing executables. `RUNTIME_AUTH_STATE_UNKNOWN = 5` means a deep handshake succeeded without conclusive authentication evidence. A catalog or advertised login methods alone cannot confirm login. Existing enum numbers remain compatible.
+
+When a new capability bundle permits full local synchronization and shared collaboration, active local streams that opted into full sync can retry from the existing acknowledgment watermark. Terminal streams and runs configured for metadata-only or no sync retain their original handling.
 
 ## Error taxonomy and recovery
 
@@ -79,4 +89,11 @@ Drivers advertise `RuntimeAuthState`, `probed_at`, and a redacted `probe_error`,
 
 ## Wire compatibility
 
-Use additive changes to published messages and enum values, and preserve released field numbers and semantics. [Buf](../../buf.yaml) enforces lint and breaking-change checks. `make check-drift` regenerates client and store code and checks for differences. The 34 shared golden [wire fixtures](../../testdata/wire) exercise generated Go, TypeScript, and Java SDKs against common binary Protobuf and ProtoJSON data. Run `make verify` before changing the contract.
+Use additive changes to published messages and enum values, and preserve released field numbers and semantics. [Buf](../../buf.yaml) enforces lint and breaking-change checks. `make check-drift` regenerates client and store code and checks for differences. The 36 shared golden [wire fixtures](../../testdata/wire) exercise generated Go, TypeScript, and Java SDKs against common binary Protobuf and ProtoJSON data, including the `EnrollMachine` request and response. Run `make verify` before changing the contract.
+
+- `RunSpec.warm_idle_seconds = 34` defaults to zero and accepts 0–600 seconds. With `close_after_turn`, a successful local-directory session can be reused by a new Run with the same logical session, native handle and startup configuration. Each Run has a separate WAL and terminal state.
+- `approval_mode=auto_safe` uses host approval and can approve a single eligible locked MCP request when the driver can verify its origin from structured callback fields. Other actions go through host approval.
+
+The pool holds up to four processes and evicts the least recently parked entry. A persistent `LOCAL_DIR` and a driver with warm support are required. Per-Run workspaces, forks, process-environment credentials, temporary model credentials, and MCP configurations that cannot be bridged use cold startup. Start the next Run with a new `run_id`, the same `session_id`, and the preceding `native_session_handle`. Startup configuration or skill content changes cause a cold start. A parked Run finishes with `CLEANUP_STATE_DEFERRED` and releases its lease. Idle expiry, eviction, drain, and shutdown close the retained process and temporary projections.
+
+Locked tool-only HTTP MCP servers can use a per-session loopback bridge. The process gets a loopback URL and random local bearer token. Each Run establishes a fresh upstream MCP session with its own endpoint and bearer token. Terminal handling revokes credentials and cancels in-flight calls. A changed tool catalog falls back to cold startup. The bridge supports tool discovery and invocation.

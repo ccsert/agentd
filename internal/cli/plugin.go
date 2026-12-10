@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"text/tabwriter"
 
 	"agentd.dev/agentd/internal/config"
 	"agentd.dev/agentd/internal/pluginmgr"
@@ -36,7 +35,7 @@ func newPluginCmd(flags *globalFlags) *cobra.Command {
 func newPluginListCmd(flags *globalFlags, verify bool) *cobra.Command {
 	var live bool
 	cmd := &cobra.Command{
-		Use: "list", Short: "List local plugins and manifests", Args: cobra.NoArgs, SilenceUsage: true,
+		Use: "list", Short: "List local plugins and manifests", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cfg, err := config.Load(flags.profile, flags.configPath)
 			if err != nil {
@@ -51,7 +50,7 @@ func newPluginListCmd(flags *globalFlags, verify bool) *cobra.Command {
 				}
 			}
 			rows := pluginListRows(views, statuses, verify)
-			err = writePluginList(cmd, rows, flags.jsonOut, live, verify)
+			err = writePluginList(cmd, rows, flags, live, verify)
 			if verify {
 				return errors.Join(err, readErr, verifyErr)
 			}
@@ -70,7 +69,7 @@ func newPluginListCmd(flags *globalFlags, verify bool) *cobra.Command {
 func newPluginInspectCmd(flags *globalFlags) *cobra.Command {
 	var live bool
 	cmd := &cobra.Command{
-		Use: "inspect <name>", Short: "Inspect a local plugin", Args: cobra.ExactArgs(1), SilenceUsage: true,
+		Use: "inspect <name>", Short: "Inspect a local plugin", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, err := config.Load(flags.profile, flags.configPath)
 			if err != nil {
@@ -219,40 +218,42 @@ func daemonOnlyPlugin(status *pb.PluginRuntimeStatus) *pb.PluginRuntimeStatus {
 	}
 }
 
-func writePluginList(cmd *cobra.Command, rows []pluginListRow, jsonOut, live, verify bool) error {
-	if jsonOut {
+func writePluginList(cmd *cobra.Command, rows []pluginListRow, flags *globalFlags, live, verify bool) error {
+	if flags.jsonOut {
 		return json.NewEncoder(cmd.OutOrStdout()).Encode(rows)
 	}
-	w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
-	fmt.Fprint(w, "NAME\tKIND\tVERSION\tENABLED\tALLOWLIST\tSTATE\tSHA256")
+	ui := flags.outputUI(cmd)
+	t := uiTable{ui: ui}
+	headers := []string{ui.text("NAME", "名称"), ui.text("KIND", "类型"), ui.text("VERSION", "版本"),
+		ui.text("ENABLED", "已启用"), ui.text("ALLOWLIST", "允许列表"), ui.text("STATE", "状态"), "SHA256"}
 	if live {
-		fmt.Fprint(w, "\tGENERATION\tACTIVE USES\tPLUGIN VERSION\tAPI VERSION\tLAST ERROR")
+		headers = append(headers, ui.text("GENERATION", "代次"), ui.text("ACTIVE USES", "使用中"),
+			ui.text("PLUGIN VERSION", "插件版本"), ui.text("API VERSION", "API 版本"), ui.text("LAST ERROR", "最近错误"))
 	}
 	if verify {
-		fmt.Fprint(w, "\tVERIFICATION ERRORS")
+		headers = append(headers, ui.text("VERIFICATION ERRORS", "校验错误"))
 	}
-	fmt.Fprintln(w)
+	t.header(headers...)
 	for _, row := range rows {
-		for _, generation := range row.Live {
-			writePluginListColumns(w, row, generation.State)
-			fmt.Fprintf(w, "\t%d\t%d\t%s\t%s\t%s\n", generation.Generation, generation.ActiveUses,
-				quotePluginField(generation.PluginVersion), quotePluginField(generation.APIVersion), quotePluginField(generation.LastError))
+		for _, g := range row.Live {
+			t.row(append(pluginListColumns(ui, row, g.State), fmt.Sprintf("%d", g.Generation), fmt.Sprintf("%d", g.ActiveUses),
+				quotePluginField(g.PluginVersion), quotePluginField(g.APIVersion), quotePluginField(g.LastError))...)
 		}
 		if len(row.Live) != 0 {
 			continue
 		}
-		writePluginListColumns(w, row, row.State)
+		cells := pluginListColumns(ui, row, row.State)
 		if verify {
-			fmt.Fprintf(w, "\t%s", quotePluginField(strings.Join(row.VerifyErrors, "; ")))
+			cells = append(cells, quotePluginField(strings.Join(row.VerifyErrors, "; ")))
 		}
-		fmt.Fprintln(w)
+		t.row(cells...)
 	}
-	return w.Flush()
+	return t.writeTo(cmd.OutOrStdout())
 }
 
-func writePluginListColumns(w *tabwriter.Writer, row pluginListRow, state string) {
-	fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s",
-		row.Name, row.Kind, row.Version, row.Enabled, row.Allowlist, state, row.SHA256)
+func pluginListColumns(ui terminalUI, row pluginListRow, state string) []string {
+	return []string{textCell(row.Name), textCell(row.Kind), textCell(row.Version), ui.status(row.Enabled),
+		ui.status(row.Allowlist), ui.status(state), ui.paint(dim, textCell(row.SHA256))}
 }
 
 func quotePluginField(value string) string {

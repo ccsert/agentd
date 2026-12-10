@@ -54,7 +54,7 @@ func TestACPProbeSessionCapabilities(t *testing.T) {
 			d.spec.VersionArgs = []string{"-test.run=^$"}
 			t.Setenv("GORACE", "atexit_sleep_ms=0")
 			desc, err := d.Probe(t.Context(), pb.ProbeLevel_PROBE_LEVEL_MODELS)
-			if err != nil || !desc.GetAuthenticated() {
+			if err != nil || desc.GetAuthState() != pb.RuntimeAuthState_RUNTIME_AUTH_STATE_UNKNOWN {
 				t.Fatalf("probe did not initialize the agent: %v, %v", desc, err)
 			}
 			assertSessionCapabilities(t, desc.GetCapabilities(), scenario == "sessions")

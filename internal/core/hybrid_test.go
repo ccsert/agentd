@@ -3,6 +3,7 @@ package core_test
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"agentd.dev/agentd/internal/events"
 	"agentd.dev/agentd/internal/spi"
 	"agentd.dev/agentd/internal/store/sqlite"
+	"agentd.dev/agentd/internal/workspaces/ephemeral"
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
 	"google.golang.org/protobuf/proto"
 )
@@ -105,6 +107,7 @@ func newHybridKernel(t *testing.T, st spi.Store, bus spi.EventBus, driver spi.Ru
 	ws := spi.NewWorkspaceRegistry(dir)
 	ws.MustRegister(hybridWorkspace{mode: dir})
 	ws.MustRegister(hybridWorkspace{mode: docker})
+	ws.MustRegister(ephemeral.New(filepath.Join(t.TempDir(), "scratch")))
 	k := core.NewKernel(rt, ws, st, bus)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -269,16 +272,15 @@ func TestHybridGuardrails(t *testing.T) {
 		{name: "denial takes precedence", guard: &pb.PolicyGuardrails{AllowedRuntimes: []string{"fake"}, DeniedRuntimes: []string{"fake"}}},
 		{name: "runtime allowlist", guard: &pb.PolicyGuardrails{AllowedRuntimes: []string{"another"}}},
 		{name: "model allowlist", guard: &pb.PolicyGuardrails{AllowedModels: []string{"approved"}}, spec: &pb.RunSpec{Model: "other"}},
-		{name: "workspace allowlist", guard: &pb.PolicyGuardrails{AllowedWorkspaceModes: []pb.WorkspaceMode{docker}}, spec: &pb.RunSpec{Workspace: &pb.WorkspaceSpec{Mode: dir}}},
-		{name: "isolation guardrail", epoch: 1, guard: &pb.PolicyGuardrails{RequireIsolatedRemoteWorkspace: true}, spec: &pb.RunSpec{Workspace: &pb.WorkspaceSpec{Mode: dir}}},
+		{name: "workspace allowlist", guard: &pb.PolicyGuardrails{AllowedWorkspaceModes: []pb.WorkspaceMode{docker}}, spec: &pb.RunSpec{Workspace: &pb.WorkspaceSpec{Mode: dir, LocalPath: "/host/source"}}},
+		{name: "isolation guardrail", epoch: 1, guard: &pb.PolicyGuardrails{RequireIsolatedRemoteWorkspace: true}, spec: &pb.RunSpec{Workspace: &pb.WorkspaceSpec{Mode: dir, LocalPath: "/host/source"}}},
 		{name: "duration limit", guard: &pb.PolicyGuardrails{MaxDurationSeconds: 30}, spec: &pb.RunSpec{MaxDurationSeconds: 31}},
 		{name: "shared guardrail", guard: &pb.PolicyGuardrails{}, spec: &pb.RunSpec{CollaborationMode: shared}},
 		{name: "sync profile ceiling", policy: core.HybridPolicy{LocalSyncMode: usage}, spec: &pb.RunSpec{LocalSyncMode: full}},
 		{name: "remote disabled", epoch: 1, policy: core.HybridPolicy{RemoteDispatchMode: "disabled"}},
-		{name: "isolated mode", epoch: 1, policy: core.HybridPolicy{RemoteDispatchMode: "isolated_only"}, spec: &pb.RunSpec{Workspace: &pb.WorkspaceSpec{Mode: dir}}},
-		{name: "missing workspace under isolated mode", epoch: 1, policy: core.HybridPolicy{RemoteDispatchMode: "isolated_only"}},
-		{name: "missing workspace under platform isolation", epoch: 1, policy: core.HybridPolicy{RemoteDispatchMode: "allow_all"}, guard: &pb.PolicyGuardrails{RequireIsolatedRemoteWorkspace: true}},
-		{name: "implicit local workspace", epoch: 1, policy: core.HybridPolicy{RemoteDispatchMode: "isolated_only"}, spec: &pb.RunSpec{Workspace: &pb.WorkspaceSpec{}}},
+		{name: "isolated mode", epoch: 1, policy: core.HybridPolicy{RemoteDispatchMode: "isolated_only"}, spec: &pb.RunSpec{Workspace: &pb.WorkspaceSpec{Mode: dir, LocalPath: "/host/source"}}},
+		{name: "ephemeral workspace allowlist", epoch: 1, guard: &pb.PolicyGuardrails{AllowedWorkspaceModes: []pb.WorkspaceMode{docker}}},
+		{name: "explicit local workspace", epoch: 1, policy: core.HybridPolicy{RemoteDispatchMode: "isolated_only"}, spec: &pb.RunSpec{Workspace: &pb.WorkspaceSpec{Mode: dir, LocalPath: "/host/source"}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			k, _ := hybridFixture(t, &hybridDriver{open: func(spi.OpenRequest, *hybridSession) {
@@ -656,5 +658,36 @@ func TestHybridCachedCapabilityBundleAcrossRestart(t *testing.T) {
 	second.SetHybridPolicy(core.HybridPolicy{Profile: "other"})
 	if err := second.LoadCachedCapabilityBundle(ctx); err != nil || second.ActiveCapabilityBundle() != nil {
 		t.Fatalf("cross-profile cache = %v, %v", second.ActiveCapabilityBundle(), err)
+	}
+}
+
+func TestRemoteConversationGetsEmptyRunWorkspace(t *testing.T) {
+	var path string
+	k, _ := hybridFixture(t, &hybridDriver{open: func(req spi.OpenRequest, _ *hybridSession) {
+		path = req.ResolvedWorkdir
+		if filepath.Base(path) != req.Spec.GetRunId() || filepath.Base(filepath.Dir(path)) != "ephemeral" {
+			t.Fatalf("invalid run directory %q", path)
+		}
+		if files, err := os.ReadDir(path); err != nil || len(files) != 0 {
+			t.Fatalf("workspace must start empty: %v, %v", files, err)
+		}
+		if err := os.WriteFile(filepath.Join(path, "run-output"), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}}, nil)
+	for _, workspace := range []*pb.WorkspaceSpec{nil, {}, {Mode: pb.WorkspaceMode_WORKSPACE_MODE_GIT_WORKTREE}, {Mode: dir}} {
+		run, err := k.StartRun(t.Context(), &pb.RunSpec{RuntimeId: "fake", SessionId: "conversation", Workspace: workspace}, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := k.CancelRun(t.Context(), run.GetRunId(), "stop-"+run.GetRunId(), "test complete", true); err != nil {
+			t.Fatal(err)
+		}
+		if got := waitWaveTerminal(t, k, run).GetCleanupState(); got != pb.CleanupState_CLEANUP_STATE_CONFIRMED {
+			t.Fatalf("cleanup state = %v", got)
+		}
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("run directory remains: %v", err)
+		}
 	}
 }

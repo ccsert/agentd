@@ -6,13 +6,18 @@
 
 ## 一、明确 Non-Goals（严禁越界塞入的功能）
 
-为了保证 `agentd` 长期保持轻盈、开放、单二进制与零业务耦合，以下能力**永久不属于 `agentd` 仓库**：
+为了保证 `agentd` 长期保持轻盈、开放、单二进制与零业务耦合，判断某项能力是否允许进入 `agentd`（尤其是 `internal/core`）的唯一准则是：**该能力是否必须由执行节点本地负责，才能保证执行过程的正确性、可恢复性与安全性**。
 
-1. **严禁塞入任何特定控制面业务逻辑**：不建 WorkItem / PR / Sprint / Release / 组织 RBAC / 项目权限模型（这些属于上层业务控制面）。
-2. **严禁内置 Node.js / Python 运行时**：核心二进制永远保持 `CGO_ENABLED=0` 纯原生 Go 单文件；纯 Node/Python SDK 驱动一律通过 `hashicorp/go-plugin` 作为可选外置插件接入。
-3. **严禁引入外部服务端中间件**：不依赖 Redis、Kafka、RabbitMQ、PostgreSQL、Elasticsearch 或 etcd；本机持久化只用纯 Go SQLite WAL。
-4. **严禁内置 Web 控制台或中心代理服务（`agent-hub`）**：多项目集成完全靠 `proto/agentd/v1` + Go/Java/TS 多语言 SDK 驱动，不额外引入中心中转进程。
-5. **严禁伪造操作系统级租户沙箱**：明确 OS 用户 / 容器 / VM 是真实安全边界，不把 CLI 命令行参数包装成租户安全隔离承诺。
+以下能力**永久不属于 `agentd` 仓库**：
+
+1. **严禁塞入任何特定控制面业务逻辑**：不建 WorkItem / PR / Sprint / Release / 组织 RBAC / 项目权限模型 / 业务审批工作流（这些属于上层业务控制面）。
+2. **严禁演变为全栈 Agent Framework**：不内置 Skills 市场、长期业务记忆（Long-Term Memory）、多 Agent 编排策略、任务规划与自动拆解引擎；`agentd` 仅提供执行级原语（进程生命周期、事件 WAL、工作区管理、执行级权限回调、Skills 挂载注入）。
+3. **严禁内置 Node.js / Python 运行时**：核心二进制永远保持 `CGO_ENABLED=0` 纯原生 Go 单文件；纯 Node/Python SDK 驱动一律通过 `hashicorp/go-plugin` 作为可选外置插件接入。
+4. **严禁引入外部服务端中间件**：不依赖 Redis、Kafka、RabbitMQ、PostgreSQL、Elasticsearch 或 etcd；本机持久化只用纯 Go SQLite WAL。
+5. **严禁内置 Web 控制台或中心代理服务（`agent-hub`）**：多项目集成完全靠 `proto/agentd/v1` + Go/Java/TS 多语言 SDK 驱动，不额外引入中心中转进程；如需降低第三方控制面接入成本，可在独立 SDK 包或外部伴生仓库提供薄封装 Control Plane Kit，绝不塞入 `agentd` 守护进程。
+6. **严禁伪造操作系统级租户沙箱**：明确 OS 用户 / 容器 / VM 是真实安全边界，不把 CLI 命令行参数包装成租户安全隔离承诺；更强多租户沙箱（如 gVisor、Kata Containers、Firecracker、独立 VM）一律通过外置 `WorkspacePluginService` 扩展，不内嵌进内核。
+
+> **微内核边界冻结原则（自 `v0.18.x` 起）**：`internal/core` 已覆盖执行可靠性所需的完整原语闭环，原则上进入**功能范围冻结**。后续演进优先推进 [Runtime 兼容性矩阵](runtime-compatibility.md) 的跨 OS 实机验证、外置沙箱/驱动插件生态与独立控制面 SDK，严控核心包膨胀。
 
 ---
 
@@ -39,7 +44,13 @@
 | **`v0.17.0`** | **Generic Central Gateway Compatibility & Remote Execution Reliability** | **已完成** | 保持 100% 网关与 VCS 无关：新增通用 `BUDGET_EXCEEDED`/`WORKSPACE_BUSY` 失败码与上游元数据、锁定端点短期 `api_key` 注入、通用目录写互斥租约、异步可取消远端认领队列与失败回执、私仓凭据 SPI 与自定义 CA、全驱动通用 HTTP 失败分类与诚实用量语义、修复 OTel 累计 token 重复计数、黄金 Wire 夹具 #29–#30 与 Chaos Gate 14 |
 | **`v0.18.0`** | **Long-Running Reliability, Live Runtime Readiness & Orchestrator P1 Primitives** | **已完成** | 落地工具/交互感知停滞看门狗与交互请求级 TTL、全驱动细粒度 `RuntimeAuthState`/`ProbedAt`/可选 `RuntimeQuotaWindow` 与并行 `ProbeAll`、`TunnelClient.heartbeat()` 非阻塞缓存实时就绪快照、远端多文件 Skill 包（`.tar.gz`/`.zip` + 内联多文件）内容寻址缓存与 `applied_skills` 回执、清理前结构化 `diff_stats` 与可选 `output_schema_json` 验收、四类结构化崩溃恢复交接 `RecoveryHandoff`、Git 裸仓与 Skill 缓存盘点/GC、`agentd daemon status/logs` + 轮转日志、黄金 Wire 夹具 #31–#34 与 Chaos Gate 15 |
 | **`v0.18.1`** | **Live Gateway Compatibility & Zero-Plaintext Provider Config Hardening** | **已完成** | 补全通用上游错误分类对 `401:/402:/429:` 裸状态前缀与 `extra_fields` 的解析、修复 Claude `401` 重试循环自动快速失败收敛与 `402` 冗余 `success` 前缀、修复 `agentd run --close-after-turn` 首轮失败后跳过关闭会话、将 Pi 与 OpenCode 临时配置中的 `api_key` 及自定义请求头全面改为子进程环境变量引用（零明文落盘），并补充跨 CLI Token 口径运维说明 |
+| **`v0.19.0`** | **Native Runtime Discovery & Local Stream Recovery** | **待发布** | ACP 认证未知状态、原生只读目录与登录探测、DeepSeek Harness 内置预设、独立探测预算与本地流策略恢复，逐 Run 审批模式、ACP 恢复分类及终态结构化交接事实，以及热会话保活、平台工具审批和本机 Run 诊断。 |
+| **`v0.18.2`** | **Runtime Context Discovery & Probe Reliability** | **待发布** | 模型默认项、上下文窗口与 Codex 配额探测，双语 CLI 上下文占用与探测失败状态；隔离 Codex 探测子调用超时，心跳对瞬时失败和空目录去抖；补齐远程临时工作区、本地同步永久拒绝处理以及入网守护进程与 Profile 凭据隔离。 |
 | **`v1.0.0`** | **GA 协议稳定版** | **锁定待确认** | `agentd.v1` 协议长期向后兼容承诺与生产级长期回归矩阵（**在人工明确确认前，版本号永久锁定在 Pre-1.0 `0.x.y`**） |
+
+待发布的[一键入网](integration-modes.md)包含 `ControlPlaneService.EnrollMachine`、`agentd connect` / `disconnect` 和第 35–36 组三语言黄金 Wire 夹具。控制面负责签发、消费一次性入网令牌和吊销机器凭据，CLI 负责建立或清除本机 Profile 绑定。入网使用所选探测级别上报运行时，并检测本地守护进程是否需要重启。模型探测向后兼容地追加可选默认模型信息。
+- 远程无仓库任务使用逐 Run 临时空工作区，本地同步永久拒绝持久化，避免重复上报。
+
 
 ---
 

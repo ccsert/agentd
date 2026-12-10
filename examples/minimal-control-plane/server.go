@@ -31,6 +31,7 @@ type minimalCP struct {
 	bundle   *pb.CapabilityBundle
 	pollOnly bool
 	logger   *slog.Logger
+	endpoint string
 }
 
 type machine struct {
@@ -87,6 +88,45 @@ func newMinimalCP(logger *slog.Logger, pollOnly bool) *minimalCP {
 func (m *minimalCP) notify() {
 	close(m.changed)
 	m.changed = make(chan struct{})
+}
+
+func (m *minimalCP) EnrollMachine(_ context.Context, req *connect.Request[pb.EnrollMachineRequest]) (*connect.Response[pb.EnrollMachineResponse], error) {
+	if req.Msg.GetEnrollmentToken() == "" {
+		return nil, invalid("enrollment_token is required")
+	}
+	desc := req.Msg.GetMachine()
+	id := req.Msg.GetRequestedMachineId()
+	if id == "" {
+		id = desc.GetMachineId()
+	}
+	if id == "" {
+		return nil, invalid("requested_machine_id or machine.machine_id is required")
+	}
+	m.mu.Lock()
+	if m.machines[id] == nil {
+		m.machines[id] = &machine{}
+	}
+	if desc != nil {
+		cloned := proto.CloneOf(desc)
+		cloned.MachineId = id
+		m.machines[id].descriptor = cloned
+	} else {
+		m.machines[id].descriptor = &pb.MachineDescriptor{MachineId: id}
+	}
+	m.machines[id].lastSeen = time.Now()
+	bundle := proto.CloneOf(m.bundle)
+	m.notify()
+	m.mu.Unlock()
+
+	m.logger.Info("machine enrolled", "machine_id", id, "display_name", req.Msg.GetDisplayName())
+	return connect.NewResponse(&pb.EnrollMachineResponse{
+		MachineId:                     id,
+		ControlPlaneToken:             "minimal-cp-token-" + id,
+		ControlPlaneEndpoint:          m.endpoint,
+		RecommendedLocalSyncMode:      pb.LocalSyncMode_LOCAL_SYNC_MODE_FULL_REDACTED,
+		RecommendedRemoteDispatchMode: "isolated_only",
+		CapabilityBundle:              bundle,
+	}), nil
 }
 
 func (m *minimalCP) RegisterMachine(_ context.Context, req *connect.Request[pb.RegisterMachineRequest]) (*connect.Response[pb.RegisterMachineResponse], error) {

@@ -169,9 +169,15 @@ func (s *Store) ListUnackedLocalEventStreams(ctx context.Context, limit int64) (
 		out = append(out, spi.LocalUnackedStream{
 			StreamID: row.StreamID, RunID: row.RunID, SessionID: row.SessionID,
 			LatestSeq: uint64(row.LatestSeq), AckedSeq: uint64(row.AckedSeq),
+			Terminal: row.State == "succeeded" || row.State == "failed" || row.State == "cancelled",
 		})
 	}
 	return out, nil
+}
+
+func (s *Store) RejectLocalEventStream(ctx context.Context, streamID string) (bool, error) {
+	n, err := s.queries.RejectLocalEventStream(ctx, streamID)
+	return n > 0, err
 }
 
 func (s *Store) ListRuns(ctx context.Context, filter spi.RunListFilter) ([]*agentdv1.RunSummary, error) {

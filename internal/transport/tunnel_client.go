@@ -230,6 +230,7 @@ func (t *TunnelClient) applyHeartbeat(reg *registration, resp *agentdv1.Heartbea
 		return errReRegister
 	}
 	reg.draining.Store(resp.GetDrainRequested())
+	t.kernel.SetRemoteWarmDrain(resp.GetDrainRequested())
 	if version := resp.GetCapabilityBundleVersion(); version != "" && version != t.kernel.CapabilityBundleVersion() {
 		select {
 		case reg.capRefresh <- struct{}{}:

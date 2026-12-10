@@ -262,11 +262,11 @@ func TestCapabilityBundlePersistence(t *testing.T) {
 		EnvDefaults: map[string]string{"SETTING": "on"},
 		Metadata:    map[string]string{"channel": "stable"},
 	}
-	requireHybridWrite(t, st.UpsertCapabilityBundle(ctx, "profile", bundle))
-	requireHybridWrite(t, st.UpsertCapabilityBundle(ctx, "other", &pb.CapabilityBundle{}))
+	requireHybridWrite(t, st.UpsertCapabilityBundle(ctx, "profile", bundle, false))
+	requireHybridWrite(t, st.UpsertCapabilityBundle(ctx, "other", &pb.CapabilityBundle{}, false))
 	bundle.BundleVersion = "v2"
 	bundle.Policy.MaxDurationSeconds = 42
-	requireHybridWrite(t, st.UpsertCapabilityBundle(ctx, "profile", bundle))
+	requireHybridWrite(t, st.UpsertCapabilityBundle(ctx, "profile", bundle, false))
 	requireHybridWrite(t, st.Close())
 
 	reopened := openHybridStore(t, path)

@@ -9,9 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
-	"text/tabwriter"
 	"time"
 
 	"agentd.dev/agentd/internal/config"
@@ -25,13 +23,16 @@ import (
 
 const daemonLogMaxBytes int64 = 10 << 20
 
+var errDaemonLogInUse = errors.New("daemon log is in use")
+
 type rotatingLogWriter struct {
-	mu       sync.Mutex
-	path     string
-	maxBytes int64
-	file     *os.File
-	size     int64
-	closed   bool
+	mu           sync.Mutex
+	path         string
+	maxBytes     int64
+	file         *os.File
+	size         int64
+	closed       bool
+	renameActive func(string, string) error
 }
 
 func newRotatingLogWriter(path string, maxBytes int64) (*rotatingLogWriter, error) {
@@ -41,11 +42,23 @@ func newRotatingLogWriter(path string, maxBytes int64) (*rotatingLogWriter, erro
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
 	}
-	w := &rotatingLogWriter{path: path, maxBytes: maxBytes}
+	w := &rotatingLogWriter{path: path, maxBytes: maxBytes, renameActive: renameActiveDaemonLog}
 	if err := w.open(); err != nil {
 		return nil, err
 	}
 	return w, nil
+}
+
+// A foreground invocation may redirect stdout and stderr to the rotating log.
+func composeDaemonLogOutput(out io.Writer, log *rotatingLogWriter) io.Writer {
+	if file, ok := out.(*os.File); ok {
+		output, outErr := file.Stat()
+		target, logErr := log.file.Stat()
+		if outErr == nil && logErr == nil && os.SameFile(output, target) {
+			return log
+		}
+	}
+	return io.MultiWriter(out, log)
 }
 
 func (w *rotatingLogWriter) open() error {
@@ -73,19 +86,69 @@ func (w *rotatingLogWriter) open() error {
 	return nil
 }
 
-func (w *rotatingLogWriter) rotate() error {
-	err := w.file.Close()
+func (w *rotatingLogWriter) rotate() (err error) {
+	// Restore the append handle and refresh its size even if rotation fails.
+	defer func() {
+		if openErr := w.open(); openErr != nil {
+			err = errors.Join(err, openErr)
+		}
+	}()
+	closeErr := w.file.Close()
 	w.file = nil
-	if err != nil {
-		return err
+	if closeErr != nil {
+		return closeErr
 	}
 	if err := os.Rename(w.path+".1", w.path+".2"); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if err := os.Rename(w.path, w.path+".1"); err != nil {
+	err = w.renameActive(w.path, w.path+".1")
+	if errors.Is(err, errDaemonLogInUse) {
+		if copyErr := copyAndTruncateDaemonLog(w.path); copyErr != nil {
+			return errors.Join(err, fmt.Errorf("copy and truncate daemon log: %w", copyErr))
+		}
+		return nil
+	}
+	return err
+}
+
+func copyAndTruncateDaemonLog(path string) error {
+	info, err := os.Lstat(path)
+	if err != nil {
 		return err
 	}
-	return w.open()
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("daemon log %q must be a regular file", path)
+	}
+	src, err := os.OpenFile(path, os.O_RDWR, 0)
+	if err != nil {
+		return err
+	}
+	defer src.Close()
+	opened, err := src.Stat()
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(info, opened) {
+		return fmt.Errorf("daemon log %q changed during rotation", path)
+	}
+
+	backup, err := os.CreateTemp(filepath.Dir(path), ".agentd-log-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(backup.Name())
+	_, err = io.Copy(backup, src)
+	if err == nil {
+		err = backup.Sync()
+	}
+	if err := errors.Join(err, backup.Close()); err != nil {
+		return err
+	}
+	// Publish a complete backup before truncating the file held by other handles.
+	if err := os.Rename(backup.Name(), path+".1"); err != nil {
+		return err
+	}
+	return src.Truncate(0)
 }
 
 func (w *rotatingLogWriter) Write(p []byte) (int, error) {
@@ -150,7 +213,7 @@ type daemonStatusReport struct {
 func newDaemonStatusCmd(flags *globalFlags) *cobra.Command {
 	return &cobra.Command{
 		Use: "status", Short: "Show the OS service and live daemon status",
-		Args: cobra.NoArgs, SilenceUsage: true,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cfg, err := config.Load(flags.profile, flags.configPath)
 			if err != nil {
@@ -160,25 +223,48 @@ func newDaemonStatusCmd(flags *globalFlags) *cobra.Command {
 			if flags.jsonOut {
 				return json.NewEncoder(cmd.OutOrStdout()).Encode(report)
 			}
-			w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
-			fmt.Fprintf(w, "Profile\t%s\nOS service\t%s\nReachable\t%t\nEndpoint\t%s\nData dir\t%s\nLog file\t%s\n",
-				report.Profile, report.ServiceStatus, report.Reachable, report.Endpoint, report.DataDir, report.LogFile)
+			ui := flags.outputUI(cmd)
+			t := uiTable{ui: ui}
+			t.field(ui.text("Profile", "配置档"), textCell(report.Profile))
+			t.field(ui.text("OS service", "后台服务"), ui.status(report.ServiceStatus))
+			t.field(ui.text("Reachable", "可达"), ui.health(report.Reachable))
+			t.field(ui.text("Endpoint", "监听地址"), textCell(report.Endpoint))
+			t.field(ui.text("Data dir", "数据目录"), textCell(report.DataDir))
+			t.field(ui.text("Log file", "日志文件"), textCell(report.LogFile))
 			if report.statusRead {
-				fmt.Fprintf(w, "Machine\t%s\nVersion\t%s\nStarted at\t%s\nConnected to control plane\t%t\nControl plane endpoint\t%s\nActive runs\t%d\n",
-					report.MachineID, report.Version, report.StartedAt, report.ConnectedToControlPlane, report.ControlPlaneEndpoint, report.ActiveRunCount)
+				t.field(ui.text("Machine", "机器"), ui.paint(dim, textCell(report.MachineID)))
+				t.field(ui.text("Version", "版本"), textCell(report.Version))
+				t.field(ui.text("Started at", "启动时间"), ui.paint(dim, textCell(report.StartedAt)))
+				t.field(ui.text("Connected to control plane", "已连接控制面"), ui.connection(report.ConnectedToControlPlane))
+				t.field(ui.text("Control plane endpoint", "控制面地址"), textCell(report.ControlPlaneEndpoint))
+				t.field(ui.text("Active runs", "活跃任务"), fmt.Sprintf("%d", report.ActiveRunCount))
 			}
 			if report.Error != "" {
-				fmt.Fprintf(w, "Error\t%s\n", report.Error)
+				t.field(ui.paint(red, ui.text("Error", "错误")), textCell(report.Error))
 			}
-			return w.Flush()
+			return t.writeTo(cmd.OutOrStdout())
 		},
 	}
 }
 
 func collectDaemonStatus(ctx context.Context, flags *globalFlags, cfg config.Config) daemonStatusReport {
 	status, serviceErr := osServiceStatus(flags.profile)
+	report := probeDaemonStatus(ctx, flags, cfg, 2*time.Second)
+	report.ServiceStatus = status
+	report.Profile = cfg.Profile
+	if serviceErr != nil {
+		message := fmt.Sprintf("inspect OS service: %v", serviceErr)
+		if report.Error != "" {
+			message += "; " + report.Error
+		}
+		report.Error = message
+	}
+	return report
+}
+
+func probeDaemonStatus(ctx context.Context, flags *globalFlags, cfg config.Config, timeout time.Duration) daemonStatusReport {
 	report := daemonStatusReport{
-		Profile: cfg.Profile, ServiceStatus: status, DataDir: cfg.DataDir, LogFile: cfg.EffectiveLogFilePath(),
+		Profile: cfg.Profile, DataDir: cfg.DataDir, LogFile: cfg.EffectiveLogFilePath(),
 		ControlPlaneEndpoint: cfg.ControlPlaneEndpoint,
 	}
 	var httpClient *http.Client
@@ -193,12 +279,13 @@ func collectDaemonStatus(ctx context.Context, flags *globalFlags, cfg config.Con
 	}
 	report.Endpoint = endpoint
 	if probeErr == nil {
-		probeCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		probeCtx, cancel := context.WithTimeout(ctx, timeout)
 		resp, err := client.GetStatus(probeCtx, connect.NewRequest(&agentdv1.GetStatusRequest{}))
 		cancel()
 		probeErr = err
 		if err == nil {
 			report.Reachable, report.statusRead = true, true
+			report.Profile = resp.Msg.GetMachine().GetProfileName()
 			report.MachineID = resp.Msg.GetMachine().GetMachineId()
 			report.Version = resp.Msg.GetMachine().GetAgentdVersion()
 			report.ActiveRunCount = resp.Msg.GetActiveRunCount()
@@ -209,15 +296,10 @@ func collectDaemonStatus(ctx context.Context, flags *globalFlags, cfg config.Con
 			}
 		}
 	}
-	var messages []string
-	if serviceErr != nil {
-		messages = append(messages, fmt.Sprintf("inspect OS service: %v", serviceErr))
-	}
 	if probeErr != nil {
 		report.Reachable = localDaemonHealthy(ctx, endpoint, httpClient, baseURL)
-		messages = append(messages, fmt.Sprintf("probe daemon: %v", probeErr))
+		report.Error = fmt.Sprintf("probe daemon: %v", probeErr)
 	}
-	report.Error = strings.Join(messages, "; ")
 	return report
 }
 
