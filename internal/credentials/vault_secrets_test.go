@@ -6,9 +6,13 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+
+	"github.com/zalando/go-keyring"
 )
 
 func TestVaultCredentialsExactAndPrivate(t *testing.T) {
+	unsetMasterKey(t)
+	keyring.MockInit()
 	dir := t.TempDir()
 	store := NewStore("fixture", dir)
 	const key = "vault:multiline_key"

@@ -111,7 +111,7 @@ agentd --profile personal plugin install "$plugin_artifact" --sha256 "$trusted_b
 
 Offline inspection and verification start zero plugin processes. Installation supports a binary or local archive and prepares a rollback copy. It is independent of enabling and allowlisting. Retrieve the installed binary digest through a trusted channel, compare it with `plugin inspect`, and add that filename and 64-digit digest to `plugin_sha256_allowlist`. With a nonempty allowlist, missing and mismatched entries fail closed. Restart the Profile after a configuration change if the running daemon still has the previous allowlist.
 
-Use `plugin options list <name>` to inspect option types, defaults, and required values. For secret options, use `plugin options set <name> --key <key> --value-stdin`. Secret values go into the Profile credential store. For options without secrets, use `plugin options set <name> <key>=<value>`.
+Use `plugin options list <name>` to inspect option types, defaults, and required values. For secret options, use `plugin options set <name> --key <key> --value-stdin`. The Profile credential store encrypts these values at rest. For options without secrets, use `plugin options set <name> <key>=<value>`.
 
 ```bash
 agentd --profile personal plugin enable agentd-driver-example
@@ -132,11 +132,23 @@ agentd --profile personal secret inspect gateway_key
 agentd --profile personal secret rotate gateway_key --value-file "$replacement_file"
 ```
 
-The vault index stores metadata and a salted fingerprint. Credential bytes are separate in `<data_dir>/credentials/vault/<name>.secret` with owner-only permissions. `secret list` and `secret inspect` display metadata. After revoking an issued credential, use `secret rm <name>` to remove the local copy.
+The vault index stores metadata and a salted fingerprint. The credential value is encrypted in `<data_dir>/credentials/vault/<name>.secret`. `secret list` and `secret inspect` display metadata. After revoking an issued credential, use `secret rm <name>` to remove the local copy.
 
 Install and approve [`agentd-hook-secret-vault`](../../cmd/agentd-hook-secret-vault/README.md) through the plugin lifecycle above. Set `profile` and, if overridden, `data_dir` to match the daemon. `strict_mode` defaults to true and rejects explicit references it cannot resolve or authorize. The hook injects authorized values at the child-process boundary and registers named redaction rules. Prompts may refer to `{{agentd:secret:gateway_key}}`. Use `--secret gateway_key` for a Run or `--provider-api-key-secret gateway_key` for a Vault-backed provider key. `--auto-vault-secrets` on `run` and `steer` tokenizes recognized values before submitting input.
 
 Use `agentd watch "$run_id"` to inspect redacted output. `--reveal-secrets` restores placeholders locally from the current vault value. Avoid capturing reveal output. When testing an external model gateway or a new runtime, use a dedicated Profile, temporary home and runtime directories, a narrowly scoped workspace root, and a short-lived test key. Check the Run ID and the gateway's actual request/response records before making a claim about compatibility.
+
+### Profile credential encryption at rest
+
+Vault values and the Vault fingerprint salt share a 32-byte Profile data encryption key (DEK) with plugin options marked `secret: true`. Each file starts with `agentd-aead-v1:` followed by standard Base64 encoding of a fresh 12-byte nonce, the AES-256-GCM ciphertext, and its authentication tag. The authenticated data binds the ciphertext to the Profile scope and the full credential key. Writes replace the file atomically. They use mode `0600` on Unix and inherit access control from the Profile directory on Windows.
+
+- **Explicit master key.** If set, `AGENTD_MASTER_KEY` takes precedence. Supply 32 random bytes encoded as hex or standard Base64. agentd derives a per-Profile DEK with HKDF-SHA-256 and uses both keys only in memory. The CLI, daemon, and Vault Hook need the same master key. Child processes may inherit this variable, so inject it into a trusted process environment.
+- **OS keyring.** During initial setup without an explicit master key, agentd stores a random DEK under the Profile's `vault_dek_v1` entry in macOS Keychain, Windows Credential Manager, or Linux Secret Service when available.
+- **Headless fallback.** When the keyring is unavailable during initial setup, agentd saves a random DEK at `<data_dir>/credentials/.dek.key` with mode `0600` on Unix. The Profile continues using that DEK and each process logs one structured warning on first use. Anyone who can read both the DEK file and the ciphertext can decrypt the credentials. Protect backups accordingly.
+
+Legacy plaintext credentials remain readable. To migrate values, rewrite Vault secrets with `secret set` or `secret rotate` and plugin secrets with `plugin options set`. Reads leave legacy files intact. An existing Vault keeps its fingerprint salt. A new Profile encrypts its salt on first write. Files with the version prefix cause a read error if they are damaged, the key is missing, or authentication fails.
+
+Keep the original Profile name and absolute `data_dir` for recovery. Protect the configured master key, the OS keyring DEK, or `.dek.key` separately. Adding, removing, or changing `AGENTD_MASTER_KEY` does not re-encrypt existing files. Keep a backup you can restore with the old key and re-enter credentials from a trusted source in a new Profile before switching keys.
 
 ## Long-running tasks and usage accounting
 

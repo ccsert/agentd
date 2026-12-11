@@ -12,9 +12,18 @@ import (
 
 	"agentd.dev/agentd/internal/config"
 	"agentd.dev/agentd/internal/credentials"
+	"github.com/zalando/go-keyring"
 )
 
 const testPEM = "-----BEGIN PRIVATE KEY-----\nprivate fixture bytes  \n-----END PRIVATE KEY-----\n\n"
+
+func TestMain(m *testing.M) {
+	if err := os.Unsetenv("AGENTD_MASTER_KEY"); err != nil {
+		panic(err)
+	}
+	keyring.MockInitWithError(errors.New("test keyring unavailable"))
+	os.Exit(m.Run())
+}
 
 func testConfig(t *testing.T) config.Config {
 	t.Helper()
@@ -73,6 +82,10 @@ func TestVaultLifecycleAndProfileIsolation(t *testing.T) {
 	raw, err := os.ReadFile(indexPath)
 	if err != nil || strings.Contains(string(raw), "private fixture bytes") {
 		t.Fatalf("vault index leaked the value or could not be read: %v", err)
+	}
+	raw, err = os.ReadFile(filepath.Join(cfg.DataDir, "credentials", "vault", "github-token.secret"))
+	if err != nil || !strings.HasPrefix(string(raw), "agentd-aead-v1:") || strings.Contains(string(raw), "private fixture bytes") {
+		t.Fatalf("vault credential is missing or is not encrypted: %v", err)
 	}
 	metaJSON, err := json.Marshal(first)
 	if err != nil || strings.Contains(string(metaJSON), "private fixture bytes") {

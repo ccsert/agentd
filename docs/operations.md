@@ -270,7 +270,7 @@ agentd --profile personal plugin options set agentd-driver-example --key api_key
 agentd --profile personal plugin options unset agentd-driver-example mode
 ```
 
-从受信凭据来源经标准输入提供敏感值，避免将其写入命令行。普通选项写入 Profile 的 `plugins-state.json`。标记 `secret: true` 的值只写入该 Profile 的私有凭据存储。查询已配置的密钥时，`is_set` 为真，`source` 为 `secret-store`，`value` 为空。`unset` 移除指定选项的覆盖值或凭据。已加载的插件在下一次加载或重载时读取配置。
+从受信凭据来源经标准输入提供敏感值，避免将其写入命令行。普通选项写入 Profile 的 `plugins-state.json`。标记 `secret: true` 的值使用 Profile 静态加密写入私有凭据文件，见下文「Profile 凭据静态加密」。查询已配置的密钥时，`is_set` 为真，`source` 为 `secret-store`，`value` 为空。`unset` 移除指定选项的覆盖值或凭据。已加载的插件在下一次加载或重载时读取配置。
 
 ### 9.4 启用、停用与排空重载
 
@@ -310,7 +310,19 @@ agentd --profile personal secret inspect github_token
 
 `set` 和 `rotate` 各接受一种来源，使用 `--value-stdin` 或 `--value-file`。环境变量名须匹配 `^[A-Z][A-Z0-9_]{0,127}$`，`PATH`、`HOME`、`LD_PRELOAD`、`DYLD_*`、`AGENTD_*` 等系统保留变量会被拒绝。轮换后用 `inspect` 核对版本与指纹，并重新启动需要新值的 Run。下线时先在凭据签发端撤销密钥，再用 `agentd --profile personal secret rm github_token` 删除本机副本。
 
-`<data_dir>/vault-index.json` 保存别名、环境变量名、授权、标签、版本与加盐指纹。密钥原文独立保存在 `<data_dir>/credentials/vault/<name>.secret`，Unix 文件权限为 `0600`，备份时按凭据保护。日常查询使用仅展示元数据的 `list` 和 `inspect`。确需查看原文时，在受信本地终端显式执行 `agentd --profile personal secret reveal github_token`，避免将输出写入日志。
+`<data_dir>/vault-index.json` 保存别名、环境变量名、授权、标签、版本与加盐指纹。密钥值加密后保存在 `<data_dir>/credentials/vault/<name>.secret`。日常查询使用仅展示元数据的 `list` 和 `inspect`。确需查看原文时，在受信本地终端显式执行 `agentd --profile personal secret reveal github_token`，避免将输出写入日志。
+
+#### Profile 凭据静态加密
+
+Vault 密钥及指纹盐、插件的 `secret: true` 选项共用 Profile 的 32 字节数据加密密钥（DEK）。文件以 `agentd-aead-v1:` 开头，随后是 12 字节随机 nonce、AES-256-GCM 密文和认证标签的标准 Base64 编码。每次写入都生成新 nonce，认证数据绑定 Profile 作用域和完整凭据键。凭据文件原子替换，Unix 权限为 `0600`。Windows 从 Profile 目录继承访问控制。
+
+- **显式主密钥**。设置 `AGENTD_MASTER_KEY` 后优先使用该值。提供 32 字节随机值的十六进制或标准 Base64 编码。agentd 使用 HKDF-SHA-256 按 Profile 派生 DEK，主密钥和派生 DEK 只在内存中使用。CLI、守护进程和读取 Vault 的 Hook 需要使用同一个主密钥。子进程可能继承该变量，应在受信的进程环境中注入和使用它。
+- **OS 钥匙串**。首次初始化且未设置主密钥时，agentd 优先使用 macOS Keychain、Windows Credential Manager 或 Linux Secret Service，在 Profile 的 `vault_dek_v1` 条目存放随机 DEK。
+- **无头环境**。首次初始化时若 OS 钥匙串不可用，随机 DEK 存在 `<data_dir>/credentials/.dek.key`，Unix 权限为 `0600`。后续继续使用该 DEK，每个进程首次使用时记录一条结构化警告。能同时读取 DEK 文件和密文的主体可以解密凭据，备份需按密钥材料保护。
+
+旧版本的明文凭据可直接读取，读取不会触发迁移。要迁移凭据值，使用 `secret set` 或 `secret rotate` 重新写入 Vault 密钥，用 `plugin options set` 重新写入敏感选项。历史 Vault 指纹盐会继续使用，新的 Profile 会加密写入新盐。带版本前缀的文件如果损坏、解密材料丢失或认证失败，读取会报错。
+
+备份时保留原 Profile 名称和绝对 `data_dir`，并单独保护环境主密钥、系统钥匙串 DEK 或 `.dek.key`。添加、移除或更换 `AGENTD_MASTER_KEY` 不会自动重新加密现有文件。切换密钥前保留可恢复的备份，并从可信来源在新 Profile 中重新写入凭据。
 
 ### 10.2 安装、审批与热重载
 

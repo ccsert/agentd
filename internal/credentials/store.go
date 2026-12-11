@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync/atomic"
 
 	"github.com/zalando/go-keyring"
 )
@@ -15,13 +17,14 @@ var errInvalidKey = errors.New("invalid credential key")
 
 const keyringServicePrefix = "dev.agentd.profile."
 
-// Store persists instance-scoped credentials using the OS keyring
-// (macOS Keychain / Windows Credential Manager / Linux Secret Service) and
-// transparently falls back to 0600 local files in headless environments.
+// Store persists profile-scoped credentials. Vault secrets and plugin secret
+// options use authenticated encryption. Ordinary tokens use the OS keyring or
+// a private file when the keyring is unavailable.
 type Store struct {
 	service       string
 	legacyService string
 	fallbackDir   string
+	backend       atomic.Value
 }
 
 func NewStore(profile, profileDataDir string) *Store {
@@ -44,10 +47,10 @@ func NewStore(profile, profileDataDir string) *Store {
 
 func (s *Store) Set(key, secret string) error {
 	if vaultSecretKey.MatchString(key) {
-		return s.setVaultSecret(key, secret)
+		return s.setEncrypted(key, s.vaultSecretPath(key), secret)
 	}
 	if pluginOptionKey.MatchString(key) {
-		return s.setPluginOption(key, secret)
+		return s.setEncrypted(key, s.pluginOptionPath(key), secret)
 	}
 	if !validKey(key) {
 		return errInvalidKey
@@ -62,10 +65,10 @@ func (s *Store) Set(key, secret string) error {
 
 func (s *Store) Get(key string) (string, error) {
 	if vaultSecretKey.MatchString(key) {
-		return s.getVaultSecret(key)
+		return s.getEncrypted(key, s.vaultSecretPath(key))
 	}
 	if pluginOptionKey.MatchString(key) {
-		return s.getPluginOption(key)
+		return s.getEncrypted(key, s.pluginOptionPath(key))
 	}
 	if !validKey(key) {
 		return "", errInvalidKey
@@ -125,14 +128,27 @@ func (s *Store) fallbackPath(key string) string {
 }
 
 func validKey(key string) bool {
-	return strings.TrimSpace(key) != "" && !strings.Contains(key, "..") && !strings.ContainsAny(key, "/\\:\x00")
+	return !strings.EqualFold(key, keyringDEK) && strings.TrimSpace(key) != "" &&
+		!strings.Contains(key, "..") && !strings.ContainsAny(key, "/\\:\x00")
 }
 
 // ErrNotFound indicates no credential is stored for the given key.
 var ErrNotFound = errors.New("credential not found")
 
 func readPrivateCredential(path string) (string, error) {
-	value, err := os.ReadFile(path)
+	var value []byte
+	var err error
+	if runtime.GOOS == "windows" {
+		// Root.ReadFile shares delete access with a concurrent replacement.
+		var root *os.Root
+		root, err = os.OpenRoot(filepath.Dir(path))
+		if err == nil {
+			defer root.Close()
+			value, err = root.ReadFile(filepath.Base(path))
+		}
+	} else {
+		value, err = os.ReadFile(path)
+	}
 	if errors.Is(err, os.ErrNotExist) {
 		return "", ErrNotFound
 	}
@@ -153,11 +169,23 @@ func writePrivateCredential(path, value string) error {
 	if _, err := f.WriteString(value); err != nil {
 		return err
 	}
+	if err := f.Chmod(0o600); err != nil {
+		return err
+	}
 	if err := f.Sync(); err != nil {
 		return err
 	}
 	if err := f.Close(); err != nil {
 		return err
+	}
+	if runtime.GOOS == "windows" {
+		// Root.Rename can replace a file while a reader holds it open on NTFS.
+		root, err := os.OpenRoot(dir)
+		if err != nil {
+			return err
+		}
+		defer root.Close()
+		return root.Rename(filepath.Base(f.Name()), filepath.Base(path))
 	}
 	return os.Rename(f.Name(), path)
 }

@@ -95,7 +95,7 @@ func TestFileFallback(t *testing.T) {
 	if _, err := first.Get(key); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("deleted get: %v", err)
 	}
-	for _, invalid := range []string{"", "../escape", "dir/file", `dir\file`, "file:stream", "\x00"} {
+	for _, invalid := range []string{"", "../escape", "dir/file", `dir\file`, "file:stream", "\x00", keyringDEK, "VAULT_DEK_V1"} {
 		_, getErr := first.Get(invalid)
 		for _, err := range []error{first.Set(invalid, "fixture"), getErr, first.Delete(invalid)} {
 			if !errors.Is(err, errInvalidKey) {
