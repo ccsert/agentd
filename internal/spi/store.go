@@ -107,8 +107,7 @@ type LocalUnackedStream struct {
 	Terminal  bool
 }
 
-// Store is the single persistence contract consumed by the micro-kernel so
-// internal/core stays 100% free of SQLite or database/sql imports.
+// TerminalRunMetadata is committed with the run and its terminal WAL record.
 type TerminalRunMetadata struct {
 	FinalSummary     string
 	WorkspaceSummary *agentdv1.WorkspaceSummary
@@ -117,28 +116,56 @@ type TerminalRunMetadata struct {
 	RecoveryHandoff  *agentdv1.RecoveryHandoff
 }
 
+// Store composes the persistence contracts consumed by the micro-kernel.
 type Store interface {
+	RunStore
+	EventStore
+	InteractionStore
+	HybridSyncStore
+	IdempotencyStore
 	ArtifactInventoryStore
+	Close() error
+}
 
-	ReserveRunCreation(ctx context.Context, key, fingerprint, runID string) (bool, error)
-	GetWorkspaceMergeReceipt(ctx context.Context, key string) (string, *agentdv1.ApplyWorkspaceMergeResponse, error)
-	SaveWorkspaceMergeReceipt(ctx context.Context, key, fingerprint string, response *agentdv1.ApplyWorkspaceMergeResponse) error
-	PruneExpiredTerminalRuns(ctx context.Context, cutoff time.Time, dryRun bool, limit int64) (deletedRuns int64, deletedRecords int64, err error)
-	ListActiveWorkdirs(ctx context.Context, limit int64) ([]string, error)
-	UpsertMachineState(ctx context.Context, profile, machineID, endpoint string) error
-	GetMachineID(ctx context.Context, profile string) (string, bool, error)
-
+// RunStore persists run and session state, queries, and retention.
+type RunStore interface {
 	UpsertRun(ctx context.Context, rec RunRecord) error
 	GetRun(ctx context.Context, runID string) (RunRecord, error)
-	InspectRun(ctx context.Context, runID string) (RunInspection, error)
-	ListHeldRunIDs(ctx context.Context, limit int64) ([]string, error)
-	ListLeasedRuns(ctx context.Context, limit int64) ([]LeasedRun, error)
+	// ListRuns returns the newest page strictly after filter.After, when present.
+	ListRuns(ctx context.Context, filter RunListFilter) ([]*agentdv1.RunSummary, error)
+	ListRunsByWorkspaceGroup(ctx context.Context, group, excludeRunID string, limit int64, cursor ...string) ([]*agentdv1.SiblingRunInfo, error)
+	ListActiveWorkdirs(ctx context.Context, limit int64) ([]string, error)
 	ListInterruptedRuns(ctx context.Context, limit int64) ([]RunRecord, error)
 	// ListInterruptedRunsAfter continues the scan using the last row from the previous page.
 	ListInterruptedRunsAfter(ctx context.Context, after RunRecord, limit int64) ([]RunRecord, error)
-	RenewRunLease(ctx context.Context, runID string, previous, current int64) error
+	PruneExpiredTerminalRuns(ctx context.Context, cutoff time.Time, dryRun bool, limit int64) (deletedRuns int64, deletedRecords int64, err error)
+	// FinishRun atomically commits state, terminal WAL, metadata, and any terminal report.
 	FinishRun(ctx context.Context, rec RunRecord, terminal *agentdv1.RecordEnvelope, report *agentdv1.CompleteRunRequest, fenced bool, metadata ...TerminalRunMetadata) error
+}
 
+// EventStore persists the event WAL and provides reads by stream cursor.
+type EventStore interface {
+	CreateEventStream(ctx context.Context, streamID, parentStreamID, runID, sessionID string) error
+	// AppendRecord atomically persists the WAL and updates the current interaction projection.
+	AppendRecord(ctx context.Context, env *agentdv1.RecordEnvelope) error
+	ListRecordsAfter(ctx context.Context, streamID string, afterSeq uint64, limit int64) ([]*agentdv1.RecordEnvelope, error)
+	GetStreamRunID(ctx context.Context, streamID string) (string, error)
+	GetStreamCursor(ctx context.Context, streamID string) (latestSeq, ackedSeq uint64, err error)
+}
+
+// InteractionStore reads the run and its pending interaction projection together.
+type InteractionStore interface {
+	// Interaction requests and resolutions are projected on AppendRecord.
+	InspectRun(ctx context.Context, runID string) (RunInspection, error)
+}
+
+// HybridSyncStore persists enrollment, leases, outboxes, and control-plane sync state.
+type HybridSyncStore interface {
+	UpsertMachineState(ctx context.Context, profile, machineID, endpoint string) error
+	GetMachineID(ctx context.Context, profile string) (string, bool, error)
+	ListHeldRunIDs(ctx context.Context, limit int64) ([]string, error)
+	ListLeasedRuns(ctx context.Context, limit int64) ([]LeasedRun, error)
+	RenewRunLease(ctx context.Context, runID string, previous, current int64) error
 	UpsertRunHybridMeta(ctx context.Context, meta RunHybridMeta) error
 	GetRunHybridMeta(ctx context.Context, runID string) (RunHybridMeta, bool, error)
 	UpdateRunCollaboration(ctx context.Context, runID string, mode agentdv1.CollaborationMode) error
@@ -147,30 +174,22 @@ type Store interface {
 	ListPendingLocalRunSyncs(ctx context.Context, limit int64) ([]PendingLocalRunSync, error)
 	ListUnackedLocalEventStreams(ctx context.Context, limit int64) ([]LocalUnackedStream, error)
 	RejectLocalEventStream(ctx context.Context, streamID string) (bool, error)
-	// ListRuns returns the newest page strictly after filter.After, when present.
-	ListRuns(ctx context.Context, filter RunListFilter) ([]*agentdv1.RunSummary, error)
-	ListRunsByWorkspaceGroup(ctx context.Context, group, excludeRunID string, limit int64, cursor ...string) ([]*agentdv1.SiblingRunInfo, error)
-
 	UpsertCapabilityBundle(ctx context.Context, profile string, bundle *agentdv1.CapabilityBundle, retryLocalStreams bool) error
 	GetCapabilityBundle(ctx context.Context, profile string) (*agentdv1.CapabilityBundle, bool, error)
-
-	CreateEventStream(ctx context.Context, streamID, parentStreamID, runID, sessionID string) error
-	// AppendRecord atomically persists the WAL and updates the current interaction projection.
-	AppendRecord(ctx context.Context, env *agentdv1.RecordEnvelope) error
 	ListUnackedEventStreams(ctx context.Context, limit int64) ([]UnackedStream, error)
-	ListRecordsAfter(ctx context.Context, streamID string, afterSeq uint64, limit int64) ([]*agentdv1.RecordEnvelope, error)
 	AdvanceAckedSeq(ctx context.Context, streamID string, ackedSeq uint64) error
-	GetStreamRunID(ctx context.Context, streamID string) (string, error)
-	GetStreamCursor(ctx context.Context, streamID string) (latestSeq, ackedSeq uint64, err error)
-
 	EnqueueTerminal(ctx context.Context, req *agentdv1.CompleteRunRequest) error
 	ListPendingTerminals(ctx context.Context, limit int64) ([]*agentdv1.CompleteRunRequest, error)
 	ListReadyTerminalAttempts(ctx context.Context, limit int64) ([]TerminalAttempt, error)
 	MarkTerminalAcked(ctx context.Context, runID string) error
 	RecordTerminalFailure(ctx context.Context, runID, errMsg string, quarantine bool, retryAfter time.Duration) error
+}
 
+// IdempotencyStore persists run reservations, command results, and merge receipts.
+type IdempotencyStore interface {
+	ReserveRunCreation(ctx context.Context, key, fingerprint, runID string) (bool, error)
 	GetCommandResult(ctx context.Context, commandID string) (*agentdv1.CommandResult, bool, error)
 	SaveCommandResult(ctx context.Context, res *agentdv1.CommandResult, key ...string) error
-
-	Close() error
+	GetWorkspaceMergeReceipt(ctx context.Context, key string) (string, *agentdv1.ApplyWorkspaceMergeResponse, error)
+	SaveWorkspaceMergeReceipt(ctx context.Context, key, fingerprint string, response *agentdv1.ApplyWorkspaceMergeResponse) error
 }

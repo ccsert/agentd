@@ -3,7 +3,6 @@ package core
 import (
 	"math"
 	"slices"
-	"sync"
 
 	"agentd.dev/agentd/internal/spi"
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
@@ -21,35 +20,44 @@ type StorageConfig struct {
 }
 
 type kernelStorage struct {
-	StorageConfig
-	scratchMu  sync.Mutex
-	inUse      map[string]struct{}
-	snapshotMu sync.Mutex
-	importsMu  sync.Mutex
-	imports    map[string]*snapshotImport
-	skillMu    sync.Mutex
-	skillLocks map[string]*skillCacheLock
+	scratch         scratchSpace
+	snapshots       snapshotManager
+	skills          skillSyncer
+	sessionStoreDir string
+	artifactsDir    string
+	worktreesDir    string
 }
 
 // WithStorage configures storage before the kernel begins accepting requests.
 func (k *Kernel) WithStorage(cfg StorageConfig) *Kernel {
-	cfg.AllowedArtifactHosts = slices.Clone(cfg.AllowedArtifactHosts)
-	cfg.AllowedWorkspaceRoots = slices.Clone(cfg.AllowedWorkspaceRoots)
-	k.storage.StorageConfig = cfg
+	hosts := slices.Clone(cfg.AllowedArtifactHosts)
+	k.storage.scratch.dir = cfg.ScratchDir
+	k.storage.sessionStoreDir = cfg.SessionStoreDir
+	k.storage.artifactsDir = cfg.ArtifactsDir
+	k.storage.worktreesDir = cfg.WorktreesDir
+	k.storage.skills.scratchDir = cfg.ScratchDir
+	k.storage.skills.artifactsDir = cfg.ArtifactsDir
+	k.storage.skills.allowedHosts = hosts
+	k.storage.snapshots.stores = cfg.Stores
+	k.storage.snapshots.artifactsDir = cfg.ArtifactsDir
+	k.storage.snapshots.worktreesDir = cfg.WorktreesDir
+	k.storage.snapshots.allowedHosts = hosts
+	k.storage.snapshots.maxBytes = cfg.MaxSnapshotBytes
+	k.storage.snapshots.allowedWorkspaceRoots = slices.Clone(cfg.AllowedWorkspaceRoots)
 	return k
 }
 
-func (k *Kernel) scratchDir() string { return k.storage.ScratchDir }
+func (k *Kernel) scratchDir() string { return k.storage.scratch.dir }
 
-func (k *Kernel) sessionStoreDir() string { return k.storage.SessionStoreDir }
+func (k *Kernel) sessionStoreDir() string { return k.storage.sessionStoreDir }
 
 func (k *Kernel) storagePolicy() *pb.PolicyGuardrails {
 	_, bundle := k.hybridSnapshot()
 	return bundle.GetPolicy()
 }
 
-func (k *Kernel) effectiveMaxSnapshotBytes(guard *pb.PolicyGuardrails, target *pb.ArtifactTransferTarget) int64 {
-	limit := k.storage.MaxSnapshotBytes
+func (s *snapshotManager) effectiveMaxSnapshotBytes(guard *pb.PolicyGuardrails, target *pb.ArtifactTransferTarget) int64 {
+	limit := s.maxBytes
 	if limit <= 0 {
 		limit = 128 << 20
 	}
@@ -61,11 +69,11 @@ func (k *Kernel) effectiveMaxSnapshotBytes(guard *pb.PolicyGuardrails, target *p
 	return limit
 }
 
-func (k *Kernel) artifactStore(driver string) (spi.ArtifactStore, error) {
-	if k.storage.Stores == nil {
+func (s *snapshotManager) artifactStore(driver string) (spi.ArtifactStore, error) {
+	if s.stores == nil {
 		return nil, unsupportedSessionOption("artifact storage is unavailable")
 	}
-	store, err := k.storage.Stores.Resolve(driver)
+	store, err := s.stores.Resolve(driver)
 	if err != nil {
 		return nil, unsupportedSessionOption("artifact storage driver is unavailable")
 	}

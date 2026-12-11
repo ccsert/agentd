@@ -20,8 +20,8 @@ func (k *Kernel) RestoreWorkspaceSnapshot(ctx context.Context, req *pb.RestoreWo
 	r := k.newRedactor()
 	lease := &workspaceLease{kernel: k, owner: mustUUIDv7()}
 	defer lease.release()
-	prepared, provider, rec, err := k.restoreWorkspace(ctx, req, &pb.WorkspaceSpec{PluginDriver: req.GetWorkspaceDriver()},
-		nil, lease, originLocal, policy, bundle.GetPolicy(), r)
+	prepared, provider, rec, err := k.storage.snapshots.restoreWorkspace(ctx, req, &pb.WorkspaceSpec{PluginDriver: req.GetWorkspaceDriver()},
+		nil, lease.tryAcquire, originLocal, policy, bundle.GetPolicy(), r)
 	if err != nil {
 		return nil, err
 	}
@@ -34,9 +34,9 @@ func (k *Kernel) RestoreWorkspaceSnapshot(ctx context.Context, req *pb.RestoreWo
 	}, nil
 }
 
-func (k *Kernel) restoreWorkspace(ctx context.Context, req *pb.RestoreWorkspaceSnapshotRequest, spec *pb.WorkspaceSpec, provider spi.WorkspaceProvider, lease *workspaceLease, origin pb.RunOrigin, policy HybridPolicy, guard *pb.PolicyGuardrails, r *Redactor) (spi.PreparedWorkspace, spi.WorkspaceProvider, spi.WorkspaceSnapshotRecord, error) {
-	k.storage.snapshotMu.Lock()
-	defer k.storage.snapshotMu.Unlock()
+func (s *snapshotManager) restoreWorkspace(ctx context.Context, req *pb.RestoreWorkspaceSnapshotRequest, spec *pb.WorkspaceSpec, provider spi.WorkspaceProvider, tryAcquire func(string) <-chan struct{}, origin pb.RunOrigin, policy HybridPolicy, guard *pb.PolicyGuardrails, r *Redactor) (spi.PreparedWorkspace, spi.WorkspaceProvider, spi.WorkspaceSnapshotRecord, error) {
+	s.snapshotMu.Lock()
+	defer s.snapshotMu.Unlock()
 	var rec spi.WorkspaceSnapshotRecord
 	var prepared spi.PreparedWorkspace
 	var err error
@@ -45,13 +45,13 @@ func (k *Kernel) restoreWorkspace(ctx context.Context, req *pb.RestoreWorkspaceS
 		return prepared, nil, rec, fmt.Errorf("%w: snapshot_id or download_url and nonnegative max_bytes are required", ErrInvalidSessionRequest)
 	}
 	if req.GetSnapshotId() != "" {
-		rec, err = k.store.GetWorkspaceSnapshot(ctx, req.GetSnapshotId())
+		rec, err = s.inventory.GetWorkspaceSnapshot(ctx, req.GetSnapshotId())
 		if err != nil {
 			return prepared, nil, rec, err
 		}
 	}
 	if provider == nil {
-		provider, err = k.resolveRestoreProvider(spec, rec.WorkspaceDriver)
+		provider, err = s.resolveRestoreProvider(spec, rec.WorkspaceDriver)
 		if err != nil {
 			return prepared, nil, rec, err
 		}
@@ -63,7 +63,7 @@ func (k *Kernel) restoreWorkspace(ctx context.Context, req *pb.RestoreWorkspaceS
 	if !ok {
 		return prepared, nil, rec, unsupportedSessionOption("workspace provider does not support snapshot restore")
 	}
-	dst, err := k.restoreDestination(req.GetDestinationPath())
+	dst, err := s.restoreDestination(req.GetDestinationPath())
 	if err != nil {
 		return prepared, nil, rec, err
 	}
@@ -74,15 +74,11 @@ func (k *Kernel) restoreWorkspace(ctx context.Context, req *pb.RestoreWorkspaceS
 	if err != nil {
 		return prepared, nil, rec, err
 	}
-	if lease.tryAcquire(key) != nil {
+	if tryAcquire(key) != nil {
 		return prepared, nil, rec, workspaceBusyError(key)
 	}
-	active, _, truncated, err := k.activeArtifactPaths(ctx)
-	if err != nil {
+	if err := s.checkRestoreDestination(ctx, dst); err != nil {
 		return prepared, nil, rec, err
-	}
-	if truncated || overlapsAnyPath(artifactPathKey(dst), active) {
-		return prepared, nil, rec, fmt.Errorf("%w: restore destination overlaps an active workspace", ErrWorkspacePrecondition)
 	}
 	var stage stagedSnapshot
 	if target.GetDownloadUrl() != "" {
@@ -90,24 +86,24 @@ func (k *Kernel) restoreWorkspace(ctx context.Context, req *pb.RestoreWorkspaceS
 			return prepared, nil, rec, policyRejected("download SHA-256 differs from stored snapshot")
 		}
 		var uri string
-		stage, uri, err = k.downloadSnapshot(ctx, target, guard, r)
+		stage, uri, err = s.downloadSnapshot(ctx, target, guard, r)
 		if err == nil && rec.SnapshotID == "" {
 			rec = spi.WorkspaceSnapshotRecord{StorageDriver: presignedStorageDriver, WorkspaceDriver: provider.Name(),
 				ArtifactURI: uri, SizeBytes: stage.size, SHA256: stage.sha}
 		}
 	} else {
-		stage, err = k.openSnapshotArchive(ctx, rec, guard)
+		stage, err = s.openSnapshotArchive(ctx, rec, guard)
 	}
 	if err != nil {
 		return prepared, nil, rec, err
 	}
 	defer stage.close()
-	k.storage.scratchMu.Lock()
+	s.scratch.mu.Lock()
 	prepared, err = snapshotter.RestoreSnapshot(ctx, dst, stage.file, spi.SnapshotManifest{
 		WorkspaceDriver: rec.WorkspaceDriver, BaseSHA: rec.BaseSHA, HeadSHA: rec.HeadSHA, Branch: rec.Branch,
 		ShadowGit: rec.ShadowGit, HasUncommitted: rec.HasUncommitted, Metadata: rec.Metadata,
 	}, spi.SnapshotRestoreOptions{Branch: req.GetBranch(), DetachHead: req.GetDetachHead()})
-	k.storage.scratchMu.Unlock()
+	s.scratch.mu.Unlock()
 	if err != nil {
 		return prepared, nil, rec, fmt.Errorf("%w: restore snapshot: %w", ErrWorkspacePrecondition, scrubAgentOpenError(r, err))
 	}
@@ -118,19 +114,42 @@ func (k *Kernel) restoreWorkspace(ctx context.Context, req *pb.RestoreWorkspaceS
 	return prepared, provider, rec, nil
 }
 
-func (k *Kernel) resolveRestoreProvider(spec *pb.WorkspaceSpec, snapshotDriver string) (spi.WorkspaceProvider, error) {
-	if k.workspaces == nil {
+func (s *snapshotManager) resolveRestoreProvider(spec *pb.WorkspaceSpec, snapshotDriver string) (spi.WorkspaceProvider, error) {
+	if s.workspaces == nil {
 		return nil, unsupportedSessionOption("workspace registry is unavailable")
 	}
 	driver := spec.GetPluginDriver()
 	if driver == "" && spec.GetMode() == pb.WorkspaceMode_WORKSPACE_MODE_UNSPECIFIED {
 		driver = snapshotDriver
 	}
-	provider, err := k.workspaces.Resolve(&pb.WorkspaceSpec{PluginDriver: driver, Mode: spec.GetMode()})
+	provider, err := s.workspaces.Resolve(&pb.WorkspaceSpec{PluginDriver: driver, Mode: spec.GetMode()})
 	if err != nil {
 		return nil, unsupportedSessionOption("workspace provider is unavailable")
 	}
 	return provider, nil
+}
+
+func (k *Kernel) checkRestoreDestination(ctx context.Context, path string) error {
+	active, _, truncated, err := k.activeArtifactPaths(ctx)
+	if err != nil {
+		return err
+	}
+	if truncated || overlapsAnyPath(artifactPathKey(path), active) {
+		return fmt.Errorf("%w: restore destination overlaps an active workspace", ErrWorkspacePrecondition)
+	}
+	return nil
+}
+
+func (s *snapshotManager) resolveRunRestoreProvider(ctx context.Context, ws *pb.WorkspaceSpec) (spi.WorkspaceProvider, error) {
+	var snapshotDriver string
+	if ws.GetPluginDriver() == "" && ws.GetMode() == pb.WorkspaceMode_WORKSPACE_MODE_UNSPECIFIED && ws.GetRestoreSnapshotId() != "" {
+		rec, err := s.inventory.GetWorkspaceSnapshot(ctx, ws.GetRestoreSnapshotId())
+		if err != nil {
+			return nil, err
+		}
+		snapshotDriver = rec.WorkspaceDriver
+	}
+	return s.resolveRestoreProvider(ws, snapshotDriver)
 }
 
 func hasWorkspaceRestore(ws *pb.WorkspaceSpec) bool {
@@ -139,15 +158,7 @@ func hasWorkspaceRestore(ws *pb.WorkspaceSpec) bool {
 
 func (k *Kernel) resolveRunStartWorkspace(ctx context.Context, ws *pb.WorkspaceSpec, origin pb.RunOrigin, policy HybridPolicy, guard *pb.PolicyGuardrails, r *Redactor) (spi.WorkspaceProvider, error) {
 	if hasWorkspaceRestore(ws) {
-		var snapshotDriver string
-		if ws.GetPluginDriver() == "" && ws.GetMode() == pb.WorkspaceMode_WORKSPACE_MODE_UNSPECIFIED && ws.GetRestoreSnapshotId() != "" {
-			rec, err := k.store.GetWorkspaceSnapshot(ctx, ws.GetRestoreSnapshotId())
-			if err != nil {
-				return nil, err
-			}
-			snapshotDriver = rec.WorkspaceDriver
-		}
-		provider, err := k.resolveRestoreProvider(ws, snapshotDriver)
+		provider, err := k.storage.snapshots.resolveRunRestoreProvider(ctx, ws)
 		if err != nil {
 			return nil, err
 		}
@@ -167,10 +178,10 @@ func (k *Kernel) resolveRunStartWorkspace(ctx context.Context, ws *pb.WorkspaceS
 func (k *Kernel) prepareRunWorkspace(ctx context.Context, spec *pb.RunSpec, provider spi.WorkspaceProvider, lease *workspaceLease, origin pb.RunOrigin, policy HybridPolicy, guard *pb.PolicyGuardrails, r *Redactor) (spi.PreparedWorkspace, error) {
 	ws := spec.GetWorkspace()
 	if hasWorkspaceRestore(ws) {
-		prepared, _, _, err := k.restoreWorkspace(ctx, &pb.RestoreWorkspaceSnapshotRequest{
+		prepared, _, _, err := k.storage.snapshots.restoreWorkspace(ctx, &pb.RestoreWorkspaceSnapshotRequest{
 			SnapshotId: ws.GetRestoreSnapshotId(), Transfer: ws.GetRestoreTransfer(), DestinationPath: ws.GetWorktreePath(),
 			Branch: ws.GetCheckoutBranch(), DetachHead: ws.GetDetachHead(),
-		}, ws, provider, lease, origin, policy, guard, r)
+		}, ws, provider, lease.tryAcquire, origin, policy, guard, r)
 		if err != nil {
 			return spi.PreparedWorkspace{}, err
 		}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"agentd.dev/agentd/internal/spi"
@@ -15,6 +16,16 @@ import (
 const maxDiffPatchBytes = 1 << 20
 
 var ErrWorkspacePrecondition = errors.New("workspace precondition failed")
+
+// workspaceChanges coordinates provider-backed diffs and merges. The same
+// mutex protects merge application and workspace garbage collection.
+type workspaceChanges struct {
+	mergeMu        sync.Mutex
+	receipts       workspaceMergeReceipts
+	resolve        func(context.Context, string) (spi.WorkspaceProvider, spi.RunRecord, spi.RunHybridMeta, error)
+	redactor       func(string) *Redactor
+	refreshSecrets func(*Redactor)
+}
 
 func (k *Kernel) workspaceRedactor(runID string) *Redactor {
 	if ar := k.activeRun(runID); ar != nil {
@@ -58,11 +69,15 @@ func (k *Kernel) ScopedRunDiff(ctx context.Context, principal ScopedRunPrincipal
 }
 
 func (k *Kernel) GetRunDiff(ctx context.Context, req *pb.GetRunDiffRequest) (*pb.GetRunDiffResponse, error) {
+	return k.changes.diff(ctx, req)
+}
+
+func (w *workspaceChanges) diff(ctx context.Context, req *pb.GetRunDiffRequest) (*pb.GetRunDiffResponse, error) {
 	id := req.GetRunId()
 	if strings.TrimSpace(id) == "" || req.GetMaxPatchBytes() < 0 {
 		return nil, fmt.Errorf("%w: run_id and nonnegative max_patch_bytes are required", ErrInvalidSessionRequest)
 	}
-	provider, rec, meta, err := k.resolveRunWorkspace(ctx, id)
+	provider, rec, meta, err := w.resolve(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -75,10 +90,10 @@ func (k *Kernel) GetRunDiff(ctx context.Context, req *pb.GetRunDiffRequest) (*pb
 		limit = 64 << 10
 	}
 	limit = min(limit, maxDiffPatchBytes)
-	redactor := k.workspaceRedactor(id)
+	redactor := w.redactor(id)
 	result, err := differ.Diff(ctx, rec.Workdir, req.GetIncludePatch(), 8*maxDiffPatchBytes)
 	// A reload may register a new secret while a provider operation is in flight.
-	k.seedGlobalSecrets(redactor)
+	w.refreshSecrets(redactor)
 	if err != nil {
 		return nil, errors.New(scrub(redactor, err.Error()))
 	}
@@ -111,63 +126,6 @@ func (k *Kernel) GetRunDiff(ctx context.Context, req *pb.GetRunDiffRequest) (*pb
 	for _, file := range result.GetFiles() {
 		if file != nil {
 			file.Path, file.Status = scrub(redactor, file.Path), scrub(redactor, file.Status)
-		}
-	}
-	return result, nil
-}
-
-func (k *Kernel) CheckMergeWorkspaces(ctx context.Context, req *pb.CheckMergeWorkspacesRequest) (*pb.CheckMergeWorkspacesResponse, error) {
-	ids := req.GetRunIds()
-	if len(ids) == 0 {
-		return nil, fmt.Errorf("%w: run_ids are required", ErrInvalidSessionRequest)
-	}
-	seen := make(map[string]bool, len(ids))
-	for _, id := range ids {
-		if strings.TrimSpace(id) == "" || seen[id] {
-			return nil, fmt.Errorf("%w: run_ids must be nonempty and unique", ErrInvalidSessionRequest)
-		}
-		seen[id] = true
-	}
-	var merger spi.WorkspaceMerger
-	var providerName string
-	dirs := make([]string, 0, len(ids))
-	redactors := make([]*Redactor, 0, len(ids))
-	for _, id := range ids {
-		provider, rec, _, err := k.resolveRunWorkspace(ctx, id)
-		if err != nil {
-			return nil, err
-		}
-		candidate, ok := provider.(spi.WorkspaceMerger)
-		if !ok {
-			return nil, unsupportedSessionOption("workspace provider does not support merge checks")
-		}
-		if merger != nil && provider.Name() != providerName {
-			return nil, fmt.Errorf("%w: runs must use the same workspace provider", ErrInvalidSessionRequest)
-		}
-		merger, providerName = candidate, provider.Name()
-		dirs = append(dirs, rec.Workdir)
-		redactors = append(redactors, k.workspaceRedactor(id))
-	}
-	result, err := merger.CheckMerge(ctx, dirs, req.GetTargetBaseRef(), req.GetApplyToLocalPath())
-	if err != nil {
-		message := err.Error()
-		for _, r := range redactors {
-			message = scrub(r, message)
-		}
-		return nil, errors.New(message)
-	}
-	if result == nil {
-		return nil, errors.New("workspace provider returned no merge result")
-	}
-	result = proto.CloneOf(result)
-	for _, r := range redactors {
-		result.Message, result.MergedTreeSha = scrub(r, result.Message), scrub(r, result.MergedTreeSha)
-		scrubStrings(r, result.ConflictFiles)
-		scrubStrings(r, result.ChangedFiles)
-		for _, detail := range result.Conflicts {
-			if detail != nil {
-				detail.Path, detail.Reason = scrub(r, detail.Path), scrub(r, detail.Reason)
-			}
 		}
 	}
 	return result, nil

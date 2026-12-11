@@ -9,10 +9,18 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
 )
+
+// scratchSpace tracks staging files shared by snapshot transfers and scratch GC.
+type scratchSpace struct {
+	dir   string
+	mu    sync.Mutex
+	inUse map[string]struct{}
+}
 
 var scratchKinds = []struct {
 	name string
@@ -23,17 +31,17 @@ var scratchKinds = []struct {
 	{"staging", pb.ManagedArtifactKind_MANAGED_ARTIFACT_KIND_STAGING},
 }
 
-func (k *Kernel) stagingFile(name string) (*os.File, func(), error) {
-	if k.scratchDir() == "" {
+func (s *scratchSpace) stagingFile(name string) (*os.File, func(), error) {
+	if s.dir == "" {
 		return nil, nil, unsupportedSessionOption("snapshot staging is unavailable")
 	}
-	k.storage.scratchMu.Lock()
-	defer k.storage.scratchMu.Unlock()
-	dir := filepath.Join(k.scratchDir(), "staging")
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	dir := filepath.Join(s.dir, "staging")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, nil, err
 	}
-	for _, path := range []string{k.scratchDir(), dir} {
+	for _, path := range []string{s.dir, dir} {
 		if err := privateScratchDir(path); err != nil {
 			return nil, nil, err
 		}
@@ -48,17 +56,17 @@ func (k *Kernel) stagingFile(name string) (*os.File, func(), error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	if k.storage.inUse == nil {
-		k.storage.inUse = make(map[string]struct{})
+	if s.inUse == nil {
+		s.inUse = make(map[string]struct{})
 	}
 	path := artifactPathKey(f.Name())
-	k.storage.inUse[path] = struct{}{}
+	s.inUse[path] = struct{}{}
 	return f, func() {
-		k.storage.scratchMu.Lock()
-		defer k.storage.scratchMu.Unlock()
+		s.mu.Lock()
+		defer s.mu.Unlock()
 		_ = f.Close()
 		_ = os.Remove(f.Name())
-		delete(k.storage.inUse, path)
+		delete(s.inUse, path)
 	}, nil
 }
 
@@ -82,8 +90,8 @@ func (k *Kernel) sweepScratch(ctx context.Context, cutoff time.Time, dryRun, bus
 	if k.scratchDir() == "" {
 		return 0, 0, nil
 	}
-	k.storage.scratchMu.Lock()
-	defer k.storage.scratchMu.Unlock()
+	k.storage.scratch.mu.Lock()
+	defer k.storage.scratch.mu.Unlock()
 	if err := privateScratchDir(k.scratchDir()); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return 0, 0, nil
@@ -144,7 +152,7 @@ func (k *Kernel) sweepScratchGroup(ctx context.Context, root *os.Root, name stri
 			child := filepath.Join(name, entry.Name())
 			path := filepath.Join(k.scratchDir(), child)
 			key := artifactPathKey(path)
-			_, inUse := k.storage.inUse[key]
+			_, inUse := k.storage.scratch.inUse[key]
 			if inUse || overlapsAnyPath(key, protected) {
 				continue
 			}
@@ -167,7 +175,7 @@ func (k *Kernel) sweepScratchGroup(ctx context.Context, root *os.Root, name stri
 					continue
 				}
 				if name == "skills" {
-					k.updateArtifactStatus(ctx, pathArtifactID(artifactSkill, path), artifactCleaned)
+					updateArtifactStatus(ctx, k.store, pathArtifactID(artifactSkill, path), artifactCleaned)
 				}
 			}
 			count++

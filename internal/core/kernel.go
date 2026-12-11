@@ -19,17 +19,16 @@ import (
 // Kernel is the plugin-agnostic, storage-agnostic, transport-agnostic execution
 // micro-kernel. Every runtime, workspace, hook, and subscriber enters through spi.
 type Kernel struct {
-	agentBroker       spi.AgentBrokerFactory
-	localEndpoint     string
-	localAuthEnabled  bool
-	scopedTokens      map[string]scopedRunToken
-	runtimes          *spi.RuntimeRegistry
-	workspaces        *spi.WorkspaceRegistry
-	store             spi.Store
-	bus               spi.EventBus
-	hooks             []spi.RecordHook
-	lifecycleHooks    []spi.LifecycleHook
-	allowedSkillRoots []string
+	agentBroker      spi.AgentBrokerFactory
+	localEndpoint    string
+	localAuthEnabled bool
+	scopedTokens     map[string]scopedRunToken
+	runtimes         *spi.RuntimeRegistry
+	workspaces       *spi.WorkspaceRegistry
+	store            spi.Store
+	bus              spi.EventBus
+	hooks            []spi.RecordHook
+	lifecycleHooks   []spi.LifecycleHook
 
 	mu                    sync.RWMutex
 	globalSecrets         map[string]struct{}
@@ -52,7 +51,7 @@ type Kernel struct {
 	runLocks     [64]sync.Mutex
 	cmdLocks     [64]sync.Mutex
 	hybrid       hybridConfiguration
-	mergeMu      sync.Mutex
+	changes      workspaceChanges
 	storage      kernelStorage
 	warm         warmPool
 }
@@ -113,7 +112,7 @@ func NewKernel(
 			hooks = append(hooks, h)
 		}
 	}
-	return &Kernel{
+	k := &Kernel{
 		lockSeed:              maphash.MakeSeed(),
 		runtimes:              runtimes,
 		workspaces:            workspaces,
@@ -127,6 +126,15 @@ func NewKernel(
 		workspaceLeases:       make(map[string]string),
 		workspaceLeaseChanged: make(map[string]chan struct{}),
 	}
+	k.changes = workspaceChanges{
+		receipts: st, resolve: k.resolveRunWorkspace,
+		redactor: k.workspaceRedactor, refreshSecrets: k.seedGlobalSecrets,
+	}
+	k.storage.snapshots = snapshotManager{
+		inventory: st, workspaces: workspaces, scratch: &k.storage.scratch,
+		runIdentity: k.snapshotRunIdentity, checkRestoreDestination: k.checkRestoreDestination,
+	}
+	return k
 }
 
 func (k *Kernel) Runtimes() *spi.RuntimeRegistry     { return k.runtimes }

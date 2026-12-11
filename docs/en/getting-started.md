@@ -87,7 +87,7 @@ agentd run --runtime codex --docker-image golang:1.26-alpine \
   --docker-network none "Run the available local tests and summarize failures."
 ```
 
-This selects the Docker workspace provider. Check which operations need network access before setting `--docker-network none`.
+The provider bind-mounts the host working directory into a companion container. Codex and its tools still run in the host environment. `--docker-network none` limits only the companion container. See [operations and hardening](operations.md) for process isolation.
 
 ### Per-Run model provider, Skill, and MCP server
 

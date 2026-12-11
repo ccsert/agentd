@@ -65,6 +65,8 @@ internal/
 
 > 详细工程宪法与 5 套扩展 Playbook（新增协议族 / 新增沙箱 / 零代码 ACP YAML / 多语言 gRPC 插件 / EventBus 订阅）见 [AGENTS.md](../AGENTS.md)。
 
+`spi.Store` 聚合 Run、事件 WAL、交互投影、混合同步、幂等和制品台账接口。事件追加与交互投影仍在同一事务内完成。Skill 同步、快照管理和工作区 Diff / Merge 各由独立协作者处理。
+
 ### 分阶段优雅排空（SIGTERM Phased Drain）
 `internal/app/runtime.go` 在收到退出信号时严格按顺序执行：
 1. 停止本地 HTTP/2 入口与出站控制面隧道；
@@ -119,7 +121,7 @@ flowchart LR
 - **数据面本地直连，控制/观测面异步上云**：本机编排壳直连 `DaemonService` 发起新对话与本地编排，零网络延迟、断网照常工作；同一 `agentd` 守护进程同时维持与平台的出站隧道。
 - **按 Run 归属严格隔离控制权（平台不干扰本地编排）**：
   - `RUN_ORIGIN_LOCAL`（本地编排层发起，`lease_epoch = 0`）：控制权归本机编排层，**不受平台 Lease Fencing 杀断**；平台默认只读接收其异步上报，拒绝平台侧控制指令（除非本地显式将该会话切换为 `COLLABORATION_MODE_SHARED`）。
-  - `RUN_ORIGIN_CONTROL_PLANE`（平台或跨端协作者派发，`lease_epoch > 0`）：受控制面租约管辖，默认强制在隔离 Worktree / Docker 工作区执行，与本机正在进行的本地对话异步并发、互不干扰；同时本机编排壳也可通过 `DaemonService` 实时观测或参与协作。
+  - `RUN_ORIGIN_CONTROL_PLANE`（平台或跨端协作者派发，`lease_epoch > 0`）：受控制面租约管辖，默认受工作区模式策略约束，支持 Worktree、Docker 与逐 Run 私有空工作区，与本地对话异步并发；同时本机编排壳也可通过 `DaemonService` 实时观测或参与协作。
 - **平台与编排层双轨注入（Capability & Policy Layering）**：
   - 平台通过 `SyncCapabilityBundle` 向 `agentd` 下发组织/租户级的默认 MCP Servers、System Instructions / Skills 片段、环境变量默认值、受管 ACP Manifest 与硬安全护栏，并在本地 SQLite 缓存以支持离线生效。
   - 启动 Run 时按确定性四层优先级合并：
@@ -142,7 +144,7 @@ flowchart LR
 
 ### 远端接单保护边界（Resource & Isolation Guardrails）
 - 每个 Profile 可独立配置远端派单保护策略，确保多端协作绝不拖垮或污染本地开发工作流：
-  - `remote_dispatch_mode`：`disabled`（仅同步与拉取能力，不接收平台派单）/ `isolated_only`（默认：接收平台派单但强制 Worktree、Docker 或逐 Run 的私有空工作区，禁止触碰本地原地目录）/ `allow_all`；
+  - `remote_dispatch_mode`：`disabled`（仅同步与拉取能力，不接收平台派单）/ `isolated_only`（默认：接收平台派单，拒绝 `LOCAL_DIR` 模式。Worktree、Docker 等模式仍按各自的路径规则准备工作目录）/ `allow_all`；
   - `max_remote_concurrent_runs`：独立于总 `max_concurrent_runs` 的远端并发上限，为本地直连编排保留专属执行槽位。
 
 ---
@@ -184,6 +186,8 @@ flowchart LR
   - Git 操作直接调用宿主机 `git` CLI，完整兼容大仓、LFS、子模块与 SSH/Credential Helper。
 - **本地原地目录模式（仅个人私有直连或显式授权路径允许）**：
   - 严格校验 `cwd` 位于用户配置白名单内，且通过 `filepath.EvalSymlinks` 防止符号链接穿越。
+
+**Docker 工作区的安全边界。** `WORKSPACE_MODE_DOCKER`（`agentd run --docker-image`）启动伴生容器，把校验过的宿主工作目录绑定挂载到容器内，并以 `sleep infinity` 保持容器运行。Codex、Claude、Pi 和 ACP 等内置 Runtime 仍在 `agentd` 所在宿主环境启动。容器镜像、挂载路径和网络配置只作用于伴生容器。生产环境需要进程级隔离时，将 `agentd` 和 Runtime 一起部署到独立容器或 VM，或由外置 WorkspacePlugin 准备隔离环境并配合 DriverPlugin 在其中启动 Runtime。
 
 ### 6.3 诚实安全模型与进程树回收
 - **OS 用户 / 容器 / VM 是唯一真实隔离边界**：`agentd` 不假装某个 CLI 的 `--sandbox` 参数提供租户级安全隔离；在多租户/高敏感场景，建议在不同 OS 用户或独立容器/VM 中运行 `agentd`。

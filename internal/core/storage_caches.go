@@ -19,7 +19,7 @@ const (
 )
 
 func (k *Kernel) walkSkillCaches(ctx context.Context, visit func(*os.Root, os.DirEntry) error) error {
-	path := k.skillCacheRoot()
+	path := k.storage.skills.skillCacheRoot()
 	if path == "" {
 		return nil
 	}

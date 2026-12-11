@@ -42,7 +42,7 @@ max_remote_concurrent_runs: 1
 ```
 
 - `off` keeps local Runs local. `metadata_usage` syncs state, metadata, usage, and terminal summaries. `full_redacted` also syncs the credential-redacted stream and resume anchors. A Run may select a lower level with `--sync-mode`, within policy limits.
-- `remote_dispatch_mode: disabled` permits sync and policy pulls without accepting assignments. `isolated_only` is the default and requires an isolated workspace. `allow_all` also permits local directories within configured roots and hard policy. A positive remote Run cap reserves capacity for local work.
+- `remote_dispatch_mode: disabled` permits sync and policy pulls without accepting assignments. `isolated_only` is the default and requires a non-local workspace mode, such as a worktree, Docker workspace, or per-Run private scratch workspace. The execution environment still controls process permissions. `allow_all` also permits local directories within configured roots and hard policy. A positive remote Run cap reserves capacity for local work.
 - Policy is applied in this order: hard guardrails, local per-Run overrides, control-plane defaults, and Profile defaults. The daemon caches versioned bundles for offline use and enforces locked entries.
 
 Local Runs default to `LOCAL_ONLY`. Enable `full_redacted` and use `agentd share "$run_id"` if the local user wants authorized collaborators to interact remotely. Read the effective state via `agentd runs --origin local` and revoke access with `agentd share "$run_id" --off`. Revocation rejects future control commands. The control plane keeps records already received according to its retention policy. Redaction targets credentials. Full streams can still contain application data, source code, prompts, and tool results.
@@ -93,6 +93,12 @@ agentd --profile personal gc --older-than 168h
 Review the dry-run output, retention policy, and pending sync before collecting eligible Runs, worktrees, bare Git caches, Skill caches, and orphaned artifacts. When a worktree requires a pre-cleanup snapshot and snapshot creation fails, GC retains the worktree and reports a warning.
 
 For a consistent backup, stop and drain the Profile, copy its configuration under restricted access, and use SQLite `.backup` plus `PRAGMA integrity_check` on the copy. Back up the artifact store and separately protect credentials according to their storage policy. Test restoration in a separate Profile before replacing production state. Investigate long-lived readers and transactions if the WAL grows continuously.
+
+### Docker companion containers
+
+**Docker workspace security boundary.** `WORKSPACE_MODE_DOCKER` (`agentd run --docker-image`) starts a companion container, bind-mounts a validated host working directory, and keeps the container running with `sleep infinity`. Built-in runtimes such as Codex, Claude, Pi, and ACP still start in the host environment that runs `agentd`. The image, mount destination, and network mode apply only to the companion container. For process isolation in production, deploy `agentd` and the runtime together in a dedicated container or VM, or pair an external WorkspacePlugin that provisions the environment with a DriverPlugin that starts the runtime inside it.
+
+Set `container_image`, `container_workdir`, and `network_mode` (default `none`) in `StartRun.spec.workspace`. Use a temporary workspace for local bind mounts. When deploying an isolated environment, avoid mounting the host home or credential directories.
 
 ## Plugin lifecycle and SHA-256 allowlist
 

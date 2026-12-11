@@ -78,7 +78,7 @@ func (k *Kernel) updateWorktreeStatus(ctx context.Context, runID string, path st
 	id := pathArtifactID(artifactWorktree, path)
 	rec, err := k.store.GetManagedArtifact(ctx, id)
 	if err == nil && rec.RunID == runID && rec.Status != artifactCleaned {
-		k.updateArtifactStatus(ctx, id, status)
+		updateArtifactStatus(ctx, k.store, id, status)
 	} else if err != nil && !errors.Is(err, spi.ErrManagedArtifactNotFound) {
 		slog.Warn("could not read managed worktree inventory")
 	}
@@ -105,11 +105,11 @@ func (k *Kernel) cleanupSkills(ctx context.Context, skills *spi.MaterializedSkil
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	k.updateArtifactStatus(ctx, pathArtifactID(artifactSkill, skills.RootDir), artifactCleaned)
+	updateArtifactStatus(ctx, k.store, pathArtifactID(artifactSkill, skills.RootDir), artifactCleaned)
 }
 
-func (k *Kernel) updateArtifactStatus(ctx context.Context, id string, status pb.ManagedArtifactStatus) {
-	if err := k.store.UpdateManagedArtifactStatus(ctx, id, status, time.Now()); err != nil && !errors.Is(err, spi.ErrManagedArtifactNotFound) {
+func updateArtifactStatus(ctx context.Context, store spi.ArtifactInventoryStore, id string, status pb.ManagedArtifactStatus) {
+	if err := store.UpdateManagedArtifactStatus(ctx, id, status, time.Now()); err != nil && !errors.Is(err, spi.ErrManagedArtifactNotFound) {
 		slog.Warn("could not update managed artifact inventory")
 	}
 }
@@ -142,17 +142,17 @@ func diskArtifactSize(ctx context.Context, path string) (bool, int64, error) {
 	return true, size, err
 }
 
-func (k *Kernel) inventoryDiskPath(rec spi.ManagedArtifactRecord) string {
+func inventoryDiskPath(rec spi.ManagedArtifactRecord, artifactsDir string) string {
 	if rec.Path == "" {
 		return ""
 	}
 	if filepath.IsAbs(rec.Path) || !strings.Contains(rec.Path, "://") {
 		return rec.Path
 	}
-	if rec.Kind == artifactSnapshot && k.storage.ArtifactsDir != "" {
+	if rec.Kind == artifactSnapshot && artifactsDir != "" {
 		key := snapshotKey(rec.ArtifactID)
 		if rec.Path == rec.Driver+"://"+key {
-			return filepath.Join(k.storage.ArtifactsDir, filepath.FromSlash(key))
+			return filepath.Join(artifactsDir, filepath.FromSlash(key))
 		}
 	}
 	return ""
@@ -199,10 +199,10 @@ func (k *Kernel) ListManagedArtifacts(ctx context.Context, req *pb.ListManagedAr
 	if err != nil {
 		return nil, err
 	}
-	res := &pb.ListManagedArtifactsResponse{ScratchDir: k.scratchDir(), ArtifactsDir: k.storage.ArtifactsDir}
+	res := &pb.ListManagedArtifactsResponse{ScratchDir: k.scratchDir(), ArtifactsDir: k.storage.artifactsDir}
 	tracked := make(map[string]struct{}, len(recs))
 	for _, rec := range recs {
-		if path := k.inventoryDiskPath(rec); path != "" {
+		if path := inventoryDiskPath(rec, k.storage.artifactsDir); path != "" {
 			tracked[artifactPathKey(path)] = struct{}{}
 			rec.ExistsOnDisk, rec.SizeBytes, err = diskArtifactSize(ctx, path)
 			if err != nil {
@@ -216,7 +216,7 @@ func (k *Kernel) ListManagedArtifacts(ctx context.Context, req *pb.ListManagedAr
 			err = k.appendOrphanArtifacts(ctx, filter, tracked, res)
 		}
 		if err == nil && int64(len(res.Artifacts)) < filter.Limit && (filter.Kind == 0 || filter.Kind == artifactSnapshot) {
-			err = k.appendOrphanSnapshots(ctx, filter.Limit, res)
+			err = k.storage.snapshots.appendOrphanSnapshots(ctx, filter.Limit, res)
 		}
 	}
 	if err == nil && filter.RunID == "" {
@@ -237,7 +237,7 @@ func (k *Kernel) appendOrphanArtifacts(ctx context.Context, filter spi.ManagedAr
 		res.Warnings = append(res.Warnings, "active workspace list reached its limit")
 		return nil
 	}
-	if k.scratchDir() == "" && k.storage.WorktreesDir == "" {
+	if k.scratchDir() == "" && k.storage.worktreesDir == "" {
 		return nil
 	}
 	// Include rows hidden by the response filters. Path IDs also let the disk
@@ -249,12 +249,12 @@ func (k *Kernel) appendOrphanArtifacts(ctx context.Context, filter spi.ManagedAr
 		return err
 	}
 	for _, rec := range known {
-		if path := k.inventoryDiskPath(rec); path != "" {
+		if path := inventoryDiskPath(rec, k.storage.artifactsDir); path != "" {
 			tracked[artifactPathKey(path)] = struct{}{}
 		}
 	}
-	k.storage.scratchMu.Lock()
-	defer k.storage.scratchMu.Unlock()
+	k.storage.scratch.mu.Lock()
+	defer k.storage.scratch.mu.Unlock()
 	for _, group := range scratchKinds {
 		if k.scratchDir() == "" || busy && group.name == "runtime-cfg" {
 			continue
@@ -263,7 +263,7 @@ func (k *Kernel) appendOrphanArtifacts(ctx context.Context, filter spi.ManagedAr
 			return err
 		}
 	}
-	return k.scanOrphanArtifacts(ctx, k.storage.WorktreesDir, artifactWorktree, filter, active, tracked, res)
+	return k.scanOrphanArtifacts(ctx, k.storage.worktreesDir, artifactWorktree, filter, active, tracked, res)
 }
 
 func (k *Kernel) scanOrphanArtifacts(ctx context.Context, root string, kind pb.ManagedArtifactKind, filter spi.ManagedArtifactFilter, active, tracked map[string]struct{}, res *pb.ListManagedArtifactsResponse) error {
@@ -292,7 +292,7 @@ func (k *Kernel) scanOrphanArtifacts(ctx context.Context, root string, kind pb.M
 		}
 		path := artifactPathKey(filepath.Join(root, entry.Name()))
 		_, known := tracked[path]
-		_, inUse := k.storage.inUse[path]
+		_, inUse := k.storage.scratch.inUse[path]
 		if known || inUse || overlapsAnyPath(path, active) {
 			continue
 		}

@@ -28,7 +28,7 @@
 | **`v0.1.0`** | **Micro-Kernel Foundation & Multi-Language SDKs** | **已完成（基线）** | `proto/agentd/v1` 契约、Buf 本地离线生成 Go/TS SDK + Maven Java 17 `grpc-java` SDK、纯 `spi` + `core` 微内核、SQLite WAL (`sqlc`)、ACP 通用驱动、Host MCP Broker、`go-plugin` 插件加载器、Multi-Profile、最小参考控制面、`internal/archtest` 全量护栏 |
 | **`v0.2.0`** | **Live Protocol Families & Durable Sync Loop** | **已完成** | 落地 Clean-Room `codex`（`app-server` JSON-RPC）与 `claude`（`stream-json` 双向控制）真实会话执行器；深化 OpenCode/ACP 驱动；落地 SQLite WAL → `ControlPlaneService` 后台增量游标推送与 `terminal_outbox` 重报协程；补齐 HTTP/2 `Attach` 双向流与 HTTP/1.1 降级自动切换；补齐 `agentd status/run/watch/steer/abort/withdraw/answer/chat` 本地直连命令；扩展 `minimal-control-plane` 并补齐 Go/TS/Java 三语言直连互通示例 |
 | **`v0.3.0`** | **Chaos Acceptance & Windows/Linux Hardening** | **已完成** | 落地全部 7 项自动化混沌故障验收门禁（`internal/chaos`：认领丢响应、旧 `lease_epoch` 围栏拒绝、断网 WAL 续传、真实 `SIGKILL` 崩溃重启对账、Steer/Turn 竞态、孙进程树回收、双 Profile 强隔离）；落地 `Kernel.ReconcileInterruptedRuns` 启动对账；补齐纯 Go Windows Job Object 进程树回收与 UDS/Windows Named Pipe 本地传输 + 每 Profile 高熵本地 Bearer Token 鉴权 |
-| **`v0.4.0`** | **Pluggable Sandboxes & Polyglot Plugin Kit** | **已完成** | 新增 `WORKSPACE_MODE_DOCKER` 协议扩展与 `internal/workspaces/docker` 容器工作区插件；加固 `internal/runtimes/plugin` 加载器并发布 Go / TypeScript(Node) / Python 外置插件模板与 `oar-bridge` 桥接示例；接入 Profile 私有、默认关闭的可选 OpenTelemetry 指标与链路订阅器（OTLP/HTTP） |
+| **`v0.4.0`** | **Pluggable Sandboxes & Polyglot Plugin Kit** | **已完成** | 新增 `WORKSPACE_MODE_DOCKER` 协议扩展与 `internal/workspaces/docker` 伴生容器工作区插件；加固 `internal/runtimes/plugin` 加载器并发布 Go / TypeScript(Node) / Python 外置插件模板与 `oar-bridge` 桥接示例；接入 Profile 私有、默认关闭的可选 OpenTelemetry 指标与链路订阅器（OTLP/HTTP） |
 | **`v0.5.0`** | **Local-First Hybrid Sync, Capability Injection & Collaborative Primitives** | **已完成** | 落地 `RunOrigin` / `CollaborationMode` / `LocalSyncMode`（`off` / `metadata_usage` / `full_redacted`）契约与 SQLite `0002` 迁移；补齐本地 Run 异步 WAL 上报通道（`SyncLocalRun` / `PushLocalEvents`，无 Lease Fencing 干扰且内核保证 `USER_INPUT` / `INTERACTION_RESOLVED` 去重落流）与续接锚点同步；落地平台 `CapabilityBundle` / `PolicyGuardrails` 下发、离线缓存与四层确定性合并；补齐 `DaemonService` 的 `ListRuns` / `WatchDaemonEvents` / `SetRunCollaboration` / `GetEffectiveCapabilities`、薄 CLI 命令与远端接单隔离配额护栏；扩展 `minimal-control-plane` 验证 HTTP/2 & HTTP/1.1 全链路闭环 |
 | **`v0.6.0`** | **Cross-Language Wire Conformance, Hybrid Chaos Gate & Release Automation** | **已完成** | Go / Java / TypeScript 三语言 7 组共享黄金 Wire Fixtures 自动化互操作门禁；启用 `buf breaking` 兼容门禁；GoReleaser v2 五平台 `CGO_ENABLED=0` 静态发版 + SPDX SBOM + Homebrew / Scoop 清单与 Pre-1.0 发布锁（`v0.*.*`）；新增 Chaos Gate 8（断网零干扰续传、`SIGKILL` 本地崩溃同步、完全离线缓存策略护栏）；更新 TS / Java 直连示例与 `docs/operations.md` 运维手册 |
 | **`v0.7.0`** | **Runtime Matrix Expansion, OAR Primitives & Doctor Ergonomics** | **已完成** | 新增内置 `gemini`（ACP）与 Clean-Room `pi`（`--mode rpc`）原生协议族；补齐 `claude` 与 `acp` 的 `ACCOUNT` / `MODELS` 真实探测与 `examples/runtimes.d` 官方模板集；落地 `Compact` 会话压缩原语、多模态 `InputPart`、`CapabilityBundle` 条件化 MCP 注入与 `gitworktree` 终态 `branch`/`head_sha` 自动采集；新增 `agentd doctor` / `agentd compact`、`agentd run` Docker/Worktree 标志位与 TS/Java 示例 Bearer 鉴权 |
@@ -53,6 +53,13 @@
 
 
 ---
+
+### `v1.0.0` 前的契约与维护范围收敛
+
+1. **守护进程服务拆分评估。** 当前 `DaemonService` 有 31 个 RPC。GA 前按运行与事件流、工作区 Diff / Merge / 清理、插件运维以及制品盘点 / 快照 / 回收评估 `RunService`、`WorkspaceService`、`PluginService` 和 `StorageService`，并明确状态、探测等公共入口的归属。GA 保留 `agentd.v1.DaemonService` 的既有路径、字段和语义，验收以 `v0.18.2` 契约和旧客户端回归为基线。若拆分有明确收益，可评估共享现有处理实现的增量服务，或在 `v2` 提供新契约与迁移路径。新调用从 `CheckMergeWorkspacesRequest.apply_to_local_path` 迁移至 `CheckMergeWorkspaces` 预检与 `ApplyWorkspaceMerge` 显式回写（使用 `expected_merged_tree_sha` 和幂等键）。现有字段在 v1 继续兼容，后续评估标记弃用，在下一主版本清理时保留字段号和名称。
+2. **Docker 工作区的安全边界。** `WORKSPACE_MODE_DOCKER`（`agentd run --docker-image`）启动伴生容器，把校验过的宿主工作目录绑定挂载到容器内，并以 `sleep infinity` 保持容器运行。Codex、Claude、Pi 和 ACP 等内置 Runtime 仍在 `agentd` 所在宿主环境启动。容器镜像、挂载路径和网络配置只作用于伴生容器。生产环境需要进程级隔离时，将 `agentd` 和 Runtime 一起部署到独立容器或 VM，或由外置 WorkspacePlugin 准备隔离环境并配合 DriverPlugin 在其中启动 Runtime。 后续优先验证外置插件方案。若考虑内置容器执行，须通过显式新能力启用，评估 Runtime 启动和进程树回收、路径与权限映射、网络与短期凭据注入、崩溃对账和跨平台行为，并保留伴生模式兼容性。
+3. **Runtime 维护承诺。** Tier-1 聚焦 `codex`、`claude`、`pi` 和 `opencode`，按 macOS、Linux、Windows 与固定 CLI 版本开展实机验证，在[兼容性矩阵](runtime-compatibility.md)记录结果和未覆盖组合。Tier-2 中缺少持续实机证据的内置预设逐步收敛到外部 YAML 模板或社区插件，迁移前记录替代接入与兼容窗口。
+4. **热会话复用。** `warmEligible` 当前只允许满足条件的原地工作区，拒绝从快照恢复以及携带逐 Run 凭据、工作区环境变量或代供密钥及请求头的会话。评估将复用扩展到具有稳定路径和明确所有权的 worktree，要求租约与清理生命周期覆盖热会话。短期凭据须支持逐 Run 重新授权、撤销和隔离，复用前验证无跨 Run 残留，无法保证时使用冷启动。
 
 ### 控制面接入收敛（待发布）
 
@@ -96,7 +103,7 @@
 
 ## 五、`v0.4.0` 交付清单（已全部完成）
 
-- [x] **Docker 容器工作区插件 (`proto/agentd/v1/common.proto` + `internal/workspaces/docker`)**：扩展 `WORKSPACE_MODE_DOCKER` 与 `container_image` / `container_workdir` / `network_mode` 契约字段并同步重新生成 Go / TS / Java SDK；落地 `internal/workspaces/docker`（零 CGO，纯 `exec.Command` + `internal/procgroup`），默认 `network_mode=none`、宿主机目录白名单校验、归属标签强校验、`env` 值经进程环境透传防 `ps` 泄漏，并通过假 CLI 竞态测试与本机真实 Docker 容器端到端验证。
+- [x] **Docker 伴生容器工作区插件 (`proto/agentd/v1/common.proto` + `internal/workspaces/docker`)**：扩展 `WORKSPACE_MODE_DOCKER` 与 `container_image` / `container_workdir` / `network_mode` 契约字段并同步重新生成 Go / TS / Java SDK；落地 `internal/workspaces/docker`（零 CGO，纯 `exec.Command` + `internal/procgroup`），默认 `network_mode=none`、宿主机目录白名单校验、归属标签强校验、`env` 值经进程环境透传防 `ps` 泄漏，并通过假 CLI 竞态测试与本机真实 Docker 容器端到端验证。
 - [x] **多语言外置插件套件与加载器加固 (`internal/runtimes/plugin` + `examples/plugins`)**：加固 `DiscoverAndLoad`（空摘要与篡改摘要启动前 fail-closed 拒绝、部分加载失败回收已启子进程）、`remoteSession`（断流自动合成 `FAILED / PROCESS_CRASHED` 终态、检查 `accepted` 控制回执、`sync.Once` 并发安全 `Close`）；发布 `go-echo`、`ts-node`、`python-echo` 与 `oar-bridge`（NDJSON 无损保留 `NativeFrame` 并投影标准事件）四套 Apache-2.0 模板与完整开发/SHA-256 白名单指南。
 - [x] **可选 OpenTelemetry 指标与链路订阅器 (`internal/telemetry` + `internal/config` + `internal/app`)**：配置默认关闭，启用后经官方纯 Go OTLP/HTTP exporter 导出 Profile 私有指标与链路（仅采集结构化无敏感内容字段，且真实内核测试验证脱敏 `Redactor` 永远先于遥测 Hook 执行）；在单一组合根 `internal/app/runtime.go` 完成 Docker Workspace 注册与 OpenTelemetry 装配及分阶段优雅排空收尾。
 

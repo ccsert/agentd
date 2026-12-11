@@ -298,10 +298,3 @@ func capabilityBundleForCache(bundle *pb.CapabilityBundle) *pb.CapabilityBundle 
 	}
 	return cached
 }
-
-func (k *Kernel) WithAllowedSkillRoots(roots ...string) *Kernel {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	k.allowedSkillRoots = append([]string(nil), roots...)
-	return k
-}

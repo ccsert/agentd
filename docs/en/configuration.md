@@ -29,6 +29,8 @@ agentd uses `koanf/v2` to load settings. The default configuration file is `~/.a
 | `allowed_artifact_hosts` | Host list | `[]` | Hard allowlist for presigned snapshot transfers and remote Skill packages. An empty list denies these transfers. |
 | `repo_ca_bundle_path` | Path | Empty | Custom CA bundle for Git remotes. |
 
+**Docker workspaces.** `container_image`, `container_workdir`, and `network_mode` configure the companion container and its bind mount of the host working directory. Built-in runtimes still run in the host environment. `network_mode: none` limits only the companion container. See [architecture and security boundaries](architecture.md) for process isolation.
+
 ## Extension directories
 
 | Key | Default | Behavior |
@@ -45,7 +47,7 @@ agentd uses `koanf/v2` to load settings. The default configuration file is `~/.a
 |---|---|---|
 | `control_plane_endpoint` | Empty | Control-plane URL. An empty endpoint or `daemon run --local` keeps the daemon in local-only mode. |
 | `local_sync_mode` | `off` | `off`, `metadata_usage`, or `full_redacted`. A Run may choose a lower sync level within Profile and cached policy limits. |
-| `remote_dispatch_mode` | `isolated_only` | `disabled`, `isolated_only`, or `allow_all`. The default requires an isolated workspace for remote dispatch. |
+| `remote_dispatch_mode` | `isolated_only` | `disabled`, `isolated_only`, or `allow_all`. The default requires a non-local workspace mode for remote dispatch. |
 | `max_remote_concurrent_runs` | `0` | Remote dispatch cap. Zero inherits the total concurrency limit. |
 | `heartbeat_probe_level` | `local` | `none`, `local`, `account`, or `models`. Controls the readiness snapshot sent on heartbeat. |
 | `heartbeat_probe_interval_seconds` | `60` | Minimum interval for refreshing the readiness cache. |

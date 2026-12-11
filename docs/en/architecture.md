@@ -20,6 +20,8 @@ agentd is a general-purpose, pure-Go execution microkernel. The daemon and CLI s
 
 Read [AGENTS.md](../../AGENTS.md) for extension playbooks and [engineering conventions](../CONVENTIONS.md) for the framework and dependency rules.
 
+`spi.Store` composes Run, event WAL, interaction projection, hybrid sync, idempotency, and artifact inventory interfaces. Appending a WAL record and updating the interaction projection still share a single transaction. Skill sync, snapshot management, and workspace diff and merge each have a dedicated collaborator.
+
 ## Frameworks
 
 | Responsibility | Framework or library |
@@ -67,7 +69,9 @@ On SIGTERM, the composition root stops the local listener and outbound tunnel, t
 ## Security boundaries
 
 - A Profile separates configuration, SQLite, endpoint, logs, workspaces, and credential namespaces. An OS user, container, or VM provides the process and filesystem security boundary. For hostile workloads, run the daemon and its Runtime inside that boundary.
-- Local paths are checked against allowed roots after symlink resolution. Managed linked and Shadow Git worktrees support concurrent Runs with separate checkouts and explicit merge/apply. Workspace write leases serialize conflicting writers. A Docker workspace alone does not relocate every host-side runtime process.
+- Local paths are checked against allowed roots after symlink resolution. Managed linked and Shadow Git worktrees support concurrent Runs with separate checkouts and explicit merge/apply. Workspace write leases serialize conflicting writers.
+
+**Docker workspace security boundary.** `WORKSPACE_MODE_DOCKER` (`agentd run --docker-image`) starts a companion container, bind-mounts a validated host working directory, and keeps the container running with `sleep infinity`. Built-in runtimes such as Codex, Claude, Pi, and ACP still start in the host environment that runs `agentd`. The image, mount destination, and network mode apply only to the companion container. For process isolation in production, deploy `agentd` and the runtime together in a dedicated container or VM, or pair an external WorkspacePlugin that provisions the environment with a DriverPlugin that starts the runtime inside it.
 - Built-in drivers start child processes with argument vectors. On Unix, process groups support a graceful signal followed by forced group cleanup. Windows uses Job Objects to collect descendants.
 - Runtime credentials remain scoped to the host or are injected through the child process boundary. The Redactor filters serialized records by value and structured key, with named placeholders for registered Vault secrets. The Vault's protected local credential store is separate from record and provider configuration files.
 - For an external binary, a nonempty SHA-256 allowlist fails closed on missing or mismatched entries. The main local bearer token authorizes privileged calls. Scoped Run tokens limit same-group calls and are revoked at terminal cleanup.

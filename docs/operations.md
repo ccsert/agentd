@@ -41,7 +41,7 @@ max_remote_concurrent_runs: 1
 | `metadata_usage` | Run 元数据、状态、Token 用量和终态摘要，不上传对话事件流。 |
 | `full_redacted` | 脱敏后的完整 `RecordEnvelope` 流及续接锚点。网络恢复后按 WAL 游标补传。 |
 
-单次本地 Run 可用 `run --sync-mode` 选择更低级别，实际范围受 Profile 和平台策略约束。`remote_dispatch_mode: disabled` 用于只需同步与能力下发的 Profile。`isolated_only` 是默认选项，平台派单必须使用 Worktree 或 Docker 工作区。`allow_all` 允许符合工作区白名单及平台策略的原地目录。远端并发上限为 `0` 时继承总上限。上例将远端限制为一个 Run，以保留本地执行容量。
+单次本地 Run 可用 `run --sync-mode` 选择更低级别，实际范围受 Profile 和平台策略约束。`remote_dispatch_mode: disabled` 用于只需同步与能力下发的 Profile。`isolated_only` 默认限制远程派单的工作区模式，允许 Worktree、Docker 或逐 Run 私有空工作区等非原地模式。进程权限仍由执行环境决定。`allow_all` 允许符合工作区白名单及平台策略的原地目录。远端并发上限为 `0` 时继承总上限。上例将远端限制为一个 Run，以保留本地执行容量。
 
 平台通过 `SyncCapabilityBundle` 下发版本化能力包，本机缓存最近收到的版本以供离线使用。Run 启动时按以下优先级应用四层配置。
 
@@ -142,7 +142,9 @@ agentd --profile "$profile" runtime list --level local
 
 可执行文件尚未就位时，`test-acp` 在 `INSTALLED` 列应显示 `false`。把待测可执行文件放在该路径，按实际 CLI 的 stdio 启动方式填写 `args`，然后以 `--runtime test-acp` 和同一临时工作区运行。可移除 Codex 专用配置和参数，改用待测 CLI 支持的网关环境变量或临时配置。完整清单格式见 [Runtime Driver 规范](driver-spec.md)。
 
-Docker 工作区通过 `StartRun.spec.workspace` 选择 `mode: WORKSPACE_MODE_DOCKER`，设置 `container_image`、`container_workdir` 及所需的 `network_mode`（默认 `none`）。如需挂载本地目录，只使用临时工作区。此模式管理容器工作区，内置 Runtime 进程仍从宿主机启动。要隔离 CLI 的文件访问与钥匙串，应将守护进程和 Runtime 一起运行在独立 OS 用户、容器或 VM 中，避免挂载宿主机 HOME 和凭据目录。
+**Docker 工作区的安全边界。** `WORKSPACE_MODE_DOCKER`（`agentd run --docker-image`）启动伴生容器，把校验过的宿主工作目录绑定挂载到容器内，并以 `sleep infinity` 保持容器运行。Codex、Claude、Pi 和 ACP 等内置 Runtime 仍在 `agentd` 所在宿主环境启动。容器镜像、挂载路径和网络配置只作用于伴生容器。生产环境需要进程级隔离时，将 `agentd` 和 Runtime 一起部署到独立容器或 VM，或由外置 WorkspacePlugin 准备隔离环境并配合 DriverPlugin 在其中启动 Runtime。
+
+通过 `StartRun.spec.workspace` 设置 `container_image`、`container_workdir` 和 `network_mode`（默认 `none`）。挂载本地目录时使用临时工作区。部署隔离环境时，避免挂载宿主机 HOME 或凭据目录。
 
 ## 5. Pre-1.0 升级与 GoReleaser 发布
 

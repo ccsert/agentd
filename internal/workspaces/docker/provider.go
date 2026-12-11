@@ -1,3 +1,5 @@
+// Package docker manages companion containers with bind-mounted host workdirs.
+// Built-in runtime processes continue to run on the host.
 package docker
 
 import (
@@ -8,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"os"
 	"os/exec"
@@ -37,7 +40,8 @@ type Options struct {
 	DefaultNetworkMode string
 }
 
-// Provider prepares a bind-mounted host directory and a persistent container per session.
+// Provider prepares a host working directory and a persistent companion container
+// per session. The returned Path is the host path used by built-in runtimes.
 type Provider struct {
 	workspacesDir      string
 	owner              string
@@ -222,6 +226,8 @@ func (p *Provider) Prepare(ctx context.Context, sessionID string, spec *agentdv1
 	workspace.Driver = p.Name()
 	workspace.ContainerID = current.id
 	workspace.ContainerWorkdir = cfg.workdir
+	slog.InfoContext(ctx, "Docker companion workspace ready; built-in runtimes run on the host",
+		"workspace_mode", p.Name(), "container_role", "companion", "builtin_runtime_location", "host")
 	return workspace, nil
 }
 

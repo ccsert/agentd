@@ -15,7 +15,7 @@ func (k *Kernel) pruneStorage(ctx context.Context, req *pb.RunGCRequest, age tim
 	now := time.Now()
 	cutoff := now.Add(-age)
 	dry := req.GetDryRun()
-	if err := k.pruneSnapshots(ctx, now, cutoff, dry, result); err != nil {
+	if err := k.storage.snapshots.pruneSnapshots(ctx, now, cutoff, dry, result); err != nil {
 		return err
 	}
 	active, busy, truncated, err := k.activeArtifactPaths(ctx)
@@ -26,7 +26,7 @@ func (k *Kernel) pruneStorage(ctx context.Context, req *pb.RunGCRequest, age tim
 		result.Warnings = append(result.Warnings, "active workspace list reached its limit")
 		return nil
 	}
-	result.FreedBytes += k.pruneSnapshotImports(now.Add(-max(age, 30*time.Minute)), dry)
+	result.FreedBytes += k.storage.snapshots.pruneSnapshotImports(now.Add(-max(age, 30*time.Minute)), dry)
 	_, freed, err := k.sweepScratch(ctx, cutoff, dry, busy, active)
 	result.FreedBytes += freed
 	if err != nil {
@@ -53,67 +53,6 @@ func (k *Kernel) pruneStorage(ctx context.Context, req *pb.RunGCRequest, age tim
 	return k.pruneRepoCaches(ctx, age, dry, result)
 }
 
-func (k *Kernel) pruneSnapshotImports(cutoff time.Time, dry bool) int64 {
-	k.storage.importsMu.Lock()
-	defer k.storage.importsMu.Unlock()
-	var bytes int64
-	for id, upload := range k.storage.imports {
-		if !upload.updatedAt.After(cutoff) {
-			bytes += upload.size
-			if !dry {
-				k.removeSnapshotImport(id, upload)
-			}
-		}
-	}
-	return bytes
-}
-
-func (k *Kernel) pruneSnapshots(ctx context.Context, now, cutoff time.Time, dry bool, result *pb.RunGCResponse) error {
-	k.storage.snapshotMu.Lock()
-	defer k.storage.snapshotMu.Unlock()
-	const limit = 256
-	recs, err := k.store.ListExpiredWorkspaceSnapshots(ctx, now, limit)
-	if err != nil {
-		return err
-	}
-	if len(recs) == limit {
-		result.Warnings = append(result.Warnings, "snapshot GC reached the batch limit")
-	}
-	for _, rec := range recs {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if rec.StorageDriver != presignedStorageDriver {
-			store, err := k.artifactStore(rec.StorageDriver)
-			if err == nil && !dry {
-				err = store.Delete(ctx, snapshotArtifactRef(rec))
-			}
-			if err != nil {
-				result.Warnings = append(result.Warnings, "could not delete expired snapshot blob")
-				continue
-			}
-			result.FreedBytes += rec.SizeBytes
-		}
-		if !dry {
-			// Keep the row if deletion fails so a later pass can retry.
-			k.updateArtifactStatus(ctx, rec.SnapshotID, artifactCleaned)
-			if err := k.store.DeleteWorkspaceSnapshot(ctx, rec.SnapshotID); err != nil {
-				return err
-			}
-		}
-	}
-	return k.scanOrphanSnapshots(ctx, &result.Warnings, func(store spi.ArtifactStore, ref spi.ArtifactRef) bool {
-		if !ref.CreatedAt.IsZero() && ref.CreatedAt.Before(cutoff) {
-			if !dry && store.Delete(ctx, ref) != nil {
-				result.Warnings = append(result.Warnings, "could not delete orphan snapshot blob for "+ref.Driver)
-			} else {
-				result.FreedBytes += ref.SizeBytes
-			}
-		}
-		return true
-	})
-}
-
 func (k *Kernel) pruneTrackedWorktrees(ctx context.Context, active map[string]struct{}, cutoff time.Time, dry bool, result *pb.RunGCResponse) (map[string]struct{}, error) {
 	const limit = 1000
 	protected := make(map[string]struct{})
@@ -131,7 +70,7 @@ func (k *Kernel) pruneTrackedWorktrees(ctx context.Context, active map[string]st
 			protected = nil
 		}
 		for _, rec := range recs {
-			path := k.inventoryDiskPath(rec)
+			path := inventoryDiskPath(rec, k.storage.artifactsDir)
 			if path == "" {
 				continue
 			}
@@ -164,7 +103,7 @@ func (k *Kernel) pruneTrackedWorktree(ctx context.Context, rec spi.ManagedArtifa
 	}
 	if !exists {
 		if !dry {
-			k.updateArtifactStatus(ctx, rec.ArtifactID, artifactCleaned)
+			updateArtifactStatus(ctx, k.store, rec.ArtifactID, artifactCleaned)
 		}
 		return nil
 	}
@@ -197,7 +136,7 @@ func (k *Kernel) pruneTrackedWorktree(ctx context.Context, rec spi.ManagedArtifa
 		if !cleaned.Cleaned {
 			return nil
 		}
-		k.updateArtifactStatus(ctx, rec.ArtifactID, artifactCleaned)
+		updateArtifactStatus(ctx, k.store, rec.ArtifactID, artifactCleaned)
 	}
 	result.PrunedWorktrees++
 	result.FreedBytes += bytes
@@ -241,7 +180,7 @@ func (k *Kernel) ensureWorktreeSnapshot(ctx context.Context, provider spi.Worksp
 		}
 	}
 	run := spi.RunRecord{RunID: rec.RunID, SessionID: rec.SessionID, Workdir: path}
-	_, err := k.createSnapshot(ctx, provider, run, &pb.CreateWorkspaceSnapshotRequest{StorageDriver: protection.driver}, guard, k.workspaceRedactor(rec.RunID))
+	_, err := k.storage.snapshots.createSnapshot(ctx, provider, run, &pb.CreateWorkspaceSnapshotRequest{StorageDriver: protection.driver}, guard, k.workspaceRedactor(rec.RunID))
 	return err
 }
 

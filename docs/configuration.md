@@ -35,6 +35,8 @@
 | `allowed_artifact_hosts` | `[]string` | `[]` | 预签名快照与远端 Skill 包传输的出网主机白名单（默认空，fail-closed 防 SSRF；是不可被远端策略放宽的硬上限） |
 | `repo_ca_bundle_path` | `string` | `""` | 可选私有 Git 仓库自定义 CA 证书文件路径 |
 
+**Docker 工作区。** `container_image`、`container_workdir` 和 `network_mode` 配置伴生容器及宿主工作目录的绑定挂载。内置 Runtime 仍在宿主环境运行，`network_mode: none` 只限制伴生容器。进程级隔离的部署方式见[架构与安全边界](architecture.md)。
+
 ## 3. 扩展目录与插件白名单
 
 | 字段 | 类型 | 默认值 | 说明 |
@@ -51,7 +53,7 @@
 |---|---|---|---|
 | `control_plane_endpoint` | `string` | `""` | 远程控制面端点 URL；留空或启动时加 `--local` 则仅运行本机直连模式 |
 | `local_sync_mode` | `string` | `off` | 本地发起 Run 的异步上报模式：`off`、`metadata_usage`、`full_redacted` |
-| `remote_dispatch_mode` | `string` | `isolated_only` | 远端派单隔离策略：`disabled`、`isolated_only`、`allow_all` |
+| `remote_dispatch_mode` | `string` | `isolated_only` | 远端派单工作区模式策略，可选 `disabled`、`isolated_only`、`allow_all` |
 | `max_remote_concurrent_runs` | `int` | `0` | 远端派单独立并发上限（`0` 表示继承 `max_concurrent_runs`） |
 | `heartbeat_probe_level` | `string` | `local` | 心跳携带的 Runtime 就绪探测深度：`none` / `local` / `account` / `models` |
 | `heartbeat_probe_interval_seconds` | `int` | `60` | 心跳 Runtime 就绪度后台缓存刷新最短间隔（秒） |

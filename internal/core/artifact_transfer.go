@@ -102,7 +102,7 @@ func allowedTransferHost(u *url.URL, hosts []string) bool {
 	return false
 }
 
-func (k *Kernel) transferRequest(ctx context.Context, method, raw string, target *pb.ArtifactTransferTarget, guard *pb.PolicyGuardrails, r *Redactor, body io.Reader) (*http.Request, error) {
+func transferRequest(ctx context.Context, method, raw string, target *pb.ArtifactTransferTarget, profileHosts []string, guard *pb.PolicyGuardrails, r *Redactor, body io.Reader) (*http.Request, error) {
 	registerTransferSecrets(r, target)
 	u, err := transferURL(raw)
 	if err != nil {
@@ -112,7 +112,7 @@ func (k *Kernel) transferRequest(ctx context.Context, method, raw string, target
 	if u.Scheme != "https" && !(u.Scheme == "http" && (host == "localhost" || host == "127.0.0.1" || host == "::1")) {
 		return nil, policyRejected("artifact transfer requires HTTPS or HTTP loopback")
 	}
-	profileHosts, policyHosts := k.storage.AllowedArtifactHosts, guard.GetAllowedArtifactHosts()
+	policyHosts := guard.GetAllowedArtifactHosts()
 	if !allowedTransferHost(u, profileHosts) ||
 		len(policyHosts) > 0 && !allowedTransferHost(u, policyHosts) {
 		return nil, policyRejected("artifact transfer host is not allowed")
@@ -174,9 +174,9 @@ func sendArtifactRequest(req *http.Request) (*http.Response, error) {
 	return res, nil
 }
 
-func (k *Kernel) uploadSnapshot(ctx context.Context, snap stagedSnapshot, target *pb.ArtifactTransferTarget, guard *pb.PolicyGuardrails, r *Redactor) (string, error) {
+func (s *snapshotManager) uploadSnapshot(ctx context.Context, snap stagedSnapshot, target *pb.ArtifactTransferTarget, guard *pb.PolicyGuardrails, r *Redactor) (string, error) {
 	body := &uploadDigest{src: io.LimitReader(snap.file, snap.size), hash: sha256.New()}
-	req, err := k.transferRequest(ctx, http.MethodPut, target.GetUploadUrl(), target, guard, r, body)
+	req, err := transferRequest(ctx, http.MethodPut, target.GetUploadUrl(), target, s.allowedHosts, guard, r, body)
 	if err != nil {
 		return "", err
 	}
@@ -221,8 +221,8 @@ func (u *uploadDigest) digest() string {
 	return hex.EncodeToString(u.hash.Sum(nil))
 }
 
-func (k *Kernel) downloadSnapshot(ctx context.Context, target *pb.ArtifactTransferTarget, guard *pb.PolicyGuardrails, r *Redactor) (stagedSnapshot, string, error) {
-	req, err := k.transferRequest(ctx, http.MethodGet, target.GetDownloadUrl(), target, guard, r, nil)
+func (s *snapshotManager) downloadSnapshot(ctx context.Context, target *pb.ArtifactTransferTarget, guard *pb.PolicyGuardrails, r *Redactor) (stagedSnapshot, string, error) {
+	req, err := transferRequest(ctx, http.MethodGet, target.GetDownloadUrl(), target, s.allowedHosts, guard, r, nil)
 	if err != nil {
 		return stagedSnapshot{}, "", err
 	}
@@ -242,7 +242,7 @@ func (k *Kernel) downloadSnapshot(ctx context.Context, target *pb.ArtifactTransf
 		return stagedSnapshot{}, "", err
 	}
 	defer res.Body.Close()
-	stage, err := k.stageSnapshotReader(ctx, res.Body, k.effectiveMaxSnapshotBytes(guard, target), target.GetExpectedSha256())
+	stage, err := s.stageSnapshotReader(ctx, res.Body, s.effectiveMaxSnapshotBytes(guard, target), target.GetExpectedSha256())
 	if err != nil {
 		return stage, "", scrubAgentOpenError(r, err)
 	}
@@ -256,8 +256,8 @@ type stagedSnapshot struct {
 	close func()
 }
 
-func (k *Kernel) stageSnapshotReader(ctx context.Context, reader io.Reader, limit int64, expected string) (stagedSnapshot, error) {
-	f, cleanup, err := k.stagingFile("snapshot-*")
+func (s *snapshotManager) stageSnapshotReader(ctx context.Context, reader io.Reader, limit int64, expected string) (stagedSnapshot, error) {
+	f, cleanup, err := s.scratch.stagingFile("snapshot-*")
 	if err != nil {
 		return stagedSnapshot{}, err
 	}

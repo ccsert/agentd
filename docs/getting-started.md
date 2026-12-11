@@ -131,6 +131,8 @@ agentd merge-check "$run_a" "$run_b"
 
 ### 5.2 使用 Docker 容器工作区
 
+该模式把宿主工作目录绑定挂载到伴生容器，Codex 及其工具仍在宿主环境执行。`--docker-network none` 只限制伴生容器。进程级隔离的部署方式见[运维与隔离验证](operations.md)。
+
 ```bash
 agentd run --runtime codex \
   --docker-image golang:1.26-alpine \

@@ -27,7 +27,10 @@ func (k *Kernel) ExportWorkspaceSnapshot(ctx context.Context, req *pb.ExportWork
 		return err
 	}
 	defer stage.close()
-	chunkSize := int(req.GetChunkSize())
+	return emitSnapshot(ctx, stage, rec, int(req.GetChunkSize()), emit)
+}
+
+func emitSnapshot(ctx context.Context, stage stagedSnapshot, rec spi.WorkspaceSnapshotRecord, chunkSize int, emit func(*pb.ExportWorkspaceSnapshotResponse) error) error {
 	if chunkSize <= 0 {
 		chunkSize = 64 << 10
 	}
@@ -56,15 +59,8 @@ func (k *Kernel) ExportWorkspaceSnapshot(ctx context.Context, req *pb.ExportWork
 }
 
 func (k *Kernel) prepareSnapshotExport(ctx context.Context, req *pb.ExportWorkspaceSnapshotRequest, guard *pb.PolicyGuardrails) (stagedSnapshot, spi.WorkspaceSnapshotRecord, error) {
-	if req.GetSnapshotId() != "" {
-		k.storage.snapshotMu.Lock()
-		defer k.storage.snapshotMu.Unlock()
-		rec, err := k.store.GetWorkspaceSnapshot(ctx, req.GetSnapshotId())
-		if err != nil {
-			return stagedSnapshot{}, rec, err
-		}
-		stage, err := k.openSnapshotArchive(ctx, rec, guard)
-		return stage, rec, err
+	if snapshotID := req.GetSnapshotId(); snapshotID != "" {
+		return k.storage.snapshots.stageStoredExport(ctx, snapshotID, guard)
 	}
 	runID := req.GetRunId()
 	lock := k.runLock(runID)
@@ -74,7 +70,19 @@ func (k *Kernel) prepareSnapshotExport(ctx context.Context, req *pb.ExportWorksp
 	if err != nil {
 		return stagedSnapshot{}, spi.WorkspaceSnapshotRecord{}, err
 	}
-	return k.exportRunArchive(ctx, provider, run, k.effectiveMaxSnapshotBytes(guard, nil), k.workspaceRedactor(runID))
+	snapshots := &k.storage.snapshots
+	return snapshots.exportRunArchive(ctx, provider, run, snapshots.effectiveMaxSnapshotBytes(guard, nil), k.workspaceRedactor(runID))
+}
+
+func (s *snapshotManager) stageStoredExport(ctx context.Context, snapshotID string, guard *pb.PolicyGuardrails) (stagedSnapshot, spi.WorkspaceSnapshotRecord, error) {
+	s.snapshotMu.Lock()
+	defer s.snapshotMu.Unlock()
+	rec, err := s.inventory.GetWorkspaceSnapshot(ctx, snapshotID)
+	if err != nil {
+		return stagedSnapshot{}, rec, err
+	}
+	stage, err := s.openSnapshotArchive(ctx, rec, guard)
+	return stage, rec, err
 }
 
 const maxSnapshotImports = 16
@@ -98,15 +106,19 @@ func (k *Kernel) ImportWorkspaceSnapshot(ctx context.Context, req *pb.ImportWork
 		return nil, err
 	}
 	defer done()
-	k.storage.importsMu.Lock()
-	defer k.storage.importsMu.Unlock()
+	return k.storage.snapshots.importChunk(ctx, req, k.storagePolicy)
+}
+
+func (s *snapshotManager) importChunk(ctx context.Context, req *pb.ImportWorkspaceSnapshotRequest, currentPolicy func() *pb.PolicyGuardrails) (*pb.ImportWorkspaceSnapshotResponse, error) {
+	s.importsMu.Lock()
+	defer s.importsMu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	guard := k.storagePolicy()
-	limit := k.effectiveMaxSnapshotBytes(guard, nil)
+	guard := currentPolicy()
+	limit := s.effectiveMaxSnapshotBytes(guard, nil)
 	uploadID := req.GetUploadId()
-	upload := k.storage.imports[uploadID]
+	upload := s.imports[uploadID]
 	if uploadID == "" {
 		if req.GetOffset() != 0 {
 			return nil, invalidImport("the first chunk must start at offset zero")
@@ -115,7 +127,7 @@ func (k *Kernel) ImportWorkspaceSnapshot(ctx context.Context, req *pb.ImportWork
 			return nil, errSnapshotLimit
 		}
 		var err error
-		uploadID, upload, err = k.beginSnapshotImport(req, guard)
+		uploadID, upload, err = s.beginSnapshotImport(req, guard)
 		if err != nil {
 			return nil, err
 		}
@@ -142,7 +154,7 @@ func (k *Kernel) ImportWorkspaceSnapshot(ctx context.Context, req *pb.ImportWork
 		return nil, errSnapshotLimit
 	}
 	if _, err := upload.file.WriteAt(req.GetData(), upload.size); err != nil {
-		k.removeSnapshotImport(uploadID, upload)
+		s.removeSnapshotImport(uploadID, upload)
 		return nil, err
 	}
 	upload.size += int64(len(req.GetData()))
@@ -151,8 +163,8 @@ func (k *Kernel) ImportWorkspaceSnapshot(ctx context.Context, req *pb.ImportWork
 	if !req.GetFinal() {
 		return res, nil
 	}
-	defer k.removeSnapshotImport(uploadID, upload)
-	rec, err := k.finishSnapshotImport(ctx, upload, guard)
+	defer s.removeSnapshotImport(uploadID, upload)
+	rec, err := s.finishSnapshotImport(ctx, upload, guard)
 	if err != nil {
 		return nil, err
 	}
@@ -164,8 +176,8 @@ func invalidImport(message string) error {
 	return fmt.Errorf("%w: %s", ErrInvalidSessionRequest, message)
 }
 
-func (k *Kernel) beginSnapshotImport(req *pb.ImportWorkspaceSnapshotRequest, guard *pb.PolicyGuardrails) (string, *snapshotImport, error) {
-	if len(k.storage.imports) >= maxSnapshotImports {
+func (s *snapshotManager) beginSnapshotImport(req *pb.ImportWorkspaceSnapshotRequest, guard *pb.PolicyGuardrails) (string, *snapshotImport, error) {
+	if len(s.imports) >= maxSnapshotImports {
 		return "", nil, fmt.Errorf("%w: too many active snapshot uploads", ErrWorkspacePrecondition)
 	}
 	id := req.GetSnapshotId()
@@ -184,31 +196,31 @@ func (k *Kernel) beginSnapshotImport(req *pb.ImportWorkspaceSnapshotRequest, gua
 	if driver == "" {
 		driver = guard.GetDefaultStorageDriver()
 	}
-	store, err := k.artifactStore(driver)
+	store, err := s.artifactStore(driver)
 	if err != nil {
 		return "", nil, err
 	}
 	uploadID := mustUUIDv7()
-	file, cleanup, err := k.stagingFile("import-" + uploadID + ".part")
+	file, cleanup, err := s.scratch.stagingFile("import-" + uploadID + ".part")
 	if err != nil {
 		return "", nil, err
 	}
 	upload := &snapshotImport{file: file, close: cleanup, updatedAt: time.Now(),
 		rec: spi.WorkspaceSnapshotRecord{SnapshotID: id, RunID: req.GetRunId()}, driver: store.Name(),
 		expectedSHA: req.GetExpectedSha256(), ttl: req.GetTtlSeconds()}
-	if k.storage.imports == nil {
-		k.storage.imports = make(map[string]*snapshotImport)
+	if s.imports == nil {
+		s.imports = make(map[string]*snapshotImport)
 	}
-	k.storage.imports[uploadID] = upload
+	s.imports[uploadID] = upload
 	return uploadID, upload, nil
 }
 
-func (k *Kernel) removeSnapshotImport(id string, upload *snapshotImport) {
+func (s *snapshotManager) removeSnapshotImport(id string, upload *snapshotImport) {
 	upload.close()
-	delete(k.storage.imports, id)
+	delete(s.imports, id)
 }
 
-func (k *Kernel) finishSnapshotImport(ctx context.Context, upload *snapshotImport, guard *pb.PolicyGuardrails) (spi.WorkspaceSnapshotRecord, error) {
+func (s *snapshotManager) finishSnapshotImport(ctx context.Context, upload *snapshotImport, guard *pb.PolicyGuardrails) (spi.WorkspaceSnapshotRecord, error) {
 	rec := upload.rec
 	if upload.size == 0 {
 		return rec, invalidImport("snapshot is empty")
@@ -226,19 +238,16 @@ func (k *Kernel) finishSnapshotImport(ctx context.Context, upload *snapshotImpor
 	if err != nil {
 		return rec, err
 	}
-	k.storage.snapshotMu.Lock()
-	defer k.storage.snapshotMu.Unlock()
-	if _, err := k.store.GetWorkspaceSnapshot(ctx, rec.SnapshotID); !errors.Is(err, spi.ErrWorkspaceSnapshotNotFound) {
+	s.snapshotMu.Lock()
+	defer s.snapshotMu.Unlock()
+	if _, err := s.inventory.GetWorkspaceSnapshot(ctx, rec.SnapshotID); !errors.Is(err, spi.ErrWorkspaceSnapshotNotFound) {
 		if err == nil {
 			err = ErrIdempotencyConflict
 		}
 		return rec, err
 	}
 	if rec.RunID != "" {
-		_, run, meta, err := k.resolveRunWorkspace(ctx, rec.RunID)
-		if err == nil {
-			rec.SessionID, rec.WorkspaceDriver = run.SessionID, meta.WorkspaceSummary.GetDriver()
-		}
+		rec.SessionID, rec.WorkspaceDriver = s.runIdentity(ctx, rec.RunID)
 	}
-	return k.saveSnapshot(ctx, rec, io.NewSectionReader(upload.file, 0, upload.size), upload.driver, guard)
+	return s.saveSnapshot(ctx, rec, io.NewSectionReader(upload.file, 0, upload.size), upload.driver, guard)
 }

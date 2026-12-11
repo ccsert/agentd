@@ -10,12 +10,33 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"agentd.dev/agentd/internal/spi"
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
+
+// snapshotManager owns snapshot transfers, staged imports, and blob reconciliation.
+type snapshotManager struct {
+	inventory               spi.ArtifactInventoryStore
+	stores                  *spi.ArtifactStoreRegistry
+	workspaces              *spi.WorkspaceRegistry
+	scratch                 *scratchSpace
+	runIdentity             func(context.Context, string) (sessionID, workspaceDriver string)
+	checkRestoreDestination func(context.Context, string) error
+
+	artifactsDir          string
+	worktreesDir          string
+	allowedWorkspaceRoots []string
+	allowedHosts          []string
+	maxBytes              int64
+
+	snapshotMu sync.Mutex
+	importsMu  sync.Mutex
+	imports    map[string]*snapshotImport
+}
 
 func snapshotKey(id string) string { return snapshotPrefix + id + ".tar.gz" }
 
@@ -34,6 +55,14 @@ func (k *Kernel) terminalWorkspace(ctx context.Context, runID string) (spi.Works
 	return provider, run, meta, err
 }
 
+func (k *Kernel) snapshotRunIdentity(ctx context.Context, runID string) (sessionID, workspaceDriver string) {
+	_, run, meta, err := k.resolveRunWorkspace(ctx, runID)
+	if err != nil {
+		return "", ""
+	}
+	return run.SessionID, meta.WorkspaceSummary.GetDriver()
+}
+
 func (k *Kernel) CreateWorkspaceSnapshot(ctx context.Context, req *pb.CreateWorkspaceSnapshotRequest) (*pb.CreateWorkspaceSnapshotResponse, error) {
 	lock := k.runLock(req.GetRunId())
 	lock.Lock()
@@ -42,14 +71,14 @@ func (k *Kernel) CreateWorkspaceSnapshot(ctx context.Context, req *pb.CreateWork
 	if err != nil {
 		return nil, err
 	}
-	rec, err := k.createSnapshot(ctx, provider, run, req, k.storagePolicy(), k.workspaceRedactor(run.RunID))
+	rec, err := k.storage.snapshots.createSnapshot(ctx, provider, run, req, k.storagePolicy(), k.workspaceRedactor(run.RunID))
 	if err != nil {
 		return nil, err
 	}
 	return &pb.CreateWorkspaceSnapshotResponse{Snapshot: snapshotProto(rec)}, nil
 }
 
-func (k *Kernel) createSnapshot(ctx context.Context, provider spi.WorkspaceProvider, run spi.RunRecord, req *pb.CreateWorkspaceSnapshotRequest, guard *pb.PolicyGuardrails, r *Redactor) (spi.WorkspaceSnapshotRecord, error) {
+func (s *snapshotManager) createSnapshot(ctx context.Context, provider spi.WorkspaceProvider, run spi.RunRecord, req *pb.CreateWorkspaceSnapshotRequest, guard *pb.PolicyGuardrails, r *Redactor) (spi.WorkspaceSnapshotRecord, error) {
 	target := req.GetTransfer()
 	registerTransferSecrets(r, target)
 	if target.GetMaxBytes() < 0 {
@@ -60,7 +89,7 @@ func (k *Kernel) createSnapshot(ctx context.Context, provider spi.WorkspaceProvi
 	if err != nil {
 		return spi.WorkspaceSnapshotRecord{}, err
 	}
-	stage, rec, err := k.exportRunArchive(ctx, provider, run, k.effectiveMaxSnapshotBytes(guard, target), r)
+	stage, rec, err := s.exportRunArchive(ctx, provider, run, s.effectiveMaxSnapshotBytes(guard, target), r)
 	if err != nil {
 		return rec, err
 	}
@@ -70,17 +99,17 @@ func (k *Kernel) createSnapshot(ctx context.Context, provider spi.WorkspaceProvi
 		if expected := target.GetExpectedSha256(); expected != "" && !equalSnapshotSHA(expected, stage.sha) {
 			return rec, fmt.Errorf("%w: snapshot SHA-256 differs from expected value", ErrWorkspacePrecondition)
 		}
-		rec.ArtifactURI, err = k.uploadSnapshot(ctx, stage, target, guard, r)
+		rec.ArtifactURI, err = s.uploadSnapshot(ctx, stage, target, guard, r)
 		if err != nil {
 			return rec, err
 		}
 		rec.StorageDriver = presignedStorageDriver
-		err = k.store.UpsertWorkspaceSnapshot(ctx, rec)
+		err = s.inventory.UpsertWorkspaceSnapshot(ctx, rec)
 		return rec, err
 	}
-	k.storage.snapshotMu.Lock()
-	defer k.storage.snapshotMu.Unlock()
-	return k.saveSnapshot(ctx, rec, stage.file, req.GetStorageDriver(), guard)
+	s.snapshotMu.Lock()
+	defer s.snapshotMu.Unlock()
+	return s.saveSnapshot(ctx, rec, stage.file, req.GetStorageDriver(), guard)
 }
 
 func snapshotExpiry(now time.Time, seconds int64) (*time.Time, error) {
@@ -111,20 +140,20 @@ func (w *boundedSnapshotWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-func (k *Kernel) exportRunArchive(ctx context.Context, provider spi.WorkspaceProvider, run spi.RunRecord, limit int64, r *Redactor) (stagedSnapshot, spi.WorkspaceSnapshotRecord, error) {
+func (s *snapshotManager) exportRunArchive(ctx context.Context, provider spi.WorkspaceProvider, run spi.RunRecord, limit int64, r *Redactor) (stagedSnapshot, spi.WorkspaceSnapshotRecord, error) {
 	snapshotter, ok := provider.(spi.WorkspaceSnapshottable)
 	if !ok {
 		return stagedSnapshot{}, spi.WorkspaceSnapshotRecord{}, unsupportedSessionOption("workspace provider does not support snapshots")
 	}
-	f, cleanup, err := k.stagingFile("snapshot-*")
+	f, cleanup, err := s.scratch.stagingFile("snapshot-*")
 	if err != nil {
 		return stagedSnapshot{}, spi.WorkspaceSnapshotRecord{}, err
 	}
 	hash := sha256.New()
 	output := &boundedSnapshotWriter{writer: io.MultiWriter(f, hash), limit: limit}
-	k.storage.scratchMu.Lock()
+	s.scratch.mu.Lock()
 	manifest, err := snapshotter.ExportSnapshot(ctx, run.Workdir, output)
-	k.storage.scratchMu.Unlock()
+	s.scratch.mu.Unlock()
 	if output.exceeded {
 		err = errSnapshotLimit
 	}
@@ -148,11 +177,11 @@ func (k *Kernel) exportRunArchive(ctx context.Context, provider spi.WorkspacePro
 }
 
 // saveSnapshot is called with snapshotMu held. The ID must be unused.
-func (k *Kernel) saveSnapshot(ctx context.Context, rec spi.WorkspaceSnapshotRecord, reader io.Reader, driver string, guard *pb.PolicyGuardrails) (spi.WorkspaceSnapshotRecord, error) {
+func (s *snapshotManager) saveSnapshot(ctx context.Context, rec spi.WorkspaceSnapshotRecord, reader io.Reader, driver string, guard *pb.PolicyGuardrails) (spi.WorkspaceSnapshotRecord, error) {
 	if driver == "" {
 		driver = guard.GetDefaultStorageDriver()
 	}
-	store, err := k.artifactStore(driver)
+	store, err := s.artifactStore(driver)
 	if err != nil {
 		return rec, err
 	}
@@ -163,7 +192,7 @@ func (k *Kernel) saveSnapshot(ctx context.Context, rec spi.WorkspaceSnapshotReco
 		return rec, err
 	}
 	rec.StorageDriver, rec.ArtifactKey, rec.ArtifactURI = store.Name(), snapshotKey(rec.SnapshotID), ref.URI
-	if err := k.store.UpsertWorkspaceSnapshot(ctx, rec); err != nil {
+	if err := s.inventory.UpsertWorkspaceSnapshot(ctx, rec); err != nil {
 		rollback, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
 		return rec, errors.Join(err, store.Delete(rollback, snapshotArtifactRef(rec)))
@@ -173,8 +202,8 @@ func (k *Kernel) saveSnapshot(ctx context.Context, rec spi.WorkspaceSnapshotReco
 		RunID: rec.RunID, SessionID: rec.SessionID, Driver: rec.StorageDriver, Path: rec.ArtifactURI,
 		SizeBytes: rec.SizeBytes, SHA256: rec.SHA256, Managed: true, ExistsOnDisk: true, CreatedAt: rec.CreatedAt,
 	}
-	if k.inventoryDiskPath(artifact) != "" {
-		if err := k.store.UpsertManagedArtifact(ctx, artifact); err != nil {
+	if inventoryDiskPath(artifact, s.artifactsDir) != "" {
+		if err := s.inventory.UpsertManagedArtifact(ctx, artifact); err != nil {
 			slog.Warn("could not record snapshot in managed artifact inventory")
 		}
 	}
@@ -201,7 +230,11 @@ func snapshotProto(rec spi.WorkspaceSnapshotRecord) *pb.WorkspaceSnapshotRef {
 }
 
 func (k *Kernel) ListWorkspaceSnapshots(ctx context.Context, req *pb.ListWorkspaceSnapshotsRequest) (*pb.ListWorkspaceSnapshotsResponse, error) {
-	recs, err := k.store.ListWorkspaceSnapshots(ctx, req.GetRunId(), artifactLimit(req.GetLimit()))
+	return k.storage.snapshots.list(ctx, req)
+}
+
+func (s *snapshotManager) list(ctx context.Context, req *pb.ListWorkspaceSnapshotsRequest) (*pb.ListWorkspaceSnapshotsResponse, error) {
+	recs, err := s.inventory.ListWorkspaceSnapshots(ctx, req.GetRunId(), artifactLimit(req.GetLimit()))
 	if err != nil {
 		return nil, err
 	}
@@ -212,14 +245,14 @@ func (k *Kernel) ListWorkspaceSnapshots(ctx context.Context, req *pb.ListWorkspa
 	return res, nil
 }
 
-func (k *Kernel) openSnapshotArchive(ctx context.Context, rec spi.WorkspaceSnapshotRecord, guard *pb.PolicyGuardrails) (stagedSnapshot, error) {
+func (s *snapshotManager) openSnapshotArchive(ctx context.Context, rec spi.WorkspaceSnapshotRecord, guard *pb.PolicyGuardrails) (stagedSnapshot, error) {
 	if rec.StorageDriver == presignedStorageDriver {
 		return stagedSnapshot{}, fmt.Errorf("%w: external snapshot requires a download URL", ErrWorkspacePrecondition)
 	}
 	if !validSnapshotSHA(rec.SHA256) {
 		return stagedSnapshot{}, fmt.Errorf("%w: stored snapshot has no valid SHA-256", ErrWorkspacePrecondition)
 	}
-	store, err := k.artifactStore(rec.StorageDriver)
+	store, err := s.artifactStore(rec.StorageDriver)
 	if err != nil {
 		return stagedSnapshot{}, err
 	}
@@ -228,15 +261,15 @@ func (k *Kernel) openSnapshotArchive(ctx context.Context, rec spi.WorkspaceSnaps
 		return stagedSnapshot{}, err
 	}
 	defer r.Close()
-	return k.stageSnapshotReader(ctx, r, k.effectiveMaxSnapshotBytes(guard, nil), rec.SHA256)
+	return s.stageSnapshotReader(ctx, r, s.effectiveMaxSnapshotBytes(guard, nil), rec.SHA256)
 }
 
-func (k *Kernel) restoreDestination(path string) (string, error) {
+func (s *snapshotManager) restoreDestination(path string) (string, error) {
 	if path == "" {
-		if k.storage.WorktreesDir == "" {
+		if s.worktreesDir == "" {
 			return "", fmt.Errorf("%w: destination_path is required", ErrInvalidSessionRequest)
 		}
-		path = filepath.Join(k.storage.WorktreesDir, "restore-"+mustUUIDv7())
+		path = filepath.Join(s.worktreesDir, "restore-"+mustUUIDv7())
 	}
 	abs, err := filepath.Abs(path)
 	if err != nil {
@@ -249,10 +282,10 @@ func (k *Kernel) restoreDestination(path string) (string, error) {
 	if err := checkEmptyRestorePath(dst); err != nil {
 		return "", err
 	}
-	if len(k.storage.AllowedWorkspaceRoots) == 0 {
+	if len(s.allowedWorkspaceRoots) == 0 {
 		return dst, nil
 	}
-	roots := append([]string{k.storage.WorktreesDir}, k.storage.AllowedWorkspaceRoots...)
+	roots := append([]string{s.worktreesDir}, s.allowedWorkspaceRoots...)
 	for _, root := range roots {
 		if root != "" {
 			if canonical := artifactPathKey(root); canonical != dst && pathWithin(canonical, dst) {
@@ -286,7 +319,7 @@ func resolveRestorePath(path string) (string, error) {
 	if err == nil || !errors.Is(err, os.ErrNotExist) || filepath.Dir(path) == path {
 		return resolved, err
 	}
-	// Do not restore through a dangling symlink.
+	// Do not restore through a dangling symlins.
 	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
 		return "", fmt.Errorf("%w: invalid restore destination", ErrWorkspacePrecondition)
 	}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"agentd.dev/agentd/internal/spi"
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
@@ -22,11 +23,11 @@ type snapshotLocation struct {
 // scanOrphanSnapshots requires snapshotMu so an object cannot be classified
 // between Put and its SQLite commit. The SPI lists by prefix without paging;
 // bound the reconciliation work performed on the returned objects.
-func (k *Kernel) scanOrphanSnapshots(ctx context.Context, warnings *[]string, visit func(spi.ArtifactStore, spi.ArtifactRef) bool) error {
-	if k.storage.Stores == nil {
+func (s *snapshotManager) scanOrphanSnapshots(ctx context.Context, warnings *[]string, visit func(spi.ArtifactStore, spi.ArtifactRef) bool) error {
+	if s.stores == nil {
 		return nil
 	}
-	recs, err := k.store.ListWorkspaceSnapshots(ctx, "", snapshotScanLimit)
+	recs, err := s.inventory.ListWorkspaceSnapshots(ctx, "", snapshotScanLimit)
 	if err != nil {
 		return err
 	}
@@ -37,8 +38,8 @@ func (k *Kernel) scanOrphanSnapshots(ctx context.Context, warnings *[]string, vi
 		uris[snapshotLocation{rec.StorageDriver, rec.ArtifactURI}] = struct{}{}
 	}
 	indexTruncated := len(recs) == snapshotScanLimit
-	for _, name := range k.storage.Stores.Names() {
-		store, err := k.storage.Stores.Resolve(name)
+	for _, name := range s.stores.Names() {
+		store, err := s.stores.Resolve(name)
 		if err != nil {
 			return err
 		}
@@ -73,7 +74,7 @@ func (k *Kernel) scanOrphanSnapshots(ctx context.Context, warnings *[]string, vi
 					*warnings = append(*warnings, "snapshot index reached the batch limit for "+name)
 					break
 				}
-				indexed, err := k.store.GetWorkspaceSnapshot(ctx, id)
+				indexed, err := s.inventory.GetWorkspaceSnapshot(ctx, id)
 				if err != nil && !errors.Is(err, spi.ErrWorkspaceSnapshotNotFound) {
 					return err
 				}
@@ -90,10 +91,10 @@ func (k *Kernel) scanOrphanSnapshots(ctx context.Context, warnings *[]string, vi
 	return ctx.Err()
 }
 
-func (k *Kernel) appendOrphanSnapshots(ctx context.Context, limit int64, res *pb.ListManagedArtifactsResponse) error {
-	k.storage.snapshotMu.Lock()
-	defer k.storage.snapshotMu.Unlock()
-	return k.scanOrphanSnapshots(ctx, &res.Warnings, func(_ spi.ArtifactStore, ref spi.ArtifactRef) bool {
+func (s *snapshotManager) appendOrphanSnapshots(ctx context.Context, limit int64, res *pb.ListManagedArtifactsResponse) error {
+	s.snapshotMu.Lock()
+	defer s.snapshotMu.Unlock()
+	return s.scanOrphanSnapshots(ctx, &res.Warnings, func(_ spi.ArtifactStore, ref spi.ArtifactRef) bool {
 		path := ref.URI
 		if path == "" {
 			path = ref.Key
@@ -104,5 +105,66 @@ func (k *Kernel) appendOrphanSnapshots(ctx context.Context, limit int64, res *pb
 			ExistsOnDisk: true, Managed: true, SizeBytes: ref.SizeBytes, SHA256: ref.SHA256, CreatedAt: ref.CreatedAt,
 		})
 		return int64(len(res.Artifacts)) < limit
+	})
+}
+
+func (s *snapshotManager) pruneSnapshotImports(cutoff time.Time, dry bool) int64 {
+	s.importsMu.Lock()
+	defer s.importsMu.Unlock()
+	var bytes int64
+	for id, upload := range s.imports {
+		if !upload.updatedAt.After(cutoff) {
+			bytes += upload.size
+			if !dry {
+				s.removeSnapshotImport(id, upload)
+			}
+		}
+	}
+	return bytes
+}
+
+func (s *snapshotManager) pruneSnapshots(ctx context.Context, now, cutoff time.Time, dry bool, result *pb.RunGCResponse) error {
+	s.snapshotMu.Lock()
+	defer s.snapshotMu.Unlock()
+	const limit = 256
+	recs, err := s.inventory.ListExpiredWorkspaceSnapshots(ctx, now, limit)
+	if err != nil {
+		return err
+	}
+	if len(recs) == limit {
+		result.Warnings = append(result.Warnings, "snapshot GC reached the batch limit")
+	}
+	for _, rec := range recs {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if rec.StorageDriver != presignedStorageDriver {
+			store, err := s.artifactStore(rec.StorageDriver)
+			if err == nil && !dry {
+				err = store.Delete(ctx, snapshotArtifactRef(rec))
+			}
+			if err != nil {
+				result.Warnings = append(result.Warnings, "could not delete expired snapshot blob")
+				continue
+			}
+			result.FreedBytes += rec.SizeBytes
+		}
+		if !dry {
+			// Keep the row if deletion fails so a later pass can retry.
+			updateArtifactStatus(ctx, s.inventory, rec.SnapshotID, artifactCleaned)
+			if err := s.inventory.DeleteWorkspaceSnapshot(ctx, rec.SnapshotID); err != nil {
+				return err
+			}
+		}
+	}
+	return s.scanOrphanSnapshots(ctx, &result.Warnings, func(store spi.ArtifactStore, ref spi.ArtifactRef) bool {
+		if !ref.CreatedAt.IsZero() && ref.CreatedAt.Before(cutoff) {
+			if !dry && store.Delete(ctx, ref) != nil {
+				result.Warnings = append(result.Warnings, "could not delete orphan snapshot blob for "+ref.Driver)
+			} else {
+				result.FreedBytes += ref.SizeBytes
+			}
+		}
+		return true
 	})
 }

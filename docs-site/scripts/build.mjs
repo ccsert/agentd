@@ -32,11 +32,6 @@ await Promise.all([
 ])
 
 const bridges = {
-  ROADMAP: [
-    '# Roadmap & non-goals',
-    'The [Chinese roadmap](../ROADMAP.md) tracks milestones, architectural boundaries, and the criteria for a 1.0 release.',
-    'For the English history of shipped changes, see the [changelog](../../CHANGELOG.md).',
-  ],
   CONVENTIONS: [
     '# Engineering conventions',
     'The [Chinese engineering conventions](../CONVENTIONS.md) list the approved libraries, architectural guardrails, and compatibility rules.',

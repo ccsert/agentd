@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"agentd.dev/agentd/internal/spi"
@@ -51,10 +52,29 @@ func specWithProjectedSkills(spec *pb.RunSpec) *pb.RunSpec {
 	return spec
 }
 
-func (k *Kernel) skillCacheRoot() string {
-	base := k.storage.ArtifactsDir
+// skillSyncer verifies and caches remote skill bundles before materializing them.
+type skillSyncer struct {
+	scratchDir   string
+	artifactsDir string
+	allowedHosts []string
+
+	rootsMu      sync.RWMutex
+	allowedRoots []string
+	cacheMu      sync.Mutex
+	cacheLocks   map[string]*skillCacheLock
+}
+
+func (k *Kernel) WithAllowedSkillRoots(roots ...string) *Kernel {
+	k.storage.skills.rootsMu.Lock()
+	defer k.storage.skills.rootsMu.Unlock()
+	k.storage.skills.allowedRoots = append([]string(nil), roots...)
+	return k
+}
+
+func (s *skillSyncer) skillCacheRoot() string {
+	base := s.artifactsDir
 	if base == "" {
-		base = k.scratchDir()
+		base = s.scratchDir
 	}
 	if base == "" {
 		return ""
@@ -62,15 +82,15 @@ func (k *Kernel) skillCacheRoot() string {
 	return filepath.Join(base, "skill-cache")
 }
 
-func (k *Kernel) materializeRunSkills(ctx context.Context, skills []*pb.SkillSpec, guard *pb.PolicyGuardrails, r *Redactor) (*spi.MaterializedSkills, []string, error) {
+func (s *skillSyncer) materializeRunSkills(ctx context.Context, skills []*pb.SkillSpec, guard *pb.PolicyGuardrails, r *Redactor) (*spi.MaterializedSkills, []string, error) {
 	if len(skills) == 0 {
 		return nil, nil, nil
 	}
-	k.mu.RLock()
-	roots := slices.Clone(k.allowedSkillRoots)
-	k.mu.RUnlock()
+	s.rootsMu.RLock()
+	roots := slices.Clone(s.allowedRoots)
+	s.rootsMu.RUnlock()
 	opts := spi.SkillMaterializeOptions{
-		ScratchRoot: k.scratchDir(), AllowedRoots: roots, SourceDirs: make(map[string]string), SourceKinds: make(map[string]string),
+		ScratchRoot: s.scratchDir, AllowedRoots: roots, SourceDirs: make(map[string]string), SourceKinds: make(map[string]string),
 	}
 	var cachePaths []string
 	for _, skill := range skills {
@@ -78,7 +98,7 @@ func (k *Kernel) materializeRunSkills(ctx context.Context, skills []*pb.SkillSpe
 		if target.GetDownloadUrl() == "" && target.GetExpectedSha256() == "" {
 			continue
 		}
-		dir, kind, err := k.syncSkillBundle(ctx, target, guard, r)
+		dir, kind, err := s.syncSkillBundle(ctx, target, guard, r)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -94,24 +114,24 @@ type skillCacheLock struct {
 	users int
 }
 
-func (s *kernelStorage) lockSkillCache(ctx context.Context, digest string) (func(), error) {
-	s.skillMu.Lock()
-	if s.skillLocks == nil {
-		s.skillLocks = make(map[string]*skillCacheLock)
+func (s *skillSyncer) lockSkillCache(ctx context.Context, digest string) (func(), error) {
+	s.cacheMu.Lock()
+	if s.cacheLocks == nil {
+		s.cacheLocks = make(map[string]*skillCacheLock)
 	}
-	lock := s.skillLocks[digest]
+	lock := s.cacheLocks[digest]
 	if lock == nil {
 		lock = &skillCacheLock{token: make(chan struct{}, 1)}
-		s.skillLocks[digest] = lock
+		s.cacheLocks[digest] = lock
 	}
 	lock.users++
-	s.skillMu.Unlock()
+	s.cacheMu.Unlock()
 	releaseRef := func() {
-		s.skillMu.Lock()
-		defer s.skillMu.Unlock()
+		s.cacheMu.Lock()
+		defer s.cacheMu.Unlock()
 		lock.users--
 		if lock.users == 0 {
-			delete(s.skillLocks, digest)
+			delete(s.cacheLocks, digest)
 		}
 	}
 	select {
@@ -126,7 +146,7 @@ func (s *kernelStorage) lockSkillCache(ctx context.Context, digest string) (func
 	}
 }
 
-func (k *Kernel) syncSkillBundle(ctx context.Context, target *pb.ArtifactTransferTarget, guard *pb.PolicyGuardrails, r *Redactor) (string, string, error) {
+func (s *skillSyncer) syncSkillBundle(ctx context.Context, target *pb.ArtifactTransferTarget, guard *pb.PolicyGuardrails, r *Redactor) (string, string, error) {
 	digest := strings.ToLower(target.GetExpectedSha256())
 	if !validSnapshotSHA(digest) {
 		return "", "", policyRejected("skill bundle requires a valid expected_sha256")
@@ -134,16 +154,16 @@ func (k *Kernel) syncSkillBundle(ctx context.Context, target *pb.ArtifactTransfe
 	var req *http.Request
 	if raw := target.GetDownloadUrl(); raw != "" {
 		var err error
-		req, err = k.transferRequest(ctx, http.MethodGet, raw, target, guard, r, nil)
+		req, err = transferRequest(ctx, http.MethodGet, raw, target, s.allowedHosts, guard, r, nil)
 		if err != nil {
 			return "", "", err
 		}
 	}
-	dir := k.skillCacheRoot()
+	dir := s.skillCacheRoot()
 	if dir == "" {
 		return "", "", unsupportedSessionOption("skill bundle cache is unavailable")
 	}
-	unlock, err := k.storage.lockSkillCache(ctx, digest)
+	unlock, err := s.lockSkillCache(ctx, digest)
 	if err != nil {
 		return "", "", err
 	}

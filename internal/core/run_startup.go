@@ -76,7 +76,7 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 		return nil, scrubAgentOpenError(redactor, err)
 	}
 
-	skills, skillCachePaths, err := k.materializeRunSkills(ctx, spec.GetSkills(), guard, redactor)
+	skills, skillCachePaths, err := k.storage.skills.materializeRunSkills(ctx, spec.GetSkills(), guard, redactor)
 	ownsSkills := skills != nil
 	defer func() {
 		if ownsSkills {

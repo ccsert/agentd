@@ -58,6 +58,8 @@ Common `run` flags include `--workdir`, `--local-worktree`, `--shadow-git`, `--w
 
 `--secret` and `--provider-api-key-secret` use the [Secret Vault hook](../../cmd/agentd-hook-secret-vault/README.md) to inject credentials into a run. Enable it for the daemon before using these flags.
 
+**Docker workspaces.** `--docker-image` selects the companion container image. `--docker-workdir` sets the mount destination for the host working directory. `--docker-network` configures only the companion container network (`none` by default, or `bridge`). Built-in runtimes still run in the host environment. See [operations and hardening](operations.md) for process isolation in production.
+
 ## Workspaces and storage
 
 | Command | Purpose |

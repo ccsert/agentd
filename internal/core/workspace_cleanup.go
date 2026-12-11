@@ -57,7 +57,7 @@ func (k *Kernel) cleanupWorkspace(ctx context.Context, provider spi.WorkspacePro
 	}
 	if p.ManagedWT && snapshot.enabled {
 		snapshotCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-		_, err := k.createSnapshot(snapshotCtx, provider, rec,
+		_, err := k.storage.snapshots.createSnapshot(snapshotCtx, provider, rec,
 			&pb.CreateWorkspaceSnapshotRequest{StorageDriver: snapshot.driver}, k.storagePolicy(), r)
 		cancel()
 		if err != nil {
@@ -122,7 +122,7 @@ func (k *Kernel) CleanupRunWorkspace(ctx context.Context, req *pb.CleanupRunWork
 	r := k.workspaceRedactor(runID)
 	res := &pb.CleanupRunWorkspaceResponse{}
 	if req.GetSnapshotBeforeCleanup() || req.GetSnapshotTransfer().GetUploadUrl() != "" {
-		snapshot, err := k.createSnapshot(ctx, provider, rec, &pb.CreateWorkspaceSnapshotRequest{
+		snapshot, err := k.storage.snapshots.createSnapshot(ctx, provider, rec, &pb.CreateWorkspaceSnapshotRequest{
 			StorageDriver: req.GetStorageDriver(), Transfer: req.GetSnapshotTransfer(),
 		}, k.storagePolicy(), r)
 		if err != nil {
