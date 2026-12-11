@@ -53,7 +53,7 @@ func TestACPRejectsUnsupportedImages(t *testing.T) {
 		s.Close(t.Context(), true)
 		t.Fatal("initial image accepted without image capability")
 	}
-	if !strings.Contains(err.Error(), "does not support image") {
+	if !strings.Contains(err.Error(), "did not advertise image") {
 		t.Fatal(err)
 	}
 

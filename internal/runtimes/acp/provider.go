@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"agentd.dev/agentd/internal/spi"
@@ -35,10 +36,10 @@ type providerConfig struct {
 	env        []string
 }
 
-func (d *Driver) configureProvider(req spi.OpenRequest) (providerConfig, error) {
+func (d *Driver) configureProvider(req spi.OpenRequest, version string) (providerConfig, error) {
 	mp := req.Spec.GetModelProvider()
 	if d.spec.ID != "opencode" && len(mp.GetHeaders()) != 0 {
-		return providerConfig{}, &spi.StartupError{Code: pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: fmt.Sprintf("ACP runtime %s does not support custom model_provider headers", d.spec.ID)}
+		return providerConfig{}, &spi.StartupError{Code: pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: refuseProviderHeaders}
 	}
 	baseURL := strings.TrimSpace(mp.GetBaseUrl())
 	if baseURL == "" {
@@ -56,23 +57,23 @@ func (d *Driver) configureProvider(req spi.OpenRequest) (providerConfig, error) 
 		}
 	}
 	var env []string
-	var npm string
+	var npm, pkg string
 	switch mp.GetWireApi() {
 	case pb.ModelWireAPI_MODEL_WIRE_API_ANTHROPIC_MESSAGES:
 		url := strings.TrimSuffix(strings.TrimRight(baseURL, "/"), "/v1")
 		env = []string{"ANTHROPIC_BASE_URL=" + url, "ANTHROPIC_API_KEY=" + key, "ANTHROPIC_AUTH_TOKEN=" + key}
-		npm = "@ai-sdk/anthropic"
+		npm, pkg = "@ai-sdk/anthropic", "@opencode/ai/providers/anthropic"
 	case pb.ModelWireAPI_MODEL_WIRE_API_UNSPECIFIED, pb.ModelWireAPI_MODEL_WIRE_API_OPENAI_CHAT:
 		env = []string{"OPENAI_BASE_URL=" + baseURL, "OPENAI_API_KEY=" + key}
-		npm = "@ai-sdk/openai-compatible"
+		npm, pkg = "@ai-sdk/openai-compatible", "@opencode/ai/providers/openai-compatible"
 	case pb.ModelWireAPI_MODEL_WIRE_API_OPENAI_RESPONSES:
 		if d.spec.ID != "opencode" {
-			return providerConfig{}, &spi.StartupError{Code: pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: fmt.Sprintf("ACP runtime %s cannot select the OpenAI Responses wire API via environment variables", d.spec.ID)}
+			return providerConfig{}, &spi.StartupError{Code: pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: "This ACP provider adapter has not implemented model_provider.wire_api=OPENAI_RESPONSES"}
 		}
 		env = []string{"OPENAI_BASE_URL=" + baseURL, "OPENAI_API_KEY=" + key}
-		npm = "@ai-sdk/openai"
+		npm, pkg = "@ai-sdk/openai", "@opencode/ai/providers/openai-compatible/responses"
 	default:
-		return providerConfig{}, &spi.StartupError{Code: pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: fmt.Sprintf("ACP does not support model wire API %s", mp.GetWireApi())}
+		return providerConfig{}, &spi.StartupError{Code: pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: fmt.Sprintf("This ACP provider adapter has not implemented model_provider.wire_api=%s", mp.GetWireApi())}
 	}
 	if d.spec.ID != "opencode" {
 		return providerConfig{env: env}, nil
@@ -107,18 +108,8 @@ func (d *Driver) configureProvider(req spi.OpenRequest) (providerConfig, error) 
 
 	// Set the default for OpenCode versions without session/set_config_option.
 	qualifiedModel := id + "/" + model
-	config, err := json.Marshal(struct {
-		Schema   string                      `json:"$schema"`
-		Provider map[string]openCodeProvider `json:"provider"`
-		Model    string                      `json:"model"`
-	}{
-		Schema: "https://opencode.ai/config.json",
-		Provider: map[string]openCodeProvider{id: {
-			NPM: npm, Name: id,
-			Options: openCodeOptions{BaseURL: baseURL, APIKey: keyRef, Headers: headers},
-			Models:  map[string]openCodeModel{model: {Name: model}},
-		}},
-		Model: qualifiedModel,
+	config, err := encodeOpenCodeProvider(version, id, model, npm, pkg, openCodeOptions{
+		BaseURL: baseURL, APIKey: keyRef, Headers: headers,
 	})
 	if err != nil {
 		return providerConfig{}, fmt.Errorf("encode OpenCode provider config: %w", err)
@@ -147,6 +138,48 @@ func (d *Driver) configureProvider(req spi.OpenRequest) (providerConfig, error) 
 		"OPENCODE_CONFIG="+filepath.Join(dir, "opencode", "opencode.json"),
 		"OPENCODE_CONFIG_DIR="+filepath.Join(dir, "opencode"),
 		"OPENCODE_CONFIG_CONTENT="+string(config))}, nil
+}
+
+func openCodeConfigV2(version string) bool {
+	version = strings.TrimPrefix(strings.TrimSpace(version), "opencode ")
+	major, rest, ok := strings.Cut(strings.TrimPrefix(version, "v"), ".")
+	number, err := strconv.Atoi(major)
+	return ok && rest != "" && err == nil && number >= 2
+}
+
+func encodeOpenCodeProvider(version, id, model, npm, pkg string, options openCodeOptions) ([]byte, error) {
+	const schema = "https://opencode.ai/config.json"
+	models := map[string]openCodeModel{model: {Name: model}}
+	qualified := id + "/" + model
+	if openCodeConfigV2(version) {
+		type provider struct {
+			Package  string                   `json:"package"`
+			Name     string                   `json:"name"`
+			Settings openCodeOptions          `json:"settings"`
+			Headers  map[string]string        `json:"headers,omitempty"`
+			Models   map[string]openCodeModel `json:"models"`
+		}
+		headers := options.Headers
+		options.Headers = nil
+		return json.Marshal(struct {
+			Schema    string              `json:"$schema"`
+			Providers map[string]provider `json:"providers"`
+			Model     string              `json:"model"`
+		}{
+			Schema:    schema,
+			Providers: map[string]provider{id: {Package: pkg, Name: id, Settings: options, Headers: headers, Models: models}},
+			Model:     qualified,
+		})
+	}
+	return json.Marshal(struct {
+		Schema   string                      `json:"$schema"`
+		Provider map[string]openCodeProvider `json:"provider"`
+		Model    string                      `json:"model"`
+	}{
+		Schema:   schema,
+		Provider: map[string]openCodeProvider{id: {NPM: npm, Name: id, Options: options, Models: models}},
+		Model:    qualified,
+	})
 }
 
 func literalOpenCodeValue(value string) bool {

@@ -125,7 +125,7 @@ func (s *acpSession) steer(ctx context.Context, input promptInput, result *agent
 	supported, nativeID := s.caps.GetSupportsSteer(), s.nativeID
 	s.mu.Unlock()
 	if !supported {
-		rejectSteeringUnsupported(result)
+		rejectSteeringUnsupported(result, s.steeringUnavailable())
 		return
 	}
 	if turn == nil {
@@ -150,9 +150,10 @@ func (s *acpSession) steer(ctx context.Context, input promptInput, result *agent
 	if rpcErrorCode(err, -32601) {
 		s.mu.Lock()
 		s.caps.SupportsSteer = false
+		s.steeringMissing = true
 		s.capabilitiesUpdatedLocked()
 		s.mu.Unlock()
-		rejectSteeringUnsupported(result)
+		rejectSteeringUnsupported(result, "ACP "+steeringMethod+" returned -32601 (method not found)")
 		return
 	}
 	if err != nil {
@@ -188,8 +189,17 @@ func (s *acpSession) steer(ctx context.Context, input promptInput, result *agent
 	}
 }
 
-func rejectSteeringUnsupported(result *agentdv1.CommandResult) {
-	reject(result, agentdv1.DeliveryStatus_DELIVERY_STATUS_REJECTED_UNSUPPORTED, agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, "ACP agent does not support steering")
+func (s *acpSession) steeringUnavailable() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.steeringMissing {
+		return "ACP " + steeringMethod + " returned -32601 (method not found)"
+	}
+	return "The ACP handshake did not advertise steering"
+}
+
+func rejectSteeringUnsupported(result *agentdv1.CommandResult, message string) {
+	reject(result, agentdv1.DeliveryStatus_DELIVERY_STATUS_REJECTED_UNSUPPORTED, agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, message)
 }
 
 func rejectNoTurn(result *agentdv1.CommandResult) {

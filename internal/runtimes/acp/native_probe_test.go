@@ -36,15 +36,16 @@ func TestNativeDiscoveryModelsAndAuthentication(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
-		id        string
-		discover  nativeDiscovery
-		responses map[string]string
-		modelIDs  []string
-		def       string
-		auth      bool
+		id         string
+		discover   nativeDiscovery
+		responses  map[string]string
+		modelIDs   []string
+		def        string
+		auth       bool
+		configured bool
 	}{
 		{
-			id: "opencode", discover: discoverOpenCode, auth: true, def: "provider/model", modelIDs: []string{"provider/model"},
+			id: "opencode", discover: discoverOpenCode, configured: true, def: "provider/model", modelIDs: []string{"provider/model"},
 			responses: map[string]string{
 				"providers list --pure": "┌ Credentials\n● fixture oauth\n└  1 credential\n",
 				"models --pure":         "banner\nprovider/model\nprovider/model\n",
@@ -59,7 +60,7 @@ func TestNativeDiscoveryModelsAndAuthentication(t *testing.T) {
 			},
 		},
 		{
-			id: "kimi", discover: discoverKimi, auth: true, def: "selected", modelIDs: []string{"other", "selected"},
+			id: "kimi", discover: discoverKimi, configured: true, def: "selected", modelIDs: []string{"other", "selected"},
 			responses: map[string]string{
 				"provider list --json": `{"models":{"selected":{"provider":"fixture","model":"kimi-k3","maxContextSize":4096},
 					"other":{"model":"fallback"}},"providers":{"fixture":{"apiKey":"fixture-secret"}}}`,
@@ -74,7 +75,7 @@ func TestNativeDiscoveryModelsAndAuthentication(t *testing.T) {
 			},
 		},
 		{
-			id: "grok", discover: discoverGrok, auth: true, def: "grok-4.5", modelIDs: []string{"grok-4.6", "grok-4.5"},
+			id: "grok", discover: discoverGrok, configured: true, def: "grok-4.5", modelIDs: []string{"grok-4.6", "grok-4.5"},
 			responses: map[string]string{
 				"models --help": "Usage: grok models [OPTIONS]",
 				"models":        "Model 'grok-4.5' is using its own API key.\n\nDefault model: grok-4.5\n\nAvailable models:\n  - grok-4.6\n  * grok-4.5 (default)\n",
@@ -83,7 +84,8 @@ func TestNativeDiscoveryModelsAndAuthentication(t *testing.T) {
 	} {
 		t.Run(tc.id, func(t *testing.T) {
 			desc := &pb.RuntimeDescriptor{AuthState: pb.RuntimeAuthState_RUNTIME_AUTH_STATE_UNKNOWN}
-			tc.discover(fixtureNativeProbe(tc.responses), true).apply(desc)
+			result := tc.discover(fixtureNativeProbe(tc.responses), true)
+			result.apply(desc)
 			var ids []string
 			for _, model := range desc.GetModels() {
 				ids = append(ids, model.GetId())
@@ -92,11 +94,12 @@ func TestNativeDiscoveryModelsAndAuthentication(t *testing.T) {
 				}
 			}
 			if !slices.Equal(ids, tc.modelIDs) || desc.GetDefaultModel() != tc.def ||
-				desc.GetAuthenticated() != tc.auth || strings.Contains(desc.String(), "fixture-secret") {
+				desc.GetAuthenticated() != tc.auth || result.credentialsConfigured != tc.configured ||
+				(desc.GetProbeError() != "") != tc.configured || strings.Contains(desc.String(), "fixture-secret") {
 				t.Fatalf("wrong descriptor: %v", desc)
 			}
 			account := tc.discover(fixtureNativeProbe(tc.responses), false)
-			if account.authenticated != tc.auth || len(account.models) != 0 || account.defaultModel != "" {
+			if account.authenticated != tc.auth || account.credentialsConfigured != tc.configured || len(account.models) != 0 || account.defaultModel != "" {
 				t.Fatalf("account-only probe disclosed a catalog: %+v", account)
 			}
 		})
@@ -166,6 +169,7 @@ func TestDSHProbePreservesNativeRouteIDs(t *testing.T) {
 	desc := &pb.RuntimeDescriptor{AuthState: pb.RuntimeAuthState_RUNTIME_AUTH_STATE_UNKNOWN}
 	result.apply(desc)
 	if len(desc.GetModels()) != 2 || desc.GetDefaultModel() != `["deepseek-official","deepseek-v4-flash"]` ||
+		desc.GetAuthState() != pb.RuntimeAuthState_RUNTIME_AUTH_STATE_UNKNOWN ||
 		desc.GetAuthenticated() || !desc.Models[1].GetIsDefault() || strings.Contains(desc.String(), "fixture-secret") {
 		t.Fatalf("unexpected DSH discovery: %v", desc)
 	}
@@ -220,5 +224,78 @@ func TestDSHBuiltinACPExecution(t *testing.T) {
 	bad, err := New(preset).OpenSession(t.Context(), spi.OpenRequest{ResolvedWorkdir: t.TempDir(), Spec: spec})
 	if bad != nil || err == nil || !strings.Contains(err.Error(), "FAILURE_CODE_UNSUPPORTED_OPTION") {
 		t.Fatalf("unsupported DSH effort accepted: %v, %v", bad, err)
+	}
+}
+
+func TestOpenCodeV2Discovery(t *testing.T) {
+	const verified = "fixture/model"
+	for _, tc := range []struct {
+		name, auth, config, want string
+		configured               bool
+	}{
+		{"configured and catalogued", `[{"id":"one","connections":[{"type":"credential","id":"fixture-secret","label":"fixture-secret"}]}]`,
+			`[{"type":"document","info":{"model":"fixture/model"}},{"type":"directory"}]`, verified, true},
+		{"integrations alone", `[{"id":"one","connections":[]},{"id":"two","connections":[{"type":"help","id":"other"}]}]`,
+			`[{"type":"document","info":{"providers":{}}},{"type":"directory"}]`, "", false},
+		{"conflicting sources", `[]`, `[{"type":"document","info":{"model":"fixture/model"}},{"type":"document","info":{"model":"other/model"}}]`, "", false},
+		{"unlisted model", `[]`, `[{"type":"document","info":{"model":"unknown/model"}}]`, "", false},
+		{"unreadable source", `[]`, `[{"type":"document","info":{"model":"fixture/model"}},{"type":"document","path":"ignored"}]`, "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result := discoverOpenCode(func(args ...string) []byte {
+				switch strings.Join(args, " ") {
+				case "auth list --format json":
+					return []byte(tc.auth)
+				case "--standalone models":
+					return []byte("fixture/model\nother/model\nfixture/model\n")
+				case "debug config":
+					return []byte(tc.config)
+				default:
+					t.Fatalf("unexpected V2 discovery command %v", args)
+					return nil
+				}
+			}, true)
+			desc := &pb.RuntimeDescriptor{AuthState: pb.RuntimeAuthState_RUNTIME_AUTH_STATE_UNKNOWN}
+			result.apply(desc)
+			if len(desc.GetModels()) != 2 || desc.GetDefaultModel() != tc.want ||
+				result.credentialsConfigured != tc.configured || desc.GetAuthenticated() ||
+				strings.Contains(desc.String(), "fixture-secret") {
+				t.Fatalf("unexpected V2 discovery: %v", desc)
+			}
+		})
+	}
+}
+
+func TestKimiCredentialConfigurationDoesNotConfirmServiceAuth(t *testing.T) {
+	for _, tc := range []struct {
+		name, fields string
+		configured   bool
+	}{
+		{"key", `"apiKey":"fixture-secret"`, true},
+		{"oauth", `"oauth":{"storage":"file","key":"fixture-secret"}`, true},
+		{"environment reference", `"apiKeyEnv":"FIXTURE_API_KEY"`, true},
+		{"provider environment", `"env":{"KIMI_API_KEY":"fixture-secret"}`, true},
+		{"endpoint only", `"baseUrl":"https://fixture.invalid"`, false},
+		{"empty oauth", `"oauth":{}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := `{"default_model":"selected","models":{"selected":{"provider":"p","model":"m"}},"providers":{"p":{` + tc.fields + `}}}`
+			responses := fixtureNativeProbe(map[string]string{"provider list --json": raw})
+			result := discoverKimi(responses, false)
+			for _, state := range []pb.RuntimeAuthState{
+				pb.RuntimeAuthState_RUNTIME_AUTH_STATE_UNKNOWN,
+				pb.RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED,
+				pb.RuntimeAuthState_RUNTIME_AUTH_STATE_UNAUTHENTICATED,
+			} {
+				ready := state == pb.RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED
+				desc := &pb.RuntimeDescriptor{AuthState: state, Authenticated: ready}
+				result.apply(desc)
+				if desc.GetAuthState() != state || result.credentialsConfigured != tc.configured ||
+					desc.GetAuthenticated() != ready || strings.Contains(desc.String(), "fixture-secret") ||
+					strings.Contains(desc.String(), "FIXTURE_API_KEY") {
+					t.Fatalf("unexpected Kimi readiness: %v", desc)
+				}
+			}
+		})
 	}
 }

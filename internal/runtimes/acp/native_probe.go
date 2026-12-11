@@ -17,9 +17,10 @@ import (
 type nativeDiscovery func(probe nativeProbe, models bool) discovery
 
 type discovery struct {
-	models        []*pb.ModelDescriptor
-	defaultModel  string
-	authenticated bool
+	models                []*pb.ModelDescriptor
+	defaultModel          string
+	authenticated         bool
+	credentialsConfigured bool
 }
 
 type nativeProbe func(args ...string) []byte
@@ -42,8 +43,12 @@ func (d *Driver) probeNative(ctx context.Context, path string, level pb.ProbeLev
 func (result discovery) apply(desc *pb.RuntimeDescriptor) {
 	// Keep explicit ACP authentication results, and keep handshake failures
 	// visible even when a native command can read the catalog.
-	if result.authenticated && desc.GetAuthState() == pb.RuntimeAuthState_RUNTIME_AUTH_STATE_UNKNOWN {
-		runtimes.SetProbeAuthentication(desc, true)
+	if desc.GetAuthState() == pb.RuntimeAuthState_RUNTIME_AUTH_STATE_UNKNOWN {
+		if result.authenticated {
+			runtimes.SetProbeAuthentication(desc, true)
+		} else if result.credentialsConfigured {
+			desc.ProbeError = "Local credentials are configured. Service authentication remains unverified."
+		}
 	}
 	if len(result.models) != 0 {
 		// Native discovery is authoritative for the listed entries. Keep ACP
@@ -90,12 +95,16 @@ func (b *probeOutput) Write(p []byte) (int, error) {
 }
 
 func (d *Driver) nativeOutput(ctx context.Context, executable, dir string, args ...string) []byte {
+	return d.nativeOutputWithEnv(ctx, executable, dir, nil, args...)
+}
+
+func (d *Driver) nativeOutputWithEnv(ctx context.Context, executable, dir string, env []string, args ...string) []byte {
 	budget := 5 * time.Second
 	switch d.spec.ID {
 	case "antigravity":
 		budget = 12 * time.Second
 	case "opencode":
-		if len(args) != 0 && args[0] == "models" {
+		if len(args) == 2 && (args[0] == "models" || args[1] == "models") {
 			budget = 10 * time.Second
 		}
 	}
@@ -108,6 +117,7 @@ func (d *Driver) nativeOutput(ctx context.Context, executable, dir string, args 
 	if d.spec.ID == "opencode" {
 		cmd.Env = append(cmd.Env, "OPENCODE_DISABLE_AUTOUPDATE=1", "OPENCODE_DISABLE_MODELS_FETCH=1")
 	}
+	cmd.Env = append(cmd.Env, env...)
 	procgroup.Configure(cmd)
 	cmd.Cancel = func() error {
 		procgroup.Terminate(cmd, 0)

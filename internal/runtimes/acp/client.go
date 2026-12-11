@@ -21,10 +21,6 @@ func callSession[T any](ctx context.Context, conn sessionConn, method string, pa
 	return result, err
 }
 
-func (c sessionConn) Initialize(ctx context.Context, params acpsdk.InitializeRequest) (acpsdk.InitializeResponse, error) {
-	return callSession[acpsdk.InitializeResponse](ctx, c, acpsdk.AgentMethodInitialize, params)
-}
-
 func (c sessionConn) ListSessions(ctx context.Context, params acpsdk.ListSessionsRequest) (acpsdk.ListSessionsResponse, error) {
 	return callSession[acpsdk.ListSessionsResponse](ctx, c, acpsdk.AgentMethodSessionList, params)
 }

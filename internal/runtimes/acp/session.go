@@ -35,6 +35,7 @@ type acpSession struct {
 	wake           chan struct{}
 
 	mu                  sync.Mutex
+	steeringMissing     bool
 	instructions        string
 	nativeID            acpsdk.SessionId
 	caps                *agentdv1.RuntimeCapabilities

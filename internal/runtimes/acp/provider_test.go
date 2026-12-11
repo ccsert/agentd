@@ -188,7 +188,7 @@ func TestGenericACPAnthropicEnvironment(t *testing.T) {
 	req := spi.OpenRequest{Host: host, Spec: &pb.RunSpec{ModelProvider: &pb.ModelProviderConfig{
 		BaseUrl: "http://localhost:3425/v1/", ApiKey: "provider-secret", WireApi: pb.ModelWireAPI_MODEL_WIRE_API_ANTHROPIC_MESSAGES,
 	}}}
-	provider, err := d.configureProvider(req)
+	provider, err := d.configureProvider(req, "1.2.3")
 	want := []string{"ANTHROPIC_BASE_URL=http://localhost:3425", "ANTHROPIC_API_KEY=provider-secret", "ANTHROPIC_AUTH_TOKEN=provider-secret"}
 	if err != nil || provider.dir != "" || provider.model != "" || !slices.Equal(provider.env, want) ||
 		!slices.Equal(host.secrets, []string{"provider-secret"}) {
@@ -220,7 +220,7 @@ func TestOpenCodeModelWireMapping(t *testing.T) {
 		t.Run(wire.String(), func(t *testing.T) {
 			provider, err := d.configureProvider(spi.OpenRequest{ScratchDir: t.TempDir(), Spec: &pb.RunSpec{
 				ModelProvider: &pb.ModelProviderConfig{BaseUrl: "http://localhost:3425/v1", WireApi: wire},
-			}})
+			}}, "1.2.3")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -238,7 +238,7 @@ func TestOpenCodeProviderReferenceSafety(t *testing.T) {
 	req := spi.OpenRequest{ScratchDir: t.TempDir(), Spec: &pb.RunSpec{Model: "model", ModelProvider: &pb.ModelProviderConfig{
 		ProviderId: "fixture", BaseUrl: "http://localhost:8080/v1", ApiKey: key,
 	}}}
-	provider, err := d.configureProvider(req)
+	provider, err := d.configureProvider(req, "1.2.3")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -259,7 +259,7 @@ func TestOpenCodeProviderReferenceSafety(t *testing.T) {
 	} {
 		spec := proto.CloneOf(req.Spec)
 		bad(spec)
-		if _, err := d.configureProvider(spi.OpenRequest{Spec: spec, ScratchDir: req.ScratchDir}); err == nil {
+		if _, err := d.configureProvider(spi.OpenRequest{Spec: spec, ScratchDir: req.ScratchDir}, "1.2.3"); err == nil {
 			t.Fatal("provider input allowed OpenCode expansion")
 		}
 	}
@@ -324,4 +324,50 @@ func dshEffortOptions(effort acpsdk.SessionConfigValueId) []acpsdk.SessionConfig
 			Ungrouped: &acpsdk.SessionConfigSelectOptionsUngrouped{{Value: "low", Name: "Low"}, {Value: "high", Name: "High"}},
 		},
 	}}}
+}
+
+func TestOpenCodeV2ProviderConfig(t *testing.T) {
+	for wire, want := range map[pb.ModelWireAPI]string{
+		pb.ModelWireAPI_MODEL_WIRE_API_OPENAI_CHAT:        "@opencode/ai/providers/openai-compatible",
+		pb.ModelWireAPI_MODEL_WIRE_API_OPENAI_RESPONSES:   "@opencode/ai/providers/openai-compatible/responses",
+		pb.ModelWireAPI_MODEL_WIRE_API_ANTHROPIC_MESSAGES: "@opencode/ai/providers/anthropic",
+	} {
+		t.Run(wire.String(), func(t *testing.T) {
+			d := New(Spec{ID: "opencode"})
+			provider, err := d.configureProvider(spi.OpenRequest{ScratchDir: t.TempDir(), Spec: &pb.RunSpec{
+				Model: "fixture/model", ModelProvider: &pb.ModelProviderConfig{
+					BaseUrl: "http://127.0.0.1:1/v1", WireApi: wire, ProviderId: "fixture",
+					ApiKey: "fixture-secret", Headers: map[string]string{"X-Fixture": "header-secret"},
+				},
+			}}, "opencode v2.5.1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(filepath.Join(provider.dir, "opencode", "opencode.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var config struct {
+				Old       json.RawMessage `json:"provider"`
+				Model     string          `json:"model"`
+				Providers map[string]struct {
+					Package  string                   `json:"package"`
+					Settings openCodeOptions          `json:"settings"`
+					Headers  map[string]string        `json:"headers"`
+					Models   map[string]openCodeModel `json:"models"`
+				} `json:"providers"`
+			}
+			if err := json.Unmarshal(data, &config); err != nil {
+				t.Fatal(err)
+			}
+			parsed := config.Providers["fixture"]
+			if config.Model != "fixture/model" || config.Old != nil ||
+				parsed.Package != want || parsed.Settings.BaseURL != "http://127.0.0.1:1/v1" ||
+				parsed.Settings.APIKey != "{env:AGENTD_OPENCODE_API_KEY}" || len(parsed.Settings.Headers) != 0 ||
+				parsed.Headers["X-Fixture"] != "{env:AGENTD_OPENCODE_HEADER_1}" || parsed.Models["model"].Name != "model" ||
+				strings.Contains(string(data), "fixture-secret") || strings.Contains(string(data), "header-secret") {
+				t.Fatal("invalid V2 provider settings or credential projection")
+			}
+		})
+	}
 }

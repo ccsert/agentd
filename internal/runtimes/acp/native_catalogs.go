@@ -19,27 +19,109 @@ var (
 )
 
 func discoverOpenCode(probe nativeProbe, models bool) discovery {
-	credentials := terminalColor.ReplaceAll(probe("providers", "list", "--pure"), nil)
-	if len(credentials) == 0 {
-		credentials = terminalColor.ReplaceAll(probe("auth", "list", "--pure"), nil)
+	var result discovery
+	integrations := probe("auth", "list", "--format", "json")
+	parsed, configured := openCodeConnections(integrations)
+	if !parsed {
+		credentials := terminalColor.ReplaceAll(probe("providers", "list", "--pure"), nil)
+		if len(credentials) == 0 {
+			credentials = terminalColor.ReplaceAll(probe("auth", "list", "--pure"), nil)
+		}
+		configured = openCodeCredentialCount.Match(credentials)
 	}
-	result := discovery{authenticated: openCodeCredentialCount.Match(credentials)}
+	result.credentialsConfigured = configured
 	if !models {
 		return result
 	}
-	seen := make(map[string]bool)
-	for line := range strings.SplitSeq(string(probe("models", "--pure")), "\n") {
-		if id := strings.TrimSpace(line); openCodeModelID.MatchString(id) {
-			result.models = appendNativeModel(result.models, seen, &pb.ModelDescriptor{Id: id})
+
+	result.models = openCodeModelCatalog(probe("--standalone", "models"))
+	if len(result.models) == 0 {
+		result.models = openCodeModelCatalog(probe("models", "--pure"))
+	}
+	config := probe("debug", "config")
+	model, ok := openCodeConfiguredModel(config)
+	if !ok {
+		model, _ = openCodeConfiguredModel(probe("debug", "config", "--pure"))
+	}
+	for _, entry := range result.models {
+		if entry.GetId() == model {
+			result.defaultModel = model
+			break
 		}
 	}
-	var config struct {
+	return result
+}
+
+func openCodeModelCatalog(raw []byte) []*pb.ModelDescriptor {
+	var models []*pb.ModelDescriptor
+	seen := make(map[string]bool)
+	for line := range strings.SplitSeq(string(terminalColor.ReplaceAll(raw, nil)), "\n") {
+		if id := strings.TrimSpace(line); openCodeModelID.MatchString(id) {
+			models = appendNativeModel(models, seen, &pb.ModelDescriptor{Id: id})
+		}
+	}
+	return models
+}
+
+func openCodeConnections(raw []byte) (parsed, configured bool) {
+	var integrations []struct {
+		Connections []struct {
+			Type string `json:"type"`
+			ID   string `json:"id"`
+		} `json:"connections"`
+	}
+	if json.Unmarshal(raw, &integrations) != nil || integrations == nil {
+		return false, false
+	}
+	for _, integration := range integrations {
+		for _, connection := range integration.Connections {
+			// A persisted credential reference confirms local configuration.
+			// The CLI does not check whether the service accepts it.
+			if connection.Type == "credential" && connection.ID != "" {
+				return true, true
+			}
+		}
+	}
+	return true, false
+}
+
+func openCodeConfiguredModel(raw []byte) (string, bool) {
+	type config struct {
 		Model string `json:"model"`
 	}
-	if json.Unmarshal(probe("debug", "config", "--pure"), &config) == nil {
-		result.defaultModel = config.Model
+	var legacy *config
+	if json.Unmarshal(raw, &legacy) == nil && legacy != nil {
+		return legacy.Model, true
 	}
-	return result
+	var sources []struct {
+		Type string  `json:"type"`
+		Info *config `json:"info"`
+	}
+	if json.Unmarshal(raw, &sources) != nil || sources == nil {
+		return "", false
+	}
+	// V2 lists source documents instead of the merged configuration. Report
+	// a model only when the explicit values agree and the catalog confirms it.
+	var model string
+	for _, source := range sources {
+		switch source.Type {
+		case "directory":
+			continue
+		case "document":
+			if source.Info == nil {
+				return "", true
+			}
+		default:
+			return "", true
+		}
+		if candidate := source.Info.Model; candidate != "" {
+			if model != "" && model != candidate {
+				return "", true
+			}
+			model = candidate
+		}
+	}
+	return model, true
 }
 
 func discoverGemini(probe nativeProbe, models bool) discovery {
@@ -56,7 +138,7 @@ func discoverGemini(probe nativeProbe, models bool) discovery {
 	}
 	readProbeSettings(home, &settings, ".gemini", "settings.json")
 	authType := settings.Security.Auth.SelectedType
-	result := discovery{authenticated: (authType == "" || authType == "gemini-api-key") &&
+	result := discovery{credentialsConfigured: (authType == "" || authType == "gemini-api-key") &&
 		strings.TrimSpace(os.Getenv("GEMINI_API_KEY")) != ""}
 	if !models {
 		return result
@@ -106,7 +188,13 @@ func discoverKimi(probe nativeProbe, models bool) discovery {
 		Default       string `json:"default_model"`
 		DefaultLegacy string `json:"defaultModel"`
 		Providers     map[string]struct {
-			APIKey string `json:"apiKey"`
+			APIKey    string `json:"apiKey"`
+			APIKeyEnv string `json:"apiKeyEnv"`
+			OAuth     *struct {
+				Storage string `json:"storage"`
+				Key     string `json:"key"`
+			} `json:"oauth"`
+			Env map[string]string `json:"env"`
 		} `json:"providers"`
 		Models map[string]struct {
 			ID             string `json:"model"`
@@ -127,8 +215,14 @@ func discoverKimi(probe nativeProbe, models bool) discovery {
 		}
 	}
 	provider := cfg.Providers[cfg.Models[result.defaultModel].Provider]
-	key := strings.TrimSpace(provider.APIKey)
-	result.authenticated = key != "" && !strings.ContainsAny(key, "$ {}")
+	result.credentialsConfigured = firstNonEmpty(provider.APIKey, provider.APIKeyEnv) != "" ||
+		provider.OAuth != nil && provider.OAuth.Storage != "" && provider.OAuth.Key != ""
+	for name, value := range provider.Env {
+		if strings.HasSuffix(name, "_API_KEY") && strings.TrimSpace(value) != "" {
+			result.credentialsConfigured = true
+			break
+		}
+	}
 	if !models {
 		result.defaultModel = ""
 		return result
@@ -190,7 +284,7 @@ func discoverGrok(probe nativeProbe, models bool) discovery {
 	for line := range strings.SplitSeq(string(probe("models")), "\n") {
 		line = strings.TrimSpace(line)
 		if strings.HasPrefix(line, "Model '") && strings.HasSuffix(line, "' is using its own API key.") {
-			result.authenticated = true
+			result.credentialsConfigured = true
 		}
 		if !models {
 			continue

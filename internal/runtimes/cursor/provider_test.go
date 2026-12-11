@@ -82,7 +82,7 @@ func TestCursorRejectsProviderHeaders(t *testing.T) {
 			BaseUrl: "http://localhost:3425/v1", Headers: map[string]string{"X-Key": "header-secret"},
 		}},
 	})
-	if s != nil || err == nil || !strings.Contains(err.Error(), "FAILURE_CODE_UNSUPPORTED_OPTION: cursor runtime does not support custom model_provider headers") {
+	if s != nil || err == nil || !strings.Contains(err.Error(), "FAILURE_CODE_UNSUPPORTED_OPTION: The agentd Cursor print driver does not accept model_provider.headers") {
 		t.Fatalf("open = %v, %v", s, err)
 	}
 }
@@ -99,4 +99,26 @@ func checkCursorProvider(wire, prompt string, args []string) bool {
 			os.Getenv("ANTHROPIC_API_KEY") == "provider-secret" && os.Getenv("ANTHROPIC_AUTH_TOKEN") == "provider-secret"
 	}
 	return os.Getenv("OPENAI_BASE_URL") == "http://localhost:3425/v1/" && os.Getenv("OPENAI_API_KEY") == "provider-secret"
+}
+
+func TestCursorDeclaresPrintDriverLimitsAndUsesExplicitExecutable(t *testing.T) {
+	d := New("")
+	if d.executable != "cursor-agent" {
+		t.Fatalf("default executable = %q", d.executable)
+	}
+	refused := capabilities().GetRefusedOptions()
+	for key, option := range map[string]string{
+		"mcp_servers":                "mcp_servers",
+		"mcp_allowed_tools":          "mcp_servers.allowed_tools",
+		"user_questions_mode_host":   "user_questions_mode=host",
+		"user_configuration_exclude": "user_configuration_mode=exclude",
+		"fork_session":               "fork_session",
+		"image_input":                "image_input",
+		"reasoning_effort":           "reasoning_effort",
+		"model_provider_headers":     "model_provider.headers",
+	} {
+		if refused[key] != "The agentd Cursor print driver does not accept "+option {
+			t.Fatalf("refusal for %q = %q", key, refused[key])
+		}
+	}
 }

@@ -2,12 +2,10 @@ package acp
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -54,7 +52,7 @@ func BuiltinPresets() []Spec {
 			ID: "antigravity", DisplayName: "Antigravity (ACP)", Executable: "agy",
 			discover: discoverAntigravity,
 			Args:     []string{"acp"}, VersionArgs: []string{"--version"}, Source: "builtin",
-			SupportsSteer: true, Attribution: agentdv1.AttributionTier_ATTRIBUTION_TIER_OPAQUE,
+			Attribution: agentdv1.AttributionTier_ATTRIBUTION_TIER_OPAQUE,
 		},
 		{
 			ID: "kimi", DisplayName: "Kimi CLI (ACP)", Executable: "kimi",
@@ -66,7 +64,7 @@ func BuiltinPresets() []Spec {
 			ID: "grok", DisplayName: "Grok CLI (ACP)", Executable: "grok",
 			discover: discoverGrok,
 			Args:     []string{"agent", "stdio"}, VersionArgs: []string{"--version"}, Source: "builtin",
-			SupportsSteer: true, Attribution: agentdv1.AttributionTier_ATTRIBUTION_TIER_NESTED,
+			Attribution: agentdv1.AttributionTier_ATTRIBUTION_TIER_NESTED,
 		},
 		{
 			ID: "dsh", DisplayName: "DeepSeek Harness (ACP)", Executable: "dsh",
@@ -80,7 +78,7 @@ func BuiltinPresets() []Spec {
 		},
 		{
 			ID: "codebuddy", DisplayName: "CodeBuddy (ACP)", Executable: "codebuddy",
-			Args: []string{"acp"}, VersionArgs: []string{"--version"}, Source: "builtin",
+			Args: []string{"--acp"}, VersionArgs: []string{"--version"}, Source: "builtin",
 			SupportsSteer: false, Attribution: agentdv1.AttributionTier_ATTRIBUTION_TIER_OPAQUE,
 		},
 		{
@@ -184,7 +182,7 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 		return nil, errors.New("native_session_handle is required for ACP fork_session")
 	}
 	if req.Spec.GetUserConfigurationMode() == "exclude" {
-		return nil, unsupportedSelection("ACP does not support user_configuration=exclude")
+		return nil, unsupportedSelection(refuseUserConfigExclude)
 	}
 	servers, err := mcpServers(req)
 	if err != nil {
@@ -194,12 +192,16 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	if err != nil {
 		return nil, fmt.Errorf("acp runtime %s executable %q not found: %w", d.spec.ID, d.spec.Executable, err)
 	}
-	cwd, err := filepath.Abs(req.ResolvedWorkdir)
+	cwd, err := d.sessionWorkdir(req.ResolvedWorkdir)
 	if err != nil {
 		return nil, fmt.Errorf("resolve ACP workdir: %w", err)
 	}
 
 	hostQuestions := spi.EffectiveUserQuestionsMode(req.Spec) == "host"
+	var version string
+	if d.spec.ID == "opencode" && req.Spec.GetModelProvider().GetBaseUrl() != "" {
+		version = d.probeVersion(ctx, binPath)
+	}
 	cmd := exec.CommandContext(context.WithoutCancel(ctx), binPath, d.spec.Args...)
 	cmd.Dir = cwd
 	cmd.Env = d.filterEnvironment(cmd.Environ())
@@ -207,7 +209,7 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	if err != nil {
 		return nil, err
 	}
-	provider, err := d.configureProvider(req)
+	provider, err := d.configureProvider(req, version)
 	if err != nil {
 		return nil, err
 	}
@@ -235,29 +237,22 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 
 	ctx, cancel := context.WithTimeout(ctx, sessionStartupTimeout)
 	defer cancel()
-	var clientCaps acpsdk.ClientCapabilities
+	var clientCaps *acpsdk.ClientCapabilities
 	if hostQuestions {
-		clientCaps.Elicitation = &acpsdk.ElicitationCapabilities{
+		clientCaps = &acpsdk.ClientCapabilities{Elicitation: &acpsdk.ElicitationCapabilities{
 			Form: &acpsdk.ElicitationFormCapabilities{},
 			Url:  &acpsdk.ElicitationUrlCapabilities{},
-		}
+		}}
 	}
-	init, err := sess.conn.Initialize(ctx, acpsdk.InitializeRequest{
-		ProtocolVersion:    acpsdk.ProtocolVersionNumber,
-		ClientInfo:         &acpsdk.Implementation{Name: "agentd", Version: "0.2.0"},
-		ClientCapabilities: clientCaps,
-	})
+	init, err := sess.conn.Initialize(ctx, "0.2.0", clientCaps)
 	if err != nil {
 		return nil, sessionStartupError("initialize", err)
 	}
 
 	caps := d.capabilities()
 	agent := init.AgentCapabilities
-	applySessionCapabilities(caps, agent)
-	caps.SupportsResume = agent.LoadSession || agent.SessionCapabilities.Resume != nil
-	caps.SupportsSteer = advertisesSteering(init)
+	d.applyHandshake(caps, init)
 	caps.SupportsUserQuestions = hostQuestions
-	caps.SupportsMcpHttp = agent.McpCapabilities.Http
 	if !caps.GetSupportsMcpHttp() {
 		compatible := servers[:0]
 		for i, server := range servers {
@@ -265,7 +260,7 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 				if req.Spec.GetMcpServers()[i].GetOptional() {
 					continue
 				}
-				return nil, unsupportedSelection("ACP agent does not support HTTP MCP servers")
+				return nil, undeclaredCapability("HTTP MCP servers")
 			}
 			compatible = append(compatible, server)
 		}
@@ -346,31 +341,6 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	return sess, nil
 }
 
-const steeringMethod = "_session/steering"
-
-func advertisesSteering(init acpsdk.InitializeResponse, sessionHints ...acpsdk.Meta) bool {
-	metadata := []acpsdk.Meta{init.AgentCapabilities.SessionCapabilities.Meta, init.AgentCapabilities.Meta, init.Meta}
-	for _, meta := range append(metadata, sessionHints...) {
-		for _, key := range []string{steeringMethod, "steering", "supportsSteer"} {
-			raw := meta[key]
-			if len(raw) == 0 {
-				continue
-			}
-			var supported *bool
-			if json.Unmarshal(raw, &supported) == nil && supported != nil {
-				return *supported
-			}
-			var capability struct {
-				Supported *bool `json:"supported"`
-			}
-			if json.Unmarshal(raw, &capability) == nil && capability.Supported != nil {
-				return *capability.Supported
-			}
-		}
-	}
-	return false
-}
-
 func rpcErrorCode(err error, code int) bool {
 	var rpcErr *acpsdk.RequestError
 	return errors.As(err, &rpcErr) && rpcErr.Code == code
@@ -386,8 +356,14 @@ func safeRPCError(err error) error {
 	return err
 }
 
+const (
+	refuseUserConfigExclude = "The generic ACP driver has not implemented per-run user configuration isolation (user_configuration_mode=exclude)"
+	refuseMCPAllowedTools   = "The ACP MCP projection cannot enforce allowed_tools"
+	refuseProviderHeaders   = "This ACP provider adapter has not implemented model_provider.headers"
+)
+
 func (d *Driver) capabilities() *agentdv1.RuntimeCapabilities {
-	return &agentdv1.RuntimeCapabilities{
+	caps := &agentdv1.RuntimeCapabilities{
 		SupportedApprovalModes: spi.CallbackApprovalModes(),
 		SupportsResume:         d.spec.Source != "manifest" || d.spec.SupportsResume,
 		SupportsSteer:          d.spec.SupportsSteer,
@@ -399,9 +375,14 @@ func (d *Driver) capabilities() *agentdv1.RuntimeCapabilities {
 		SupportsMcpStdio:       true,
 		AttributionTier:        d.spec.Attribution,
 		RefusedOptions: map[string]string{
-			"user_configuration_exclude": "ACP runtimes do not guarantee isolated user-config exclusion without altering HOME.",
+			"user_configuration_exclude": refuseUserConfigExclude,
+			"mcp_allowed_tools":          refuseMCPAllowedTools,
 		},
 	}
+	if d.spec.ID != "opencode" {
+		caps.RefusedOptions["model_provider_headers"] = refuseProviderHeaders
+	}
+	return caps
 }
 
 func (d *Driver) probeVersion(ctx context.Context, path string) string {
