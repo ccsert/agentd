@@ -149,7 +149,7 @@ func matchShadowRules(rules []shadowIgnoreRule, relative string, entry fs.DirEnt
 			continue
 		}
 		if rule.basename != "" {
-			if ok, _ := path.Match(rule.basename, entry.Name()); ok {
+			if wildmatchSegment(rule.basename, entry.Name()) {
 				return !rule.negate, true
 			}
 		} else if matchShadowGlob(rule.segments, relative) {
@@ -176,7 +176,7 @@ func matchShadowGlob(pattern []string, name string) bool {
 				continue
 			}
 			segment, rest, _ := strings.Cut(name, "/")
-			if ok, _ := path.Match(pattern[0], segment); ok {
+			if wildmatchSegment(pattern[0], segment) {
 				pattern, name = pattern[1:], rest
 				if name != "" || len(pattern) == 0 {
 					continue
@@ -193,4 +193,158 @@ func matchShadowGlob(pattern []string, name string) bool {
 		pattern, name = retryPattern, retryName
 	}
 	return len(pattern) == 0
+}
+
+// wildmatchSegment matches a single path segment using Git's byte-oriented
+// wildmatch rules: '*', '?', backslash escapes, character classes with both
+// '[!...]' and '[^...]' negation, leading literal ']', ranges, and POSIX classes.
+func wildmatchSegment(pattern, text string) bool {
+	pi, ti := 0, 0
+	starP, starT := -1, -1
+	for ti < len(text) {
+		if pi < len(pattern) {
+			switch pattern[pi] {
+			case '*':
+				for pi < len(pattern) && pattern[pi] == '*' {
+					pi++
+				}
+				starP, starT = pi, ti
+				continue
+			case '?':
+				pi++
+				ti++
+				continue
+			case '\\':
+				if pi+1 >= len(pattern) {
+					return false
+				}
+				if pattern[pi+1] == text[ti] {
+					pi += 2
+					ti++
+					continue
+				}
+			case '[':
+				nextP, matched, ok := matchShadowCharClass(pattern, pi, text[ti])
+				if !ok {
+					return false
+				}
+				if matched {
+					pi = nextP
+					ti++
+					continue
+				}
+			default:
+				if pattern[pi] == text[ti] {
+					pi++
+					ti++
+					continue
+				}
+			}
+		}
+		if starP < 0 {
+			return false
+		}
+		starT++
+		ti = starT
+		pi = starP
+	}
+	for pi < len(pattern) && pattern[pi] == '*' {
+		pi++
+	}
+	return pi == len(pattern)
+}
+
+func matchShadowCharClass(pattern string, start int, target byte) (next int, matched bool, ok bool) {
+	i := start + 1
+	if i >= len(pattern) {
+		return 0, false, false
+	}
+	negate := false
+	if pattern[i] == '!' || pattern[i] == '^' {
+		negate = true
+		i++
+	}
+	first := true
+	hit := false
+	for i < len(pattern) {
+		if pattern[i] == ']' && !first {
+			return i + 1, hit != negate, true
+		}
+		first = false
+		if strings.HasPrefix(pattern[i:], "[:") {
+			if end := strings.Index(pattern[i+2:], ":]"); end >= 0 {
+				className := pattern[i+2 : i+2+end]
+				if classMatched, valid := matchPOSIXClass(className, target); valid {
+					hit = hit || classMatched
+					i += end + 4
+					continue
+				}
+				return 0, false, false
+			}
+		}
+		lo, nextI, valid := readShadowClassByte(pattern, i)
+		if !valid {
+			return 0, false, false
+		}
+		i = nextI
+		if i+1 < len(pattern) && pattern[i] == '-' && pattern[i+1] != ']' {
+			hi, afterHi, valid := readShadowClassByte(pattern, i+1)
+			if !valid {
+				return 0, false, false
+			}
+			i = afterHi
+			if lo <= target && target <= hi {
+				hit = true
+			}
+			continue
+		}
+		if lo == target {
+			hit = true
+		}
+	}
+	return 0, false, false
+}
+
+func readShadowClassByte(pattern string, i int) (byte, int, bool) {
+	if i >= len(pattern) {
+		return 0, i, false
+	}
+	if pattern[i] == '\\' {
+		if i+1 >= len(pattern) {
+			return 0, i, false
+		}
+		return pattern[i+1], i + 2, true
+	}
+	return pattern[i], i + 1, true
+}
+
+func matchPOSIXClass(name string, b byte) (bool, bool) {
+	switch name {
+	case "alnum":
+		return (b >= '0' && b <= '9') || (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z'), true
+	case "alpha":
+		return (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z'), true
+	case "blank":
+		return b == ' ' || b == '\t', true
+	case "cntrl":
+		return b <= 0x1f || b == 0x7f, true
+	case "digit":
+		return b >= '0' && b <= '9', true
+	case "graph":
+		return b > 0x20 && b <= 0x7e, true
+	case "lower":
+		return b >= 'a' && b <= 'z', true
+	case "print":
+		return b >= 0x20 && b <= 0x7e, true
+	case "punct":
+		return (b >= 0x21 && b <= 0x2f) || (b >= 0x3a && b <= 0x40) || (b >= 0x5b && b <= 0x60) || (b >= 0x7b && b <= 0x7e), true
+	case "space":
+		return b == ' ' || b == '\t' || b == '\n' || b == '\v' || b == '\f' || b == '\r', true
+	case "upper":
+		return b >= 'A' && b <= 'Z', true
+	case "xdigit":
+		return (b >= '0' && b <= '9') || (b >= 'A' && b <= 'F') || (b >= 'a' && b <= 'f'), true
+	default:
+		return false, false
+	}
 }

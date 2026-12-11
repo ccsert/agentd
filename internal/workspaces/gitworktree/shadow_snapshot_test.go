@@ -244,6 +244,99 @@ func TestShadowSnapshotTotalLimit(t *testing.T) {
 	}
 }
 
+func TestShadowIgnoreMatchesGitDifferential(t *testing.T) {
+	p, source := fixture(t)
+	ctx := t.Context()
+
+	rootIgnore := strings.Join([]string{
+		"# Root ignore corpus",
+		"*.log",
+		"!keep.log",
+		"item-[!0].txt",
+		"caret-[^a-c].txt",
+		"bracket-[]x].txt",
+		"digit-[[:digit:]].txt",
+		"range-[a-c].txt",
+		"escaped-\\!bang.txt",
+		"\\#hashed.txt",
+		"/anchored.txt",
+		"onlydir/",
+		"a/**/mid?.dat",
+		"**/trace/**",
+		"deep/sub/*.tmp",
+		"cache-???.txt",
+	}, "\n") + "\n"
+	nestedIgnore := strings.Join([]string{
+		"!keep-nested.log",
+		"item-[!9].txt",
+		"/local-only.txt",
+	}, "\n") + "\n"
+
+	putShadowFile(t, source, ".gitignore", rootIgnore)
+	putShadowFile(t, source, "nested/.gitignore", nestedIgnore)
+
+	files := []string{
+		"keep.log", "drop.log",
+		"item-0.txt", "item-1.txt", "item-!.txt",
+		"caret-a.txt", "caret-d.txt",
+		"bracket-].txt", "bracket-x.txt", "bracket-y.txt",
+		"digit-7.txt", "digit-a.txt",
+		"range-b.txt", "range-z.txt",
+		"escaped-!bang.txt", "#hashed.txt",
+		"anchored.txt", "nested/anchored.txt",
+		"onlydir", "sub/onlydir/file.txt",
+		"a/mid1.dat", "a/x/y/mid2.dat", "a/mid12.dat",
+		"trace/a.txt", "x/trace/b.txt",
+		"deep/sub/one.tmp", "deep/sub/one.txt",
+		"nested/keep-nested.log", "nested/drop.log",
+		"nested/item-9.txt", "nested/item-0.txt",
+		"nested/local-only.txt", "nested/sub/local-only.txt",
+		"cache-中.txt", "cache-abc.txt", "cache-a.txt", "cache-中文.txt",
+		"source.go",
+	}
+	for _, name := range files {
+		putShadowFile(t, source, name, "body\n")
+	}
+
+	// Build a real Git repository copy with the same files and default shadow excludes
+	// to establish Git's own matching result as the ground truth.
+	gitRef := t.TempDir()
+	fixtureGit(t, gitRef, "init", "--initial-branch=main")
+	if err := writeShadowExcludes(ctx, filepath.Join(gitRef, ".git")); err != nil {
+		t.Fatal(err)
+	}
+	putShadowFile(t, gitRef, ".gitignore", rootIgnore)
+	putShadowFile(t, gitRef, "nested/.gitignore", nestedIgnore)
+	for _, name := range files {
+		putShadowFile(t, gitRef, name, "body\n")
+	}
+	gitOut := fixtureGit(t, gitRef, "ls-files", "--others", "--exclude-standard", "-z")
+	var want []string
+	for name := range strings.SplitSeq(strings.TrimSuffix(gitOut, "\x00"), "\x00") {
+		if name != "" {
+			want = append(want, name)
+		}
+	}
+	slices.Sort(want)
+
+	w, err := p.Prepare(ctx, "diff-ignore", &agentdv1.WorkspaceSpec{LocalPath: source, AllowShadowGit: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	shadowOut := fixtureGit(t, w.Path, "ls-tree", "-r", "--name-only", "-z", "HEAD")
+	var got []string
+	for name := range strings.SplitSeq(strings.TrimSuffix(shadowOut, "\x00"), "\x00") {
+		if name != "" {
+			got = append(got, name)
+		}
+	}
+	slices.Sort(got)
+
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("shadow ignore diverged from git:\ngot  %q\nwant %q", got, want)
+	}
+}
+
 func putShadowFile(t *testing.T, root, name, body string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Join(root, filepath.Dir(filepath.FromSlash(name))), 0700); err != nil {
