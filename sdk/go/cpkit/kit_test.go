@@ -1,0 +1,265 @@
+package cpkit
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"testing"
+	"time"
+
+	pb "agentd.dev/agentd/sdk/go/agentd/v1"
+	"agentd.dev/agentd/sdk/go/agentd/v1/agentdv1connect"
+	"connectrpc.com/connect"
+	"google.golang.org/protobuf/types/known/timestamppb"
+)
+
+const (
+	waiting   = pb.RunState_RUN_STATE_WAITING_INTERACTION
+	running   = pb.RunState_RUN_STATE_RUNNING
+	succeeded = pb.RunState_RUN_STATE_SUCCEEDED
+	requested = pb.ControlEventKind_CONTROL_EVENT_KIND_INTERACTION_REQUESTED
+	resolved  = pb.ControlEventKind_CONTROL_EVENT_KIND_INTERACTION_RESOLVED
+	terminal  = pb.ControlEventKind_CONTROL_EVENT_KIND_RUN_TERMINAL
+)
+
+func testKit(t *testing.T) (*Kit, agentdv1connect.ControlPlaneServiceClient) {
+	t.Helper()
+	k, err := New(Config{Authorize: func(_ context.Context, id, header string) bool {
+		return header == "Bearer test-"+id
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, handler := k.Handler()
+	mux := http.NewServeMux()
+	mux.Handle(path, handler)
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	return k, agentdv1connect.NewControlPlaneServiceClient(server.Client(), server.URL)
+}
+
+func request[T any](id string, v *T) *connect.Request[T] {
+	req := connect.NewRequest(v)
+	req.Header().Set("Authorization", "Bearer test-"+id)
+	return req
+}
+
+func must[T any](t *testing.T, v *connect.Response[T], err error) *T {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v.Msg
+}
+
+func register(t *testing.T, ctx context.Context, client agentdv1connect.ControlPlaneServiceClient, id string) {
+	t.Helper()
+	req := &pb.RegisterMachineRequest{Machine: &pb.MachineDescriptor{
+		MachineId: id, MaxConcurrentRuns: 1, Runtimes: []*pb.RuntimeDescriptor{{RuntimeId: "fixture", Installed: true}},
+	}}
+	result, err := client.RegisterMachine(ctx, request(id, req))
+	if !slices.Contains(must(t, result, err).GetServerCapabilities(), "poll_only") {
+		t.Fatal("polling was not negotiated")
+	}
+}
+
+func claim(t *testing.T, ctx context.Context, client agentdv1connect.ControlPlaneServiceClient, id string, held ...string) *pb.ClaimRunsResponse {
+	t.Helper()
+	resp, err := client.ClaimRuns(ctx, request(id, &pb.ClaimRunsRequest{MachineId: id, MaxClaims: 1, HeldRunIds: held}))
+	return must(t, resp, err)
+}
+
+func record(seq uint64, kind pb.ControlEventKind, id string) *pb.RecordEnvelope {
+	return &pb.RecordEnvelope{RunId: "run", StreamId: "wal", Seq: seq, Payload: &pb.RecordEnvelope_ControlEvent{
+		ControlEvent: &pb.ControlEvent{Kind: kind, Interaction: &pb.InteractionRequest{RequestId: id}},
+	}}
+}
+
+func TestPollingRunLifecycle(t *testing.T) {
+	k, client := testKit(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 6*time.Second)
+	defer cancel()
+	register(t, ctx, client, "first")
+	register(t, ctx, client, "second")
+
+	spec := &pb.RunSpec{RunId: "run", RuntimeId: "fixture"}
+	for range 2 {
+		if id, err := k.StartRun(spec, "first"); id != "run" || err != nil {
+			t.Fatalf("start %q: %v", id, err)
+		}
+	}
+	if got := claim(t, ctx, client, "second"); len(got.GetRuns()) != 0 {
+		t.Fatalf("wrong machine claimed Run: %v", got)
+	}
+	cl := claim(t, ctx, client, "first").GetRuns()
+	if len(cl) != 1 || cl[0].GetSpec().GetSessionId() != "run" {
+		t.Fatalf("unexpected claim: %v", cl)
+	}
+	epoch := cl[0].GetLease().GetLeaseEpoch()
+	if got := claim(t, ctx, client, "first", "run", "stale"); !slices.Equal(got.GetReleaseRunIds(), []string{"stale"}) || len(got.GetRuns()) != 0 {
+		t.Fatalf("unexpected held lease reconciliation: %v", got)
+	}
+	push := func(id string, epoch int64, frames ...*pb.RecordEnvelope) *pb.PushEventsResponse {
+		t.Helper()
+		resp, err := client.PushEvents(ctx, request(id, &pb.PushEventsRequest{
+			MachineId: id, RunId: "run", StreamId: "wal", LeaseEpoch: epoch, Records: frames,
+		}))
+		return must(t, resp, err)
+	}
+	if !push("first", epoch-1, record(1, requested, "old")).GetFenced() ||
+		!push("second", epoch, record(1, requested, "wrong")).GetFenced() {
+		t.Fatal("stale or foreign WAL accepted")
+	}
+	if ack := push("first", epoch, record(2, requested, "two")).GetAckedSeq(); ack != 0 {
+		t.Fatalf("ack crossed a gap: %d", ack)
+	}
+	if ack := push("first", epoch, record(1, requested, "one"), record(2, resolved, "fake duplicate")).GetAckedSeq(); ack != 2 {
+		t.Fatalf("ack did not advance contiguous sequence: %d", ack)
+	}
+	checkRun(t, k, waiting, 2)
+
+	actor := &pb.ActorRef{ActorId: "operator"}
+	answer := &pb.AnswerInteractionCommand{RequestId: "one", Approved: true}
+	answerResult := make(chan error, 1)
+	go func() {
+		res, err := k.AnswerInteraction(ctx, "run", "answer-1", actor, answer)
+		if err == nil && !res.GetAccepted() {
+			err = errors.New("answer receipt was rejected")
+		}
+		answerResult <- err
+	}()
+	poll := &pb.PollCommandsRequest{MachineId: "first", ActiveRunIds: []string{"run"}, WaitSeconds: 1}
+	polled, err := client.PollCommands(ctx, request("first", poll))
+	cmds := must(t, polled, err).GetCommands()
+	if len(cmds) != 1 || cmds[0].GetCommandId() != "answer-1" || cmds[0].GetAnswerInteraction().GetRequestId() != "one" {
+		t.Fatalf("unexpected command: %v", cmds)
+	}
+	ack := &pb.AckCommandRequest{MachineId: "first", LeaseEpoch: epoch - 1,
+		Result: &pb.CommandResult{RunId: "run", CommandId: "answer-1", Accepted: true}}
+	stale, err := client.AckCommand(ctx, request("first", ack))
+	if !must(t, stale, err).GetFenced() {
+		t.Fatal("stale command ack accepted")
+	}
+	ack.LeaseEpoch = 0 // Polling daemon does not send this optional field.
+	accepted, err := client.AckCommand(ctx, request("first", ack))
+	if !must(t, accepted, err).GetAccepted() {
+		t.Fatal("command not acknowledged")
+	}
+	if err := <-answerResult; err != nil {
+		t.Fatal(err)
+	}
+	duplicate, err := client.AckCommand(ctx, request("first", ack))
+	if !must(t, duplicate, err).GetDuplicate() {
+		t.Fatal("duplicate result was not recognized")
+	}
+	if got, err := k.AnswerInteraction(ctx, "run", "answer-1", actor, answer); err != nil || !got.GetAccepted() {
+		t.Fatalf("retry did not recover ack: %v, %v", got, err)
+	}
+	push("first", epoch, record(3, resolved, "one"), record(4, resolved, "unmatched"))
+	checkRun(t, k, waiting, 1)
+	push("first", epoch, record(5, resolved, "two"))
+	checkRun(t, k, running, 0)
+
+	at := timestamppb.Now()
+	done, err := client.CompleteRun(ctx, request("first", &pb.CompleteRunRequest{
+		MachineId: "first", RunId: "run", LeaseEpoch: epoch, TerminalState: succeeded, CompletedAt: at,
+	}))
+	if !must(t, done, err).GetAccepted() {
+		t.Fatal("completion not accepted")
+	}
+	checkRun(t, k, succeeded, 0)
+	last := record(7, terminal, "")
+	last.ObservedAt, last.GetControlEvent().RunState = at, succeeded
+	if ack := push("first", epoch, last).GetAckedSeq(); ack != 5 {
+		t.Fatalf("premature terminal ack: %d", ack)
+	}
+	push("first", epoch, record(6, requested, "late"))
+	checkRun(t, k, succeeded, 0)
+
+	var seq []uint64
+	var interactions int
+	var completed bool
+	err = k.WatchRun(ctx, "run", Callbacks{
+		OnRecord: func(r *pb.RecordEnvelope) error {
+			seq = append(seq, r.GetSeq())
+			r.Seq = 0 // Callbacks cannot mutate the journal.
+			return nil
+		},
+		OnInteraction: func(r *pb.RecordEnvelope) error {
+			interactions++
+			_, err := k.GetRun(r.GetRunId()) // Callback runs outside the lock.
+			return err
+		},
+		OnComplete: func(c *pb.CompleteRunRequest) error {
+			completed = c.GetTerminalState() == succeeded
+			return nil
+		},
+	})
+	if err != nil || interactions != 6 || !completed || !slices.Equal(seq, []uint64{1, 2, 3, 4, 5, 6, 7}) {
+		t.Fatalf("watch records=%v interactions=%d completed=%t error=%v", seq, interactions, completed, err)
+	}
+}
+
+func checkRun(t *testing.T, kit *Kit, state pb.RunState, pending int) {
+	t.Helper()
+	r, err := kit.GetRun("run")
+	if err != nil || r.State != state || len(r.Pending) != pending {
+		t.Fatalf("run = %+v error=%v, want %s with %d pending", r, err, state, pending)
+	}
+}
+
+func TestMachinesBundlesAndLeaseExpiry(t *testing.T) {
+	if _, err := New(Config{}); err == nil {
+		t.Fatal("unauthenticated kit was allowed")
+	}
+	k, client := testKit(t)
+	ctx := t.Context()
+	if _, err := client.RegisterMachine(ctx, request("wrong", &pb.RegisterMachineRequest{Machine: &pb.MachineDescriptor{MachineId: "first"}})); connect.CodeOf(err) != connect.CodeUnauthenticated {
+		t.Fatalf("wrong token error: %v", err)
+	}
+	register(t, ctx, client, "first")
+	if err := k.SetBundle("", &pb.CapabilityBundle{BundleVersion: "baseline"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := k.SetBundle("first", &pb.CapabilityBundle{BundleVersion: "locked", McpServers: []*pb.McpServerSpec{{Name: "tool", Locked: true}}}); err != nil {
+		t.Fatal(err)
+	}
+	hb, err := client.Heartbeat(ctx, request("first", &pb.HeartbeatRequest{MachineId: "first", CapabilityBundleVersion: "older"}))
+	if must(t, hb, err).GetCapabilityBundleVersion() != "locked" {
+		t.Fatal("heartbeat did not advertise override")
+	}
+	bundle, err := client.SyncCapabilityBundle(ctx, request("first", &pb.SyncCapabilityBundleRequest{MachineId: "first", CurrentVersion: "older"}))
+	if got := must(t, bundle, err); !got.GetChanged() || !got.GetBundle().GetMcpServers()[0].GetLocked() {
+		t.Fatalf("bundle = %v", got)
+	}
+	if machine, ok := k.Machine("first"); !ok || machine.BundleVersion != "older" {
+		t.Fatalf("machine = %+v", machine)
+	}
+	if _, err := k.StartRun(&pb.RunSpec{RunId: "run", RuntimeId: "fixture"}, ""); err != nil {
+		t.Fatal(err)
+	}
+	epoch := claim(t, ctx, client, "first").GetRuns()[0].GetLease().GetLeaseEpoch()
+	renew := &pb.RenewLeaseRequest{MachineId: "first", RunId: "run", LeaseEpoch: epoch}
+	renewed, err := client.RenewLease(ctx, request("first", renew))
+	if got := must(t, renewed, err); got.GetFenced() || got.GetLease().GetLeaseEpoch() != epoch {
+		t.Fatalf("renewed = %v", got)
+	}
+	k.mu.Lock()
+	k.runs["run"].expires = time.Now().Add(-time.Second)
+	k.mu.Unlock()
+	if got := claim(t, ctx, client, "first", "run"); !slices.Equal(got.GetReleaseRunIds(), []string{"run"}) {
+		t.Fatalf("expired run not released: %v", got)
+	}
+	checkRun(t, k, pb.RunState_RUN_STATE_FAILED, 0)
+	if _, err := k.StartRun(&pb.RunSpec{RunId: "queued", RuntimeId: "fixture"}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := k.CancelRun(ctx, "queued", "cancel-id", nil, "operator", false); err != nil || !got.GetAccepted() {
+		t.Fatalf("queued cancellation = %v, %v", got, err)
+	}
+	if got := claim(t, ctx, client, "first"); len(got.GetRuns()) != 0 {
+		t.Fatalf("cancelled run offered: %v", got)
+	}
+}
