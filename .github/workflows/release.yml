@@ -147,9 +147,25 @@ jobs:
           bash scripts/check-release-upgrade.sh \
             "baseline/$old_archive" baseline/checksums.txt "${candidates[0]}" candidate/checksums.txt
 
+  security:
+    name: Go Vulnerability Scan (govulncheck)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Install govulncheck
+        run: go install golang.org/x/vuln/cmd/govulncheck@latest
+      - name: Run govulncheck
+        run: govulncheck ./...
+
   release:
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: upgrade
+    needs: [upgrade, security]
     permissions:
       contents: write
     runs-on: ubuntu-latest

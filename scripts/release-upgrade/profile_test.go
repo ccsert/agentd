@@ -3,6 +3,8 @@ package releaseupgrade
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -68,7 +70,11 @@ func newReleaseProfile(t *testing.T) releaseProfile {
 			p.env = append(p.env, key+"="+value)
 		}
 	}
-	p.env = append(p.env, "HOME="+home, "USERPROFILE="+home, "PATH="+home, fixtureEnv+"=1")
+	var masterKey [32]byte
+	if _, err := rand.Read(masterKey[:]); err != nil {
+		t.Fatal(err)
+	}
+	p.env = append(p.env, "HOME="+home, "USERPROFILE="+home, "PATH="+home, fixtureEnv+"=1", "AGENTD_MASTER_KEY="+hex.EncodeToString(masterKey[:]))
 	return p
 }
 
@@ -90,8 +96,11 @@ func (p releaseProfile) command(ctx context.Context, binary string, args ...stri
 	return cmd
 }
 
-func (p releaseProfile) call(ctx context.Context, binary string, args ...string) ([]byte, error) {
+func (p releaseProfile) callWithInput(ctx context.Context, binary, input string, args ...string) ([]byte, error) {
 	cmd := p.command(ctx, binary, args...)
+	if input != "" {
+		cmd.Stdin = bytes.NewBufferString(input)
+	}
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
@@ -101,11 +110,20 @@ func (p releaseProfile) call(ctx context.Context, binary string, args ...string)
 	return out, nil
 }
 
+func (p releaseProfile) call(ctx context.Context, binary string, args ...string) ([]byte, error) {
+	return p.callWithInput(ctx, binary, "", args...)
+}
+
 func (p releaseProfile) mustCall(t *testing.T, binary string, args ...string) []byte {
+	t.Helper()
+	return p.mustCallInput(t, binary, "", args...)
+}
+
+func (p releaseProfile) mustCallInput(t *testing.T, binary, input string, args ...string) []byte {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
 	defer cancel()
-	data, err := p.call(ctx, binary, args...)
+	data, err := p.callWithInput(ctx, binary, input, args...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,22 +211,34 @@ func (d *releaseDaemon) stop(t *testing.T) {
 	}
 }
 
-func copyDatabase(t *testing.T, from, to string) {
+func copyProfileData(t *testing.T, from, to string) {
 	t.Helper()
 	if err := os.MkdirAll(to, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"state.db", "state.db-wal", "state.db-shm"} {
-		data, err := os.ReadFile(filepath.Join(from, name))
-		if errors.Is(err, os.ErrNotExist) && name != "state.db" {
-			continue
+	err := filepath.WalkDir(from, func(path string, entry os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
 		}
+		rel, err := filepath.Rel(from, path)
+		if err != nil || rel == "." {
+			return err
+		}
+		dest := filepath.Join(to, rel)
+		if entry.IsDir() {
+			return os.MkdirAll(dest, 0o700)
+		}
+		if !entry.Type().IsRegular() {
+			return nil
+		}
+		data, err := os.ReadFile(path)
 		if err != nil {
-			t.Fatal(err)
+			return err
 		}
-		if err := os.WriteFile(filepath.Join(to, name), data, 0o600); err != nil {
-			t.Fatal(err)
-		}
+		return os.WriteFile(dest, data, 0o600)
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 

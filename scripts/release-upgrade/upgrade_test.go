@@ -38,14 +38,24 @@ func TestReleaseUpgrade(t *testing.T) {
 		t.Fatalf("baseline and candidate both report %s", oldVersion)
 	}
 
+	const (
+		secretName     = "release-secret"
+		originalSecret = "pre-upgrade-vault-secret"
+		rotatedSecret  = "post-upgrade-vault-secret"
+	)
+
 	oldDaemon := profile.launch(t, baseline, oldVersion)
 	original := profile.createRun(t, baseline)
 	records := profile.replay(t, baseline, original)
 	verifyTranscript(t, records, original)
+	profile.mustCallInput(t, baseline, originalSecret, "secret", "set", secretName, "--value-stdin")
+	if got := string(profile.mustCall(t, baseline, "secret", "reveal", "--raw", secretName)); got != originalSecret {
+		t.Fatalf("baseline reveal = %q, want %q", got, originalSecret)
+	}
 	oldDaemon.stop(t)
 	backup := filepath.Join(profile.home, "pre-upgrade")
-	copyDatabase(t, profile.data, backup)
-	t.Logf("baseline %s: persisted successful run with %d records", oldVersion, len(records))
+	copyProfileData(t, profile.data, backup)
+	t.Logf("baseline %s: persisted successful run with %d records and vault secret", oldVersion, len(records))
 
 	newDaemon := profile.launch(t, candidate, newVersion)
 	if newDaemon.machineID != oldDaemon.machineID {
@@ -56,28 +66,45 @@ func TestReleaseUpgrade(t *testing.T) {
 	compareTranscript(t, records, profile.replay(t, candidate, original))
 	resumed := profile.replay(t, candidate, "--stream", records[0].GetStreamId(), "--after-seq", strconv.FormatUint(records[0].GetSeq(), 10))
 	compareTranscript(t, records[1:], resumed)
+	if got := string(profile.mustCall(t, candidate, "secret", "reveal", "--raw", secretName)); got != originalSecret {
+		t.Fatalf("candidate reveal before rotate = %q, want %q", got, originalSecret)
+	}
+	profile.mustCallInput(t, candidate, rotatedSecret, "secret", "rotate", secretName, "--value-stdin")
+	envelope, err := os.ReadFile(filepath.Join(profile.data, "credentials", "vault", secretName+".secret"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.HasPrefix(envelope, []byte("agentd-aead-v1:")) {
+		t.Fatal("candidate did not persist the rotated credential as an encrypted envelope")
+	}
+	if got := string(profile.mustCall(t, candidate, "secret", "reveal", "--raw", secretName)); got != rotatedSecret {
+		t.Fatalf("candidate reveal after rotate = %q, want %q", got, rotatedSecret)
+	}
 	postUpgrade := profile.createRun(t, candidate)
 	verifyTranscript(t, profile.replay(t, candidate, postUpgrade), postUpgrade)
 	newDaemon.stop(t)
-	t.Logf("candidate %s: both CLIs replayed identical records, cursor resume worked, and a new run succeeded", newVersion)
+	t.Logf("candidate %s: both CLIs replayed identical records, cursor resume worked, vault rotation succeeded, and a new run succeeded", newVersion)
 
 	if err := os.Rename(profile.data, filepath.Join(profile.home, "post-upgrade")); err != nil {
 		t.Fatal(err)
 	}
-	copyDatabase(t, backup, profile.data)
+	copyProfileData(t, backup, profile.data)
 	rollbackDaemon := profile.launch(t, baseline, oldVersion)
 	if rollbackDaemon.machineID != oldDaemon.machineID {
 		t.Fatal("rollback changed the profile's machine identity")
 	}
 	profile.verifyRun(t, baseline, original)
 	compareTranscript(t, records, profile.replay(t, baseline, original))
+	if got := string(profile.mustCall(t, baseline, "secret", "reveal", "--raw", secretName)); got != originalSecret {
+		t.Fatalf("rollback reveal = %q, want %q", got, originalSecret)
+	}
 	var listing pb.ListRunsResponse
 	profile.readJSON(t, baseline, &listing, "runs")
 	if len(listing.GetRuns()) != 1 || listing.GetRuns()[0].GetRunId() != original {
 		t.Fatalf("restored DB should only contain run %s, got %v", original, &listing)
 	}
 	rollbackDaemon.stop(t)
-	t.Logf("rollback %s: restored the pre-upgrade DB and exact event history", oldVersion)
+	t.Logf("rollback %s: restored the pre-upgrade profile, exact event history, and original vault secret", oldVersion)
 }
 
 func resolveBinary(t *testing.T, path string) string {

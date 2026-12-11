@@ -148,7 +148,7 @@ agentd --profile "$profile" runtime list --level local
 
 ## 5. Pre-1.0 升级与 GoReleaser 发布
 
-升级现有实例前，逐个停止 Profile、等待排空，备份配置和 SQLite 状态（包括仍存在的 `state.db-wal`、`state.db-shm`），并保留旧二进制。在隔离 Profile 中用备份副本验证升级后，再启动实际实例并检查 `status`、`capabilities`、`runs`。需要回滚时使用旧二进制和升级前的对应备份。
+升级现有实例前，逐个停止 Profile 并等待排空。备份完整 Profile 数据目录，包括 `state.db`、仍存在的 `state.db-wal` 和 `state.db-shm`、`vault-index.json` 及 `credentials/`。配置文件位于数据目录之外时一并备份。保留旧二进制，并单独保护对应的主密钥或钥匙串中的数据加密密钥。在隔离 Profile 中用备份副本验证升级后，再启动实际实例并检查 `status`、`capabilities`、`runs`。回滚时先恢复升级前的完整 Profile 备份及对应解密材料，再启动旧二进制。旧二进制会把新版写入的凭据信封当成凭据原文。
 
 `VERSION` 是单一版本事实源。`make version-check` 校验 Go、TS、Java 与 Java 示例的版本一致性。按发布目标选择下表中的版本命令，随后检查并提交同步后的版本声明。
 
