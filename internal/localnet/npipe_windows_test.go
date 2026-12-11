@@ -70,8 +70,10 @@ func TestNamedPipeDeadlinesAndAcceptCancellation(t *testing.T) {
 		t.Fatal(err)
 	}
 	var b [1]byte
-	if _, err := conn.Read(b[:]); !errors.Is(err, os.ErrDeadlineExceeded) {
-		t.Fatalf("read after deadline = %v", err)
+	_, err = conn.Read(b[:])
+	timeout, ok := err.(net.Error)
+	if !errors.Is(err, os.ErrDeadlineExceeded) || !ok || !timeout.Timeout() {
+		t.Fatalf("read after deadline = %T %v, want a net.Error timeout", err, err)
 	}
 	if err := conn.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
 		t.Fatal(err)

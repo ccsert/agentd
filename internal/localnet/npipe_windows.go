@@ -213,6 +213,11 @@ func (c *pipeConn) Read(b []byte) (int, error) {
 		errors.Is(err, windows.ERROR_NO_DATA) {
 		err = io.EOF
 	}
+	if errors.Is(err, os.ErrDeadlineExceeded) {
+		// net/http expects a net.Error when it aborts a connection's pending read.
+		// os.File wraps this error in a PathError without the net.Error contract.
+		err = os.ErrDeadlineExceeded
+	}
 	if errors.Is(err, os.ErrClosed) {
 		err = net.ErrClosed
 	}

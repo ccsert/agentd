@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -126,12 +127,23 @@ func TestUnixListenerLifecycle(t *testing.T) {
 
 func testHTTPRoundTrip(t *testing.T, raw string, ln net.Listener) {
 	t.Helper()
-	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.ProtoMajor != 1 || r.URL.Path != "/healthz" {
-			t.Errorf("unexpected request: %s %s", r.Proto, r.URL.Path)
-		}
-		_, _ = io.WriteString(w, "ok")
-	})}
+	idle := make(chan struct{}, 2)
+	server := &http.Server{
+		ConnState: func(_ net.Conn, state http.ConnState) {
+			if state == http.StateIdle {
+				idle <- struct{}{}
+			}
+		},
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.ProtoMajor != 1 || r.URL.Path != "/healthz" {
+				t.Errorf("unexpected request: %s %s", r.Proto, r.URL.Path)
+			}
+			if err := r.Context().Err(); err != nil {
+				t.Errorf("request context: %v", err)
+			}
+			_, _ = io.WriteString(w, "ok")
+		}),
+	}
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(ln) }()
 	t.Cleanup(func() { _ = ln.Close() })
@@ -148,8 +160,19 @@ func testHTTPRoundTrip(t *testing.T, raw string, ln net.Listener) {
 	}
 	client.Timeout = 5 * time.Second
 	defer client.CloseIdleConnections()
-	for range 2 {
-		resp, err := client.Get(base + "/healthz")
+	for i := range 2 {
+		ctx := httptrace.WithClientTrace(t.Context(), &httptrace.ClientTrace{
+			GotConn: func(info httptrace.GotConnInfo) {
+				if i == 1 && !info.Reused {
+					t.Error("second request did not reuse the connection")
+				}
+			},
+		})
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/healthz", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := client.Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -157,6 +180,14 @@ func testHTTPRoundTrip(t *testing.T, raw string, ln net.Listener) {
 		_ = resp.Body.Close()
 		if err != nil || resp.StatusCode != http.StatusOK || string(body) != "ok" {
 			t.Fatalf("health = %s %q, %v", resp.Status, body, err)
+		}
+		// The server aborts its pending read before making the connection idle.
+		select {
+		case <-idle:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case <-time.After(5 * time.Second):
+			t.Fatal("connection did not become idle")
 		}
 	}
 }
