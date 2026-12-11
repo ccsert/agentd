@@ -37,7 +37,7 @@ func (s *Store) UpsertManagedArtifact(ctx context.Context, rec spi.ManagedArtifa
 	} else {
 		rec.CleanedAt = nil
 	}
-	return s.queries.UpsertManagedArtifact(ctx, sqlcgen.UpsertManagedArtifactParams{
+	return s.writeQueries.UpsertManagedArtifact(ctx, sqlcgen.UpsertManagedArtifactParams{
 		ArtifactID: rec.ArtifactID, Kind: int64(rec.Kind), Status: int64(rec.Status), RunID: rec.RunID,
 		SessionID: rec.SessionID, Driver: rec.Driver, Path: rec.Path, Managed: rec.Managed,
 		SizeBytes: rec.SizeBytes, Sha256: rec.SHA256, ExistsOnDisk: rec.ExistsOnDisk,
@@ -47,7 +47,7 @@ func (s *Store) UpsertManagedArtifact(ctx context.Context, rec spi.ManagedArtifa
 }
 
 func (s *Store) GetManagedArtifact(ctx context.Context, artifactID string) (spi.ManagedArtifactRecord, error) {
-	row, err := s.queries.GetManagedArtifact(ctx, artifactID)
+	row, err := s.readQueries.GetManagedArtifact(ctx, artifactID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return spi.ManagedArtifactRecord{}, spi.ErrManagedArtifactNotFound
 	}
@@ -58,7 +58,7 @@ func (s *Store) GetManagedArtifact(ctx context.Context, artifactID string) (spi.
 }
 
 func (s *Store) ListManagedArtifacts(ctx context.Context, f spi.ManagedArtifactFilter) ([]spi.ManagedArtifactRecord, error) {
-	rows, err := s.queries.ListManagedArtifacts(ctx, sqlcgen.ListManagedArtifactsParams{
+	rows, err := s.readQueries.ListManagedArtifacts(ctx, sqlcgen.ListManagedArtifactsParams{
 		Kind:           sql.NullInt64{Int64: int64(f.Kind), Valid: f.Kind != pb.ManagedArtifactKind_MANAGED_ARTIFACT_KIND_UNSPECIFIED},
 		Status:         sql.NullInt64{Int64: int64(f.Status), Valid: f.Status != pb.ManagedArtifactStatus_MANAGED_ARTIFACT_STATUS_UNSPECIFIED},
 		RunID:          sql.NullString{String: f.RunID, Valid: f.RunID != ""},
@@ -84,7 +84,7 @@ func (s *Store) UpdateManagedArtifactStatus(ctx context.Context, artifactID stri
 	if updatedAt.IsZero() {
 		updatedAt = time.Now()
 	}
-	count, err := s.queries.UpdateManagedArtifactStatus(ctx, sqlcgen.UpdateManagedArtifactStatusParams{
+	count, err := s.writeQueries.UpdateManagedArtifactStatus(ctx, sqlcgen.UpdateManagedArtifactStatusParams{
 		ArtifactID: artifactID, Status: int64(status), UpdatedAtMs: updatedAt.UnixMilli(),
 		Cleaned: status == cleanedArtifactStatus,
 	})
@@ -105,7 +105,7 @@ func (s *Store) UpsertWorkspaceSnapshot(ctx context.Context, rec spi.WorkspaceSn
 	if rec.CreatedAt.IsZero() {
 		rec.CreatedAt = time.Now()
 	}
-	return s.queries.UpsertWorkspaceSnapshot(ctx, sqlcgen.UpsertWorkspaceSnapshotParams{
+	return s.writeQueries.UpsertWorkspaceSnapshot(ctx, sqlcgen.UpsertWorkspaceSnapshotParams{
 		SnapshotID: rec.SnapshotID, RunID: rec.RunID, SessionID: rec.SessionID,
 		WorkspaceDriver: rec.WorkspaceDriver, StorageDriver: rec.StorageDriver, ArtifactKey: rec.ArtifactKey,
 		ArtifactUri: rec.ArtifactURI, Sha256: rec.SHA256, SizeBytes: rec.SizeBytes, BaseSha: rec.BaseSHA, HeadSha: rec.HeadSHA,
@@ -115,7 +115,7 @@ func (s *Store) UpsertWorkspaceSnapshot(ctx context.Context, rec spi.WorkspaceSn
 }
 
 func (s *Store) GetWorkspaceSnapshot(ctx context.Context, snapshotID string) (spi.WorkspaceSnapshotRecord, error) {
-	row, err := s.queries.GetWorkspaceSnapshot(ctx, snapshotID)
+	row, err := s.readQueries.GetWorkspaceSnapshot(ctx, snapshotID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return spi.WorkspaceSnapshotRecord{}, spi.ErrWorkspaceSnapshotNotFound
 	}
@@ -126,7 +126,7 @@ func (s *Store) GetWorkspaceSnapshot(ctx context.Context, snapshotID string) (sp
 }
 
 func (s *Store) ListWorkspaceSnapshots(ctx context.Context, runID string, limit int64) ([]spi.WorkspaceSnapshotRecord, error) {
-	rows, err := s.queries.ListWorkspaceSnapshots(ctx, sqlcgen.ListWorkspaceSnapshotsParams{
+	rows, err := s.readQueries.ListWorkspaceSnapshots(ctx, sqlcgen.ListWorkspaceSnapshotsParams{
 		RunID: sql.NullString{String: runID, Valid: runID != ""}, Limit: artifactQueryLimit(limit),
 	})
 	if err != nil {
@@ -136,7 +136,7 @@ func (s *Store) ListWorkspaceSnapshots(ctx context.Context, runID string, limit 
 }
 
 func (s *Store) ListExpiredWorkspaceSnapshots(ctx context.Context, cutoff time.Time, limit int64) ([]spi.WorkspaceSnapshotRecord, error) {
-	rows, err := s.queries.ListExpiredWorkspaceSnapshots(ctx, sqlcgen.ListExpiredWorkspaceSnapshotsParams{
+	rows, err := s.readQueries.ListExpiredWorkspaceSnapshots(ctx, sqlcgen.ListExpiredWorkspaceSnapshotsParams{
 		CutoffMs: sql.NullInt64{Int64: cutoff.UnixMilli(), Valid: true},
 		Limit:    artifactQueryLimit(limit),
 	})
@@ -147,7 +147,7 @@ func (s *Store) ListExpiredWorkspaceSnapshots(ctx context.Context, cutoff time.T
 }
 
 func (s *Store) DeleteWorkspaceSnapshot(ctx context.Context, snapshotID string) error {
-	return s.queries.DeleteWorkspaceSnapshot(ctx, snapshotID)
+	return s.writeQueries.DeleteWorkspaceSnapshot(ctx, snapshotID)
 }
 
 func decodeManagedArtifact(row sqlcgen.ManagedArtifact) (spi.ManagedArtifactRecord, error) {

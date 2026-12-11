@@ -11,12 +11,12 @@ import (
 )
 
 func (s *Store) ReserveRunCreation(ctx context.Context, key, fingerprint, runID string) (bool, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.writeDB.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
 	}
 	defer tx.Rollback()
-	q := s.queries.WithTx(tx)
+	q := s.writeQueries.WithTx(tx)
 	if err := q.ReserveRunCreationKey(ctx, sqlcgen.ReserveRunCreationKeyParams{
 		RequestKey: key, RequestFingerprint: fingerprint, RunID: runID,
 	}); err != nil {
@@ -36,7 +36,7 @@ func (s *Store) ReserveRunCreation(ctx context.Context, key, fingerprint, runID 
 }
 
 func (s *Store) GetWorkspaceMergeReceipt(ctx context.Context, key string) (string, *pb.ApplyWorkspaceMergeResponse, error) {
-	row, err := s.queries.GetWorkspaceMergeReceipt(ctx, key)
+	row, err := s.readQueries.GetWorkspaceMergeReceipt(ctx, key)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil, nil
 	}
@@ -55,7 +55,7 @@ func (s *Store) SaveWorkspaceMergeReceipt(ctx context.Context, key, fingerprint 
 	if err != nil {
 		return err
 	}
-	return s.queries.SaveWorkspaceMergeReceipt(ctx, sqlcgen.SaveWorkspaceMergeReceiptParams{
+	return s.writeQueries.SaveWorkspaceMergeReceipt(ctx, sqlcgen.SaveWorkspaceMergeReceiptParams{
 		RequestKey: key, RequestFingerprint: fingerprint, ResponseProto: data,
 	})
 }

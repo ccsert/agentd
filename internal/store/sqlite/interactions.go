@@ -53,12 +53,12 @@ func projectInteraction(ctx context.Context, q *sqlcgen.Queries, env *pb.RecordE
 }
 
 func (s *Store) InspectRun(ctx context.Context, runID string) (spi.RunInspection, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.readDB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return spi.RunInspection{}, err
 	}
 	defer tx.Rollback()
-	q := s.queries.WithTx(tx)
+	q := s.readQueries.WithTx(tx)
 	row, err := q.GetRun(ctx, runID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return spi.RunInspection{}, spi.ErrRunNotFound

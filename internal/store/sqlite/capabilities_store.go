@@ -14,15 +14,15 @@ import (
 
 func (s *Store) UpsertCapabilityBundle(ctx context.Context, profile string, bundle *agentdv1.CapabilityBundle, retryLocalStreams bool) error {
 	if !retryLocalStreams {
-		return upsertCapabilityBundle(ctx, s.queries, profile, bundle)
+		return upsertCapabilityBundle(ctx, s.writeQueries, profile, bundle)
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.writeDB.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
 
-	q := s.queries.WithTx(tx)
+	q := s.writeQueries.WithTx(tx)
 	if err := upsertCapabilityBundle(ctx, q, profile, bundle); err != nil {
 		return err
 	}
@@ -49,7 +49,7 @@ func upsertCapabilityBundle(ctx context.Context, q *sqlcgen.Queries, profile str
 }
 
 func (s *Store) GetCapabilityBundle(ctx context.Context, profile string) (*agentdv1.CapabilityBundle, bool, error) {
-	row, err := s.queries.GetCapabilityBundle(ctx, profile)
+	row, err := s.readQueries.GetCapabilityBundle(ctx, profile)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, false, nil
 	}

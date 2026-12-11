@@ -13,7 +13,7 @@ func (s *Store) ListLeasedRuns(ctx context.Context, limit int64) ([]spi.LeasedRu
 	if limit <= 0 {
 		limit = 256
 	}
-	rows, err := s.queries.ListLeasedRuns(ctx, limit)
+	rows, err := s.readQueries.ListLeasedRuns(ctx, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -28,7 +28,7 @@ func (s *Store) ListInterruptedRuns(ctx context.Context, limit int64) ([]spi.Run
 	if limit <= 0 {
 		limit = 128
 	}
-	return interruptedRunRecords(s.queries.ListInterruptedRuns(ctx, limit))
+	return interruptedRunRecords(s.readQueries.ListInterruptedRuns(ctx, limit))
 }
 
 func (s *Store) ListInterruptedRunsAfter(ctx context.Context, after spi.RunRecord, limit int64) ([]spi.RunRecord, error) {
@@ -36,7 +36,7 @@ func (s *Store) ListInterruptedRunsAfter(ctx context.Context, after spi.RunRecor
 		limit = 128
 	}
 	startedAt := after.StartedAt.UTC().Format(time.RFC3339Nano)
-	return interruptedRunRecords(s.queries.ListInterruptedRunsAfter(ctx, sqlcgen.ListInterruptedRunsAfterParams{
+	return interruptedRunRecords(s.readQueries.ListInterruptedRunsAfter(ctx, sqlcgen.ListInterruptedRunsAfterParams{
 		StartedAt: startedAt, StartedAt_2: startedAt, RunID: after.RunID, Limit: limit,
 	}))
 }
@@ -53,12 +53,12 @@ func interruptedRunRecords(rows []sqlcgen.Run, err error) ([]spi.RunRecord, erro
 }
 
 func (s *Store) RenewRunLease(ctx context.Context, runID string, previous, current int64) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.writeDB.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	q := s.queries.WithTx(tx)
+	q := s.writeQueries.WithTx(tx)
 	updated, err := q.UpdateRunLease(ctx, sqlcgen.UpdateRunLeaseParams{
 		RunID: runID, PreviousEpoch: previous, NewEpoch: current,
 	})
@@ -74,12 +74,12 @@ func (s *Store) RenewRunLease(ctx context.Context, runID string, previous, curre
 }
 
 func (s *Store) FinishRun(ctx context.Context, rec spi.RunRecord, terminal *agentdv1.RecordEnvelope, report *agentdv1.CompleteRunRequest, fenced bool, metadata ...spi.TerminalRunMetadata) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.writeDB.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	q := s.queries.WithTx(tx)
+	q := s.writeQueries.WithTx(tx)
 	if err := upsertRun(ctx, q, rec); err != nil {
 		return err
 	}

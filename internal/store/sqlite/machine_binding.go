@@ -13,12 +13,12 @@ import (
 
 // SaveMachineBinding commits the machine identity and its initial bundle together.
 func (s *Store) SaveMachineBinding(ctx context.Context, profile, machineID, endpoint string, bundle *agentdv1.CapabilityBundle) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.writeDB.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	q := s.queries.WithTx(tx)
+	q := s.writeQueries.WithTx(tx)
 	if err := upsertMachineState(ctx, q, profile, machineID, endpoint); err != nil {
 		return fmt.Errorf("persist machine state: %w", err)
 	}
@@ -31,7 +31,7 @@ func (s *Store) SaveMachineBinding(ctx context.Context, profile, machineID, endp
 }
 
 func (s *Store) UpsertMachineState(ctx context.Context, profile, machineID, endpoint string) error {
-	return upsertMachineState(ctx, s.queries, profile, machineID, endpoint)
+	return upsertMachineState(ctx, s.writeQueries, profile, machineID, endpoint)
 }
 
 func upsertMachineState(ctx context.Context, q *sqlcgen.Queries, profile, machineID, endpoint string) error {
@@ -46,7 +46,7 @@ func upsertMachineState(ctx context.Context, q *sqlcgen.Queries, profile, machin
 }
 
 func (s *Store) GetMachineID(ctx context.Context, profile string) (string, bool, error) {
-	row, err := s.queries.GetMachineState(ctx, profile)
+	row, err := s.readQueries.GetMachineState(ctx, profile)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", false, nil
 	}

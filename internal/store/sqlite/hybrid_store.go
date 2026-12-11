@@ -23,7 +23,7 @@ const (
 )
 
 func (s *Store) UpsertRunHybridMeta(ctx context.Context, meta spi.RunHybridMeta) error {
-	return upsertRunHybridMeta(ctx, s.queries, meta)
+	return upsertRunHybridMeta(ctx, s.writeQueries, meta)
 }
 
 func upsertRunHybridMeta(ctx context.Context, q *sqlcgen.Queries, meta spi.RunHybridMeta) error {
@@ -90,7 +90,7 @@ func upsertRunHybridMeta(ctx context.Context, q *sqlcgen.Queries, meta spi.RunHy
 }
 
 func (s *Store) GetRunHybridMeta(ctx context.Context, runID string) (spi.RunHybridMeta, bool, error) {
-	return getRunHybridMeta(ctx, s.queries, runID)
+	return getRunHybridMeta(ctx, s.readQueries, runID)
 }
 
 func getRunHybridMeta(ctx context.Context, q *sqlcgen.Queries, runID string) (spi.RunHybridMeta, bool, error) {
@@ -110,7 +110,7 @@ func (s *Store) UpdateRunCollaboration(ctx context.Context, runID string, mode a
 	if err != nil {
 		return err
 	}
-	changed, err := s.queries.UpdateRunCollaboration(ctx, sqlcgen.UpdateRunCollaborationParams{
+	changed, err := s.writeQueries.UpdateRunCollaboration(ctx, sqlcgen.UpdateRunCollaborationParams{
 		RunID:             runID,
 		CollaborationMode: collaboration,
 		UpdatedAt:         time.Now().UTC().Format(time.RFC3339Nano),
@@ -119,7 +119,7 @@ func (s *Store) UpdateRunCollaboration(ctx context.Context, runID string, mode a
 }
 
 func (s *Store) MarkLocalRunSyncAcked(ctx context.Context, runID string, revision int64) error {
-	changed, err := s.queries.MarkLocalRunSyncAcked(ctx, sqlcgen.MarkLocalRunSyncAckedParams{
+	changed, err := s.writeQueries.MarkLocalRunSyncAcked(ctx, sqlcgen.MarkLocalRunSyncAckedParams{
 		RunID:    runID,
 		Revision: revision,
 	})
@@ -137,7 +137,7 @@ func (s *Store) ListPendingLocalRunSyncs(ctx context.Context, limit int64) ([]sp
 	if limit <= 0 {
 		limit = 64
 	}
-	rows, err := s.queries.ListPendingLocalRunSyncs(ctx, limit)
+	rows, err := s.readQueries.ListPendingLocalRunSyncs(ctx, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -160,7 +160,7 @@ func (s *Store) ListUnackedLocalEventStreams(ctx context.Context, limit int64) (
 	if limit <= 0 {
 		limit = 64
 	}
-	rows, err := s.queries.ListUnackedLocalEventStreams(ctx, limit)
+	rows, err := s.readQueries.ListUnackedLocalEventStreams(ctx, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -176,7 +176,7 @@ func (s *Store) ListUnackedLocalEventStreams(ctx context.Context, limit int64) (
 }
 
 func (s *Store) RejectLocalEventStream(ctx context.Context, streamID string) (bool, error) {
-	n, err := s.queries.RejectLocalEventStream(ctx, streamID)
+	n, err := s.writeQueries.RejectLocalEventStream(ctx, streamID)
 	return n > 0, err
 }
 
@@ -211,7 +211,7 @@ func (s *Store) ListRuns(ctx context.Context, filter spi.RunListFilter) ([]*agen
 		return nil, fmt.Errorf("marshal run state filters: %w", err)
 	}
 	params.StatesJson = string(encodedStates)
-	rows, err := s.queries.ListRunsPaged(ctx, params)
+	rows, err := s.readQueries.ListRunsPaged(ctx, params)
 	if err != nil {
 		return nil, err
 	}
@@ -315,7 +315,7 @@ func (s *Store) ListRunsByWorkspaceGroup(ctx context.Context, group, excludeRunI
 	if len(cursor) > 0 {
 		after = cursor[0]
 	}
-	rows, err := s.queries.ListRunsByWorkspaceGroup(ctx, sqlcgen.ListRunsByWorkspaceGroupParams{
+	rows, err := s.readQueries.ListRunsByWorkspaceGroup(ctx, sqlcgen.ListRunsByWorkspaceGroupParams{
 		WorkspaceGroup: group, ExcludedRunID: excludeRunID, RowLimit: min(limit, 257), AfterRunID: after,
 	})
 	if err != nil {

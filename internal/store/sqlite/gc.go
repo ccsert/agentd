@@ -2,22 +2,27 @@ package sqlite
 
 import (
 	"context"
+	"database/sql"
 	"time"
 
 	"agentd.dev/agentd/internal/store/sqlite/sqlcgen"
 )
 
 func (s *Store) ListActiveWorkdirs(ctx context.Context, limit int64) ([]string, error) {
-	return s.queries.ListActiveWorkdirs(ctx, max(1, limit))
+	return s.readQueries.ListActiveWorkdirs(ctx, max(1, limit))
 }
 
 func (s *Store) PruneExpiredTerminalRuns(ctx context.Context, cutoff time.Time, dryRun bool, limit int64) (int64, int64, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+	db, queries := s.writeDB, s.writeQueries
+	if dryRun {
+		db, queries = s.readDB, s.readQueries
+	}
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: dryRun})
 	if err != nil {
 		return 0, 0, err
 	}
 	defer tx.Rollback()
-	q := s.queries.WithTx(tx)
+	q := queries.WithTx(tx)
 	ids, err := q.ListExpiredTerminalRunIDs(ctx, sqlcgen.ListExpiredTerminalRunIDsParams{
 		Cutoff: cutoff.UTC().Format(time.RFC3339Nano), RowLimit: min(max(1, limit), 1000),
 	})

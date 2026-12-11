@@ -214,7 +214,7 @@ func (k *Kernel) fenceStoredRun(ctx context.Context, rec spi.RunRecord) error {
 	}
 	terminal, err := k.persistTerminal(ctx, rec, report, seq, true)
 	if terminal != nil {
-		k.broadcast(rec.StreamID)
+		k.broadcast(terminal)
 	}
 	return err
 }

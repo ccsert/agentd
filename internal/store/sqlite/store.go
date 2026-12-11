@@ -8,8 +8,6 @@ import (
 	"fmt"
 	"io/fs"
 	"math"
-	"os"
-	"path/filepath"
 	"sort"
 	"time"
 
@@ -18,45 +16,9 @@ import (
 	"agentd.dev/agentd/internal/store/sqlite/sqlcgen"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 	"google.golang.org/protobuf/proto"
-	_ "modernc.org/sqlite"
 )
 
 var _ spi.Store = (*Store)(nil)
-
-// Store is the single production persistence layer implementing spi.Store over
-// pure-Go SQLite in WAL mode (modernc.org/sqlite + sqlcgen).
-type Store struct {
-	db      *sql.DB
-	queries *sqlcgen.Queries
-}
-
-func Open(ctx context.Context, dbPath string) (*Store, error) {
-	if dbPath != ":memory:" {
-		if err := os.MkdirAll(filepath.Dir(dbPath), 0o700); err != nil {
-			return nil, fmt.Errorf("create state dir: %w", err)
-		}
-	}
-	dsn := dbPath
-	if dbPath != ":memory:" {
-		dsn = fmt.Sprintf("file:%s?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(ON)", dbPath)
-	}
-	sqlDB, err := sql.Open("sqlite", dsn)
-	if err != nil {
-		return nil, fmt.Errorf("open sqlite %s: %w", dbPath, err)
-	}
-	sqlDB.SetMaxOpenConns(1)
-
-	if err := runMigrations(ctx, sqlDB); err != nil {
-		_ = sqlDB.Close()
-		return nil, err
-	}
-	return &Store{
-		db:      sqlDB,
-		queries: sqlcgen.New(sqlDB),
-	}, nil
-}
-
-func (s *Store) Close() error { return s.db.Close() }
 
 func runMigrations(ctx context.Context, sqlDB *sql.DB) error {
 	if _, err := sqlDB.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY)`); err != nil {
@@ -108,7 +70,7 @@ func applyMigration(ctx context.Context, sqlDB *sql.DB, name string, raw []byte)
 }
 
 func (s *Store) UpsertRun(ctx context.Context, rec spi.RunRecord) error {
-	return upsertRun(ctx, s.queries, rec)
+	return upsertRun(ctx, s.writeQueries, rec)
 }
 
 func upsertRun(ctx context.Context, q *sqlcgen.Queries, rec spi.RunRecord) error {
@@ -150,7 +112,7 @@ func upsertRun(ctx context.Context, q *sqlcgen.Queries, rec spi.RunRecord) error
 }
 
 func (s *Store) GetRun(ctx context.Context, runID string) (spi.RunRecord, error) {
-	row, err := s.queries.GetRun(ctx, runID)
+	row, err := s.readQueries.GetRun(ctx, runID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return spi.RunRecord{}, spi.ErrRunNotFound
 	}
@@ -186,12 +148,12 @@ func (s *Store) ListHeldRunIDs(ctx context.Context, limit int64) ([]string, erro
 	if limit <= 0 {
 		limit = 256
 	}
-	return s.queries.ListHeldRunIDs(ctx, limit)
+	return s.readQueries.ListHeldRunIDs(ctx, limit)
 }
 
 func (s *Store) CreateEventStream(ctx context.Context, streamID, parentStreamID, runID, sessionID string) error {
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	return s.queries.CreateEventStream(ctx, sqlcgen.CreateEventStreamParams{
+	return s.writeQueries.CreateEventStream(ctx, sqlcgen.CreateEventStreamParams{
 		StreamID:       streamID,
 		ParentStreamID: parentStreamID,
 		RunID:          runID,
@@ -201,63 +163,11 @@ func (s *Store) CreateEventStream(ctx context.Context, streamID, parentStreamID,
 	})
 }
 
-func (s *Store) AppendRecord(ctx context.Context, env *agentdv1.RecordEnvelope) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-	q := s.queries.WithTx(tx)
-
-	if err := appendRecord(ctx, q, env); err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
-func appendRecord(ctx context.Context, q *sqlcgen.Queries, env *agentdv1.RecordEnvelope) error {
-	raw, err := proto.Marshal(env)
-	if err != nil {
-		return fmt.Errorf("marshal RecordEnvelope: %w", err)
-	}
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-	observed := now
-	if env.GetObservedAt() != nil {
-		observed = env.GetObservedAt().AsTime().UTC().Format(time.RFC3339Nano)
-	}
-	redacted := int64(0)
-	if env.GetRedacted() {
-		redacted = 1
-	}
-
-	inserted, err := q.AppendEventWAL(ctx, sqlcgen.AppendEventWALParams{
-		StreamID:     env.GetStreamId(),
-		Seq:          int64(env.GetSeq()),
-		RunID:        env.GetRunId(),
-		SessionID:    env.GetSessionId(),
-		ObservedAt:   observed,
-		Redacted:     redacted,
-		PayloadProto: raw,
-	})
-	if err != nil || inserted == 0 {
-		return err
-	}
-	if err := q.AdvanceStreamLatestSeq(ctx, sqlcgen.AdvanceStreamLatestSeqParams{
-		LatestSeq:   int64(env.GetSeq()),
-		LatestSeq_2: int64(env.GetSeq()),
-		UpdatedAt:   now,
-		StreamID:    env.GetStreamId(),
-	}); err != nil {
-		return err
-	}
-	return projectInteraction(ctx, q, env, now)
-}
-
 func (s *Store) ListUnackedEventStreams(ctx context.Context, limit int64) ([]spi.UnackedStream, error) {
 	if limit <= 0 {
 		limit = 64
 	}
-	rows, err := s.queries.ListUnackedEventStreams(ctx, limit)
+	rows, err := s.readQueries.ListUnackedEventStreams(ctx, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -278,7 +188,7 @@ func (s *Store) ListRecordsAfter(ctx context.Context, streamID string, afterSeq 
 	if limit <= 0 {
 		limit = 200
 	}
-	rows, err := s.queries.ListEventsAfterSeq(ctx, sqlcgen.ListEventsAfterSeqParams{
+	rows, err := s.readQueries.ListEventsAfterSeq(ctx, sqlcgen.ListEventsAfterSeqParams{
 		StreamID: streamID,
 		Seq:      int64(afterSeq),
 		Limit:    limit,
@@ -299,7 +209,7 @@ func (s *Store) ListRecordsAfter(ctx context.Context, streamID string, afterSeq 
 
 func (s *Store) AdvanceAckedSeq(ctx context.Context, streamID string, ackedSeq uint64) error {
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	return s.queries.AdvanceStreamAckedSeq(ctx, sqlcgen.AdvanceStreamAckedSeqParams{
+	return s.writeQueries.AdvanceStreamAckedSeq(ctx, sqlcgen.AdvanceStreamAckedSeqParams{
 		AckedSeq:  int64(ackedSeq),
 		UpdatedAt: now,
 		StreamID:  streamID,
@@ -307,7 +217,7 @@ func (s *Store) AdvanceAckedSeq(ctx context.Context, streamID string, ackedSeq u
 }
 
 func (s *Store) GetStreamRunID(ctx context.Context, streamID string) (string, error) {
-	row, err := s.queries.GetEventStream(ctx, streamID)
+	row, err := s.readQueries.GetEventStream(ctx, streamID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", spi.ErrRunNotFound
 	}
@@ -315,7 +225,7 @@ func (s *Store) GetStreamRunID(ctx context.Context, streamID string) (string, er
 }
 
 func (s *Store) GetStreamCursor(ctx context.Context, streamID string) (latestSeq, ackedSeq uint64, err error) {
-	row, err := s.queries.GetEventStream(ctx, streamID)
+	row, err := s.readQueries.GetEventStream(ctx, streamID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, 0, spi.ErrStreamNotFound
 	}
@@ -326,9 +236,9 @@ func (s *Store) GetStreamCursor(ctx context.Context, streamID string) (latestSeq
 }
 
 func (s *Store) GetCommandResult(ctx context.Context, commandID string) (*agentdv1.CommandResult, bool, error) {
-	row, err := s.queries.GetCommandDedup(ctx, commandReceiptKey(commandID))
+	row, err := s.readQueries.GetCommandDedup(ctx, commandReceiptKey(commandID))
 	if errors.Is(err, sql.ErrNoRows) {
-		row, err = s.queries.GetCommandDedup(ctx, commandID)
+		row, err = s.readQueries.GetCommandDedup(ctx, commandID)
 	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, false, nil
@@ -353,7 +263,7 @@ func (s *Store) SaveCommandResult(ctx context.Context, res *agentdv1.CommandResu
 	if len(key) > 0 {
 		id = key[0]
 	}
-	return s.queries.SaveCommandDedup(ctx, sqlcgen.SaveCommandDedupParams{
+	return s.writeQueries.SaveCommandDedup(ctx, sqlcgen.SaveCommandDedupParams{
 		CommandID:   commandReceiptKey(id),
 		RunID:       res.GetRunId(),
 		ResultProto: raw,

@@ -13,127 +13,10 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-// Subscribe replays persisted WAL records after afterSeq and optionally follows
-// live RecordEnvelope events for a stream until the run terminates or ctx ends.
-func (k *Kernel) Subscribe(ctx context.Context, streamID string, afterSeq uint64, follow bool, emit func(*agentdv1.RecordEnvelope) error) error {
-	return k.subscribe(ctx, streamID, afterSeq, follow, nil, emit)
-}
-
-// SubscribeScoped ties an authorized stream to the lifetime of the caller's token.
-func (k *Kernel) SubscribeScoped(ctx context.Context, token, runID, streamID string, afterSeq uint64, follow bool, emit func(*agentdv1.RecordEnvelope) error) error {
-	scope := k.lookupScopedToken(token)
-	if scope.revoked == nil {
-		return policyRejected("run token has expired")
-	}
-	streamID, err := k.ScopedStream(ctx, scope.principal, runID, streamID)
-	if err != nil {
-		return err
-	}
-	owner, err := k.store.GetStreamRunID(ctx, streamID)
-	if err != nil {
-		return err
-	}
-	return k.subscribe(ctx, streamID, afterSeq, follow, scope.revoked, func(rec *agentdv1.RecordEnvelope) error {
-		if rec.GetRunId() != owner {
-			return policyRejected("record is outside the caller's scope")
-		}
-		return emit(rec)
-	})
-}
-
-func (k *Kernel) subscribe(ctx context.Context, streamID string, afterSeq uint64, follow bool, revoked <-chan struct{}, emit func(*agentdv1.RecordEnvelope) error) error {
-	send := func(rec *agentdv1.RecordEnvelope) error {
-		select {
-		case <-revoked:
-			return policyRejected("run token has expired")
-		default:
-			return emit(rec)
-		}
-	}
-
-	var liveCh chan struct{}
-	streamActive := false
-	if follow {
-		liveCh = make(chan struct{}, 1)
-		k.mu.Lock()
-		streamActive = k.streamActiveLocked(streamID)
-		if streamActive {
-			if k.subscribers[streamID] == nil {
-				k.subscribers[streamID] = make(map[chan struct{}]struct{})
-			}
-			k.subscribers[streamID][liveCh] = struct{}{}
-		}
-		k.mu.Unlock()
-		if streamActive {
-			defer func() {
-				k.mu.Lock()
-				delete(k.subscribers[streamID], liveCh)
-				if len(k.subscribers[streamID]) == 0 {
-					delete(k.subscribers, streamID)
-				}
-				k.mu.Unlock()
-			}()
-		}
-	}
-
-	lastSent := afterSeq
-	replay := func() error {
-		for {
-			batch, err := k.store.ListRecordsAfter(ctx, streamID, lastSent, 200)
-			if err != nil {
-				return err
-			}
-			for _, rec := range batch {
-				if err := send(rec); err != nil {
-					return err
-				}
-				lastSent = rec.GetSeq()
-			}
-			if len(batch) < 200 {
-				return nil
-			}
-		}
-	}
-	if err := replay(); err != nil {
-		return err
-	}
-	if !follow || !streamActive {
-		return nil
-	}
-
-	for {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-revoked:
-			return policyRejected("run token has expired")
-		case _, ok := <-liveCh:
-			if err := replay(); err != nil {
-				return err
-			}
-			if !ok {
-				return nil
-			}
-		}
-	}
-}
-
-func (k *Kernel) streamActiveLocked(streamID string) bool {
-	for ar := range k.pumps {
-		if ar.streamID == streamID {
-			return true
-		}
-	}
-	return false
-}
-
-func (k *Kernel) closeSubscribersLocked(streamID string) {
-	subs := k.subscribers[streamID]
-	for ch := range subs {
-		close(ch)
-	}
-	delete(k.subscribers, streamID)
-}
+const (
+	recordBatchSize   = 32
+	recordBatchWindow = 10 * time.Millisecond
+)
 
 func (k *Kernel) consumeSession(ar *activeRun) {
 	defer func() {
@@ -162,11 +45,40 @@ func (k *Kernel) consumeSession(ar *activeRun) {
 		outcome.summaryLimit = maxStructuredSummaryBytes
 	}
 	var seq uint64
+	batchStore, _ := k.store.(spi.RecordBatchAppender)
+	var batchBuffer [recordBatchSize]*agentdv1.RecordEnvelope
+	batch := batchBuffer[:0]
+	var flushBy time.Time
+	writeFailed := func(err error) {
+		outcome.writeErr = err
+		ar.requestStop(runStop{force: true})
+	}
+	flush := func() {
+		if len(batch) == 0 {
+			return
+		}
+		if err := batchStore.AppendRecords(bg, batch); err != nil {
+			writeFailed(err)
+		} else {
+			seq = batch[len(batch)-1].GetSeq()
+			// Batched output contains no tool lifecycle or interaction changes.
+			ar.watchdog.recordPersisted(agentdv1.SemanticEventKind_SEMANTIC_EVENT_KIND_UNSPECIFIED, "")
+			for _, rec := range batch {
+				k.publishRecord(bg, ar, rec)
+			}
+		}
+		clear(batch)
+		batch = batch[:0]
+	}
 	rootTurnsSeen := 0
 	persist := func(rec *agentdv1.RecordEnvelope) {
+		batchable := batchStore != nil && isBatchableOutput(rec)
+		if !batchable {
+			flush()
+		}
 		rec = proto.CloneOf(rec)
 		rec.StreamId, rec.RunId, rec.SessionId = ar.streamID, ar.runID, ar.sessionID
-		rec.Seq = seq + 1
+		rec.Seq = seq + uint64(len(batch)) + 1
 		if rec.GetObservedAt() == nil {
 			rec.ObservedAt = timestamppb.Now()
 		}
@@ -184,10 +96,20 @@ func (k *Kernel) consumeSession(ar *activeRun) {
 		}
 		k.redactRecord(bg, ar.redactor, rec)
 		outcome.observe(rec)
+		if outcome.writeErr == nil && batchable && isBatchableOutput(rec) {
+			if len(batch) == 0 {
+				flushBy = time.Now().Add(recordBatchWindow)
+			}
+			batch = append(batch, rec)
+			if len(batch) == recordBatchSize || !time.Now().Before(flushBy) {
+				flush()
+			}
+			return
+		}
+		flush()
 		if outcome.writeErr == nil {
 			if err := k.store.AppendRecord(bg, rec); err != nil {
-				outcome.writeErr = err
-				ar.requestStop(runStop{force: true})
+				writeFailed(err)
 			} else {
 				seq = rec.GetSeq()
 				ar.watchdog.recordPersisted(semanticKind, toolCallID)
@@ -254,12 +176,30 @@ drain:
 				break drain
 			}
 			consume(rec)
+			// Gather ready events only. Flush before blocking for the next event.
+		ready:
+			for len(batch) > 0 && time.Now().Before(flushBy) {
+				select {
+				case rec, ok := <-events:
+					if !ok {
+						ar.requestStop(runStop{})
+						break drain
+					}
+					consume(rec)
+				default:
+					break ready
+				}
+			}
+			flush()
 		case <-ar.watchdog.resolved:
 			flushInputs()
 		case <-closed:
 			if ar.parked {
 				for rec := range events {
 					consume(rec)
+					if len(events) == 0 {
+						flush()
+					}
 				}
 				break drain
 			}
@@ -278,9 +218,11 @@ drain:
 			}
 		}
 	}
+	flush()
 	closer.Wait()
 	ar.watchdog.workers.Wait()
 	flushInputs()
+	flush()
 
 	lock := k.runLock(ar.runID)
 	lock.Lock()
@@ -333,6 +275,21 @@ drain:
 	k.afterRunCompleted(bg, ar)
 }
 
+func isBatchableOutput(rec *agentdv1.RecordEnvelope) bool {
+	if rec.GetNativeFrame() != nil {
+		return true
+	}
+	event := rec.GetSemanticEvent()
+	switch event.GetKind() {
+	case agentdv1.SemanticEventKind_SEMANTIC_EVENT_KIND_ASSISTANT_TEXT_DELTA,
+		agentdv1.SemanticEventKind_SEMANTIC_EVENT_KIND_REASONING_DELTA,
+		agentdv1.SemanticEventKind_SEMANTIC_EVENT_KIND_TOOL_CALL_DELTA:
+		return !event.GetIsError()
+	default:
+		return false
+	}
+}
+
 func (k *Kernel) redactRecord(ctx context.Context, redactor *Redactor, rec *agentdv1.RecordEnvelope) {
 	_ = redactor.Process(ctx, rec)
 	if len(k.hooks) == 0 {
@@ -345,24 +302,13 @@ func (k *Kernel) redactRecord(ctx context.Context, redactor *Redactor, rec *agen
 }
 
 func (k *Kernel) publishRecord(ctx context.Context, ar *activeRun, rec *agentdv1.RecordEnvelope) {
-	k.broadcast(ar.streamID)
+	if rec.GetStreamId() == ar.streamID {
+		k.broadcast(rec)
+	}
 	if k.bus != nil {
 		k.bus.Publish(ctx, spi.Event{
 			Kind: spi.EventRecordAppended, RunID: ar.runID, SessionID: ar.sessionID,
 			StreamID: ar.streamID, RuntimeID: ar.runtimeID, Seq: rec.GetSeq(),
 		})
 	}
-}
-
-func (k *Kernel) broadcast(streamID string) {
-	k.mu.RLock()
-	subs := k.subscribers[streamID]
-	for ch := range subs {
-		select {
-		case ch <- struct{}{}:
-		default:
-			// The pending notification replays every record persisted so far.
-		}
-	}
-	k.mu.RUnlock()
 }

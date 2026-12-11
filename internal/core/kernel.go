@@ -36,7 +36,7 @@ type Kernel struct {
 	activeRuns            map[string]*activeRun
 	openingRuns           map[string]agentdv1.RunOrigin
 	pumps                 map[*activeRun]struct{}
-	subscribers           map[string]map[chan struct{}]struct{}
+	subscribers           map[string]map[*streamSubscriber]struct{}
 	workspaceLeases       map[string]string
 	workspaceLeaseChanged map[string]chan struct{}
 
@@ -122,7 +122,7 @@ func NewKernel(
 		activeRuns:            make(map[string]*activeRun),
 		openingRuns:           make(map[string]agentdv1.RunOrigin),
 		pumps:                 make(map[*activeRun]struct{}),
-		subscribers:           make(map[string]map[chan struct{}]struct{}),
+		subscribers:           make(map[string]map[*streamSubscriber]struct{}),
 		workspaceLeases:       make(map[string]string),
 		workspaceLeaseChanged: make(map[string]chan struct{}),
 	}

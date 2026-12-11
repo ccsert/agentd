@@ -12,7 +12,7 @@ import (
 )
 
 func (s *Store) EnqueueTerminal(ctx context.Context, req *agentdv1.CompleteRunRequest) error {
-	return enqueueTerminal(ctx, s.queries, req)
+	return enqueueTerminal(ctx, s.writeQueries, req)
 }
 
 func enqueueTerminal(ctx context.Context, q *sqlcgen.Queries, req *agentdv1.CompleteRunRequest) error {
@@ -36,7 +36,7 @@ func (s *Store) ListPendingTerminals(ctx context.Context, limit int64) ([]*agent
 		limit = 32
 	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	rows, err := s.queries.ListPendingTerminalOutbox(ctx, sqlcgen.ListPendingTerminalOutboxParams{
+	rows, err := s.readQueries.ListPendingTerminalOutbox(ctx, sqlcgen.ListPendingTerminalOutboxParams{
 		DueAt:    now,
 		RowLimit: limit,
 	})
@@ -58,7 +58,7 @@ func (s *Store) ListReadyTerminalAttempts(ctx context.Context, limit int64) ([]s
 	if limit <= 0 {
 		limit = 32
 	}
-	rows, err := s.queries.ListReadyTerminalOutbox(ctx, sqlcgen.ListReadyTerminalOutboxParams{
+	rows, err := s.readQueries.ListReadyTerminalOutbox(ctx, sqlcgen.ListReadyTerminalOutboxParams{
 		DueAt:    time.Now().UTC().Format(time.RFC3339Nano),
 		RowLimit: limit,
 	})
@@ -83,7 +83,7 @@ func decodeTerminalAttempts(rows []sqlcgen.TerminalOutbox) ([]spi.TerminalAttemp
 
 func (s *Store) MarkTerminalAcked(ctx context.Context, runID string) error {
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	return s.queries.MarkTerminalOutboxAcked(ctx, sqlcgen.MarkTerminalOutboxAckedParams{
+	return s.writeQueries.MarkTerminalOutboxAcked(ctx, sqlcgen.MarkTerminalOutboxAckedParams{
 		UpdatedAt: now,
 		RunID:     runID,
 	})
@@ -95,7 +95,7 @@ func (s *Store) RecordTerminalFailure(ctx context.Context, runID, errMsg string,
 	if quarantine {
 		status = "quarantined"
 	}
-	return s.queries.RecordTerminalOutboxFailure(ctx, sqlcgen.RecordTerminalOutboxFailureParams{
+	return s.writeQueries.RecordTerminalOutboxFailure(ctx, sqlcgen.RecordTerminalOutboxFailureParams{
 		Status:        status,
 		LastError:     errMsg,
 		NextAttemptAt: now.Add(retryAfter).Format(time.RFC3339Nano),
