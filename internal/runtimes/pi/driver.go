@@ -42,7 +42,8 @@ func (d *Driver) Source() string            { return "builtin" }
 
 func capabilities() *pb.RuntimeCapabilities {
 	return &pb.RuntimeCapabilities{
-		SupportsResume: true, SupportsSteer: true, SupportsCompact: true,
+		SupportedApprovalModes: []string{"auto"},
+		SupportsResume:         true, SupportsSteer: true, SupportsCompact: true,
 		SupportsImageInput: true,
 		AttributionTier:    pb.AttributionTier_ATTRIBUTION_TIER_OPAQUE,
 		RefusedOptions: map[string]string{
@@ -154,7 +155,10 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	if len(spec.GetMcpServers()) != 0 {
 		return nil, unsupported("Pi does not support injecting MCP servers")
 	}
-	if mode := spec.GetUserQuestionsMode(); mode != "" && mode != "unattended" && spec.GetApprovalMode() != "unattended" && spec.GetApprovalMode() != "auto_safe" {
+	if mode := spec.GetApprovalMode(); mode != "" && mode != "auto" {
+		return nil, unsupported(fmt.Sprintf("Pi does not support approval_mode=%q", mode))
+	}
+	if mode := spec.GetUserQuestionsMode(); mode != "" && mode != "unattended" {
 		return nil, unsupported(fmt.Sprintf("Pi does not support user_questions_mode=%q", mode))
 	}
 	if mode := spec.GetUserConfigurationMode(); mode != "" && mode != "include" {
@@ -207,9 +211,6 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	if err != nil {
 		_ = os.RemoveAll(provider.dir)
 		return nil, err
-	}
-	if spec.GetApprovalMode() == "ask" || spec.GetApprovalMode() == "auto_safe" {
-		s.emitControl(&pb.ControlEvent{Kind: pb.ControlEventKind_CONTROL_EVENT_KIND_WARNING, Message: "Pi does not support host approval"})
 	}
 	if err := s.open(ctx, input); err != nil {
 		s.Close(context.Background(), true)

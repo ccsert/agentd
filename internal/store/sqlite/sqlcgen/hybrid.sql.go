@@ -69,7 +69,7 @@ func (q *Queries) GetRunHybridMeta(ctx context.Context, runID string) (RunHybrid
 }
 
 const listPendingLocalRunSyncs = `-- name: ListPendingLocalRunSyncs :many
-SELECT r.run_id, r.session_id, r.runtime_id, r.stream_id, r.lease_epoch, r.state, r.cleanup_state, r.native_session_handle, r.workdir, r.started_at, r.updated_at, r.completed_at, h.run_id, h.origin, h.collaboration_mode, h.local_sync_mode, h.model, h.workspace_summary_proto, h.correlation_ref_json, h.metadata_json, h.final_summary, h.sync_revision, h.acked_sync_revision, h.updated_at, h.workspace_group, h.agent_visibility, h.run_extras_proto, CAST(COALESCE(es.latest_seq, 0) AS INTEGER) AS latest_seq
+SELECT r.run_id, r.session_id, r.runtime_id, r.stream_id, r.lease_epoch, r.state, r.cleanup_state, r.native_session_handle, r.workdir, r.started_at, r.updated_at, r.completed_at, r.interaction_policy_proto, h.run_id, h.origin, h.collaboration_mode, h.local_sync_mode, h.model, h.workspace_summary_proto, h.correlation_ref_json, h.metadata_json, h.final_summary, h.sync_revision, h.acked_sync_revision, h.updated_at, h.workspace_group, h.agent_visibility, h.run_extras_proto, CAST(COALESCE(es.latest_seq, 0) AS INTEGER) AS latest_seq
 FROM run_hybrid_meta h
 JOIN runs r ON r.run_id = h.run_id
 LEFT JOIN event_streams es ON es.stream_id = r.stream_id
@@ -107,6 +107,7 @@ func (q *Queries) ListPendingLocalRunSyncs(ctx context.Context, limit int64) ([]
 			&i.Run.StartedAt,
 			&i.Run.UpdatedAt,
 			&i.Run.CompletedAt,
+			&i.Run.InteractionPolicyProto,
 			&i.RunHybridMetum.RunID,
 			&i.RunHybridMetum.Origin,
 			&i.RunHybridMetum.CollaborationMode,
@@ -138,7 +139,7 @@ func (q *Queries) ListPendingLocalRunSyncs(ctx context.Context, limit int64) ([]
 }
 
 const listRunsByWorkspaceGroup = `-- name: ListRunsByWorkspaceGroup :many
-SELECT r.run_id, r.session_id, r.runtime_id, r.stream_id, r.lease_epoch, r.state, r.cleanup_state, r.native_session_handle, r.workdir, r.started_at, r.updated_at, r.completed_at, h.run_id, h.origin, h.collaboration_mode, h.local_sync_mode, h.model, h.workspace_summary_proto, h.correlation_ref_json, h.metadata_json, h.final_summary, h.sync_revision, h.acked_sync_revision, h.updated_at, h.workspace_group, h.agent_visibility, h.run_extras_proto
+SELECT r.run_id, r.session_id, r.runtime_id, r.stream_id, r.lease_epoch, r.state, r.cleanup_state, r.native_session_handle, r.workdir, r.started_at, r.updated_at, r.completed_at, r.interaction_policy_proto, h.run_id, h.origin, h.collaboration_mode, h.local_sync_mode, h.model, h.workspace_summary_proto, h.correlation_ref_json, h.metadata_json, h.final_summary, h.sync_revision, h.acked_sync_revision, h.updated_at, h.workspace_group, h.agent_visibility, h.run_extras_proto
 FROM run_hybrid_meta h JOIN runs r ON r.run_id = h.run_id
 WHERE h.workspace_group != '' AND h.workspace_group = ?1
   AND h.run_id != ?2
@@ -189,6 +190,7 @@ func (q *Queries) ListRunsByWorkspaceGroup(ctx context.Context, arg ListRunsByWo
 			&i.Run.StartedAt,
 			&i.Run.UpdatedAt,
 			&i.Run.CompletedAt,
+			&i.Run.InteractionPolicyProto,
 			&i.RunHybridMetum.RunID,
 			&i.RunHybridMetum.Origin,
 			&i.RunHybridMetum.CollaborationMode,
@@ -219,7 +221,7 @@ func (q *Queries) ListRunsByWorkspaceGroup(ctx context.Context, arg ListRunsByWo
 }
 
 const listRunsPaged = `-- name: ListRunsPaged :many
-SELECT r.run_id, r.session_id, r.runtime_id, r.stream_id, r.lease_epoch, r.state, r.cleanup_state, r.native_session_handle, r.workdir, r.started_at, r.updated_at, r.completed_at,
+SELECT r.run_id, r.session_id, r.runtime_id, r.stream_id, r.lease_epoch, r.state, r.cleanup_state, r.native_session_handle, r.workdir, r.started_at, r.updated_at, r.completed_at, r.interaction_policy_proto,
        CAST(COALESCE(h.origin, CASE WHEN r.lease_epoch > 0 THEN 'control_plane' ELSE 'local' END) AS TEXT) AS origin,
        CAST(COALESCE(h.collaboration_mode, 'local_only') AS TEXT) AS collaboration_mode,
        CAST(COALESCE(h.local_sync_mode, 'off') AS TEXT) AS local_sync_mode,
@@ -302,6 +304,7 @@ func (q *Queries) ListRunsPaged(ctx context.Context, arg ListRunsPagedParams) ([
 			&i.Run.StartedAt,
 			&i.Run.UpdatedAt,
 			&i.Run.CompletedAt,
+			&i.Run.InteractionPolicyProto,
 			&i.Origin,
 			&i.CollaborationMode,
 			&i.LocalSyncMode,

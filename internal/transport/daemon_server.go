@@ -32,6 +32,7 @@ type DaemonServer struct {
 	kernel         *core.Kernel
 	startedAt      time.Time
 	localAuthToken string
+	listenEndpoint string
 	events         daemonEvents
 	pluginManager  spi.PluginManager
 }
@@ -49,6 +50,11 @@ func NewDaemonServer(cfg config.Config, machineID string, kernel *core.Kernel) *
 func (s *DaemonServer) WithLocalAuthToken(token string) *DaemonServer {
 	s.localAuthToken = token
 	s.kernel.WithLocalAuthEnabled(token != "")
+	return s
+}
+
+func (s *DaemonServer) WithListenEndpoint(endpoint string) *DaemonServer {
+	s.listenEndpoint = endpoint
 	return s
 }
 
@@ -125,10 +131,14 @@ func (s *DaemonServer) requireLocalBearer(next http.Handler) http.Handler {
 	})
 }
 
-func (s *DaemonServer) GetStatus(ctx context.Context, _ *connect.Request[agentdv1.GetStatusRequest]) (*connect.Response[agentdv1.GetStatusResponse], error) {
-	runtimes, err := s.kernel.Runtimes().ProbeAll(ctx, agentdv1.ProbeLevel_PROBE_LEVEL_LOCAL, nil)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+func (s *DaemonServer) GetStatus(ctx context.Context, req *connect.Request[agentdv1.GetStatusRequest]) (*connect.Response[agentdv1.GetStatusResponse], error) {
+	var runtimes []*agentdv1.RuntimeDescriptor
+	if req == nil || !req.Msg.GetSkipRuntimeProbe() {
+		var err error
+		runtimes, err = s.kernel.Runtimes().ProbeAll(ctx, agentdv1.ProbeLevel_PROBE_LEVEL_LOCAL, nil)
+		if err != nil {
+			return nil, connect.NewError(connect.CodeInternal, err)
+		}
 	}
 	host, _ := os.Hostname()
 	trust := agentdv1.TrustTier_TRUST_TIER_PERSONAL
@@ -152,6 +162,8 @@ func (s *DaemonServer) GetStatus(ctx context.Context, _ *connect.Request[agentdv
 		ControlPlaneEndpoint:    s.cfg.ControlPlaneEndpoint,
 		ActiveRunCount:          int32(s.kernel.ActiveRunCount()),
 		StartedAt:               timestamppb.New(s.startedAt),
+		ListenEndpoint:          s.listenEndpoint,
+		LocalAuthEnabled:        new(s.localAuthToken != ""),
 	}), nil
 }
 

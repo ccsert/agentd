@@ -90,6 +90,11 @@ func BuildRuntimes(ctx context.Context, cfg config.Config) (*spi.RuntimeRegistry
 	return reg, plugins, nil
 }
 
+// ProbeBuiltinRuntimes reports local built-ins without loading extensions.
+func ProbeBuiltinRuntimes(ctx context.Context, cfg config.Config, ids []string) ([]*agentdv1.RuntimeDescriptor, error) {
+	return buildBuiltinRuntimes(cfg).ProbeAll(ctx, agentdv1.ProbeLevel_PROBE_LEVEL_LOCAL, ids)
+}
+
 func buildBuiltinRuntimes(cfg config.Config) *spi.RuntimeRegistry {
 	reg := spi.NewRuntimeRegistry()
 
@@ -275,9 +280,9 @@ func (a *Application) Run(ctx context.Context, localOnly bool) (runErr error) {
 		return fmt.Errorf("listen for local daemon API: %w", err)
 	}
 	defer ln.Close()
-	a.configureLocalEndpoint(addr, endpoint, ln.Addr())
+	bound := a.configureLocalEndpoint(addr, endpoint, ln.Addr())
 
-	daemonSrv := transport.NewDaemonServer(a.Config, a.MachineID, a.Kernel).WithEventBus(a.Bus)
+	daemonSrv := transport.NewDaemonServer(a.Config, a.MachineID, a.Kernel).WithListenEndpoint(bound).WithEventBus(a.Bus)
 	if a.PluginSupervisor != nil {
 		daemonSrv.WithPluginManager(a.PluginSupervisor)
 	}
@@ -348,11 +353,12 @@ func (a *Application) Run(ctx context.Context, localOnly bool) (runErr error) {
 	return g.Wait()
 }
 
-func (a *Application) configureLocalEndpoint(addr string, endpoint localnet.Endpoint, bound net.Addr) {
+func (a *Application) configureLocalEndpoint(addr string, endpoint localnet.Endpoint, bound net.Addr) string {
 	if endpoint.Network == "tcp" {
 		addr = endpoint.Scheme + "://" + dialableTCPAddress(bound.String())
 	}
 	a.Kernel.WithLocalEndpoint(addr).WithLocalAuthEnabled(a.Config.LocalAuth)
+	return addr
 }
 
 func dialableTCPAddress(addr string) string {

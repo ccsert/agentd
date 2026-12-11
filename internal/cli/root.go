@@ -51,6 +51,7 @@ func NewRootCmd() *RootCommand {
 
 	root.AddCommand(
 		newDaemonCmd(flags),
+		newInitCmd(flags),
 		newConnectCmd(flags),
 		newDisconnectCmd(flags),
 		newRuntimeCmd(flags),

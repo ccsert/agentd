@@ -63,7 +63,7 @@ type session struct {
 func newSession(req spi.OpenRequest) *session {
 	lockedMCP := make(map[string]bool)
 	for _, srv := range req.Spec.GetMcpServers() {
-		if srv.GetLocked() && srv.GetName() != "" {
+		if srv.GetLocked() && srv.GetName() != "" && len(srv.GetAllowedTools()) == 0 {
 			lockedMCP[srv.GetName()] = true
 		}
 	}

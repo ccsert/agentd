@@ -11,7 +11,9 @@ option java_multiple_files = true;
 option java_outer_classname = "DaemonProto";
 option java_package = "dev.agentd.v1";
 
-message GetStatusRequest {}
+message GetStatusRequest {
+  bool skip_runtime_probe = 1;
+}
 
 message GetStatusResponse {
   MachineDescriptor machine = 1;
@@ -19,6 +21,8 @@ message GetStatusResponse {
   string control_plane_endpoint = 3;
   int32 active_run_count = 4;
   google.protobuf.Timestamp started_at = 5;
+  string listen_endpoint = 6;
+  optional bool local_auth_enabled = 7;
 }
 
 message ProbeRuntimesRequest {
@@ -120,6 +124,17 @@ message GetRunResponse {
   repeated SkillReceipt applied_skills = 17;
   StructuredOutputResult structured_output = 18;
   RecoveryHandoff recovery_handoff = 19;
+  // Pending interaction summaries omit prompts, options, and answers.
+  repeated InteractionRequest pending_interactions = 20;
+  bool pending_interactions_truncated = 21;
+  RunInteractionPolicy interaction_policy = 22;
+}
+
+message RunInteractionPolicy {
+  // Empty indicates the runtime default.
+  string approval_mode = 1;
+  string user_questions_mode = 2;
+  string user_configuration_mode = 3;
 }
 
 message CleanupRunWorkspaceRequest {

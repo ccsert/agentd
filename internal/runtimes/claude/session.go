@@ -74,7 +74,7 @@ type session struct {
 	parked       bool
 }
 
-func startSession(ctx context.Context, cmd *exec.Cmd, spec *pb.RunSpec, config string) (*session, error) {
+func startSession(ctx context.Context, cmd *exec.Cmd, spec *pb.RunSpec, config, tempDir string) (*session, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -145,7 +145,7 @@ func startSession(ctx context.Context, cmd *exec.Cmd, spec *pb.RunSpec, config s
 		_, err := io.Copy(&s.stderr, errOut)
 		diagnostics <- err
 	})
-	s.wg.Go(func() { s.supervise(out, errOut, waited, read, diagnostics, config) })
+	s.wg.Go(func() { s.supervise(out, errOut, waited, read, diagnostics, config, tempDir) })
 
 	s.mu.Lock()
 	err = s.write(ctx, newControlRequest("initialize", initializeID))
@@ -222,7 +222,7 @@ func (p *drainablePipe) Read(buf []byte) (int, error) {
 	return p.File.Read(buf)
 }
 
-func (s *session) supervise(stdout, stderr *drainablePipe, waited, read <-chan error, diagnostics <-chan error, config string) {
+func (s *session) supervise(stdout, stderr *drainablePipe, waited, read <-chan error, diagnostics <-chan error, config, tempDir string) {
 	defer close(s.done)
 	var waitErr, readErr error
 	var exited, drained, requested bool
@@ -271,6 +271,12 @@ func (s *session) supervise(stdout, stderr *drainablePipe, waited, read <-chan e
 	}
 	if config != "" {
 		if err := os.Remove(config); err != nil && !errors.Is(err, os.ErrNotExist) {
+			s.cleanup = pb.CleanupState_CLEANUP_STATE_UNKNOWN
+		}
+	}
+
+	if tempDir != "" {
+		if err := os.RemoveAll(tempDir); err != nil {
 			s.cleanup = pb.CleanupState_CLEANUP_STATE_UNKNOWN
 		}
 	}

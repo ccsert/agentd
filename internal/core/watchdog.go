@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 	"strings"
 	"sync"
@@ -248,7 +249,7 @@ func (k *Kernel) watchInteraction(ctx context.Context, ar *activeRun, id string,
 		}()
 		res, err := k.answerInteraction(answerCtx, ar.runID, mustUUIDv7(),
 			&pb.ActorRef{ActorId: "system:interaction-timeout", Kind: "system"},
-			&pb.AnswerInteractionCommand{RequestId: id, AnswerText: "interaction request timed out without a response"}, pending)
+			&pb.AnswerInteractionCommand{RequestId: id}, pending)
 		if err != nil || !res.GetAccepted() {
 			ar.expireInteraction(lifetime, id, pending)
 		}
@@ -267,7 +268,7 @@ func (ar *activeRun) expireInteraction(ctx context.Context, id string, pending *
 	if ctx.Err() != nil || w.pending[id] != pending {
 		return
 	}
-	const message = "interaction request timed out without a response"
+	message := fmt.Sprintf("interaction request %q timed out without a response", id)
 	ar.requestStop(runStop{abort: true, reason: message, failure: &pb.FailureDetail{
 		Code: pb.FailureCode_FAILURE_CODE_INTERACTION_TIMEOUT, Message: message,
 		Details: map[string]string{"request_id": id},

@@ -119,6 +119,7 @@ message CompleteRunRequest {
   WorkspaceSummary workspace_summary = 14;
   StructuredOutputResult structured_output = 15;
   RecoveryHandoff recovery_handoff = 16;
+  bool no_event_stream = 17; // Failed startup with no persisted event stream.
 }
 
 message CompleteRunResponse {

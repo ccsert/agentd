@@ -124,19 +124,28 @@ func upsertRun(ctx context.Context, q *sqlcgen.Queries, rec spi.RunRecord) error
 	if rec.CompletedAt != nil {
 		completed = sql.NullString{String: rec.CompletedAt.UTC().Format(time.RFC3339Nano), Valid: true}
 	}
+	var policy []byte
+	if rec.InteractionPolicy != nil {
+		var err error
+		policy, err = proto.Marshal(rec.InteractionPolicy)
+		if err != nil {
+			return err
+		}
+	}
 	return q.UpsertRun(ctx, sqlcgen.UpsertRunParams{
-		RunID:               rec.RunID,
-		SessionID:           rec.SessionID,
-		RuntimeID:           rec.RuntimeID,
-		StreamID:            rec.StreamID,
-		LeaseEpoch:          rec.LeaseEpoch,
-		State:               stateToString(rec.State),
-		CleanupState:        cleanupToString(rec.CleanupState),
-		NativeSessionHandle: rec.NativeSessionHandle,
-		Workdir:             rec.Workdir,
-		StartedAt:           started.UTC().Format(time.RFC3339Nano),
-		UpdatedAt:           updated.UTC().Format(time.RFC3339Nano),
-		CompletedAt:         completed,
+		InteractionPolicyProto: policy,
+		RunID:                  rec.RunID,
+		SessionID:              rec.SessionID,
+		RuntimeID:              rec.RuntimeID,
+		StreamID:               rec.StreamID,
+		LeaseEpoch:             rec.LeaseEpoch,
+		State:                  stateToString(rec.State),
+		CleanupState:           cleanupToString(rec.CleanupState),
+		NativeSessionHandle:    rec.NativeSessionHandle,
+		Workdir:                rec.Workdir,
+		StartedAt:              started.UTC().Format(time.RFC3339Nano),
+		UpdatedAt:              updated.UTC().Format(time.RFC3339Nano),
+		CompletedAt:            completed,
 	})
 }
 
@@ -221,7 +230,7 @@ func appendRecord(ctx context.Context, q *sqlcgen.Queries, env *agentdv1.RecordE
 		redacted = 1
 	}
 
-	if err := q.AppendEventWAL(ctx, sqlcgen.AppendEventWALParams{
+	inserted, err := q.AppendEventWAL(ctx, sqlcgen.AppendEventWALParams{
 		StreamID:     env.GetStreamId(),
 		Seq:          int64(env.GetSeq()),
 		RunID:        env.GetRunId(),
@@ -229,7 +238,8 @@ func appendRecord(ctx context.Context, q *sqlcgen.Queries, env *agentdv1.RecordE
 		ObservedAt:   observed,
 		Redacted:     redacted,
 		PayloadProto: raw,
-	}); err != nil {
+	})
+	if err != nil || inserted == 0 {
 		return err
 	}
 	if err := q.AdvanceStreamLatestSeq(ctx, sqlcgen.AdvanceStreamLatestSeqParams{
@@ -240,7 +250,7 @@ func appendRecord(ctx context.Context, q *sqlcgen.Queries, env *agentdv1.RecordE
 	}); err != nil {
 		return err
 	}
-	return nil
+	return projectInteraction(ctx, q, env, now)
 }
 
 func (s *Store) ListUnackedEventStreams(ctx context.Context, limit int64) ([]spi.UnackedStream, error) {

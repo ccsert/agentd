@@ -388,15 +388,16 @@ func safeRPCError(err error) error {
 
 func (d *Driver) capabilities() *agentdv1.RuntimeCapabilities {
 	return &agentdv1.RuntimeCapabilities{
-		SupportsResume:        d.spec.Source != "manifest" || d.spec.SupportsResume,
-		SupportsSteer:         d.spec.SupportsSteer,
-		SupportsWithdraw:      true,
-		DurableNativeQueue:    false,
-		SupportsCompact:       false,
-		SupportsUserQuestions: false,
-		SupportsMcpHttp:       true,
-		SupportsMcpStdio:      true,
-		AttributionTier:       d.spec.Attribution,
+		SupportedApprovalModes: spi.CallbackApprovalModes(),
+		SupportsResume:         d.spec.Source != "manifest" || d.spec.SupportsResume,
+		SupportsSteer:          d.spec.SupportsSteer,
+		SupportsWithdraw:       true,
+		DurableNativeQueue:     false,
+		SupportsCompact:        false,
+		SupportsUserQuestions:  false,
+		SupportsMcpHttp:        true,
+		SupportsMcpStdio:       true,
+		AttributionTier:        d.spec.Attribution,
 		RefusedOptions: map[string]string{
 			"user_configuration_exclude": "ACP runtimes do not guarantee isolated user-config exclusion without altering HOME.",
 		},

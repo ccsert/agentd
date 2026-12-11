@@ -234,7 +234,7 @@ func TestInteractionWatchdogTTL(t *testing.T) {
 		}).GetControlEvent()
 		select {
 		case command := <-s.answers:
-			if command.GetRequestId() != "deny" || command.GetApproved() || !strings.Contains(command.GetAnswerText(), "timed out") {
+			if command.GetRequestId() != "deny" || command.GetApproved() || command.GetAnswerText() != "" {
 				t.Fatalf("auto denial: %v", command)
 			}
 		default:

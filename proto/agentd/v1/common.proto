@@ -265,6 +265,10 @@ message RuntimeCapabilities {
   bool supports_fork = 11;
   bool supports_session_list = 12;
   bool supports_image_input = 13;
+  // Empty on older peers or when the driver has not declared its modes.
+  repeated string supported_approval_modes = 14;
+  bool supports_mcp_allowed_tools = 15;
+  bool supports_user_config_exclude = 16;
 }
 
 message ModelDescriptor {

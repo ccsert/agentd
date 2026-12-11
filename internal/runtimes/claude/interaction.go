@@ -63,6 +63,9 @@ func (s *session) handleInteraction(f frame) error {
 		return s.sendInteractionResponse(ctx, f.RequestID, nil, "unsupported Claude control request")
 	}
 
+	if req.Subtype == "can_use_tool" && !s.isStopping() && s.active != nil && s.lockedTools.Allows(req.ToolName) {
+		return s.sendInteractionResponse(ctx, f.RequestID, &permissionResponse{Behavior: "allow", UpdatedInput: req.Input}, "")
+	}
 	if !s.hostMode || s.isStopping() {
 		reason := "Claude prompt denied in unattended mode"
 		if s.isStopping() {
@@ -77,9 +80,6 @@ func (s *session) handleInteraction(f frame) error {
 	}
 	if _, duplicate := s.interactions[f.RequestID]; duplicate {
 		return nil
-	}
-	if req.Subtype == "can_use_tool" && s.active != nil && s.lockedTools.Allows(req.ToolName) {
-		return s.sendInteractionResponse(ctx, f.RequestID, &permissionResponse{Behavior: "allow", UpdatedInput: req.Input}, "")
 	}
 	pending := pendingInteraction{parent: f.Parent, request: req}
 	interaction := &pb.InteractionRequest{RequestId: f.RequestID, Kind: "approval"}

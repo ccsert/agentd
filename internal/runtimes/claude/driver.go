@@ -74,16 +74,23 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	}
 	args := []string{"-p", "--output-format", "stream-json", "--input-format", "stream-json",
 		"--verbose", "--include-partial-messages", "--forward-subagent-text"}
-	switch spi.EffectiveUserQuestionsMode(spec) {
-	case "host":
-		args = append(args, "--permission-prompts", "host", "--permission-prompt-tool", "stdio")
-	case "", "unattended":
-		args = append(args, "--permission-prompts", "none")
+	questions := spi.EffectiveUserQuestionsMode(spec)
+	switch questions {
+	case "host", "", "unattended":
 	default:
 		return nil, &spi.StartupError{Code: agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: fmt.Sprintf("unsupported Claude user questions mode %q", spec.GetUserQuestionsMode())}
 	}
-	if spec.GetApprovalMode() == "auto" {
+	approvalMode := spec.GetApprovalMode()
+	if questions == "host" || approvalMode == "auto_safe" || approvalMode == "unattended" || approvalMode == "ask" {
+		args = append(args, "--permission-prompts", "host", "--permission-prompt-tool", "stdio")
+	} else {
+		args = append(args, "--permission-prompts", "none")
+	}
+	switch approvalMode {
+	case "auto":
 		args = append(args, "--permission-mode", "bypassPermissions")
+	case "ask", "unattended", "auto_safe":
+		args = append(args, "--permission-mode", "default")
 	}
 	switch spec.GetUserConfigurationMode() {
 	case "exclude":
@@ -142,9 +149,21 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	if len(providerEnv) != 0 {
 		cmd.Env = append(cmd.Environ(), providerEnv...)
 	}
-	s, err := startSession(ctx, cmd, spec, config)
-	if err != nil && config != "" {
-		_ = os.Remove(config)
+	tempDir, err := prepareTempDir(cmd, req.ScratchDir)
+	if err != nil {
+		if config != "" {
+			_ = os.Remove(config)
+		}
+		return nil, err
+	}
+	s, err := startSession(ctx, cmd, spec, config, tempDir)
+	if err != nil {
+		if config != "" {
+			_ = os.Remove(config)
+		}
+		if tempDir != "" {
+			_ = os.RemoveAll(tempDir)
+		}
 	}
 	return s, err
 }
@@ -219,6 +238,7 @@ func mcpConfig(req spi.OpenRequest) (string, error) {
 
 func defaultCapabilities() *agentdv1.RuntimeCapabilities {
 	return &agentdv1.RuntimeCapabilities{
+		SupportedApprovalModes: spi.CallbackApprovalModes(), SupportsUserConfigExclude: true,
 		SupportsResume:        true,
 		SupportsFork:          true,
 		SupportsImageInput:    true,

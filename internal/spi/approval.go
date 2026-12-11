@@ -13,16 +13,19 @@ func EffectiveUserQuestionsMode(spec *agentdv1.RunSpec) string {
 	if spec.GetApprovalMode() == "unattended" {
 		return "unattended"
 	}
-	if spec.GetApprovalMode() == "auto_safe" {
-		return "host"
-	}
 	if mode := spec.GetUserQuestionsMode(); mode != "" {
 		return mode
 	}
-	if spec.GetApprovalMode() == "ask" {
+	if spec.GetApprovalMode() == "ask" || spec.GetApprovalMode() == "auto_safe" {
 		return "host"
 	}
 	return ""
+}
+
+// CallbackApprovalModes returns the modes supported by drivers that can
+// receive permission callbacks and decide whether to forward or decline them.
+func CallbackApprovalModes() []string {
+	return []string{"auto", "ask", "unattended", "auto_safe"}
 }
 
 // LockedMCPToolPolicy captures injected servers only. Drivers must supply a

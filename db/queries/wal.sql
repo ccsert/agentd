@@ -16,8 +16,8 @@ WHERE profile_name = ?;
 INSERT INTO runs (
     run_id, session_id, runtime_id, stream_id, lease_epoch,
     state, cleanup_state, native_session_handle, workdir,
-    started_at, updated_at, completed_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    started_at, updated_at, completed_at, interaction_policy_proto
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(run_id) DO UPDATE SET
     session_id = excluded.session_id,
     runtime_id = excluded.runtime_id,
@@ -29,13 +29,15 @@ ON CONFLICT(run_id) DO UPDATE SET
     workdir = CASE WHEN excluded.workdir != '' THEN excluded.workdir ELSE runs.workdir END,
     started_at = excluded.started_at,
     updated_at = excluded.updated_at,
-    completed_at = excluded.completed_at
+    completed_at = excluded.completed_at,
+    interaction_policy_proto = CASE WHEN runs.stream_id = excluded.stream_id
+      THEN COALESCE(excluded.interaction_policy_proto, runs.interaction_policy_proto) ELSE excluded.interaction_policy_proto END
 WHERE excluded.lease_epoch >= runs.lease_epoch;
 
 -- name: GetRun :one
 SELECT run_id, session_id, runtime_id, stream_id, lease_epoch,
        state, cleanup_state, native_session_handle, workdir,
-       started_at, updated_at, completed_at
+       started_at, updated_at, completed_at, interaction_policy_proto
 FROM runs
 WHERE run_id = ?;
 
@@ -56,7 +58,7 @@ LIMIT ?;
 -- name: ListInterruptedRuns :many
 SELECT run_id, session_id, runtime_id, stream_id, lease_epoch,
        state, cleanup_state, native_session_handle, workdir,
-       started_at, updated_at, completed_at
+       started_at, updated_at, completed_at, interaction_policy_proto
 FROM runs
 WHERE state IN ('claimed', 'running', 'waiting_interaction')
 ORDER BY started_at ASC, run_id ASC
@@ -65,7 +67,7 @@ LIMIT ?;
 -- name: ListInterruptedRunsAfter :many
 SELECT run_id, session_id, runtime_id, stream_id, lease_epoch,
        state, cleanup_state, native_session_handle, workdir,
-       started_at, updated_at, completed_at
+       started_at, updated_at, completed_at, interaction_policy_proto
 FROM runs
 WHERE state IN ('claimed', 'running', 'waiting_interaction')
   AND (started_at > ? OR (started_at = ? AND run_id > ?))
@@ -89,7 +91,7 @@ SELECT stream_id, parent_stream_id, run_id, session_id, latest_seq, acked_seq, c
 FROM event_streams
 WHERE stream_id = ?;
 
--- name: AppendEventWAL :exec
+-- name: AppendEventWAL :execrows
 INSERT INTO event_wal (
     stream_id, seq, run_id, session_id, observed_at, redacted, payload_proto
 ) VALUES (?, ?, ?, ?, ?, ?, ?)

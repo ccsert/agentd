@@ -83,6 +83,9 @@ func (s *Store) FinishRun(ctx context.Context, rec spi.RunRecord, terminal *agen
 	if err := upsertRun(ctx, q, rec); err != nil {
 		return err
 	}
+	if err := q.ClearPendingRunInteractions(ctx, sqlcgen.ClearPendingRunInteractionsParams{RunID: rec.RunID, StreamID: rec.StreamID}); err != nil {
+		return err
+	}
 	if err := appendRecord(ctx, q, terminal); err != nil {
 		return err
 	}

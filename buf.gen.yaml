@@ -6,25 +6,25 @@ plugins:
       - tool
       - -modfile=tools/go.mod
       - protoc-gen-go
-    out: sdk/go
+    out: sdk/go/agentd/v1
     opt:
-      - paths=source_relative
+      - module=agentd.dev/agentd/sdk/go/agentd/v1
   - local:
       - go
       - tool
       - -modfile=tools/go.mod
       - protoc-gen-connect-go
-    out: sdk/go
+    out: sdk/go/agentd/v1
     opt:
-      - paths=source_relative
+      - module=agentd.dev/agentd/sdk/go/agentd/v1
   - local:
       - go
       - tool
       - -modfile=tools/go.mod
       - protoc-gen-go-grpc
-    out: sdk/go
+    out: sdk/go/agentd/v1
     opt:
-      - paths=source_relative
+      - module=agentd.dev/agentd/sdk/go/agentd/v1
   - local: sdk/ts/node_modules/.bin/protoc-gen-es
     out: sdk/ts/src/gen
     opt:

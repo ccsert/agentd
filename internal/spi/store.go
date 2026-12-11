@@ -28,6 +28,13 @@ type RunRecord struct {
 	StartedAt           time.Time
 	UpdatedAt           time.Time
 	CompletedAt         *time.Time
+	InteractionPolicy   *agentdv1.RunInteractionPolicy
+}
+
+type RunInspection struct {
+	RunRecord
+	PendingInteractions          []*agentdv1.InteractionRequest
+	PendingInteractionsTruncated bool
 }
 
 type UnackedStream struct {
@@ -123,6 +130,7 @@ type Store interface {
 
 	UpsertRun(ctx context.Context, rec RunRecord) error
 	GetRun(ctx context.Context, runID string) (RunRecord, error)
+	InspectRun(ctx context.Context, runID string) (RunInspection, error)
 	ListHeldRunIDs(ctx context.Context, limit int64) ([]string, error)
 	ListLeasedRuns(ctx context.Context, limit int64) ([]LeasedRun, error)
 	ListInterruptedRuns(ctx context.Context, limit int64) ([]RunRecord, error)
@@ -147,6 +155,7 @@ type Store interface {
 	GetCapabilityBundle(ctx context.Context, profile string) (*agentdv1.CapabilityBundle, bool, error)
 
 	CreateEventStream(ctx context.Context, streamID, parentStreamID, runID, sessionID string) error
+	// AppendRecord atomically persists the WAL and updates the current interaction projection.
 	AppendRecord(ctx context.Context, env *agentdv1.RecordEnvelope) error
 	ListUnackedEventStreams(ctx context.Context, limit int64) ([]UnackedStream, error)
 	ListRecordsAfter(ctx context.Context, streamID string, afterSeq uint64, limit int64) ([]*agentdv1.RecordEnvelope, error)

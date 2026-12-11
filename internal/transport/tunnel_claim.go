@@ -338,6 +338,8 @@ func (t *TunnelClient) reportClaimFailure(ctx context.Context, reg *registration
 		TerminalState: pb.RunState_RUN_STATE_FAILED, CleanupState: pb.CleanupState_CLEANUP_STATE_CONFIRMED,
 		Failure: failure, CompletedAt: timestamppb.Now(),
 	}
+	stored, lookupErr := t.store.GetRun(ctx, req.GetRunId())
+	req.NoEventStream = errors.Is(lookupErr, spi.ErrRunNotFound) || (lookupErr == nil && stored.LeaseEpoch != job.epoch)
 	for attempt := range 3 {
 		p.mu.Lock()
 		superseded := p.starts[req.GetRunId()] != job

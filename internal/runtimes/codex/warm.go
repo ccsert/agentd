@@ -49,9 +49,6 @@ func (s *session) ResumeWarm(ctx context.Context, req spi.OpenRequest) error {
 	s.emitLocked(recordLocation{}, &pb.ControlEvent{
 		Kind: pb.ControlEventKind_CONTROL_EVENT_KIND_SESSION_OPENED, RunState: pb.RunState_RUN_STATE_RUNNING, Capabilities: s.EffectiveCapabilities(),
 	})
-	if s.approvalMode == "auto_safe" {
-		s.autoSafeWarningLocked()
-	}
 	if !hasInput {
 		s.mu.Unlock()
 		return nil
@@ -60,11 +57,6 @@ func (s *session) ResumeWarm(ctx context.Context, req spi.OpenRequest) error {
 	s.mu.Unlock()
 	_, err := s.startTurn(ctx, turn, initial)
 	return err
-}
-
-func (s *session) autoSafeWarningLocked() {
-	s.emitLocked(recordLocation{}, &pb.ControlEvent{Kind: pb.ControlEventKind_CONTROL_EVENT_KIND_WARNING,
-		Message: "Codex uses host approval for auto_safe: app-server does not expose a distinct MCP tool authorization callback"})
 }
 
 func (s *session) ignoreParkedFrameLocked(msg rpcMessage, notice notification, request bool) bool {
