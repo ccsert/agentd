@@ -80,8 +80,12 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	default:
 		return nil, &spi.StartupError{Code: agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: fmt.Sprintf("unsupported Claude user questions mode %q", spec.GetUserQuestionsMode())}
 	}
+	policy, err := newMCPPolicy(spec)
+	if err != nil {
+		return nil, err
+	}
 	approvalMode := spec.GetApprovalMode()
-	if questions == "host" || approvalMode == "auto_safe" || approvalMode == "unattended" || approvalMode == "ask" {
+	if policy != nil || questions == "host" || approvalMode == "auto_safe" || approvalMode == "unattended" || approvalMode == "ask" {
 		args = append(args, "--permission-prompts", "host", "--permission-prompt-tool", "stdio")
 	} else {
 		args = append(args, "--permission-prompts", "none")
@@ -98,6 +102,9 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	case "", "include":
 	default:
 		return nil, &spi.StartupError{Code: agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: fmt.Sprintf("unsupported Claude user configuration mode %q", spec.GetUserConfigurationMode())}
+	}
+	if policy != nil {
+		args = append(args, "--settings", policy.settings())
 	}
 	providerEnv, err := providerEnvironment(req)
 	if err != nil {
@@ -156,7 +163,7 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 		}
 		return nil, err
 	}
-	s, err := startSession(ctx, cmd, spec, config, tempDir)
+	s, err := startSession(ctx, cmd, spec, config, tempDir, policy)
 	if err != nil {
 		if config != "" {
 			_ = os.Remove(config)
@@ -164,8 +171,9 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 		if tempDir != "" {
 			_ = os.RemoveAll(tempDir)
 		}
+		return nil, err
 	}
-	return s, err
+	return s, nil
 }
 
 type claudeMCPServer struct {
@@ -183,9 +191,6 @@ func mcpConfig(req spi.OpenRequest) (string, error) {
 	}
 	servers := make(map[string]claudeMCPServer)
 	for _, spec := range req.Spec.GetMcpServers() {
-		if len(spec.GetAllowedTools()) != 0 {
-			return "", &spi.StartupError{Code: agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: "claude runtime does not enforce per-server MCP allowed_tools"}
-		}
 		name := spec.GetName()
 		if name == "" {
 			return "", fmt.Errorf("Claude MCP server name is required")
@@ -239,19 +244,21 @@ func mcpConfig(req spi.OpenRequest) (string, error) {
 func defaultCapabilities() *agentdv1.RuntimeCapabilities {
 	return &agentdv1.RuntimeCapabilities{
 		SupportedApprovalModes: spi.CallbackApprovalModes(), SupportsUserConfigExclude: true,
-		SupportsResume:        true,
-		SupportsFork:          true,
-		SupportsImageInput:    true,
-		SupportsSteer:         true,
-		SupportsWithdraw:      true,
-		DurableNativeQueue:    false,
-		SupportsCompact:       true,
-		SupportsUserQuestions: true,
-		SupportsMcpHttp:       true,
-		SupportsMcpStdio:      true,
-		AttributionTier:       agentdv1.AttributionTier_ATTRIBUTION_TIER_ATTRIBUTED,
+		SupportsResume:          true,
+		SupportsFork:            true,
+		SupportsImageInput:      true,
+		SupportsSteer:           true,
+		SupportsWithdraw:        true,
+		DurableNativeQueue:      false,
+		SupportsCompact:         true,
+		SupportsUserQuestions:   true,
+		SupportsMcpHttp:         true,
+		SupportsMcpStdio:        true,
+		SupportsMcpAllowedTools: true,
+		AttributionTier:         agentdv1.AttributionTier_ATTRIBUTION_TIER_ATTRIBUTED,
 		RefusedOptions: map[string]string{
-			"mcp_allowed_tools": "claude runtime does not enforce per-server MCP allowed_tools",
+			"mcp_allowed_tools_user_configuration_include": "Claude requires user_configuration_mode=exclude to verify per-server allowed_tools.",
+			"list_sessions": "The current Claude driver does not provide a complete history listing interface.",
 		},
 	}
 }

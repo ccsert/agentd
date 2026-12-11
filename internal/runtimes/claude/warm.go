@@ -13,7 +13,7 @@ func (*Driver) SupportsWarmReuse() bool { return true }
 func (s *session) ParkForReuse() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.isStopping() || s.active != nil || s.replacement != nil || len(s.queue) != 0 ||
+	if s.mcpPolicy != nil || s.isStopping() || s.active != nil || s.replacement != nil || len(s.queue) != 0 ||
 		len(s.interactions) != 0 || s.lastState != pb.RunState_RUN_STATE_SUCCEEDED || s.nativeID == "" {
 		return false
 	}
@@ -24,6 +24,10 @@ func (s *session) ParkForReuse() bool {
 
 func (s *session) ResumeWarm(ctx context.Context, req spi.OpenRequest) error {
 	spec := req.Spec
+	policy, err := newMCPPolicy(spec)
+	if err != nil || policy != nil {
+		return spi.ErrWarmUnavailable
+	}
 	hasInput := spec.GetPrompt() != "" || len(spec.GetInputParts()) != 0
 	var initial input
 	if hasInput {

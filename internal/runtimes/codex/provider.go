@@ -19,16 +19,32 @@ var providerIDPattern = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
 
 type providerLaunch struct {
 	tempDir   string
+	managed   bool
 	env, args []string
 }
 
 func configureProvider(req spi.OpenRequest, params *threadParams) (providerLaunch, error) {
 	mp := req.Spec.GetModelProvider()
 	baseURL := strings.TrimSpace(mp.GetBaseUrl())
+	if mp.GetWireApi() == pb.ModelWireAPI_MODEL_WIRE_API_OPENAI_CHAT {
+		return providerLaunch{}, &spi.StartupError{Code: pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION,
+			Message: "Codex no longer accepts wire_api=chat; use OPENAI_RESPONSES"}
+	}
+	handle, managed := strings.CutPrefix(params.ThreadID, managedHandlePrefix)
+	if managed {
+		if handle == "" || req.SessionStoreDir == "" {
+			return providerLaunch{}, &spi.StartupError{Code: pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION,
+				Message: "Codex managed session requires a native thread ID and a persistent session store"}
+		}
+		params.ThreadID = handle
+	}
 	if baseURL == "" {
-		// Preserve the user's existing CODEX_HOME (auth.json and config.toml)
-		// when no custom ModelProviderConfig is requested.
-		return providerLaunch{}, nil
+		if managed {
+			env, err := sessionHomeEnvironment(req.SessionStoreDir)
+			return providerLaunch{env: env, managed: true}, err
+		}
+		env, err := nativeHomeEnvironment()
+		return providerLaunch{env: env}, err
 	}
 	id := mp.GetProviderId()
 	if id == "" {
@@ -37,15 +53,13 @@ func configureProvider(req spi.OpenRequest, params *threadParams) (providerLaunc
 	if !providerIDPattern.MatchString(id) {
 		return providerLaunch{}, &spi.StartupError{Code: pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: "invalid Codex model provider ID"}
 	}
-	var wireAPI string
 	switch mp.GetWireApi() {
-	case pb.ModelWireAPI_MODEL_WIRE_API_OPENAI_CHAT:
-		wireAPI = "chat"
 	case pb.ModelWireAPI_MODEL_WIRE_API_UNSPECIFIED, pb.ModelWireAPI_MODEL_WIRE_API_OPENAI_RESPONSES:
-		wireAPI = "responses"
 	default:
 		return providerLaunch{}, &spi.StartupError{Code: pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: fmt.Sprintf("Codex does not support model wire API %s", mp.GetWireApi())}
 	}
+	const wireAPI = "responses"
+
 	if req.SessionStoreDir == "" && params.ThreadID != "" {
 		return providerLaunch{}, &spi.StartupError{Code: pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: "Codex resume or fork with a custom model provider requires a persistent session store"}
 	}
@@ -87,7 +101,7 @@ func configureProvider(req spi.OpenRequest, params *threadParams) (providerLaunc
 		if len(headers) != 0 {
 			args = append(args, "-c", prefix+"env_http_headers={"+strings.Join(headers, ", ")+"}")
 		}
-		return providerLaunch{args: args, env: append(home, env...)}, nil
+		return providerLaunch{args: args, env: append(home, env...), managed: true}, nil
 	}
 
 	var config strings.Builder
@@ -120,7 +134,37 @@ func configureProvider(req spi.OpenRequest, params *threadParams) (providerLaunc
 		_ = os.RemoveAll(dir)
 		return providerLaunch{}, fmt.Errorf("write Codex provider config: %w", err)
 	}
-	return providerLaunch{tempDir: dir, env: append(env, "CODEX_HOME="+dir)}, nil
+	return providerLaunch{tempDir: dir, env: append(env, "CODEX_HOME="+dir, "CODEX_SQLITE_HOME="+dir)}, nil
+}
+
+const managedHandlePrefix = "codex:managed:"
+
+func nativeHomeEnvironment() ([]string, error) {
+	home := os.Getenv("CODEX_HOME")
+	if home == "" {
+		userHome, err := os.UserHomeDir()
+		if err != nil {
+			return nil, fmt.Errorf("resolve Codex user home: %w", err)
+		}
+		home = filepath.Join(userHome, ".codex")
+		// Codex creates its default home, but an explicit CODEX_HOME must exist.
+		if err := os.MkdirAll(home, 0o700); err != nil {
+			return nil, fmt.Errorf("create Codex default home: %w", err)
+		}
+	}
+	home, err := filepath.Abs(home)
+	if err != nil {
+		return nil, fmt.Errorf("resolve CODEX_HOME: %w", err)
+	}
+	env := []string{"CODEX_HOME=" + home}
+	if sqliteHome := os.Getenv("CODEX_SQLITE_HOME"); sqliteHome != "" {
+		sqliteHome, err := filepath.Abs(sqliteHome)
+		if err != nil {
+			return nil, fmt.Errorf("resolve CODEX_SQLITE_HOME: %w", err)
+		}
+		env = append(env, "CODEX_SQLITE_HOME="+sqliteHome)
+	}
+	return env, nil
 }
 
 func sessionHomeEnvironment(root string) ([]string, error) {
@@ -141,7 +185,7 @@ func sessionHomeEnvironment(root string) ([]string, error) {
 	if !info.IsDir() || runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
 		return nil, fmt.Errorf("Codex session directory must be a private directory")
 	}
-	return []string{"CODEX_HOME=" + home}, nil
+	return []string{"CODEX_HOME=" + home, "CODEX_SQLITE_HOME=" + home}, nil
 }
 
 func tomlString(value string) string {

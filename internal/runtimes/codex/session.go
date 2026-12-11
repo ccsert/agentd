@@ -29,7 +29,7 @@ type session struct {
 	host                        spi.HostRuntime
 	hostQuestions               bool
 	approvalMode                string
-	lockedMCP                   map[string]bool
+	lockedMCP                   map[string]string // verified server name -> registration environment
 
 	events                           chan *agentdv1.RecordEnvelope
 	writes                           chan writeRequest
@@ -42,9 +42,11 @@ type session struct {
 	cleanup                          agentdv1.CleanupState
 
 	mu                  sync.Mutex
+	managed             bool
 	nativeID            string
 	seq                 uint64
 	nextID              int64
+	privateReplies      map[int64]struct{}
 	calls               map[int64]rpcCall
 	children            map[string]childLink
 	interactions        map[string]*interaction
@@ -61,24 +63,17 @@ type session struct {
 }
 
 func newSession(req spi.OpenRequest) *session {
-	lockedMCP := make(map[string]bool)
-	for _, srv := range req.Spec.GetMcpServers() {
-		if srv.GetLocked() && srv.GetName() != "" && len(srv.GetAllowedTools()) == 0 {
-			lockedMCP[srv.GetName()] = true
-		}
-	}
 	return &session{
 		streamID: uuid.NewString(), sessionID: req.Spec.GetSessionId(), runID: req.Spec.GetRunId(),
 		effort: req.Spec.GetReasoningEffort(), host: req.Host,
 		modelID: req.Spec.GetModel(), providerID: req.Spec.GetModelProvider().GetProviderId(),
 		diagnostics:   runtimes.NewDiagnosticScrubber(req.Spec),
 		hostQuestions: spi.EffectiveUserQuestionsMode(req.Spec) == "host", approvalMode: req.Spec.GetApprovalMode(),
-		lockedMCP: lockedMCP,
-		events:    make(chan *agentdv1.RecordEnvelope, eventBuffer+terminalSlots),
-		writes:    make(chan writeRequest), wake: make(chan struct{}, 1),
+		events: make(chan *agentdv1.RecordEnvelope, eventBuffer+terminalSlots),
+		writes: make(chan writeRequest), wake: make(chan struct{}, 1),
 		stop: make(chan struct{}), readDone: make(chan struct{}),
 		exited: make(chan struct{}), finished: make(chan struct{}),
-		calls: make(map[int64]rpcCall), children: make(map[string]childLink),
+		calls: make(map[int64]rpcCall), privateReplies: make(map[int64]struct{}), children: make(map[string]childLink),
 		interactions: make(map[string]*interaction), turnFailures: make(map[turnKey]*agentdv1.FailureDetail),
 	}
 }
@@ -86,6 +81,15 @@ func newSession(req spi.OpenRequest) *session {
 func (s *session) StreamID() string { return s.streamID }
 
 func (s *session) NativeSessionHandle() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.managed && s.nativeID != "" {
+		return managedHandlePrefix + s.nativeID
+	}
+	return s.nativeID
+}
+
+func (s *session) threadID() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.nativeID

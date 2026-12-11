@@ -14,7 +14,7 @@ func (s *session) Compact(ctx context.Context, commandID, instructions string) (
 	params := struct {
 		ThreadID     string `json:"threadId"`
 		Instructions string `json:"instructions,omitempty"`
-	}{ThreadID: s.NativeSessionHandle(), Instructions: instructions}
+	}{ThreadID: s.threadID(), Instructions: instructions}
 	in := delivery{commandID: commandID}
 	if err := s.call(ctx, "thread/compact/start", params, nil); err != nil {
 		var rpcErr *rpcError

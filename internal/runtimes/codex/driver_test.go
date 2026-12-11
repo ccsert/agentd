@@ -209,7 +209,7 @@ func TestCodexResumeAndRefusals(t *testing.T) {
 		s, err := New("agentd-codex-test-binary-does-not-exist").OpenSession(t.Context(), spi.OpenRequest{
 			Spec: &v1.RunSpec{UserConfigurationMode: "exclude"},
 		})
-		if s != nil || err == nil || !strings.Contains(err.Error(), "unsupported option user_configuration") {
+		if s != nil || err == nil || !strings.Contains(err.Error(), "disables all user configuration sources while preserving the same session storage view") {
 			t.Fatalf("unsupported configuration: %v, %v", s, err)
 		}
 	})
@@ -431,14 +431,15 @@ func TestCodexProbe(t *testing.T) {
 				if scenario != "offline" && level == v1.ProbeLevel_PROBE_LEVEL_MODELS {
 					models := desc.GetModels()
 					if len(models) != 2 || models[0].GetId() != "model" || !reflect.DeepEqual(models[0].GetReasoningEfforts(), []string{"high"}) ||
-						models[0].GetContextWindow() != 12345 || models[1].GetId() != "second" || models[1].GetContextWindow() != 0 {
+						models[0].GetContextWindow() != 12345 || models[1].GetId() != "second" {
 						t.Fatalf("probe models: %v", models)
 					}
 					wantDefault := "model"
+					var wantWindow int64
 					if scenario == "configured-default" {
-						wantDefault = "second"
+						wantDefault, wantWindow = "second", 23456
 					}
-					if desc.GetDefaultModel() != wantDefault ||
+					if desc.GetDefaultModel() != wantDefault || models[1].GetContextWindow() != wantWindow ||
 						models[0].GetIsDefault() != (wantDefault == "model") ||
 						models[1].GetIsDefault() != (wantDefault == "second") {
 						t.Fatalf("unexpected default model: %v", desc)

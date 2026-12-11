@@ -85,6 +85,12 @@ func (s *session) call(ctx context.Context, method string, params any, result an
 	id := s.nextID
 	call := rpcCall{method: method, reply: make(chan rpcMessage, 1)}
 	s.calls[id] = call
+	switch method {
+	case "config/read", "mcpServerStatus/list":
+		// Even a reply that arrives after the verification timeout can contain
+		// a full configuration or upstream tool metadata.
+		s.privateReplies[id] = struct{}{}
+	}
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
@@ -287,6 +293,11 @@ func (s *session) handleFrame(raw []byte, size int) bool {
 		}
 		return true
 	}
+	if request && msg.Method == "" && s.privateReadbackLocked(msg.ID) {
+		s.receiveReplyLocked(msg, oversized)
+		s.mu.Unlock()
+		return true
+	}
 	links := s.recordLinksLocked(msg.Method, notice)
 	location := s.locationLocked(notice)
 	s.emitLocked(location, &agentdv1.NativeFrame{
@@ -337,11 +348,16 @@ func (s *session) receiveReplyLocked(msg rpcMessage, oversized bool) {
 		}
 		if json.Unmarshal(msg.Result, &result) == nil && result.Thread.ID != "" {
 			s.nativeID = result.Thread.ID
-			s.emitLocked(recordLocation{}, &agentdv1.ControlEvent{
-				Kind:     agentdv1.ControlEventKind_CONTROL_EVENT_KIND_SESSION_OPENED,
-				RunState: agentdv1.RunState_RUN_STATE_RUNNING, Capabilities: s.EffectiveCapabilities(),
-			})
 		}
 	}
 	call.reply <- msg
+}
+
+func (s *session) privateReadbackLocked(id json.RawMessage) bool {
+	n, err := strconv.ParseInt(string(id), 10, 64)
+	if err != nil {
+		return false
+	}
+	_, private := s.privateReplies[n]
+	return private
 }

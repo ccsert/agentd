@@ -2,9 +2,11 @@ package claude
 
 import (
 	"bufio"
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/mail"
 	"os/exec"
@@ -21,9 +23,10 @@ import (
 const probeInitializeID = "probe-init"
 
 type probeAccount struct {
-	TokenSource string `json:"tokenSource"`
-	APIProvider string `json:"apiProvider"`
-	Email       string `json:"email"`
+	TokenSource  string `json:"tokenSource"`
+	APIKeySource string `json:"apiKeySource"`
+	APIProvider  string `json:"apiProvider"`
+	Email        string `json:"email"`
 }
 
 func (a probeAccount) label() string {
@@ -35,9 +38,11 @@ func (a probeAccount) label() string {
 	case "firstParty", "bedrock", "vertex", "foundry":
 		return a.APIProvider
 	}
-	switch a.TokenSource {
-	case "claude.ai", "oauth", "api_key", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN":
-		return a.TokenSource
+	for _, source := range []string{a.TokenSource, a.APIKeySource} {
+		switch source {
+		case "claude.ai", "oauth", "api_key", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN":
+			return source
+		}
 	}
 	return "Claude Code"
 }
@@ -99,49 +104,119 @@ func probeInitialize(ctx context.Context, path string, level agentdv1.ProbeLevel
 	defer stop()
 
 	desc.ProbeError = "Claude initialize handshake failed"
-	if json.NewEncoder(input).Encode(newControlRequest("initialize", probeInitializeID)) != nil {
+	wire := probeWire{json.NewEncoder(input), bufio.NewReader(output)}
+	var identity probeIdentity
+	if !wire.call("initialize", probeInitializeID, &identity) || ctx.Err() != nil {
 		return
 	}
-	identity := readProbeIdentity(output)
-	if identity == nil || ctx.Err() != nil {
-		return
+	desc.ProbeError = "Claude local credential status could not be determined"
+	if authenticated, known := identity.Account.authentication(); known {
+		runtimes.SetProbeAuthentication(desc, authenticated)
+	} else if status, known := probeAuthStatus(ctx, path); known {
+		runtimes.SetProbeAuthentication(desc, status)
 	}
-	source := strings.TrimSpace(identity.Account.TokenSource)
-	runtimes.SetProbeAuthentication(desc, source != "" && !strings.EqualFold(source, "none"))
 	if desc.Authenticated {
 		desc.AccountLabel = identity.Account.label()
 	}
 	if level == agentdv1.ProbeLevel_PROBE_LEVEL_MODELS {
 		models, catalogDefault := probeModels(identity.Models)
 		desc.Models = models
-		runtimes.SetProbeDefaultModel(desc, cmp.Or(strings.TrimSpace(identity.DefaultModel), catalogDefault))
+		var settings claudeSettings
+		var applied string
+		if wire.call("get_settings", settingsID, &settings) {
+			applied = strings.TrimSpace(settings.Applied.Model)
+		}
+		if applied != "" {
+			var contextUsage struct {
+				Model        string
+				MaxTokens    int64
+				RawMaxTokens int64
+			}
+			index := slices.IndexFunc(desc.Models, func(model *agentdv1.ModelDescriptor) bool { return model.Id == applied })
+			if index < 0 {
+				desc.Models = append(desc.Models, &agentdv1.ModelDescriptor{Id: applied})
+				index = len(desc.Models) - 1
+			}
+			if wire.call("get_context_usage", "agentd-context-usage", &contextUsage) && contextUsage.Model == applied {
+				if window := cmp.Or(contextUsage.MaxTokens, contextUsage.RawMaxTokens); window > 0 {
+					desc.Models[index].ContextWindow = window
+				}
+			}
+		}
+		runtimes.SetProbeDefaultModel(desc, cmp.Or(applied, strings.TrimSpace(identity.DefaultModel), catalogDefault))
 	}
 }
 
-func readProbeIdentity(output io.Reader) *probeIdentity {
-	reader := bufio.NewReader(output)
+func (a probeAccount) authentication() (authenticated, known bool) {
+	for _, source := range []string{a.TokenSource, a.APIKeySource} {
+		switch strings.TrimSpace(source) {
+		case "claude.ai", "oauth", "api_key", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN":
+			return true, true
+		}
+	}
+	// Claude can report tokenSource=none even with an auth token in some modes.
+	return false, false
+}
+
+func probeAuthStatus(ctx context.Context, path string) (authenticated, known bool) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, path, "auth", "status", "--json")
+	procgroup.Configure(cmd)
+	cmd.Cancel = nil
+	cmd.WaitDelay = closeGrace
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	if cmd.Start() != nil {
+		return false, false
+	}
+	if procgroup.Assign(cmd) != nil {
+		procgroup.Terminate(cmd, 0)
+		_ = cmd.Wait()
+		return false, false
+	}
+	stop := context.AfterFunc(ctx, func() { procgroup.Terminate(cmd, 0) })
+	defer stop()
+	err := cmd.Wait()
+	if err != nil {
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || exit.ExitCode() != 1 {
+			return false, false
+		}
+	}
+	var status struct {
+		LoggedIn *bool `json:"loggedIn"`
+	}
+	if ctx.Err() != nil || json.Unmarshal(out.Bytes(), &status) != nil || status.LoggedIn == nil {
+		return false, false
+	}
+	return *status.LoggedIn, true
+}
+
+type probeWire struct {
+	input  *json.Encoder
+	output *bufio.Reader
+}
+
+func (w probeWire) call(subtype, id string, out any) bool {
+	if w.input.Encode(newControlRequest(subtype, id)) != nil {
+		return false
+	}
 	for {
-		line, tooLarge, err := readLine(reader)
+		line, tooLarge, err := readLine(w.output)
 		if err != nil && err != io.EOF {
-			return nil
+			return false
 		}
 		var frame struct {
-			Type     string `json:"type"`
-			Response struct {
-				RequestID string         `json:"request_id"`
-				Subtype   string         `json:"subtype"`
-				Payload   *probeIdentity `json:"response"`
-			} `json:"response"`
+			Type     string
+			Response controlReply
 		}
 		if !tooLarge && json.Unmarshal(line, &frame) == nil &&
-			frame.Type == "control_response" && frame.Response.RequestID == probeInitializeID {
-			if frame.Response.Subtype == "success" {
-				return frame.Response.Payload
-			}
-			return nil
+			frame.Type == "control_response" && frame.Response.RequestID == id {
+			return frame.Response.Subtype == "success" && validControlPayload(frame.Response.Payload, out)
 		}
 		if err == io.EOF {
-			return nil
+			return false
 		}
 	}
 }

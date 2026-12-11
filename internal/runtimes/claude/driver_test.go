@@ -137,7 +137,7 @@ func TestClaudeCLIOptionsAndResumeFailure(t *testing.T) {
 	}
 }
 
-func TestClaudeRejectsMCPAllowedTools(t *testing.T) {
+func TestClaudeRejectsMCPAllowedToolsWithUserConfig(t *testing.T) {
 	d := New("claude")
 	d.newCommand = func(context.Context, string, ...string) *exec.Cmd {
 		t.Fatal("Claude started with an unenforceable tool allowlist")
@@ -146,8 +146,17 @@ func TestClaudeRejectsMCPAllowedTools(t *testing.T) {
 	s, err := d.OpenSession(t.Context(), spi.OpenRequest{Spec: &pb.RunSpec{
 		McpServers: []*pb.McpServerSpec{{Name: "tools", Transport: "stdio", Command: "tools", AllowedTools: []string{"read"}}},
 	}})
-	if s != nil || err == nil || !strings.Contains(err.Error(), "FAILURE_CODE_UNSUPPORTED_OPTION: claude runtime does not enforce per-server MCP allowed_tools") {
+	if s != nil || err == nil || !strings.Contains(err.Error(), "user_configuration_mode=exclude is required") {
 		t.Fatalf("open = %v, %v", s, err)
+	}
+}
+
+func TestClaudeReportsHistoryListingUnavailable(t *testing.T) {
+	driver := New("claude")
+	capabilities := defaultCapabilities()
+	if _, supported := any(driver).(spi.SessionLister); supported || capabilities.GetSupportsSessionList() ||
+		!strings.Contains(capabilities.GetRefusedOptions()["list_sessions"], "current Claude driver") {
+		t.Fatalf("unexpected Claude history listing contract: %v", capabilities)
 	}
 }
 
@@ -485,6 +494,9 @@ func (c fakeCLI) run(scenario string) error {
 	init, err := c.request("initialize")
 	if err != nil {
 		return err
+	}
+	if mcpScenario, ok := strings.CutPrefix(scenario, "mcp-policy-"); ok {
+		return c.restrictedMCP(init, mcpScenario, flags)
 	}
 	if scenario == "resume" {
 		return c.resume(flags)
