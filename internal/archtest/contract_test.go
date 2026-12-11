@@ -72,7 +72,7 @@ func TestProtoAndGeneratedSDKHygiene(t *testing.T) {
 		t.Fatalf("resolve repo root: %v", err)
 	}
 
-	domainLeakRe := regexp.MustCompile(`(?i)\b(devforge|workitem|work_item|release_channel|sprint|squad|aerok)\b`)
+	domainLeakRe := regexp.MustCompile(`(?i)\b(devforge|workitem|work_item|release_channel|sprint|squad|aerok)\b|dfg_`)
 
 	protoDir := filepath.Join(repoRoot, "proto", "agentd", "v1")
 	entries, err := os.ReadDir(protoDir)

@@ -335,6 +335,9 @@ drain:
 
 func (k *Kernel) redactRecord(ctx context.Context, redactor *Redactor, rec *agentdv1.RecordEnvelope) {
 	_ = redactor.Process(ctx, rec)
+	if len(k.hooks) == 0 {
+		return
+	}
 	for _, hook := range k.hooks {
 		_ = hook.Process(ctx, rec)
 	}

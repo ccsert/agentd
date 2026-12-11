@@ -23,12 +23,12 @@ import (
 
 func TestRedactorScrubsPatternsAndDynamicSecrets(t *testing.T) {
 	r := core.NewRedactor("super-secret-run-token-9999")
-	in := "Authorization: Bearer abc123XYZ and dfg_1a2b_secret999 and super-secret-run-token-9999"
+	in := "Authorization: Bearer abc123XYZ and ghp_0123456789abcdefghijkl and super-secret-run-token-9999"
 	out, changed := r.Scrub(in)
 	if !changed {
 		t.Fatal("expected redaction to trigger")
 	}
-	for _, leaked := range []string{"abc123XYZ", "dfg_1a2b_secret999", "super-secret-run-token-9999"} {
+	for _, leaked := range []string{"abc123XYZ", "ghp_0123456789abcdefghijkl", "super-secret-run-token-9999"} {
 		if strings.Contains(out, leaked) {
 			t.Fatalf("secret %q leaked in output: %s", leaked, out)
 		}

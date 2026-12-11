@@ -37,7 +37,7 @@ func TestMicrokernelBoundaries(t *testing.T) {
 	storageNames := discoverSubdirs(t, filepath.Join(internalDir, "storage"))
 	forbiddenPluginLiterals := buildForbiddenLiteralSet(runtimeNames, workspaceNames, storageNames)
 
-	domainLeakRe := regexp.MustCompile(`(?i)\b(devforge|workitem|work_item|release_channel|sprint|squad|aerok)\b`)
+	domainLeakRe := regexp.MustCompile(`(?i)\b(devforge|workitem|work_item|release_channel|sprint|squad|aerok)\b|dfg_`)
 
 	err = filepath.WalkDir(internalDir, func(p string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {

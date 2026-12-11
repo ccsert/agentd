@@ -7,27 +7,30 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 )
 
 const redactedMarker = "[REDACTED]"
 
-var secretPatterns = regexp.MustCompile(
-	`(?i:\bBearer\s+[A-Za-z0-9\-._~+/]+=*)` +
-		`|\bdfg_[0-9a-fA-F]+_[A-Za-z0-9\-._~]+` +
-		`|\bsk-[A-Za-z0-9\-_]{16,}\b` +
-		`|\bgh[pousr]_[A-Za-z0-9]{20,}\b` +
-		`|\beyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\b` +
-		`|-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----`,
-)
-
 // Redactor is the mandatory kernel-level RecordHook that scrubs dynamic run
 // secrets and well-known token patterns before any event touches WAL or network.
 type Redactor struct {
-	mu      sync.RWMutex
-	secrets []redactionEntry
+	mu   sync.Mutex
+	snap atomic.Pointer[redactorSnapshot]
 }
+
+// Published snapshots and their contents are immutable.
+type redactorSnapshot struct {
+	secrets    []redactionEntry
+	named      map[string]struct{}
+	patterns   []*regexp.Regexp
+	hasNamed   bool
+	hasSecrets bool
+}
+
+var emptyRedactorSnapshot redactorSnapshot
 
 func NewRedactor(dynamicSecrets ...string) *Redactor {
 	r := &Redactor{}
@@ -78,19 +81,39 @@ func (r *Redactor) registerKnownSecret(secret string) {
 func (r *Redactor) registerRedaction(entry redactionEntry) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	for i, existing := range r.secrets {
-		if existing.secret != entry.secret {
-			continue
-		}
+	next := *r.snapshot()
+	index := slices.IndexFunc(next.secrets, func(existing redactionEntry) bool {
+		return existing.secret == entry.secret
+	})
+	if index >= 0 {
+		existing := next.secrets[index]
 		if entry.replacement == redactedMarker || (existing.replacement != redactedMarker && existing.replacement <= entry.replacement) {
 			return
 		}
-		r.secrets[i] = entry
-		sortRedactions(r.secrets)
-		return
+		next.secrets = slices.Clone(next.secrets)
+		next.secrets[index] = entry
+	} else {
+		next.secrets = append(slices.Clip(next.secrets), entry)
 	}
-	r.secrets = append(r.secrets, entry)
-	sortRedactions(r.secrets)
+	sortRedactions(next.secrets)
+	next.hasSecrets = true
+	if entry.replacement != redactedMarker {
+		next.named = make(map[string]struct{}, len(next.named)+1)
+		for _, entry := range next.secrets {
+			if entry.replacement != redactedMarker {
+				next.named[entry.replacement] = struct{}{}
+			}
+		}
+		next.hasNamed = true
+	}
+	r.snap.Store(&next)
+}
+
+func (r *Redactor) snapshot() *redactorSnapshot {
+	if snapshot := r.snap.Load(); snapshot != nil {
+		return snapshot
+	}
+	return &emptyRedactorSnapshot
 }
 
 func sortRedactions(entries []redactionEntry) {
@@ -115,29 +138,22 @@ func (r *Redactor) Scrub(input string) (string, bool) {
 	if input == "" {
 		return "", false
 	}
-	r.mu.RLock()
-	secrets := slices.Clone(r.secrets)
-	r.mu.RUnlock()
-
-	named := make(map[string]struct{})
-	for _, entry := range secrets {
-		if entry.replacement != redactedMarker {
-			named[entry.replacement] = struct{}{}
+	snapshot := r.snapshot()
+	text := input
+	if snapshot.hasSecrets {
+		chunks := []redactionChunk{{text: input}}
+		for _, entry := range snapshot.secrets {
+			chunks = replaceExact(chunks, entry, snapshot.named)
+		}
+		if len(chunks) > 1 {
+			var out strings.Builder
+			for _, chunk := range chunks {
+				out.WriteString(chunk.text)
+			}
+			text = out.String()
 		}
 	}
-	chunks := []redactionChunk{{text: input}}
-	for _, entry := range secrets {
-		chunks = replaceExact(chunks, entry, named)
-	}
-	if len(chunks) == 1 {
-		redacted := scrubPatterns(input, named)
-		return redacted, redacted != input
-	}
-	var out strings.Builder
-	for _, chunk := range chunks {
-		out.WriteString(chunk.text)
-	}
-	redacted := scrubPatterns(out.String(), named)
+	redacted := snapshot.scrubPatterns(text)
 	return redacted, redacted != input
 }
 
@@ -195,26 +211,6 @@ func replaceExact(chunks []redactionChunk, entry redactionEntry, named map[strin
 		return chunks
 	}
 	return result
-}
-
-func scrubPatterns(text string, named map[string]struct{}) string {
-	matches := secretPatterns.FindAllStringIndex(text, -1)
-	if len(matches) == 0 {
-		return text
-	}
-	spans := namedSpans(text, named)
-	var out strings.Builder
-	start := 0
-	for _, match := range matches {
-		if insideNamedSpan(spans, match[0], match[1]) {
-			continue
-		}
-		out.WriteString(text[start:match[0]])
-		out.WriteString(redactedMarker)
-		start = match[1]
-	}
-	out.WriteString(text[start:])
-	return out.String()
 }
 
 // Process implements spi.RecordHook, scrubbing all text/JSON fields of a RecordEnvelope.
