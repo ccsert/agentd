@@ -1,13 +1,12 @@
 package pi
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -16,7 +15,6 @@ import (
 	"agentd.dev/agentd/internal/spi"
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
 	"github.com/google/uuid"
-	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 const rpcTimeout = 5 * time.Second
@@ -25,15 +23,20 @@ var _ spi.RuntimeDriver = (*Driver)(nil)
 
 // Driver starts one Pi RPC process per session.
 type Driver struct {
-	executable string
-	prefixArgs []string // Lets protocol tests launch a Go helper without a shell.
+	executable      string
+	sessionStoreDir string
+	prefixArgs      []string // Lets protocol tests launch a Go helper without a shell.
 }
 
 func New(executable string) *Driver {
+	return NewWithSessionStore(executable, "")
+}
+
+func NewWithSessionStore(executable, sessionStoreDir string) *Driver {
 	if executable == "" {
 		executable = "pi"
 	}
-	return &Driver{executable: executable}
+	return &Driver{executable: executable, sessionStoreDir: sessionStoreDir}
 }
 
 func (d *Driver) ID() string                { return "pi" }
@@ -42,15 +45,16 @@ func (d *Driver) Source() string            { return "builtin" }
 
 func capabilities() *pb.RuntimeCapabilities {
 	return &pb.RuntimeCapabilities{
-		SupportedApprovalModes: []string{"auto"},
+		SupportedApprovalModes: spi.CallbackApprovalModes(),
 		SupportsResume:         true, SupportsSteer: true, SupportsCompact: true,
-		SupportsImageInput: true,
-		AttributionTier:    pb.AttributionTier_ATTRIBUTION_TIER_OPAQUE,
+		SupportsFork: true, SupportsSessionList: true, SupportsImageInput: true,
+		SupportsUserQuestions: true, SupportsMcpHttp: true, SupportsMcpStdio: true,
+		SupportsMcpAllowedTools: true, SupportsUserConfigExclude: true,
+		AttributionTier: pb.AttributionTier_ATTRIBUTION_TIER_OPAQUE,
 		RefusedOptions: map[string]string{
-			"fork_session":               "Pi RPC does not support fork_session",
-			"mcp_servers":                "Pi RPC does not support injecting MCP servers",
-			"user_questions_mode_host":   "Pi runtime does not support host-mediated questions",
-			"user_configuration_exclude": "Pi RPC cannot exclude all user configuration",
+			"withdraw":          "The Pi driver has no per-input withdrawal implementation",
+			"mcp_transport_sse": "Pi only supports stdio and Streamable HTTP MCP transports",
+			"approval_with_user_configuration_include": "Pi user extensions can bypass managed approval and MCP policies",
 		},
 	}
 }
@@ -62,107 +66,14 @@ func (d *Driver) command(ctx context.Context, path string, args ...string) *exec
 	return cmd
 }
 
-func (d *Driver) Probe(ctx context.Context, level pb.ProbeLevel) (*pb.RuntimeDescriptor, error) {
-	path, err := exec.LookPath(d.executable)
-	desc := &pb.RuntimeDescriptor{
-		RuntimeId: d.ID(), DisplayName: "Pi (RPC)", ProtocolFamily: d.Family(), Source: d.Source(),
-		Installed: err == nil, ExecutablePath: path, Capabilities: capabilities(),
-		AuthState: pb.RuntimeAuthState_RUNTIME_AUTH_STATE_NOT_PROBED, ProbedAt: timestamppb.Now(),
-	}
-	if err != nil {
-		return desc, nil
-	}
-	desc.Version = d.probeVersion(ctx, path)
-	if level != pb.ProbeLevel_PROBE_LEVEL_ACCOUNT && level != pb.ProbeLevel_PROBE_LEVEL_MODELS {
-		return desc, nil
-	}
-
-	ctx, cancel := context.WithTimeout(ctx, rpcTimeout)
-	defer cancel()
-	s, err := d.spawn(ctx, path, spi.OpenRequest{}, nil, "", false, "--mode", "rpc", "--no-session")
-	if err != nil {
-		desc.AuthState = pb.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED
-		desc.ProbeError = "could not start Pi account probe"
-		return desc, nil
-	}
-	defer s.Close(context.Background(), true)
-	state, err := s.getState(ctx)
-	if err != nil {
-		desc.AuthState = pb.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED
-		desc.ProbeError = "Pi get_state failed"
-	} else {
-		runtimes.SetProbeAuthentication(desc, state.ready())
-		if desc.Authenticated {
-			desc.AccountLabel = state.Model.Provider
-		}
-	}
-	if level == pb.ProbeLevel_PROBE_LEVEL_MODELS {
-		var result struct {
-			Models []modelInfo `json:"models"`
-		}
-		if err := s.call(ctx, request{Type: "get_available_models"}, nil, &result); err == nil {
-			for _, model := range result.Models {
-				if id := model.qualifiedID(); id != "" {
-					desc.Models = append(desc.Models, &pb.ModelDescriptor{
-						Id: id, DisplayName: model.Name, ContextWindow: model.ContextWindow,
-					})
-				}
-			}
-		}
-		if state.Model != nil && state.Model.ID != "unknown" && state.Model.Provider != "unknown" {
-			runtimes.SetProbeDefaultModel(desc, state.Model.qualifiedID())
-		}
-	}
-	return desc, nil
-}
-
-func (d *Driver) probeVersion(ctx context.Context, path string) string {
-	ctx, cancel := context.WithTimeout(ctx, rpcTimeout)
-	defer cancel()
-	cmd := d.command(ctx, path, "--version")
-	cmd.Cancel = func() error {
-		procgroup.Terminate(cmd, cleanupGrace)
-		return nil
-	}
-	cmd.WaitDelay = cleanupGrace
-	var output bytes.Buffer
-	cmd.Stdout = &output
-	if err := cmd.Start(); err != nil {
-		return ""
-	}
-	if err := procgroup.Assign(cmd); err != nil {
-		procgroup.Terminate(cmd, 0)
-		_ = cmd.Wait()
-		return ""
-	}
-	err := cmd.Wait()
-	procgroup.Terminate(cmd, cleanupGrace)
-	if err != nil {
-		return ""
-	}
-	line, _, _ := strings.Cut(strings.TrimSpace(output.String()), "\n")
-	return strings.TrimSpace(line)
-}
-
 func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.RuntimeSession, error) {
 	spec := req.Spec
 	if spec == nil {
 		return nil, errors.New("Pi run spec is required")
 	}
-	if spec.GetForkSession() {
-		return nil, unsupported("Pi RPC does not support fork_session")
-	}
-	if len(spec.GetMcpServers()) != 0 {
-		return nil, unsupported("Pi does not support injecting MCP servers")
-	}
-	if mode := spec.GetApprovalMode(); mode != "" && mode != "auto" {
-		return nil, unsupported(fmt.Sprintf("Pi does not support approval_mode=%q", mode))
-	}
-	if mode := spec.GetUserQuestionsMode(); mode != "" && mode != "unattended" {
-		return nil, unsupported(fmt.Sprintf("Pi does not support user_questions_mode=%q", mode))
-	}
-	if mode := spec.GetUserConfigurationMode(); mode != "" && mode != "include" {
-		return nil, unsupported(fmt.Sprintf("Pi does not support user_configuration_mode=%q", mode))
+	managed, err := managedRun(spec)
+	if err != nil {
+		return nil, err
 	}
 	input, err := newInput(spec.GetInputId(), spec.GetSender(), spec.GetPrompt(), spec.GetInputParts())
 	if err != nil {
@@ -173,22 +84,65 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 		return nil, err
 	}
 	args := []string{"--mode", "rpc"}
-	if req.SessionStoreDir != "" {
-		dir, err := filepath.Abs(filepath.Join(req.SessionStoreDir, "pi"))
-		if err != nil {
-			return nil, fmt.Errorf("resolve Pi session directory: %w", err)
-		}
+	store := req.SessionStoreDir
+	if store == "" {
+		store = d.sessionStoreDir
+	}
+	dir, err := profileSessionDir(store)
+	if err != nil {
+		return nil, fmt.Errorf("resolve Pi session directory: %w", err)
+	}
+	if dir != "" {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return nil, fmt.Errorf("create Pi session directory: %w", err)
 		}
 		args = append(args, "--session-dir", dir)
 	}
+	handle := spec.GetNativeSessionHandle()
+	if spec.GetForkSession() && (handle == "" || dir == "") {
+		return nil, unsupported("Pi fork_session requires a source handle in the profile session directory")
+	}
+	var forkSource string
+	if handle != "" {
+		source, err := sourceSession(dir, req.ResolvedWorkdir, handle)
+		if err != nil {
+			return nil, fmt.Errorf("validate Pi session handle: %w", err)
+		}
+		flag := "--session"
+		if spec.GetForkSession() {
+			flag, forkSource = "--fork", source
+		}
+		args = append(args, flag, source)
+	}
 	provider, err := configureProvider(req)
 	if err != nil {
 		return nil, err
 	}
+	configDir := provider.dir
+	started := false
+	defer func() {
+		if !started {
+			_ = os.RemoveAll(configDir)
+		}
+	}()
 	env = append(env, provider.env...)
-	if provider.dir != "" {
+	var policy managedPolicy
+	if managed {
+		if configDir == "" {
+			configDir, err = newConfigDir(req.ScratchDir)
+			if err != nil {
+				return nil, err
+			}
+		}
+		var managedArgs, managedEnv []string
+		policy, managedArgs, managedEnv, err = setupManaged(req, configDir, provider.env)
+		if err != nil {
+			return nil, err
+		}
+		env = append(env, managedEnv...)
+		args = append(args, managedArgs...)
+	}
+	if provider.id != "" {
 		args = append(args, "--provider", provider.id)
 	}
 	if req.Skills != nil {
@@ -198,7 +152,7 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	}
 	for _, option := range []struct{ flag, value string }{
 		{"--model", provider.model}, {"--append-system-prompt", spec.GetSystemInstructions()},
-		{"--session", spec.GetNativeSessionHandle()}, {"--thinking", spec.GetReasoningEffort()},
+		{"--thinking", spec.GetReasoningEffort()},
 	} {
 		if option.value != "" {
 			args = append(args, option.flag, option.value)
@@ -207,12 +161,12 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 
 	ctx, cancel := context.WithTimeout(ctx, rpcTimeout)
 	defer cancel()
-	s, err := d.spawn(ctx, d.executable, req, env, provider.dir, true, args...)
+	s, err := d.spawn(ctx, d.executable, req, env, configDir, policy, true, args...)
 	if err != nil {
-		_ = os.RemoveAll(provider.dir)
 		return nil, err
 	}
-	if err := s.open(ctx, input); err != nil {
+	started = true
+	if err := s.open(ctx, input, forkSource, req.ResolvedWorkdir); err != nil {
 		s.Close(context.Background(), true)
 		return nil, err
 	}
@@ -247,7 +201,7 @@ func runEnvironment(req spi.OpenRequest) ([]string, error) {
 	return env, nil
 }
 
-func (d *Driver) spawn(ctx context.Context, path string, req spi.OpenRequest, env []string, configDir string, recording bool, args ...string) (*session, error) {
+func (d *Driver) spawn(ctx context.Context, path string, req spi.OpenRequest, env []string, configDir string, policy managedPolicy, recording bool, args ...string) (*session, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -256,6 +210,18 @@ func (d *Driver) spawn(ctx context.Context, path string, req spi.OpenRequest, en
 	cmd := d.command(processCtx, path, args...)
 	cmd.Dir = req.ResolvedWorkdir
 	cmd.Env = append(cmd.Environ(), env...)
+	if policy.Token != "" {
+		cmd.Env = slices.DeleteFunc(cmd.Env, func(entry string) bool {
+			key, _, _ := strings.Cut(entry, "=")
+			switch strings.ToUpper(key) {
+			case "NODE_OPTIONS", "NODE_PATH", "LD_PRELOAD", "LD_AUDIT", "DYLD_INSERT_LIBRARIES", "PI_CODING_AGENT_SESSION_DIR", "PATH":
+				return true
+			}
+			return false
+		})
+		// Resolve the CLI's shebang with the daemon's trusted PATH.
+		cmd.Env = append(cmd.Env, "PATH="+os.Getenv("PATH"))
+	}
 	childIn, stdin, err := os.Pipe()
 	if err != nil {
 		cancelProcess()
@@ -293,6 +259,8 @@ func (d *Driver) spawn(ctx context.Context, path string, req spi.OpenRequest, en
 		recording: recording, events: make(chan *pb.RecordEnvelope, eventBuffer+2),
 		writes: make(chan request, 1), gate: make(chan struct{}, 1), calls: make(map[string]rpcCall),
 		stop: make(chan struct{}), done: make(chan struct{}),
+		policy: policy, ready: make(chan struct{}), pending: make(map[string]*pendingInteraction),
+		nativeDialogs: make(map[string]string), interactionTTL: time.Duration(req.Spec.GetInteractionTimeoutSeconds()) * time.Second,
 	}
 	exited, readDone := make(chan struct{}), make(chan struct{})
 	s.workers.Go(func() {

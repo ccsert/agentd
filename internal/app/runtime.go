@@ -101,7 +101,7 @@ func buildBuiltinRuntimes(cfg config.Config) *spi.RuntimeRegistry {
 	// Built-in protocol families (1 line each; zero kernel changes needed to extend).
 	reg.MustRegister(codex.NewWithSessionStore("codex", cfg.RuntimeSessionsDir()))
 	reg.MustRegister(claude.New("claude"))
-	reg.MustRegister(pi.New("pi"))
+	reg.MustRegister(pi.NewWithSessionStore("pi", cfg.RuntimeSessionsDir()))
 	reg.MustRegister(cursor.New("cursor"))
 	for _, preset := range acp.BuiltinPresets() {
 		reg.MustRegister(acp.New(preset))

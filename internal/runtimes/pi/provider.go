@@ -43,7 +43,10 @@ func configureProvider(req spi.OpenRequest) (providerSetup, error) {
 	}
 	model = strings.TrimPrefix(model, id+"/")
 	if model == "" {
-		model = "default"
+		model = mp.GetDefaultModel()
+		if model == "" {
+			model = "default"
+		}
 	}
 	var api string
 	switch mp.GetWireApi() {
@@ -87,19 +90,9 @@ func configureProvider(req spi.OpenRequest) (providerSetup, error) {
 	if err != nil {
 		return providerSetup{}, fmt.Errorf("encode Pi provider config: %w", err)
 	}
-	var root string
-	if req.ScratchDir != "" {
-		root, err = filepath.Abs(filepath.Join(req.ScratchDir, "runtime-cfg"))
-		if err != nil {
-			return providerSetup{}, err
-		}
-		if err := os.MkdirAll(root, 0700); err != nil {
-			return providerSetup{}, fmt.Errorf("create Pi provider config root: %w", err)
-		}
-	}
-	dir, err := os.MkdirTemp(root, "agentd-pi-cfg-*")
+	dir, err := newConfigDir(req.ScratchDir)
 	if err != nil {
-		return providerSetup{}, fmt.Errorf("create Pi provider directory: %w", err)
+		return providerSetup{}, err
 	}
 	if err := os.WriteFile(filepath.Join(dir, "models.json"), config, 0600); err != nil {
 		_ = os.RemoveAll(dir)

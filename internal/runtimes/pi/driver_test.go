@@ -25,22 +25,23 @@ func fakeDriver(t *testing.T, scenario string) *Driver {
 	return driver
 }
 
-func TestPiRejectsForkSession(t *testing.T) {
+func TestPiRejectsForkWithoutProfile(t *testing.T) {
 	d := New("missing-pi-fixture")
 	session, err := d.OpenSession(t.Context(), spi.OpenRequest{Spec: &pb.RunSpec{
 		ForkSession: true, NativeSessionHandle: "source",
 	}})
 	if session != nil || err == nil || !strings.Contains(err.Error(), "UNSUPPORTED_OPTION") ||
-		!strings.Contains(err.Error(), "Pi RPC does not support fork_session") {
+		!strings.Contains(err.Error(), "Pi fork_session requires a source handle") {
 		t.Fatalf("session %v, error %v", session, err)
 	}
 	caps := capabilities()
-	if caps.GetSupportsFork() || !caps.GetSupportsImageInput() {
+	if !caps.GetSupportsFork() || !caps.GetSupportsImageInput() {
 		t.Fatalf("unexpected capabilities: %v", caps)
 	}
 }
 
 func TestProbe(t *testing.T) {
+	t.Setenv("PI_CODING_AGENT_DIR", t.TempDir())
 	d := fakeDriver(t, "probe")
 	for _, level := range []pb.ProbeLevel{pb.ProbeLevel_PROBE_LEVEL_LOCAL, pb.ProbeLevel_PROBE_LEVEL_ACCOUNT, pb.ProbeLevel_PROBE_LEVEL_MODELS} {
 		t.Run(level.String(), func(t *testing.T) {
@@ -69,8 +70,8 @@ func TestProbe(t *testing.T) {
 			}
 			caps := desc.GetCapabilities()
 			if !caps.GetSupportsResume() || !caps.GetSupportsSteer() || !caps.GetSupportsCompact() ||
-				caps.GetSupportsWithdraw() || caps.GetDurableNativeQueue() || caps.GetSupportsUserQuestions() ||
-				caps.GetSupportsMcpHttp() || caps.GetSupportsMcpStdio() ||
+				caps.GetSupportsWithdraw() || caps.GetDurableNativeQueue() || !caps.GetSupportsUserQuestions() ||
+				!caps.GetSupportsMcpHttp() || !caps.GetSupportsMcpStdio() ||
 				caps.GetAttributionTier() != pb.AttributionTier_ATTRIBUTION_TIER_OPAQUE {
 				t.Fatalf("unexpected capabilities: %v", caps)
 			}
@@ -79,6 +80,7 @@ func TestProbe(t *testing.T) {
 }
 
 func TestProbeDegradesGracefully(t *testing.T) {
+	t.Setenv("PI_CODING_AGENT_DIR", t.TempDir())
 	for _, scenario := range []string{"unauthenticated", "probe-error", "probe-timeout"} {
 		t.Run(scenario, func(t *testing.T) {
 			d := fakeDriver(t, scenario)
@@ -100,11 +102,15 @@ func TestProbeDegradesGracefully(t *testing.T) {
 }
 
 func openFake(t *testing.T, scenario string, spec *pb.RunSpec) spi.RuntimeSession {
+	return openFakeAt(t, scenario, spec, t.TempDir(), "")
+}
+
+func openFakeAt(t *testing.T, scenario string, spec *pb.RunSpec, workdir, store string) spi.RuntimeSession {
 	t.Helper()
 	d := fakeDriver(t, scenario)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	s, err := d.OpenSession(ctx, spi.OpenRequest{Spec: spec, ResolvedWorkdir: t.TempDir()})
+	s, err := d.OpenSession(ctx, spi.OpenRequest{Spec: spec, ResolvedWorkdir: workdir, SessionStoreDir: store})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,17 +123,21 @@ const opaque = `{ "type": "unrecognized", "value": [1,{"new":"field"}]  }`
 func TestSessionLifecycle(t *testing.T) {
 	for _, scenario := range []string{"lifecycle", "legacy"} {
 		t.Run(scenario, func(t *testing.T) {
-			s := openFake(t, scenario, &pb.RunSpec{
+			workdir, store := t.TempDir(), t.TempDir()
+			handle := filepath.Join(store, "pi", "existing.jsonl")
+			writeSessionFixture(t, handle, workdir, "")
+			t.Setenv("AGENTD_TEST_PI_SESSION", handle)
+			s := openFakeAt(t, scenario, &pb.RunSpec{
 				RunId: "run", SessionId: "session", InputId: "initial-id", Prompt: "Hello", Model: "local/test-model",
-				SystemInstructions: "-Keep it short", NativeSessionHandle: "existing.jsonl", ReasoningEffort: "high",
+				SystemInstructions: "-Keep it short", NativeSessionHandle: handle, ReasoningEffort: "high",
 				Sender: &pb.ActorRef{ActorId: "user"},
 				InputParts: []*pb.InputPart{
 					{Kind: "text", Text: "Details"},
 					{Kind: "file_ref", Path: "main.go", StartLine: 12, EndLine: 15, Label: "source"},
 					{Kind: "image", MimeType: "image/png", DataBase64: "aW1hZ2U="},
 				},
-			})
-			if got := s.NativeSessionHandle(); got != "existing.jsonl" {
+			}, workdir, store)
+			if got := s.NativeSessionHandle(); got != handle {
 				t.Fatalf("resume handle = %q", got)
 			}
 			var native, projected []string
@@ -267,7 +277,7 @@ func TestCompactAndUnsupportedInteractions(t *testing.T) {
 	if err := s.Withdraw(t.Context(), "queued"); err == nil || !strings.Contains(err.Error(), "UNSUPPORTED_OPTION") {
 		t.Fatalf("withdraw = %v", err)
 	}
-	if err := s.AnswerInteraction(t.Context(), &pb.AnswerInteractionCommand{}); err == nil || !strings.Contains(err.Error(), "UNSUPPORTED_OPTION") {
+	if err := s.AnswerInteraction(t.Context(), &pb.AnswerInteractionCommand{}); err == nil || !strings.Contains(err.Error(), "no longer pending") {
 		t.Fatalf("answer interaction = %v", err)
 	}
 }
@@ -279,8 +289,9 @@ func TestUnsupportedOptionsBeforeSpawn(t *testing.T) {
 		want string
 	}{
 		{&pb.RunSpec{McpServers: []*pb.McpServerSpec{{Name: "test"}}}, "MCP"},
-		{&pb.RunSpec{UserQuestionsMode: "host"}, "user_questions_mode"},
-		{&pb.RunSpec{UserConfigurationMode: "exclude"}, "user_configuration_mode"},
+		{&pb.RunSpec{UserQuestionsMode: "invalid"}, "user_questions_mode"},
+		{&pb.RunSpec{UserConfigurationMode: "invalid"}, "user_configuration_mode"},
+		{&pb.RunSpec{UserConfigurationMode: "include", ApprovalMode: "ask"}, "arbitrary extensions"},
 	} {
 		s, err := d.OpenSession(t.Context(), spi.OpenRequest{Spec: tc.spec})
 		if s != nil || err == nil || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), "UNSUPPORTED_OPTION") {
@@ -412,12 +423,22 @@ func TestPiHelperProcess(t *testing.T) {
 		fmt.Println("0.84.1")
 		os.Exit(0)
 	}
+	if len(args) >= 4 && args[0] == "--agent-dir" && args[2] == "auth" {
+		fakeAuthCheck(t, scenario, args)
+	}
+	if strings.HasPrefix(scenario, "fork-") {
+		fakeForkProcess(t, scenario, args)
+	}
+	if strings.HasPrefix(scenario, "managed") {
+		fakeManagedProcess(t, scenario, args)
+	}
 	if len(args) < 2 || args[0] != "--mode" || args[1] != "rpc" {
 		os.Exit(10)
 	}
 	if scenario == "lifecycle" || scenario == "legacy" {
-		want := []string{"--mode", "rpc", "--model", "local/test-model", "--append-system-prompt",
-			"-Keep it short", "--session", "existing.jsonl", "--thinking", "high"}
+		handle := os.Getenv("AGENTD_TEST_PI_SESSION")
+		want := []string{"--mode", "rpc", "--session-dir", filepath.Dir(handle), "--session", handle,
+			"--model", "local/test-model", "--append-system-prompt", "-Keep it short", "--thinking", "high"}
 		if !slices.Equal(args, want) {
 			os.Exit(11)
 		}
@@ -449,10 +470,14 @@ func TestPiHelperProcess(t *testing.T) {
 			case "probe-error":
 				fakeReply(req, "", "raw-secret probe unavailable")
 			case "unauthenticated":
-				fakeReply(req, `{"sessionId":"pi-id","model":{"id":"unknown","provider":"unknown"}}`, "")
+				fakeReply(req, `{"sessionId":"pi-id","model":{"id":"test-model","provider":"local"}}`, "")
 			default:
-				fakeReply(req, `{"sessionId":"pi-id","sessionFile":"existing.jsonl","isStreaming":false,
-					"model":{"id":"test-model","name":"Test Model","provider":"local","contextWindow":64000}}`, "")
+				handle := os.Getenv("AGENTD_TEST_PI_SESSION")
+				if handle == "" {
+					handle = "existing.jsonl"
+				}
+				fakeReply(req, fmt.Sprintf(`{"sessionId":"pi-id","sessionFile":%q,"isStreaming":false,
+					"model":{"id":"test-model","name":"Test Model","provider":"local","contextWindow":64000}}`, handle), "")
 			}
 		case "get_session_stats":
 			fakeReply(req, `{"tokens":{"input":200},"contextUsage":{"tokens":19,"contextWindow":64000}}`, "")

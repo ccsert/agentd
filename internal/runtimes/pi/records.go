@@ -234,6 +234,7 @@ func (s *session) setOutcome(msg assistantMessage) {
 }
 
 func (s *session) settle(aborted bool) {
+	s.finishInteractions("Pi interaction closed when the turn ended")
 	if aborted {
 		s.setOutcome(assistantMessage{StopReason: "aborted"})
 	}
@@ -311,6 +312,7 @@ func (s *session) finish() {
 	if !s.recording {
 		return
 	}
+	s.finishInteractions("Pi interaction closed with the session")
 	outcome, failure := s.outcome, s.failure
 	switch {
 	case s.processFailure != nil:

@@ -21,6 +21,9 @@ type request struct {
 	Images             []image `json:"images,omitempty"`
 	CustomInstructions string  `json:"customInstructions,omitempty"`
 	Cancelled          bool    `json:"cancelled,omitempty"`
+	Confirmed          *bool   `json:"confirmed,omitempty"`
+	Value              *string `json:"value,omitempty"`
+	written            chan error
 }
 
 type image struct {
@@ -43,6 +46,12 @@ type frame struct {
 	Method       string          `json:"method"`
 	WillRetry    *bool           `json:"willRetry"`
 	Aborted      bool            `json:"aborted"`
+	StatusKey    string          `json:"statusKey"`
+	StatusText   string          `json:"statusText"`
+	Title        string          `json:"title"`
+	Options      []string        `json:"options"`
+	UITimeout    int64           `json:"timeout"`
+	UIMessage    string          `json:"-"`
 }
 
 type modelInfo struct {
@@ -60,16 +69,10 @@ func (m modelInfo) qualifiedID() string {
 }
 
 type sessionInfo struct {
-	ID            string     `json:"sessionId"`
-	File          string     `json:"sessionFile"`
-	Streaming     bool       `json:"isStreaming"`
-	Model         *modelInfo `json:"model"`
-	Authenticated *bool      `json:"authenticated"`
-}
-
-func (info sessionInfo) ready() bool {
-	return info.Model != nil && info.Model.ID != "" && info.Model.ID != "unknown" &&
-		info.Model.Provider != "unknown" && (info.Authenticated == nil || *info.Authenticated)
+	ID        string     `json:"sessionId"`
+	File      string     `json:"sessionFile"`
+	Streaming bool       `json:"isStreaming"`
+	Model     *modelInfo `json:"model"`
 }
 
 type rpcCall struct {
@@ -157,7 +160,11 @@ func (s *session) writeLoop(stdin io.Writer) {
 		case <-s.stop:
 			return
 		case req := <-s.writes:
-			if err := enc.Encode(req); err != nil {
+			err := enc.Encode(req)
+			if req.written != nil {
+				req.written <- err
+			}
+			if err != nil {
 				s.fail("write to Pi RPC stdin")
 				return
 			}
@@ -179,16 +186,6 @@ func (s *session) readLoop(stdout io.Reader) {
 			return
 		}
 		s.receive(event, raw)
-		switch event.Method {
-		case "select", "input", "editor", "confirm":
-			if event.Type == "extension_ui_request" && event.ID != "" {
-				select {
-				case s.writes <- request{Type: "extension_ui_response", ID: event.ID, Cancelled: true}:
-				case <-s.stop:
-					return
-				}
-			}
-		}
 	}
 	if lines.Err() != nil {
 		s.fail("could not read Pi RPC frame")
@@ -204,6 +201,11 @@ func (s *session) receive(event frame, raw string) {
 		}
 	}
 	s.native(event.Type, raw)
+	if event.Type == "extension_ui_request" {
+		_ = json.Unmarshal(event.Message, &event.UIMessage)
+		s.receiveUI(event)
+		return
+	}
 	if event.Type == "response" {
 		if event.ID != "" && event.ID == s.statsID && event.Command == "get_session_stats" {
 			s.recordContextStats(event)

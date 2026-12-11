@@ -39,6 +39,14 @@ type session struct {
 	stop, done                 chan struct{}
 	workers, lifecycle         sync.WaitGroup
 
+	policy         managedPolicy
+	ready          chan struct{}
+	managedReady   bool
+	pending        map[string]*pendingInteraction
+	nativeDialogs  map[string]string
+	expired        map[string]struct{}
+	interactionTTL time.Duration
+
 	mu                       sync.Mutex
 	calls                    map[string]rpcCall
 	handle, nativeID, turnID string
@@ -56,7 +64,7 @@ type session struct {
 	cleanup                  pb.CleanupState
 }
 
-func (s *session) open(ctx context.Context, input userInput) error {
+func (s *session) open(ctx context.Context, input userInput, forkSource, workdir string) error {
 	if err := s.begin(ctx); err != nil {
 		return err
 	}
@@ -67,6 +75,14 @@ func (s *session) open(ctx context.Context, input userInput) error {
 	}
 	if state.ID == "" && state.File == "" {
 		return errors.New("Pi get_state returned no session ID or file")
+	}
+	if forkSource != "" {
+		if err := verifyFork(state, forkSource, workdir); err != nil {
+			return err
+		}
+	}
+	if err := s.awaitManaged(ctx); err != nil {
+		return err
 	}
 	if input.message == "" && len(input.images) == 0 {
 		return nil
@@ -241,7 +257,7 @@ func (s *session) Deliver(ctx context.Context, commandID string, sender *pb.Acto
 			return res, nil
 		}
 	case pb.DeliveryMode_DELIVERY_MODE_INTERRUPT:
-		if err := s.call(ctx, request{Type: "abort"}, nil, nil); err != nil {
+		if err := s.abort(ctx); err != nil {
 			return res, err
 		}
 		if busy {
@@ -308,15 +324,21 @@ func (s *session) Abort(ctx context.Context, _ string) error {
 		return err
 	}
 	defer s.end()
-	return s.call(ctx, request{Type: "abort"}, nil, nil)
+	return s.abort(ctx)
+}
+
+func (s *session) abort(ctx context.Context) error {
+	if err := s.call(ctx, request{Type: "abort"}, nil, nil); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.finishInteractions("Pi interaction closed by abort")
+	s.mu.Unlock()
+	return nil
 }
 
 func (s *session) Withdraw(_ context.Context, _ string) error {
 	return unsupported("Pi does not support withdrawing individual inputs")
-}
-
-func (s *session) AnswerInteraction(_ context.Context, _ *pb.AnswerInteractionCommand) error {
-	return unsupported("Pi does not support host-mediated interactions")
 }
 
 func (s *session) Compact(ctx context.Context, commandID, instructions string) (*pb.CommandResult, error) {

@@ -26,7 +26,7 @@ func TestBuiltinApprovalCapabilityContract(t *testing.T) {
 		{codex.New(missing), true, true, false},
 		{claude.New(missing), true, false, true},
 		{acp.New(acp.Spec{ID: "fixture", Executable: missing}), true, false, false},
-		{pi.New(missing), false, false, false},
+		{pi.New(missing), true, true, true},
 		{cursor.NewWithExecutable("fixture-cursor", missing), false, false, false},
 	} {
 		t.Run(tc.driver.ID(), func(t *testing.T) {
