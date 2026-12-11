@@ -184,6 +184,7 @@ func Compose(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Appl
 	stores := spi.NewArtifactStoreRegistry(cfg.EffectiveDefaultStorageDriver())
 	stores.MustRegister(localfs.New(cfg.EffectiveArtifactsDir()))
 	kernel := core.NewKernel(application.Runtimes, application.Workspace, st, bus, tel.RecordHook()).
+		WithMaxRecordPayloadBytes(cfg.EffectiveMaxRecordPayloadBytes()).
 		WithAgentBroker(mcpbroker.NewAgentBrokerFactory()).WithWarmMCPBridge(mcpbroker.OpenWarmMCPBridge).WithStorage(core.StorageConfig{
 		Stores: stores, ScratchDir: cfg.EffectiveScratchDir(), ArtifactsDir: cfg.EffectiveArtifactsDir(),
 		SessionStoreDir: cfg.RuntimeSessionsDir(),
@@ -257,7 +258,7 @@ func localSyncMode(cfg config.Config) agentdv1.LocalSyncMode {
 
 // Run serves the local Connect/gRPC DaemonService and optional outbound
 // ControlPlaneService tunnel, executing Arka-style phased drain on ctx cancel:
-// 1) stop HTTP ingress & tunnel -> 2) drain Kernel WaitGroup -> 3) flush telemetry -> 4) kill plugins -> 5) close SQLite -> 6) release the profile lock.
+// Stop HTTP ingress, tunnel, and automatic GC before draining the kernel.
 func (a *Application) Run(ctx context.Context, localOnly bool) (runErr error) {
 	defer func() {
 		// Drain the kernel before flushing telemetry, closing external plugins, and closing SQLite.
@@ -296,6 +297,11 @@ func (a *Application) Run(ctx context.Context, localOnly bool) (runErr error) {
 	}
 
 	g, gctx := errgroup.WithContext(ctx)
+	if a.Config.AutoGCEnabled {
+		scheduler := autoGCScheduler{config: a.Config, runGC: a.Kernel.RunGC, logger: a.Logger}
+		stopGC := scheduler.start(gctx, a.Config.AutoGCInterval())
+		defer stopGC()
+	}
 	protocols := &http.Protocols{}
 	protocols.SetHTTP1(true)
 	protocols.SetUnencryptedHTTP2(true)

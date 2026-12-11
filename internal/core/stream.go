@@ -96,6 +96,7 @@ func (k *Kernel) consumeSession(ar *activeRun) {
 		}
 		k.redactRecord(bg, ar.redactor, rec)
 		outcome.observe(rec)
+		truncateRecordPayload(rec, k.maxRecordPayloadBytes)
 		if outcome.writeErr == nil && batchable && isBatchableOutput(rec) {
 			if len(batch) == 0 {
 				flushBy = time.Now().Add(recordBatchWindow)

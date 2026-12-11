@@ -32,8 +32,17 @@
 | `artifacts_dir` | `string` | `<data_dir>/artifacts` | `localfs` 制品存储后端根目录（可挂载 NFS / PVC / 容器卷） |
 | `default_storage_driver` | `string` | `localfs` | 默认快照存储驱动名 |
 | `max_snapshot_bytes` | `int64` | `134217728`（128 MiB） | 单个工作区快照归档最大字节上限 |
+| `max_record_payload_bytes` | `int` | `262144`（256 KiB） | 流式原生帧 JSON、工具参数和结果 JSON、语义文本的单字段上限。`0` 使用默认值，显式上限至少为 `64` 字节 |
+| `auto_gc_enabled` | `bool` | `true` | 守护进程运行期间自动执行存储回收 |
+| `auto_gc_interval_minutes` | `int` | `360`（6 小时） | 首次和后续回收的等待时间，显式间隔至少 `1` 分钟，`0` 使用默认值 |
+| `auto_gc_retention_days` | `int` | `14` | 常规回收保留天数，显式保留期至少 `1` 天，`0` 使用默认值 |
+| `auto_gc_max_bytes` | `int64` | `5368709120`（5 GiB） | 托管目录容量水位线，`0` 仅按保留天数清理 |
 | `allowed_artifact_hosts` | `[]string` | `[]` | 预签名快照与远端 Skill 包传输的出网主机白名单（默认空，fail-closed 防 SSRF；是不可被远端策略放宽的硬上限） |
 | `repo_ca_bundle_path` | `string` | `""` | 可选私有 Git 仓库自定义 CA 证书文件路径 |
+
+记录字段先完整脱敏，再将超限内容替换为 UTF-8 预览。JSON 预览包含截断标记、脱敏后的原字节数和预览内容。回放和订阅读取相同的限长记录，结构化终态摘要仍按现有规则生成。
+
+自动回收先按保留期执行 `RunGC`，再统计 Profile 的制品、临时目录、裸仓缓存和托管工作区的文件逻辑大小。Skill 缓存计入制品目录，SQLite 文件独立处理。超过水位线时额外执行一轮回收，保留期缩短为原来的一半，最短保留 24 小时。两轮均保护活跃 Run、正在使用的工作区和待同步记录。SQLite 回收释放的页可复用，自动回收无需压缩数据库文件。水位线用于触发回收。
 
 **Docker 工作区。** `container_image`、`container_workdir` 和 `network_mode` 配置伴生容器及宿主工作目录的绑定挂载。内置 Runtime 仍在宿主环境运行，`network_mode: none` 只限制伴生容器。进程级隔离的部署方式见[架构与安全边界](architecture.md)。
 
@@ -111,3 +120,12 @@ allowed_artifact_hosts:
 | `AGENTD_CONTROL_PLANE_ENDPOINT` | 覆盖 `control_plane_endpoint` 配置 |
 | `AGENTD_LISTEN_ADDR` | 覆盖 `listen_addr` 配置 |
 | `AGENTD_LOG_LEVEL` | 覆盖 `log_level` 配置 |
+
+## 8. 排查配置来源
+
+```sh
+agentd doctor --profile work --explain-config
+AGENTD_AUTO_GC_ENABLED=false agentd doctor --profile work --config ./config.yaml --explain-config --json
+```
+
+终端表格和 JSON 的 `config_provenance` 列出生效值与来源 `default`、`config_file` 或 `env`，并显示用于覆写的环境变量名。嵌套项和映射条目按点分键展示。URL 的用户名、密码、查询参数和片段会从展示值移除。

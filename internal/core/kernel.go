@@ -19,16 +19,17 @@ import (
 // Kernel is the plugin-agnostic, storage-agnostic, transport-agnostic execution
 // micro-kernel. Every runtime, workspace, hook, and subscriber enters through spi.
 type Kernel struct {
-	agentBroker      spi.AgentBrokerFactory
-	localEndpoint    string
-	localAuthEnabled bool
-	scopedTokens     map[string]scopedRunToken
-	runtimes         *spi.RuntimeRegistry
-	workspaces       *spi.WorkspaceRegistry
-	store            spi.Store
-	bus              spi.EventBus
-	hooks            []spi.RecordHook
-	lifecycleHooks   []spi.LifecycleHook
+	agentBroker           spi.AgentBrokerFactory
+	localEndpoint         string
+	localAuthEnabled      bool
+	maxRecordPayloadBytes int
+	scopedTokens          map[string]scopedRunToken
+	runtimes              *spi.RuntimeRegistry
+	workspaces            *spi.WorkspaceRegistry
+	store                 spi.Store
+	bus                   spi.EventBus
+	hooks                 []spi.RecordHook
+	lifecycleHooks        []spi.LifecycleHook
 
 	mu                    sync.RWMutex
 	globalSecrets         map[string]struct{}
@@ -113,6 +114,7 @@ func NewKernel(
 		}
 	}
 	k := &Kernel{
+		maxRecordPayloadBytes: defaultMaxRecordPayloadBytes,
 		lockSeed:              maphash.MakeSeed(),
 		runtimes:              runtimes,
 		workspaces:            workspaces,

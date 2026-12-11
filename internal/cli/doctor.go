@@ -14,6 +14,7 @@ import (
 
 	"agentd.dev/agentd/internal/app"
 	"agentd.dev/agentd/internal/config"
+	"agentd.dev/agentd/internal/localnet"
 	"agentd.dev/agentd/internal/procgroup"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 	"connectrpc.com/connect"
@@ -27,17 +28,18 @@ const (
 )
 
 type doctorReport struct {
-	Status                  string        `json:"status"`
-	Profile                 string        `json:"profile"`
-	DataDir                 string        `json:"data_dir,omitempty"`
-	LocalSyncMode           string        `json:"local_sync_mode,omitempty"`
-	RemoteDispatchMode      string        `json:"remote_dispatch_mode,omitempty"`
-	MaxConcurrentRuns       int           `json:"max_concurrent_runs,omitempty"`
-	MaxRemoteConcurrentRuns int           `json:"max_remote_concurrent_runs,omitempty"`
-	ProbeLevel              string        `json:"probe_level"`
-	DaemonReachable         bool          `json:"daemon_reachable"`
-	ConnectedToControlPlane *bool         `json:"connected_to_control_plane,omitempty"`
-	Checks                  []doctorCheck `json:"checks"`
+	Status                  string                   `json:"status"`
+	Profile                 string                   `json:"profile"`
+	DataDir                 string                   `json:"data_dir,omitempty"`
+	LocalSyncMode           string                   `json:"local_sync_mode,omitempty"`
+	RemoteDispatchMode      string                   `json:"remote_dispatch_mode,omitempty"`
+	MaxConcurrentRuns       int                      `json:"max_concurrent_runs,omitempty"`
+	MaxRemoteConcurrentRuns int                      `json:"max_remote_concurrent_runs,omitempty"`
+	ProbeLevel              string                   `json:"probe_level"`
+	DaemonReachable         bool                     `json:"daemon_reachable"`
+	ConnectedToControlPlane *bool                    `json:"connected_to_control_plane,omitempty"`
+	Checks                  []doctorCheck            `json:"checks"`
+	ConfigProvenance        []config.ProvenanceEntry `json:"config_provenance,omitempty"`
 }
 
 type doctorCheck struct {
@@ -57,14 +59,14 @@ type doctorRuntime struct {
 }
 
 func newDoctorCmd(flags *globalFlags) *cobra.Command {
-	var deep bool
+	var deep, explainConfig bool
 	cmd := &cobra.Command{
 		Use: "doctor", Short: "Check profile configuration, tools, runtimes, and daemon connectivity",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx, cancel := interruptContext(cmd)
 			defer cancel()
-			report, configErr := diagnose(ctx, flags, deep)
+			report, configErr := diagnose(ctx, flags, deep, explainConfig)
 			if report.Status == doctorFail && configErr == nil {
 				configErr = errors.New("doctor checks failed")
 			}
@@ -78,17 +80,27 @@ func newDoctorCmd(flags *globalFlags) *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&deep, "deep", false, "probe runtime account and handshake health")
+	cmd.Flags().BoolVar(&explainConfig, "explain-config", false, "show effective profile settings and configuration sources")
 	return cmd
 }
 
-func diagnose(ctx context.Context, flags *globalFlags, deep bool) (doctorReport, error) {
+func diagnose(ctx context.Context, flags *globalFlags, deep, explainConfig bool) (doctorReport, error) {
 	level := agentdv1.ProbeLevel_PROBE_LEVEL_LOCAL
 	if deep {
 		level = agentdv1.ProbeLevel_PROBE_LEVEL_ACCOUNT
 	}
 	report := doctorReport{Status: doctorOK, Profile: flags.profile, ProbeLevel: level.String()}
-	// Load validates the resolved profile via Config.Validate.
-	cfg, err := config.Load(flags.profile, flags.configPath)
+	var cfg config.Config
+	var err error
+	if explainConfig {
+		var resolved *config.Config
+		resolved, report.ConfigProvenance, err = config.LoadWithProvenance(flags.profile, flags.configPath)
+		if err == nil {
+			cfg = *resolved
+		}
+	} else {
+		cfg, err = config.Load(flags.profile, flags.configPath)
+	}
 	if err != nil {
 		report.add(doctorCheck{Name: "profile config", Status: doctorFail, Detail: err.Error()})
 		return report, err
@@ -101,7 +113,7 @@ func diagnose(ctx context.Context, flags *globalFlags, deep bool) (doctorReport,
 	report.checkRuntimes(ctx, cfg, level)
 	report.checkWorkspaceInventory(ctx, cfg)
 	report.checkLifecycleHooks(ctx, cfg)
-	report.checkDaemon(ctx, flags)
+	report.checkDaemon(ctx, flags, &cfg)
 	return report, nil
 }
 
@@ -255,8 +267,8 @@ func (r *doctorReport) checkLifecycleHooks(ctx context.Context, cfg config.Confi
 	r.add(check)
 }
 
-func (r *doctorReport) checkDaemon(ctx context.Context, flags *globalFlags) {
-	client, err := flags.daemonClient()
+func (r *doctorReport) checkDaemon(ctx context.Context, flags *globalFlags, cfg *config.Config) {
+	client, _, err := flags.daemonClientWithConfig(cfg, localnet.NewHTTPClient)
 	if err == nil {
 		probeCtx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
 		defer cancel()
@@ -295,7 +307,20 @@ func (r doctorReport) writeTable(out io.Writer, ui terminalUI) error {
 		checks.row(textCell(ui.doctorName(check.Name)), ui.status(check.Status), textCell(ui.doctorDetail(check)))
 	}
 	checks.field(ui.text("Summary", "汇总"), ui.status(r.Status))
-	return checks.writeTo(out)
+	if err := checks.writeTo(out); err != nil || len(r.ConfigProvenance) == 0 {
+		return err
+	}
+	entries := uiTable{ui: ui}
+	entries.row()
+	entries.header(ui.text("CONFIG KEY", "配置项"), ui.text("VALUE", "生效值"), ui.text("SOURCE", "来源"), ui.text("ENV VAR", "环境变量"))
+	for _, entry := range r.ConfigProvenance {
+		value := entry.Value
+		if value == "" {
+			value = `""`
+		}
+		entries.row(textCell(entry.Key), textCell(value), string(entry.Source), textCell(entry.EnvVar))
+	}
+	return entries.writeTo(out)
 }
 
 func (ui terminalUI) doctorName(name string) string {

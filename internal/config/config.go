@@ -19,36 +19,41 @@ import (
 
 // Config holds profile-scoped agentd configuration loaded via koanf/v2.
 type Config struct {
-	Profile              string            `koanf:"profile"`
-	DataDir              string            `koanf:"data_dir"`
-	ListenAddr           string            `koanf:"listen_addr"`
-	LocalAuth            bool              `koanf:"local_auth"`
-	ControlPlaneEndpoint string            `koanf:"control_plane_endpoint"`
-	TrustTier            string            `koanf:"trust_tier"` // "personal" or "shared_isolated"
-	MaxConcurrentRuns    int               `koanf:"max_concurrent_runs"`
-	Labels               map[string]string `koanf:"labels"`
-	RepoCABundlePath     string            `koanf:"repo_ca_bundle_path" yaml:"repo_ca_bundle_path"`
-	DefaultWorkspaceMode string            `koanf:"default_workspace_mode"`
-	ScratchDir           string            `koanf:"scratch_dir" yaml:"scratch_dir"`
-	ArtifactsDir         string            `koanf:"artifacts_dir" yaml:"artifacts_dir"`
-	AllowedArtifactHosts []string          `koanf:"allowed_artifact_hosts" yaml:"allowed_artifact_hosts"`
-	MaxSnapshotBytes     int64             `koanf:"max_snapshot_bytes" yaml:"max_snapshot_bytes"`
-	DefaultStorageDriver string            `koanf:"default_storage_driver" yaml:"default_storage_driver"`
-	SkillsDir            string            `koanf:"skills_dir"`
-	AllowedWorkspaceRoot []string          `koanf:"allowed_workspace_roots"`
-	RuntimesDir          string            `koanf:"runtimes_dir"`
-	PluginsDir           string            `koanf:"plugins_dir"`
-	HooksDir             string            `koanf:"hooks_dir"`
-	PluginAllowlist      map[string]string `koanf:"plugin_sha256_allowlist"`
-	LogLevel             string            `koanf:"log_level"`
-	LogFile              string            `koanf:"log_file" yaml:"log_file"`
-	Telemetry            TelemetryConfig   `koanf:"telemetry"`
+	Profile               string            `koanf:"profile"`
+	DataDir               string            `koanf:"data_dir"`
+	ListenAddr            string            `koanf:"listen_addr"`
+	LocalAuth             bool              `koanf:"local_auth"`
+	ControlPlaneEndpoint  string            `koanf:"control_plane_endpoint"`
+	TrustTier             string            `koanf:"trust_tier"` // "personal" or "shared_isolated"
+	MaxConcurrentRuns     int               `koanf:"max_concurrent_runs"`
+	Labels                map[string]string `koanf:"labels"`
+	RepoCABundlePath      string            `koanf:"repo_ca_bundle_path"`
+	DefaultWorkspaceMode  string            `koanf:"default_workspace_mode"`
+	ScratchDir            string            `koanf:"scratch_dir"`
+	ArtifactsDir          string            `koanf:"artifacts_dir"`
+	AllowedArtifactHosts  []string          `koanf:"allowed_artifact_hosts"`
+	MaxSnapshotBytes      int64             `koanf:"max_snapshot_bytes"`
+	DefaultStorageDriver  string            `koanf:"default_storage_driver"`
+	MaxRecordPayloadBytes int               `koanf:"max_record_payload_bytes"`
+	AutoGCEnabled         bool              `koanf:"auto_gc_enabled"`
+	AutoGCIntervalMinutes int               `koanf:"auto_gc_interval_minutes"`
+	AutoGCRetentionDays   int               `koanf:"auto_gc_retention_days"`
+	AutoGCMaxBytes        int64             `koanf:"auto_gc_max_bytes"`
+	SkillsDir             string            `koanf:"skills_dir"`
+	AllowedWorkspaceRoot  []string          `koanf:"allowed_workspace_roots"`
+	RuntimesDir           string            `koanf:"runtimes_dir"`
+	PluginsDir            string            `koanf:"plugins_dir"`
+	HooksDir              string            `koanf:"hooks_dir"`
+	PluginAllowlist       map[string]string `koanf:"plugin_sha256_allowlist"`
+	LogLevel              string            `koanf:"log_level"`
+	LogFile               string            `koanf:"log_file"`
+	Telemetry             TelemetryConfig   `koanf:"telemetry"`
 
 	LocalSyncMode                 string `koanf:"local_sync_mode"`
 	RemoteDispatchMode            string `koanf:"remote_dispatch_mode"`
 	MaxRemoteConcurrentRuns       int    `koanf:"max_remote_concurrent_runs"` // 0 inherits MaxConcurrentRuns.
-	HeartbeatProbeLevel           string `koanf:"heartbeat_probe_level" yaml:"heartbeat_probe_level"`
-	HeartbeatProbeIntervalSeconds int    `koanf:"heartbeat_probe_interval_seconds" yaml:"heartbeat_probe_interval_seconds"`
+	HeartbeatProbeLevel           string `koanf:"heartbeat_probe_level"`
+	HeartbeatProbeIntervalSeconds int    `koanf:"heartbeat_probe_interval_seconds"`
 
 	loadedProfile           string
 	loadedPath              string
@@ -103,19 +108,24 @@ func DefaultConfig(profile string) (Config, error) {
 	root := filepath.Join(home, ".agentd")
 	profileDir := filepath.Join(root, "profiles", profile)
 	return Config{
-		Profile:           profile,
-		DataDir:           profileDir,
-		ListenAddr:        "127.0.0.1:17420",
-		LocalAuth:         true,
-		TrustTier:         "personal",
-		MaxConcurrentRuns: 4,
-		Labels:            map[string]string{},
-		RuntimesDir:       filepath.Join(root, "runtimes.d"),
-		PluginsDir:        filepath.Join(root, "plugins"),
-		HooksDir:          filepath.Join(root, "hooks.d"),
-		SkillsDir:         filepath.Join(root, "skills"),
-		PluginAllowlist:   map[string]string{},
-		LogLevel:          "info",
+		Profile:               profile,
+		DataDir:               profileDir,
+		ListenAddr:            "127.0.0.1:17420",
+		LocalAuth:             true,
+		TrustTier:             "personal",
+		MaxConcurrentRuns:     4,
+		Labels:                map[string]string{},
+		RuntimesDir:           filepath.Join(root, "runtimes.d"),
+		PluginsDir:            filepath.Join(root, "plugins"),
+		HooksDir:              filepath.Join(root, "hooks.d"),
+		SkillsDir:             filepath.Join(root, "skills"),
+		PluginAllowlist:       map[string]string{},
+		LogLevel:              "info",
+		MaxRecordPayloadBytes: defaultMaxRecordPayloadBytes,
+		AutoGCEnabled:         true,
+		AutoGCIntervalMinutes: defaultAutoGCIntervalMinutes,
+		AutoGCRetentionDays:   defaultAutoGCRetentionDays,
+		AutoGCMaxBytes:        5 << 30,
 		Telemetry: TelemetryConfig{
 			ServiceName:           DefaultTelemetryServiceName,
 			ExportIntervalSeconds: DefaultTelemetryExportIntervalSeconds,
@@ -127,14 +137,25 @@ func DefaultConfig(profile string) (Config, error) {
 
 // Load reads profile configuration with precedence: defaults < config.yaml < AGENTD_* env.
 func Load(profile, configPath string) (Config, error) {
+	cfg, _, err := loadConfig(profile, configPath, false)
+	return cfg, err
+}
+
+func loadConfig(profile, configPath string, explain bool) (Config, []ProvenanceEntry, error) {
 	defaults, err := DefaultConfig(profile)
 	if err != nil {
-		return Config{}, err
+		return Config{}, nil, err
 	}
 
 	k := koanf.New(".")
 	if err := k.Load(structs.Provider(defaults, "koanf"), nil); err != nil {
-		return Config{}, fmt.Errorf("load default config: %w", err)
+		return Config{}, nil, fmt.Errorf("load default config: %w", err)
+	}
+	var fileLayer, envLayer *koanf.Koanf
+	var envNames map[string]string
+	if explain {
+		fileLayer, envLayer = koanf.New("."), koanf.New(".")
+		envNames = make(map[string]string)
 	}
 
 	explicitConfig := configPath != ""
@@ -142,33 +163,54 @@ func Load(profile, configPath string) (Config, error) {
 		configPath = filepath.Join(defaults.DataDir, "config.yaml")
 	}
 	if _, statErr := os.Stat(configPath); statErr == nil {
-		if err := k.Load(file.Provider(configPath), yaml.Parser()); err != nil {
-			return Config{}, fmt.Errorf("load config file %s: %w", configPath, err)
+		if err := loadConfigLayer(k, fileLayer, file.Provider(configPath), yaml.Parser()); err != nil {
+			return Config{}, nil, fmt.Errorf("load config file %s: %w", configPath, err)
 		}
 	} else if explicitConfig || !errors.Is(statErr, os.ErrNotExist) {
-		return Config{}, fmt.Errorf("stat config file %s: %w", configPath, statErr)
+		return Config{}, nil, fmt.Errorf("stat config file %s: %w", configPath, statErr)
 	}
 
 	fileProbeLevel := k.String("heartbeat_probe_level")
-	if err := k.Load(env.Provider("AGENTD_", ".", func(s string) string {
-		return strings.ToLower(strings.TrimPrefix(s, "AGENTD_"))
-	}), nil); err != nil {
-		return Config{}, fmt.Errorf("load env config: %w", err)
+	envProvider := env.Provider("AGENTD_", ".", func(name string) string {
+		key := strings.ToLower(strings.TrimPrefix(name, "AGENTD_"))
+		if explain {
+			envNames[key] = name
+		}
+		return key
+	})
+	if err := loadConfigLayer(k, envLayer, envProvider, nil); err != nil {
+		return Config{}, nil, fmt.Errorf("load env config: %w", err)
+	}
+	if err := validateStorageInput(k); err != nil {
+		return Config{}, nil, fmt.Errorf("invalid config: %w", err)
 	}
 
 	var cfg Config
 	if err := k.Unmarshal("", &cfg); err != nil {
-		return Config{}, fmt.Errorf("unmarshal config: %w", err)
+		return Config{}, nil, fmt.Errorf("unmarshal config: %w", err)
 	}
 	if cfg.MaxConcurrentRuns <= 0 {
 		cfg.MaxConcurrentRuns = 1
 	}
 	if err := cfg.Validate(); err != nil {
-		return Config{}, fmt.Errorf("invalid config: %w", err)
+		return Config{}, nil, fmt.Errorf("invalid config: %w", err)
 	}
 	cfg.loadedProfile, cfg.loadedPath = defaults.Profile, configPath
 	cfg.fileHeartbeatProbeLevel = fileProbeLevel
-	return cfg, nil
+	if explain {
+		return cfg, configProvenance(cfg, fileLayer, envLayer, envNames), nil
+	}
+	return cfg, nil, nil
+}
+
+func loadConfigLayer(dst, layer *koanf.Koanf, provider koanf.Provider, parser koanf.Parser) error {
+	if layer == nil {
+		return dst.Load(provider, parser)
+	}
+	if err := layer.Load(provider, parser); err != nil {
+		return err
+	}
+	return dst.Merge(layer)
 }
 
 // HasFileHeartbeatProbeLevel reports whether the profile already sets a probe level.

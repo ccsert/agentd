@@ -22,7 +22,7 @@ Response field 3, `control_plane_endpoint`, is an optional override. If omitted,
 
 The response can recommend `recommended_local_sync_mode` and `recommended_remote_dispatch_mode`. Explicit CLI flags take precedence. The CLI can cache a versioned initial `capability_bundle`. The response also carries `heartbeat_interval_seconds`, `lease_ttl_seconds`, and `server_capabilities`, which the current CLI enrollment flow does not apply. See [integration modes and machine enrollment](integration-modes.md).
 
-## Lossless RecordEnvelope
+## Unified RecordEnvelope stream
 
 | Field | Meaning |
 |---|---|
@@ -35,6 +35,8 @@ The response can recommend `recommended_local_sync_mode` and `recommended_remote
 | `payload` | Exactly one of `control_event`, `semantic_event`, and `native_frame`. |
 
 Control events describe lifecycle transitions, delivery, usage, and failures. Semantic events give a normalized view of text, reasoning, tools, interactions, and user inputs. Native frames preserve the upstream protocol evidence alongside the projection. All three share one sequence. Preserve upstream frames after mandatory credential redaction, and declare opaque attribution when the native evidence cannot identify a child agent.
+
+After redaction, the daemon bounds oversized streamed `NativeFrame.raw_json` and `SemanticEvent.{arguments_json,result_json,text}` fields before writing them to the WAL and publishing them to subscribers. JSON previews are valid objects with `truncated`, `original_bytes`, and `preview`. The byte count is measured after redaction. Truncating a native frame sets `NativeFrame.truncated`. Control events and structured terminal summaries follow their existing processing rules.
 
 The daemon records initial prompts, accepted subsequent input, and resolved interactions in the WAL, with idempotent handling for logical input and interaction IDs. `SubscribeEvents` replays after a cursor and can follow live events. Consumers acknowledge only the highest contiguous sequence they have persisted. Native resume can preserve context without replaying any historical records. A reopened process has a new stream tied to its predecessor by `parent_stream_id`.
 

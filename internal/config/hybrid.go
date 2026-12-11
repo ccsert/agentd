@@ -31,6 +31,9 @@ func (c Config) Validate() error {
 	if err := c.validateHybridModes(); err != nil {
 		return err
 	}
+	if err := c.validateStorageMaintenance(); err != nil {
+		return err
+	}
 	switch mode := c.EffectiveDefaultWorkspaceMode(); mode {
 	case DefaultWorkspaceGitWorktree, DefaultWorkspaceLocalDir:
 	default:

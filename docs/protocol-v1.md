@@ -23,7 +23,7 @@
 
 ---
 
-## 2. 无损单流模型：`RecordEnvelope`
+## 2. 统一单流模型：`RecordEnvelope`
 
 严格采用「**控制帧与原生帧共用同一单调序号，投影不损原始证据**」原则（参考 OAR Apache-2.0 Record Stream 规范）：
 
@@ -52,6 +52,7 @@ RecordEnvelope {
 2. **Resume != Replay**：底层 CLI 原生 `resume` 只保证模型上下文续接，不保证重放历史事件；完整历史回放永远由 `agentd` WAL 与控制面持久化流负责，重开进程开启新 `stream_id` 并通过 `parent_stream_id` 串联。内核的凭据脱敏仅针对出网与落盘事件流，不影响原机底层 CLI 的原生会话上下文。
 3. **用户输入必落流**：所有启动 `prompt`、后续 `DeliverInput` 内容与交互应答必须经脱敏后作为标准 `RecordEnvelope`（`SEMANTIC_EVENT_KIND_USER_INPUT` / `CONTROL_EVENT_KIND_INTERACTION_RESOLVED`）原子写入本地 WAL，确保多端镜像与平台侧续聊具备完整无缺的对话历史。
 4. **归因诚实性**：Runtime 无法可靠区分父子代理时，能力快照声明 `ATTRIBUTION_TIER_OPAQUE`，绝不靠正则猜文本伪造 `agent_path`。
+5. **流式载荷限长**：在写入 WAL 和发布订阅前，内核先完整脱敏，再对超限的 `NativeFrame.raw_json` 和 `SemanticEvent.{arguments_json,result_json,text}` 按字段生成有界预览。JSON 预览是包含 `truncated`、`original_bytes` 和 `preview` 的有效对象，长度以脱敏后的字节数计。原生帧发生截断时 `NativeFrame.truncated` 为 `true`。控制事件和结构化终态摘要保持原有处理规则。
 
 ---
 

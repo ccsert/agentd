@@ -33,6 +33,9 @@ func (k *Kernel) RunGC(ctx context.Context, req *pb.RunGCRequest) (*pb.RunGCResp
 	}()
 	k.changes.mergeMu.Lock()
 	defer k.changes.mergeMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	age := time.Duration(seconds) * time.Second
 	cutoff := time.Now().Add(-age)
 	const limit = 1000

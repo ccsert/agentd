@@ -125,3 +125,63 @@ func TestOutputSchemaSkipsFailedRuntime(t *testing.T) {
 		t.Fatalf("schema validation ran against a failed runtime: %v", got)
 	}
 }
+
+func TestStreamLimitsAfterRedactionAndPreservesStructuredResult(t *testing.T) {
+	const limit = 112
+	const secretPrefix = "private-credential-prefix"
+	secret := secretPrefix + strings.Repeat("s", 200)
+	largeJSON := `{"data":"` + secret + strings.Repeat("界", 150) + `"}`
+	result := `{"answer":"` + strings.Repeat("界", 150) + `"}`
+	native := &pb.NativeFrame{RawJson: largeJSON}
+	tool := &pb.SemanticEvent{ToolCallId: "test-tool", ArgumentsJson: largeJSON, ResultJson: largeJSON, Text: secret + strings.Repeat("y", 200)}
+	k, st := hybridFixture(t, &hybridDriver{open: func(_ spi.OpenRequest, session *hybridSession) {
+		session.events <- &pb.RecordEnvelope{Payload: &pb.RecordEnvelope_NativeFrame{NativeFrame: native}}
+		session.events <- &pb.RecordEnvelope{Payload: &pb.RecordEnvelope_SemanticEvent{SemanticEvent: tool}}
+		session.events <- semantic(text, result)
+		session.events <- testSuccessRecord()
+	}}, nil)
+	k.WithMaxRecordPayloadBytes(limit)
+	run, err := k.StartRun(t.Context(), &pb.RunSpec{
+		RuntimeId: "fake", OutputSchemaJson: `{"type":"object","required":["answer"]}`, StrictOutputSchema: true,
+		RunCredentials: map[string]string{"fixture": secret},
+	}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	terminal := waitWaveTerminal(t, k, run)
+	if structured := terminal.GetStructuredOutput(); !structured.GetValid() || structured.GetJsonPayload() != result {
+		t.Fatalf("terminal output changed by WAL truncation: %v", structured)
+	}
+	if native.GetTruncated() || native.RawJson != largeJSON || tool.Text == "" || !strings.HasPrefix(tool.Text, secretPrefix) {
+		t.Fatal("record pump mutated upstream records")
+	}
+	records, err := st.ListRecordsAfter(t.Context(), run.GetStreamId(), 0, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var checked int
+	check := func(value string, jsonField bool) {
+		t.Helper()
+		checked++
+		if len(value) > limit || strings.Contains(value, secretPrefix) || !strings.Contains(value, "[REDACTED]") ||
+			(jsonField && !json.Valid([]byte(value))) {
+			t.Fatalf("invalid WAL preview: %q", value)
+		}
+	}
+	for _, rec := range records {
+		if frame := rec.GetNativeFrame(); frame != nil {
+			if !frame.GetTruncated() || !rec.GetRedacted() {
+				t.Fatalf("missing truncation or redaction marker: %v", rec)
+			}
+			check(frame.GetRawJson(), true)
+		}
+		if event := rec.GetSemanticEvent(); event.GetToolCallId() == "test-tool" {
+			check(event.GetArgumentsJson(), true)
+			check(event.GetResultJson(), true)
+			check(event.GetText(), false)
+		}
+	}
+	if checked != 4 {
+		t.Fatalf("verified %d truncated WAL fields, want 4", checked)
+	}
+}

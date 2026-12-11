@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"agentd.dev/agentd/internal/config"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 )
 
@@ -40,17 +41,18 @@ func doctorConfig(t *testing.T, extra string) (configPath, dataDir string) {
 }
 
 type doctorOutput struct {
-	Status          string `json:"status"`
-	Profile         string `json:"profile"`
-	DataDir         string `json:"data_dir"`
-	LocalSyncMode   string `json:"local_sync_mode"`
-	DispatchMode    string `json:"remote_dispatch_mode"`
-	Slots           int    `json:"max_concurrent_runs"`
-	RemoteSlots     int    `json:"max_remote_concurrent_runs"`
-	ProbeLevel      string `json:"probe_level"`
-	DaemonReachable bool   `json:"daemon_reachable"`
-	ControlPlane    *bool  `json:"connected_to_control_plane"`
-	Checks          []struct {
+	Status           string                   `json:"status"`
+	Profile          string                   `json:"profile"`
+	DataDir          string                   `json:"data_dir"`
+	LocalSyncMode    string                   `json:"local_sync_mode"`
+	DispatchMode     string                   `json:"remote_dispatch_mode"`
+	Slots            int                      `json:"max_concurrent_runs"`
+	RemoteSlots      int                      `json:"max_remote_concurrent_runs"`
+	ProbeLevel       string                   `json:"probe_level"`
+	DaemonReachable  bool                     `json:"daemon_reachable"`
+	ControlPlane     *bool                    `json:"connected_to_control_plane"`
+	ConfigProvenance []config.ProvenanceEntry `json:"config_provenance"`
+	Checks           []struct {
 		Name   string `json:"name"`
 		Status string `json:"status"`
 		Detail string `json:"detail"`
@@ -103,6 +105,43 @@ func TestDoctorLiveDaemon(t *testing.T) {
 			r.ProbeLevel != "PROBE_LEVEL_ACCOUNT" {
 			t.Fatalf("unexpected connectivity result: %s", out)
 		}
+	}
+}
+
+func TestDoctorExplainConfig(t *testing.T) {
+	cfg, _ := doctorConfig(t, "max_record_payload_bytes: 524288\n")
+	t.Setenv("AGENTD_AUTO_GC_ENABLED", "false")
+	t.Setenv("AGENTD_LOCAL_TOKEN", "must-not-appear-in-diagnostics")
+	addr := serveCLI(t, &mockDaemon{status: &agentdv1.GetStatusResponse{}})
+	args := []string{"doctor", "--config", cfg, "--explain-config"}
+	out, _, err := execCLI(t, addr, nil, args...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustContain(t, out, "CONFIG KEY", "VALUE", "SOURCE", "ENV VAR", "auto_gc_enabled", "AGENTD_AUTO_GC_ENABLED", "config_file", "524288", "default")
+	out, _, err = execCLI(t, addr, nil, append(args, "--json")...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "must-not-appear-in-diagnostics") {
+		t.Fatal("credential exposed in configuration provenance")
+	}
+	byKey := make(map[string]config.ProvenanceEntry)
+	for _, entry := range parseDoctorOutput(t, out).ConfigProvenance {
+		byKey[entry.Key] = entry
+	}
+	if e := byKey["auto_gc_enabled"]; e.Value != "false" || e.Source != config.SourceEnv || e.EnvVar != "AGENTD_AUTO_GC_ENABLED" {
+		t.Fatalf("wrong environment provenance: %+v", e)
+	}
+	if e := byKey["max_record_payload_bytes"]; e.Value != "524288" || e.Source != config.SourceConfigFile {
+		t.Fatalf("wrong file provenance: %+v", e)
+	}
+	if e := byKey["auto_gc_retention_days"]; e.Value != "14" || e.Source != config.SourceDefault {
+		t.Fatalf("wrong default provenance: %+v", e)
+	}
+	out, _, err = execCLI(t, addr, nil, "doctor", "--config", cfg, "--json")
+	if err != nil || strings.Contains(out, "config_provenance") {
+		t.Fatalf("standard report unexpectedly includes provenance: %v, %s", err, out)
 	}
 }
 

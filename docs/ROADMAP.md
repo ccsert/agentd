@@ -251,3 +251,7 @@
 - [x] **通用上游 HTTP 失败分类与 Pi 驱动补全 (`internal/spi/failure.go` + `internal/runtimes/diagnostics.go` + `internal/runtimes/pi/records.go`)**：识别 `401:`/`402:`/`429:`/`5xx:` 裸状态前缀（防端口/时间戳/行号误判），解析 `extra_fields.{error_type,request_id,status_code,retry_after}` 与通用凭证失效/限流信号，并保留 Pi 原始错误文本使 `401`/`402`/`429` 完整产出结构化 `FailureDetail`。
 - [x] **Claude Code `401` 认证重试死循环快速失败收敛与 `402` 证据清理 (`internal/runtimes/claude/{protocol,session,delivery}.go`)**：在连续两次不可重试 `401 / authentication_error` 且无进展后有界结束当前轮次并回收子进程（不误杀 `429`/`503` 重试恢复与多轮会话），移除 `is_error=true` 帧上的冗余 `success` 前缀。
 - [x] **CLI `--close-after-turn` 失败自动关闭与 Pi / OpenCode 零明文凭据配置 (`internal/cli/{run,watch}.go` + `internal/runtimes/{pi,acp}/provider.go` + `docs/operations.md`)**：首轮成功或失败后均关闭 keep-alive 会话并保留原始错误；Pi（`${AGENTD_PI_API_KEY}` / `${AGENTD_PI_HEADER_<N>}`）与 OpenCode（`{env:AGENTD_OPENCODE_API_KEY}` / `{env:AGENTD_OPENCODE_HEADER_<N>}` + JSON/花括号安全转义）全面改为子进程环境引用凭据，零明文密钥写入临时配置文件；在运维手册 14.6 节补充跨 CLI Token 统计口径与网关权威计费说明。
+
+## 二十一、守护进程长期运行可靠性
+
+- 记录载荷先脱敏再按字段限长，按周期复用 `RunGC` 回收托管存储，`doctor --explain-config` 展示生效值和配置来源。

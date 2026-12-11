@@ -26,8 +26,17 @@ agentd uses `koanf/v2` to load settings. The default configuration file is `~/.a
 | `artifacts_dir` | Path | `<data_dir>/artifacts` | Root of the default `localfs` artifact backend. |
 | `default_storage_driver` | String | `localfs` | Default snapshot backend. |
 | `max_snapshot_bytes` | Integer | `134217728` (128 MiB) | Maximum compressed snapshot size. |
+| `max_record_payload_bytes` | Integer | `262144` (256 KiB) | Per-field cap for streamed native JSON, tool arguments and results, and semantic text. Zero selects the default. Explicit limits start at 64 bytes. |
+| `auto_gc_enabled` | Boolean | `true` | Run storage collection periodically while the daemon serves. |
+| `auto_gc_interval_minutes` | Integer | `360` (6 hours) | Delay before the first collection and between passes. Explicit intervals start at one minute. Zero selects the default. |
+| `auto_gc_retention_days` | Integer | `14` | Regular collection retention. Explicit retention starts at one day. Zero selects the default. |
+| `auto_gc_max_bytes` | Integer | `5368709120` (5 GiB) | Managed directory size that triggers extra collection. Zero uses age-based collection alone. |
 | `allowed_artifact_hosts` | Host list | `[]` | Hard allowlist for presigned snapshot transfers and remote Skill packages. An empty list denies these transfers. |
 | `repo_ca_bundle_path` | Path | Empty | Custom CA bundle for Git remotes. |
+
+After credential redaction, oversized fields are replaced with UTF-8 previews. JSON previews carry a truncation marker, the byte count after redaction, and preview text. WAL replay and live subscriptions see the same bounded records. Structured terminal summaries follow their existing rules.
+
+Automatic collection first calls `RunGC` with the configured retention, then measures the logical file size of configured artifacts, scratch, bare repository caches, and managed workspace directories. The Skill cache is included under artifacts. SQLite files are handled separately. Exceeding the watermark triggers one additional pass with half the retention, keeping at least 24 hours. Both passes protect active Runs, in-use workspaces, and pending sync records. SQLite can reuse freed pages, so automatic collection leaves database compaction to separate maintenance. The watermark triggers collection.
 
 **Docker workspaces.** `container_image`, `container_workdir`, and `network_mode` configure the companion container and its bind mount of the host working directory. Built-in runtimes still run in the host environment. `network_mode: none` limits only the companion container. See [architecture and security boundaries](architecture.md) for process isolation.
 
@@ -103,5 +112,14 @@ allowed_artifact_hosts:
 | `AGENTD_CONTROL_PLANE_ENDPOINT` | Overrides `control_plane_endpoint`. |
 | `AGENTD_LISTEN_ADDR` | Overrides `listen_addr`. |
 | `AGENTD_LOG_LEVEL` | Overrides `log_level`. |
+
+## Explain configuration sources
+
+```sh
+agentd doctor --profile work --explain-config
+AGENTD_AUTO_GC_ENABLED=false agentd doctor --profile work --config ./config.yaml --explain-config --json
+```
+
+The terminal table and the JSON `config_provenance` field show effective settings and their sources (`default`, `config_file`, or `env`), including the environment variable name when it supplied the value. Nested settings and map entries use dotted keys. URL user information, query parameters, and fragments are omitted from display values.
 
 See [operations and hardening](operations.md) for Profile separation, deployment, and credential lifecycle.
