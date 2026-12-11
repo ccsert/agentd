@@ -70,6 +70,8 @@
 
 `--watch=false` 会在提交后立即返回，后续需自行管理会话。`--close-after-turn` 需要提示词或附件来触发首轮，并持续观察首轮结果，因此不能与 `--watch=false` 同时使用。
 
+`agentd sessions` 读取驱动可发现的原生会话。Codex 与 Pi 支持分页，Antigravity 按传入的 `--workdir` 过滤。查询指定项目的 Gemini 历史时，使用 `--workdir` 指明项目目录。Claude 驱动当前未接入原生列表。本机和远程 Run 记录可通过 `agentd runs` 查看。ACP 的 `agentd withdraw` 适用于尚在 agentd 队列中的输入。CLI 与驱动范围见[兼容性矩阵](runtime-compatibility.md)。
+
 `--secret` 和 `--provider-api-key-secret` 通过 [Secret Vault Hook](../cmd/agentd-hook-secret-vault/README.md) 注入凭据。使用这些标志前，需为守护进程启用该 Hook。
 
 ## 4. 并发工作区、合并与同伴感知

@@ -310,6 +310,10 @@ Go、Java、TypeScript 三套生成 SDK 均纳入同一仓库与 CI 门禁：
 - WAL 按当前流的请求 ID 投影交互。有未决请求时 Run 为 `WAITING_INTERACTION`，最后一个请求解决后恢复 `RUNNING`。重复请求、无对应请求的解决事件和历史流事件不会清除其他请求，终态优先。超时走自动拒绝，无法递送或指定 `abort_run` 时以 `INTERACTION_TIMEOUT` 终止并在 `failure.details.request_id` 中携带请求 ID。
 - `RuntimeCapabilities` 追加 `supported_approval_modes`、`supports_mcp_allowed_tools` 与 `supports_user_config_exclude`。旧节点可能没有这些声明。`GetRun` 追加最多 128 个当前未决交互的 ID、类型和时限，附带截断标记及已应用的逐 Run 审批和用户配置模式，供本机诊断。
 
+- 撤回只作用于驱动队列中尚未派发的输入。Codex、Claude 和 ACP 实现这一操作。ACP 撤回在 agentd 内完成。原生列表依赖驱动实现与运行期能力。Claude 驱动未实现原生列表时，`ListRuntimeSessions` 返回 `Unimplemented`。
+- 四种显式审批模式由 Codex、Claude、Pi 和 ACP 驱动实现。Codex、Claude 和 Pi 可执行逐服务 `McpServerSpec.allowed_tools`，Claude 需要 `user_configuration_mode=exclude` 和无歧义命名。Pi 同时覆盖直接 MCP 调用与 codemode。Claude 与 Pi 实现 `exclude`。各驱动的具体限制与已验收版本见 [兼容性矩阵](runtime-compatibility.md)。
+- SQLite 迁移 `0008_run_interactions.sql` 为 Run 增加可空的已应用交互策略列，并建立当前未决交互的投影表及序号索引。升级时已有 Run、事件流与游标继续可读，旧 Run 可以没有策略字段。发布回滚从升级前的 SQLite 数据库及其 WAL/SHM 备份恢复，再启动旧版二进制。
+
 热池最多保留 4 个进程，按最早停放顺序驱逐。仅支持可持续使用的 `LOCAL_DIR` 和支持热复用的驱动。逐 Run 工作区、分叉、进程环境凭据、模型临时凭据以及无法桥接的 MCP 配置继续走冷启。下一轮使用新 `run_id`，复用 `session_id`，携带前一轮返回的 `native_session_handle`。启动参数或技能内容变化触发冷启。热停放的终态使用 `CLEANUP_STATE_DEFERRED`，并照常释放租约。空闲超时、淘汰、排空和停机会关闭保留的进程与临时投影。
 
 锁定的工具型 HTTP MCP 可以经过每会话回环桥。子进程只收到回环 URL 与随机本地令牌。桥在切轮时建立新的上游会话，绑定当轮端点和 Bearer Token。终态前撤销凭据并取消在途调用。收到不同工具目录时退回冷启。工具型桥支持工具发现与调用。

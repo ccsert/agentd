@@ -145,6 +145,8 @@ The [reference control plane](../../examples/minimal-control-plane/README.md) ex
 
 ## Go control-plane kit and diagnostics
 
-Embed the polling protocol handler from `sdk/go/cpkit` in a Go control plane. The kit handles heartbeats, bundles, leases, command acknowledgments, contiguous WAL, and interaction projection. The integrating application owns machine authentication, external persistence, and orchestration. See the [Go package guide](../../sdk/go/cpkit/README.md).
+Embed the polling protocol handler from `sdk/go/cpkit` in a Go control plane. The kit handles heartbeats, bundles, leases, command acknowledgments, contiguous WAL, and interaction projection. It keeps state and acknowledgment cursors in memory. Restarting it changes the lease epoch. The integrating application owns machine authentication, TLS, credential issuance, and orchestration. Durable event acknowledgments require a durable protocol backend. See the [Go package guide](../../sdk/go/cpkit/README.md).
+
+Use the machine's `RuntimeCapabilities` and `refused_options` to choose per-Run approvals, MCP tool allowlists, and user configuration modes. `ListRuntimeSessions` depends on the driver's native session discovery support. `ListRuns` reads the daemon's Run records. See the [compatibility matrix](runtime-compatibility.md).
 
 `ProbeRuntimes` gives best-effort evidence of installation, login, and upstream native model catalogs. Use an external model or MCP gateway to enforce shared rate limits, routing, logging, and `allowed_models`.

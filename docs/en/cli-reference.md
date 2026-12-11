@@ -54,6 +54,8 @@ When overriding the listener with `daemon run --listen`, use the matching endpoi
 
 Common `run` flags include `--workdir`, `--local-worktree`, `--shadow-git`, `--worktree-cleanup keep|on_success|always`, `--docker-image`, `--workspace-plugin`, `--provider-api-key-env`, `--provider-api-key-secret`, `--skill`, `--skill-bundle`, `--mcp`, `--secret`, and `--auto-vault-secrets`. Use `--idle-timeout`, `--tool-idle-timeout`, or `--interaction-timeout` for watchdog overrides, `--output-schema` and `--strict-output-schema` for structured results, and `--close-after-turn` for single-turn execution with cleanup. Use `--watch=false` to return after submission and manage the session separately. `--close-after-turn` requires a prompt or attachment and watches the initial turn until it ends.
 
+`agentd sessions` reads native sessions discoverable by the driver. Codex and Pi support pagination. Antigravity filters by the requested `--workdir`. Use `--workdir` to select the project directory when listing Gemini session history. The Claude driver currently lacks native listing. Use `agentd runs` for daemon records of local and remote Runs. With ACP, `agentd withdraw` applies to input still queued in agentd. See the [compatibility matrix](runtime-compatibility.md) for CLI and driver coverage.
+
 `--secret` and `--provider-api-key-secret` use the [Secret Vault hook](../../cmd/agentd-hook-secret-vault/README.md) to inject credentials into a run. Enable it for the daemon before using these flags.
 
 ## Workspaces and storage

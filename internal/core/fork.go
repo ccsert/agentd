@@ -29,7 +29,7 @@ func (k *Kernel) ListRuntimeSessions(ctx context.Context, req *agentdv1.ListRunt
 	}
 	lister, ok := driver.(spi.SessionLister)
 	if !ok {
-		return nil, unsupportedSessionOption("runtime does not support listing native sessions")
+		return nil, unsupportedSessionOption("agentd runtime driver does not implement listing native sessions")
 	}
 
 	limit := int(req.GetLimit())

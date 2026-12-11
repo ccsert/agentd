@@ -18,9 +18,9 @@ Run each session in a dedicated native process. Use explicit arguments, host-app
 |---|---|---|
 | `codex` | Codex app-server JSON-RPC over stdio | Native thread start, resume, fork, list, and compaction. Multimodal turns, steer, nested attribution, and account and model probes. |
 | `claude` | Claude Code bidirectional stream-json over stdio | Resume and fork, multimodal content, control messages for account/model discovery, permissions, steering, cancellation, and compaction where supported. |
-| `pi` | Pi `--mode rpc` over stdio | `get_state` and `get_available_models`, prompt, steer, follow-up, abort, compact, and preserved native frames. An idle turn leaves the session available for another turn. |
+| `pi` | Pi `--mode rpc` over stdio | `get_state`, `get_available_models`, and offline `auth check` probes, plus prompt, steer, follow-up, abort, compact, native fork and listing, and preserved native frames. An idle turn leaves the session available for another turn. |
 | `cursor` | Cursor Agent `-p --output-format stream-json --stream-partial-output` | Native resume and model selection, incremental text and tool events, and process-group cleanup. Auth probe reports `NOT_PROBED` when reliable auth evidence is unavailable. |
-| `acp` | Agent Client Protocol, JSON-RPC over stdio | OpenCode, Antigravity, Gemini CLI, Qwen Code, Kimi, Grok, DeepSeek Harness, Devin, and CodeBuddy presets, plus declarative third-party ACP clients. Discovery, fork, resume, and multimodal content depend on the ACP handshake and native capabilities. |
+| `acp` | Agent Client Protocol, JSON-RPC over stdio | OpenCode, Antigravity, Gemini CLI, Qwen Code, Kimi, Grok, DeepSeek Harness, Devin, and CodeBuddy presets, plus declarative third-party ACP clients. Withdraws locally queued input. Account and model discovery, fork, list, resume, and multimodal content depend on the handshake and preset adapters. |
 
 ## Register a Runtime with runtimes.d
 
@@ -81,13 +81,13 @@ The [official Secret Vault hook](../../cmd/agentd-hook-secret-vault/README.md) r
 
 | Family | Provider configuration |
 |---|---|
-| Codex | Per-process `-c` overrides for supported provider settings. Profile session storage remains available for native resume. |
+| Codex | Per-process `-c` overrides in the managed home use environment references for credentials and headers. Without a persistent session store, a temporary `0600` TOML file references the API key in the environment and contains any custom header values. |
 | Claude | Child environment such as `ANTHROPIC_BASE_URL` and `ANTHROPIC_API_KEY`. Temporary MCP configuration is scoped to scratch storage. |
 | Pi | A temporary `PI_CODING_AGENT_DIR` holds configuration with environment references like `${AGENTD_PI_API_KEY}` and `${AGENTD_PI_HEADER_<N>}`. Use a Pi version that supports those references. The native session store lives separately. |
 | ACP / OpenCode | Generated temporary configuration and inline overrides use `{env:AGENTD_OPENCODE_API_KEY}` and matching header environment references. |
 | Other runtimes | Only accept provider fields and credential transports that the driver can apply. Explicitly reject unsupported model, wire API, or header overrides. |
 
-Temporary provider configuration must not contain plaintext credentials. When the Vault hook supplies a key, the host resolves the placeholder before launch and applies named redaction to output. The Run scope also applies to Skill and MCP injection. Skill packages are validated, projected outside the checkout, and cleaned up when the session closes. Remote bundles require an allowed host and a digest. Conditional MCP injection respects the runtime's supported transports and available tool restrictions.
+Drivers clean up their temporary provider configuration when the session closes. When the Vault hook supplies a key, the host resolves the placeholder before launch and applies named redaction to output. The Run scope also applies to Skill and MCP injection. Skill packages are validated, projected outside the checkout, and cleaned up when the session closes. Remote bundles require an allowed host and a digest. Conditional MCP injection respects the runtime's supported transports and available tool restrictions.
 
 ## Workspace adapters and same-group visibility
 
@@ -109,6 +109,13 @@ See [the protocol](protocol-v1.md) for errors and delivery receipts or [operatio
 
 ## Approval capabilities and temporary files
 
-Codex, Claude, and ACP support `auto`, `ask`, `unattended`, and `auto_safe`. Pi and Cursor offer `auto` and their driver defaults. Codex MCP elicitation identifies the server. Automatic approval requires a locked server with no per-tool restriction and a form-free request. Claude and ACP identify tools from structured callback fields. Codex enforces per-server `allowed_tools`. Claude supports `user_configuration_mode=exclude`.
+The Codex, Claude, Pi, and ACP drivers support `auto`, `ask`, `unattended`, and `auto_safe`. The agentd Cursor driver launches print mode using the explicit executable `cursor-agent` and accepts `auto` or the default behavior.
+
+- Codex runs, probes, and lists sessions using the respective native and managed `CODEX_HOME` / `CODEX_SQLITE_HOME` views. Host approval verifies `approvalsReviewer=user`. Codex configuration enforces per-server `allowed_tools`. Automatic MCP elicitation approval requires a verified registration, a locked server with no per-tool restriction, and an explicitly empty form. Injected providers use `OPENAI_RESPONSES`. Version `0.175.0` rejects `wire_api="chat"` and offers no startup mode that disables all user configuration while preserving the original session storage view, so the driver rejects `exclude`.
+- Claude per-server `allowed_tools` requires `exclude` and unique, unambiguous names. Before the first turn the driver checks effective `permissions.ask` via `get_settings`, and registration provenance and raw tool names via `mcp_status`. Approval uses structured tool names. The account probe recognizes API-key-only configuration via `ANTHROPIC_API_KEY`. The model probe maps `get_context_usage` to the applied model verified by `get_settings`. The current driver does not implement `ListSessions`.
+- Pi uses managed configuration and the embedded `managed.ts` extension for approvals, host questions, `exclude`, stdio MCP, and Streamable HTTP MCP. Per-server `allowed_tools` covers direct calls and codemode. `ListSessions` pages through persistent native sessions, and fork invokes `--fork`. Offline `auth check` reporting `ready` confirms local credential availability only.
+- ACP permissions use structured tool names. The driver supports withdrawing input that is still in the agentd queue. Native capabilities depend on the handshake and preset adapters. OpenCode 2.5.1 discovery uses `--standalone models`, `debug config`, and `auth list --format json`. Provider injection writes V2 `providers` configuration with a V1 fallback. Connection records provide local credential evidence. The generic driver cannot enforce per-server `allowed_tools` and has no per-Run `exclude` implementation. For `antigravity`, session listing filters by `cwd`. For `gemini`, `gemini --list-sessions` supplies UUIDs usable with `session/load` when the ACP listing RPC is absent.
+
+See the [compatibility matrix](runtime-compatibility.md) for tested CLI versions and verification scope.
 
 Claude honors a writable absolute temporary path from the child environment. If it cannot create files there or the path is missing, the driver creates a private directory under Profile scratch and cleans it after process-group exit.

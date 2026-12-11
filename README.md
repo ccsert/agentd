@@ -54,7 +54,7 @@ Use `agentd watch <run_id> --follow=false` to replay the recorded events or `age
 
 The built-in protocol families are **Codex app-server**, **Claude stream-json**, **Pi RPC**, **Cursor stream-json**, and **ACP**. ACP presets include OpenCode, Antigravity, Gemini CLI, Qwen Code, Kimi, Grok, DeepSeek Harness, Devin, and CodeBuddy.
 
-Capabilities such as native resume, steering, approvals, and context metrics depend on the installed CLI. The [compatibility matrix](docs/en/runtime-compatibility.md) records the OS and CLI versions used for real inference tests and marks combinations covered by protocol simulation.
+The [compatibility matrix](docs/en/runtime-compatibility.md) records installed CLI versions, implemented driver capabilities, and evidence from live inference and read-only tests. Among the six locally tested ACP CLIs, OpenCode has live inference evidence. Antigravity, Kimi, Grok, DeepSeek Harness, and Gemini CLI have read-only evidence. Cursor, Qwen Code, Devin, and CodeBuddy remain unverified locally. The Cursor driver currently runs `cursor-agent` in print mode.
 
 ## SDKs and integration
 
@@ -62,7 +62,7 @@ Go, TypeScript, and Java SDKs share the [`agentd.v1` Protobuf contract](proto/ag
 
 | Integration | Start here |
 | --- | --- |
-| Go | [Go SDK](sdk/go/agentd/v1) · [Minimal control plane example](examples/minimal-control-plane/README.md) |
+| Go | [Go SDK](sdk/go/agentd/v1) · [Polling control-plane kit](sdk/go/cpkit/README.md) · [Minimal control plane example](examples/minimal-control-plane/README.md) |
 | TypeScript | [TypeScript SDK](sdk/ts) · [Direct client example](examples/ts-direct-client/README.md) |
 | Java 17+ | [Java SDK](sdk/java) · [Direct client example](examples/java-direct-client/README.md) |
 | Plugins | [Plugin examples](examples/plugins/README.md) · [Secret Vault hook](cmd/agentd-hook-secret-vault/README.md) |

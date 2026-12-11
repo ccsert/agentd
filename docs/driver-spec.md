@@ -22,10 +22,10 @@
 
 | 协议族 ID | 协议方式 | 底层成熟库 | 覆盖 Runtime | 能力特征 |
 |---|---|---|---|---|
-| **`acp`** | Agent Client Protocol (JSON-RPC 2.0 over stdio) | **`acp-go-sdk`**（Apache-2.0） | **OpenCode (v1/v2)、Antigravity、Gemini CLI、Qwen Code、Kimi、Grok、DeepSeek Harness、Devin、CodeBuddy** + 任意第三方 ACP CLI | 统一握手与会话流；支持 `ACCOUNT`/`MODELS` 探测、`session/fork`、`session/list`、多模态 `ContentBlock` 与厂商扩展元字段保留 |
+| **`acp`** | Agent Client Protocol (JSON-RPC 2.0 over stdio) | **`acp-go-sdk`**（Apache-2.0） | **OpenCode (v1/v2)、Antigravity、Gemini CLI、Qwen Code、Kimi、Grok、DeepSeek Harness、Devin、CodeBuddy** + 任意第三方 ACP CLI | 统一握手与会话流；支持 `ACCOUNT`/`MODELS` 探测、撤回本地排队输入，并按握手支持 `session/fork`、`session/list` 和多模态输入。保留厂商扩展元字段 |
 | **`codex`** | Codex `app-server` JSON-RPC v2 over stdio | 标准 JSON-RPC 2.0 封装（Clean-Room） | **Codex CLI** | `thread/start`、`thread/resume`、`thread/fork`、`thread/list`、`turn/start`（多模态）、`turn/steer`、`thread/compact/start`、`nested` 归因与账号/模型探测 |
 | **`claude`** | Claude Code `--output-format stream-json --input-format stream-json` | NDJSON 双向控制流（Clean-Room） | **Claude Code** | `--resume` / `--fork-session`、多模态内容块、`control_request: initialize` 账号/模型/effort 探测、`attributed` 归因、`steer`/取消/压缩、权限回调 |
-| **`pi`** | Pi Coding Agent `--mode rpc` JSON-RPC over stdio | 标准 JSON-RPC 封装（Clean-Room） | **Pi CLI** | `get_state` / `get_available_models` 探测、`prompt`（多模态）/ `steer` / `follow_up` / `abort` / `compact`、无损 `NativeFrame` 保留 |
+| **`pi`** | Pi Coding Agent `--mode rpc` JSON-RPC over stdio | 标准 JSON-RPC 封装（Clean-Room） | **Pi CLI** | `get_state`、`get_available_models` 与离线 `auth check` 探测，支持多模态输入、插话、取消、压缩、原生分叉与会话列举，保留无损 `NativeFrame` |
 | **`cursor`** | Cursor Agent CLI `-p --output-format stream-json --stream-partial-output` | NDJSON 流式封装（Clean-Room） | **Cursor Agent CLI**（`cursor-agent`） | `--resume` 会话续接、`--model`、流式增量文本与工具调用投影、无损 `NativeFrame` 保留与 `procgroup` 进程树回收 |
 
 ### 进程复用红线（Security-First）
@@ -139,7 +139,7 @@ spec:
    - Profile 支持配置 `default_workspace_mode`（`git_worktree` 或 `local_dir`），编排方也可按 Run 显式选择模式。
    - `gitworktree` 支持 `worktree_path`（受 `allowed_workspace_roots` 校验）、`reuse_existing_worktree`（直接复用编排方已建好的 worktree 且标记 `ManagedWT=false` 绝不误删，同时保留 `diff`/`merge-check`/`merge-apply` 能力）、`detach_head`（无分支污染）以及 `cleanup_policy`（`KEEP`/`ON_SUCCESS`/`ALWAYS`）+ `CleanupRunWorkspace` 按需精确清理。
 2. **结构化模型供应商注入（`ModelProviderConfig`）**：
-   - 各内置驱动在每 Run 独立隔离配置或子进程环境中注入协议参数（`codex` 通过 `-c` 进程内覆写，不改写宿主机 `config.toml`；`claude` 注入 `ANTHROPIC_BASE_URL/API_KEY`；`pi` 在临时 `PI_CODING_AGENT_DIR/models.json` 中使用 `${AGENTD_PI_API_KEY}` / `${AGENTD_PI_HEADER_<N>}` 引用子进程环境；`acp`/OpenCode 在临时 `opencode.json` 与 `OPENCODE_CONFIG_CONTENT` 中使用 `{env:AGENTD_OPENCODE_API_KEY}` / `{env:AGENTD_OPENCODE_HEADER_<N>}` 引用子进程环境并做 JSON/花括号安全转义），**严禁改写宿主机用户登录目录或落盘明文密钥**，并在会话 `Close` 时清理临时目录。
+   - 各内置驱动在每 Run 独立隔离配置或子进程环境中注入协议参数（`codex` 通过 `-c` 进程内覆写，不改写宿主机 `config.toml`；`claude` 注入 `ANTHROPIC_BASE_URL/API_KEY`；`pi` 在临时 `PI_CODING_AGENT_DIR/models.json` 中使用 `${AGENTD_PI_API_KEY}` / `${AGENTD_PI_HEADER_<N>}` 引用子进程环境；`acp`/OpenCode 在临时 `opencode.json` 与 `OPENCODE_CONFIG_CONTENT` 中使用 `{env:AGENTD_OPENCODE_API_KEY}` / `{env:AGENTD_OPENCODE_HEADER_<N>}` 引用子进程环境并做 JSON/花括号安全转义）。临时配置在会话 `Close` 时清理。Codex 的受管会话使用 `AGENTD_MODEL_API_KEY` 与环境变量引用的请求头。无持久会话目录时，Codex 临时 `config.toml` 仍使用环境变量传递 API Key，自定义请求头写入权限为 `0600` 的临时配置。
    - `ModelProviderConfig.api_key` 支持 `{{agentd:secret:<alias>}}` 占位符，由 `agentd-hook-secret-vault` 在 `BeforeStartRun` 阶段按授权解析并注册具名脱敏。
 3. **标准 Skill 包目录外投影（`SkillSpec`）**：
    - 合并后的 `SkillSpec` 统一投影至工作区之外的每 Run 临时目录（校验无符号链接与路径穿越，零 `.git` 脏文件，保留源目录脚本 `0700` 可执行位），会话结束自动清理；支持原生 `--skill` 的驱动（如 `pi`）直接传递路径，其余驱动通过结构化 `SystemInstructions` 索引暴露 `SKILL.md` 路径与摘要。
@@ -179,6 +179,13 @@ spec:
 
 ## 13. 审批能力与临时文件
 
-Codex、Claude 和 ACP 支持 `auto`、`ask`、`unattended`、`auto_safe`。Pi 和 Cursor 只有 `auto` 与驱动默认路径。Codex 的 MCP elicitation 回调仅提供服务名，无法证明工具身份，只有无表单且没有逐工具限制的锁定服务可自动放行。Claude 和 ACP 用结构化工具名识别来源。只有 Codex 原生执行逐服务 `allowed_tools`，只有 Claude 支持 `user_configuration_mode=exclude`。
+Codex、Claude、Pi 和 ACP 驱动支持 `auto`、`ask`、`unattended`、`auto_safe`。agentd 的 Cursor 驱动以显式命令 `cursor-agent` 启动 print 模式，仅接受 `auto` 或默认模式。
+
+- Codex 在原生和受管会话各自的 `CODEX_HOME` / `CODEX_SQLITE_HOME` 视图内执行、探测或列举相应会话。宿主审批校验 `approvalsReviewer=user`。Codex 配置负责执行逐服务 `allowed_tools`。自动放行 MCP elicitation 要求服务来自已核验的注册、服务锁定、无逐工具限制，且请求携带显式空表单。代供协议限于 `OPENAI_RESPONSES`。`0.175.0` 拒绝 `wire_api="chat"`，也缺少同时关闭全部用户配置并保留原会话存储视图的启动方式，驱动据此拒绝 `exclude`。
+- Claude 的逐服务 `allowed_tools` 要求 `exclude` 与唯一且无歧义的命名。首轮前回读 `get_settings` 确认有效的 `permissions.ask`，并通过 `mcp_status` 核对注册来源和原始工具名。审批依据结构化工具名。账号探测识别仅 `ANTHROPIC_API_KEY` 的配置，模型探测将 `get_context_usage` 的结果归到 `get_settings` 确认的实际模型。当前驱动未实现 `ListSessions`。
+- Pi 以受管配置和内嵌 `managed.ts` 提供审批、宿主提问、`exclude`、stdio 与 Streamable HTTP MCP。逐服务 `allowed_tools` 同时检查直调与 codemode。`ListSessions` 分页读取原生持久会话，分叉调用 `--fork`。离线 `auth check` 的 `ready` 只确认本地凭据可用。
+- ACP 权限回调按结构化工具名识别来源，支持撤回尚在 agentd 队列中的输入。原生能力依赖握手及预设适配。OpenCode 2.5.1 使用 `--standalone models`、`debug config` 和 `auth list --format json` 做原生发现，代供写入 V2 `providers` 配置并保留 V1 路径。连接记录提供本地凭据证据。通用驱动无法强制逐服务 `allowed_tools`，当前也未实现逐 Run `exclude`。对 `antigravity` 按 `cwd` 过滤会话列表，`gemini` 在缺少 ACP 列表 RPC 时以 `gemini --list-sessions` 发现可交给 `session/load` 的 UUID。
+
+实机 CLI 版本与验收范围见[兼容性矩阵](runtime-compatibility.md)。
 
 Claude 优先使用子进程环境中可写的绝对临时路径。路径缺失或无法创建文件时，使用 Profile scratch 根下的会话私有目录，并在进程组退出后清理。

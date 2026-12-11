@@ -54,7 +54,7 @@
 
 内置协议族包括 **Codex app-server**、**Claude stream-json**、**Pi RPC**、**Cursor stream-json** 和 **ACP**。ACP 预设包括 OpenCode、Antigravity、Gemini CLI、Qwen Code、Kimi、Grok、DeepSeek Harness、Devin 和 CodeBuddy。
 
-原生续聊、插话、审批与上下文指标取决于已安装的 CLI。[兼容性矩阵](docs/runtime-compatibility.md)列出了真实推理验收所用的操作系统与 CLI 版本，以及通过协议模拟覆盖的组合。
+[兼容性矩阵](docs/runtime-compatibility.md)记录已安装 CLI 版本、驱动已实现能力以及真实推理和只读验证证据。本机验证的六个 ACP CLI 中，OpenCode 有真实推理证据，Antigravity、Kimi、Grok、DeepSeek Harness 和 Gemini CLI 有只读验证证据。Cursor、Qwen Code、Devin 和 CodeBuddy 尚未在本机实测。Cursor 驱动当前通过 `cursor-agent` 运行 print 模式。
 
 ## SDK 与接入
 
@@ -62,7 +62,7 @@ Go、TypeScript 和 Java SDK 共享 [`agentd.v1` Protobuf 契约](proto/agentd/v
 
 | 接入方式 | 参考入口 |
 | --- | --- |
-| Go | [Go SDK](sdk/go/agentd/v1) · [最小控制面示例](examples/minimal-control-plane/README.md) |
+| Go | [Go SDK](sdk/go/agentd/v1) · [轮询控制面套件](sdk/go/cpkit/README.md) · [最小控制面示例](examples/minimal-control-plane/README.md) |
 | TypeScript | [TypeScript SDK](sdk/ts) · [直连客户端示例](examples/ts-direct-client/README.md) |
 | Java 17+ | [Java SDK](sdk/java) · [直连客户端示例](examples/java-direct-client/README.md) |
 | 插件 | [插件示例](examples/plugins/README.md) · [Secret Vault 钩子](cmd/agentd-hook-secret-vault/README.md) |

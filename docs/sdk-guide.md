@@ -170,6 +170,8 @@ channel.shutdownNow();
 
 ## Go 控制面套件与现场诊断
 
-Go 控制面可通过 `sdk/go/cpkit` 嵌入轮询协议处理器。套件负责心跳、Bundle、租约、命令回执、连续 WAL 和交互投影。调用方负责机器鉴权、进程外持久化和业务编排。参见 [Go 包说明](../sdk/go/cpkit/README.md)。
+Go 控制面可通过 `sdk/go/cpkit` 嵌入轮询协议处理器。套件负责心跳、Bundle、租约、命令回执、连续 WAL 和交互投影，状态与确认游标保存在内存中。重启会更换租约 epoch。接入方负责机器鉴权、TLS、凭据发放和任务编排。需要持久事件确认时，需提供持久化协议后端。参见 [Go 包说明](../sdk/go/cpkit/README.md)。
+
+依据节点的 `RuntimeCapabilities` 与 `refused_options` 选择逐 Run 审批、MCP 工具白名单和用户配置模式。`ListRuntimeSessions` 依赖驱动的原生会话发现能力。`ListRuns` 读取守护进程的 Run 记录。参见[兼容性矩阵](runtime-compatibility.md)。
 
 `ProbeRuntimes` 尽力报告安装、登录与上游原生模型目录。统一限流、路由、日志与 `allowed_models` 建议由外部模型或 MCP 网关执行。

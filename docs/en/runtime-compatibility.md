@@ -1,74 +1,55 @@
 # Runtime compatibility matrix
 
-> **Last updated**: `agentd v0.19.0`
->
-> Upstream AI coding CLIs (Codex, Claude Code, Pi, OpenCode, Cursor, and ACP clients) evolve their protocols, event payloads, authentication flows, and provider flags frequently. This matrix explicitly separates **live-verified** combinations from **protocol-simulated** coverage so orchestrators can assess compatibility risks upfront.
+Applies to `agentd v0.19.0`. Live evidence is recorded by CLI version and test scope. Driver implementation reflects the current source and automated tests. ACP session capabilities depend on the handshake with the running process.
 
----
+## Local verification levels
 
-## Status taxonomy
+| Level | Evidence |
+| --- | --- |
+| **Live E2E Verified** | A real CLI completed real model inference. The matrix identifies the version used for inference. |
+| **Handshake & Read-Only Verified** | A real CLI completed handshake, probe, or session checks. Execution paths tested against simulated local model responses are marked separately. |
+| **Unverified locally** | The CLI was absent locally. Driver automation covers the adapter. Actual CLI behavior remains unverified. |
 
-| Status | Meaning | Guidance |
-| --- | --- | --- |
-| **`Verified`** | Passed end-to-end tests with a real CLI binary and real model inference | Verified on the listed OS and CLI version for live sessions, workspace/tool flows, gateway routing, and failure classification |
-| **`Simulated`** | Passed fake-process protocol suites and `-race` unit tests | Wire framing, handshake, concurrency races, process-group reaping, and error mapping are CI-tested, but the real CLI binary has not yet been live-verified on this OS |
-| **`Experimental`** | Basic adapter implemented against moving upstream behavior | Event fields or capability negotiation may drift across CLI versions; pin and test your target CLI release before production rollout |
-| **`Unsupported`** | Not supported natively by the upstream CLI or explicitly disallowed | `agentd` fails fast before launch with `FAILURE_CODE_UNSUPPORTED_OPTION` (declared in `RuntimeCapabilities.refused_options`) instead of silently ignoring options |
+The live tests ran on macOS. Driver regression coverage includes simulated protocol tests on Linux and Windows. This matrix records no live CLI inference on those platforms.
 
----
+## Built-in runtimes
 
-## Built-in runtime & OS matrix
+| Runtime ID | Tested upstream CLI version | Protocol and launch command | Implemented driver capabilities | Driver gap or upstream constraint | Verification level |
+| --- | --- | --- | --- | --- | --- |
+| `codex` | `0.175.0`, live inference baseline `0.174.0-alpha.17` | Native CLI · `codex app-server` | Native and managed sessions retain their respective storage views across startup, paginated listing after restart, resume, and fork. Host approval confirms `approvalsReviewer=user`, and automatic MCP elicitation approval requires verified registration provenance. | Upstream `0.175.0` rejects `wire_api="chat"`. The driver accepts `OPENAI_RESPONSES` for injected model providers. This app-server version offers no startup mode that disables all user configuration while preserving the same session storage view, so the driver rejects `exclude`. | **Live E2E Verified** (inference baseline). `0.175.0` also passed native and managed session, approval routing, and provider startup checks. |
+| `claude` | `2.1.332`, live inference baseline `2.1.331` | Native CLI · `claude -p --output-format stream-json` | Enforces per-server MCP tool allowlists and supports `exclude`. Before the first turn, verifies effective `permissions.ask` with `get_settings` and checks MCP registration with `mcp_status`. Probes API-key-only accounts and reads the applied model's context window. | Allowlists require `user_configuration_mode=exclude` and unambiguous server and tool names. The current agentd driver does not implement `ListSessions`. | **Live E2E Verified** (inference baseline). `2.1.332` also passed local loopback MCP allowlist and read-only probe checks. |
+| `pi` | `1.9.0`, live inference baseline `0.84.1` | Native CLI · `pi --mode rpc` | The embedded `managed.ts` extension implements four approval modes and host questions. Supports stdio and Streamable HTTP MCP with per-server `allowed_tools` for direct calls and codemode. Supports `exclude`, native `--fork`, `ListSessions`, and offline `auth check`. | The driver has no per-input withdrawal implementation. MCP projection covers stdio and Streamable HTTP. Managed safety policies reject explicit `include`. `auth check` reporting `ready` confirms local credential availability only. | **Live E2E Verified** (inference baseline). `1.9.0` passed loopback tests with real CLI and MCP processes and simulated model responses, consuming zero inference quota. |
+| `opencode` | `2.5.1`, live inference baseline `1.17.18` | ACP · `opencode acp` | Multi-turn ACP, queued input withdrawal, and handshake negotiation. Uses V2 model catalog, connection status and per-Run provider configuration, with V1 fallback. | ACP driver boundaries apply. `2.5.1` passed V2 provider projection and session creation without a prompt. | **Live E2E Verified** (inference baseline). `2.5.1` also passed read-only handshake, probe, and session checks. |
+| `antigravity` | `1.5.27` / `1.5.28` | ACP · `agy acp` | Native catalog and quota probes. `ListSessions` filters upstream results by the requested `cwd`. | ACP driver boundaries apply. The observed handshake did not advertise steering, and the preset omits a static `SupportsSteer` claim. | **Handshake & Read-Only Verified** |
+| `kimi` | `0.39.1` | ACP · `kimi acp` | Discovers models and local credential configuration with `provider list`, supplemented by the ACP handshake. | ACP driver boundaries apply. Service authentication can remain `UNKNOWN` with local credentials configured. | **Handshake & Read-Only Verified** |
+| `grok` | `1.0.106` | ACP · `grok agent stdio` | Discovers the catalog with `models` and retains ACP model metadata. | ACP driver boundaries apply. Local credential evidence is reported alongside service authentication `UNKNOWN`. The observed handshake did not advertise steering, and the preset omits a static `SupportsSteer` claim. | **Handshake & Read-Only Verified** |
+| `dsh` | `0.2.2-rc.1` | ACP · `dsh --profile acp` | Discovers models and the default route through `--profile acp --dump-config`, preserving ACP model IDs of the form `["provider","model"]`. | ACP driver boundaries apply. Configured models, routes, and credentials are local evidence. Without an explicit authentication result, authentication remains `UNKNOWN`. | **Handshake & Read-Only Verified** |
+| `gemini` | `0.71.1` | ACP · `gemini --acp` | Supports resume. When the handshake advertises `session/load` and ACP `session/list` is absent, read-only `gemini --list-sessions` supplies full UUIDs for resume. | ACP driver boundaries apply. Listing is scoped to the working directory, defaulting to the daemon working directory. The fallback blocks inference for summaries with an empty replay file. | **Handshake & Read-Only Verified** |
+| `cursor` | Absent locally | Native CLI · `cursor-agent -p --output-format stream-json --stream-partial-output` | The print driver supports `--resume`, `--model`, text and tool events, and process-tree cleanup. | agentd currently provides a print-mode driver with one subprocess per turn. Interactive approval, MCP injection, fork, and listing are not integrated. | **Unverified locally** |
+| `qwen` | Absent locally | ACP · `qwen --acp` | Built-in preset with the generic ACP projection. | ACP driver boundaries apply. Actual capabilities await handshake verification. | **Unverified locally** |
+| `devin` | Absent locally | ACP · `devin acp` | Built-in preset with the generic ACP projection. | ACP driver boundaries apply. Actual capabilities await handshake verification. | **Unverified locally** |
+| `codebuddy` | Absent locally | ACP · `codebuddy --acp` | Built-in preset with the generic ACP projection. | ACP driver boundaries apply. Actual capabilities await handshake verification. | **Unverified locally** |
 
-| Runtime ID | Protocol family | Command | macOS | Linux | Windows | Live-verified CLI version & scope |
-| --- | --- | --- | --- | --- | --- | --- |
-| **`codex`** | `codex` | `codex app-server` | **`Verified`** | `Simulated` | `Simulated` | `codex-cli 0.174.0-alpha.17`: host login, Bifrost `/openai/v1/responses`, isolated worktree edits & `diff_stats`, host interactive approval, strict `output_schema`, skill receipts |
-| **`claude`** | `claude` | `claude -p --output-format stream-json` | **`Verified`** | `Simulated` | `Simulated` | `Claude Code 2.1.331`: Bifrost `/anthropic/v1/messages`, real `Read` tool call, strict `output_schema`, bounded `401` fast-fail convergence, `402` budget classification |
-| **`pi`** | `pi` | `pi --mode rpc` | **`Verified`** | `Simulated` | `Simulated` | `Pi 0.84.1`: Bifrost `/openai/v1/chat/completions`, two-turn `when_idle` keep-alive & idle close, env-ref zero-plaintext config, `401`/`402`/`429` classification |
-| **`opencode`** | `acp` | `opencode acp` | **`Verified`** | `Simulated` | `Simulated` | `OpenCode 1.17.18`: Bifrost `/openai/v1/chat/completions`, live ACP inference, `{env:...}` zero-plaintext config |
-| **`cursor`** | `cursor` | `cursor-agent -p --output-format stream-json` | `Simulated` | `Simulated` | `Simulated` | Fake-process protocol suite covers streaming output, `--resume`, lossless `NativeFrame`, and `procgroup` reaping |
-| **`antigravity`** | `acp` | `agy acp` | `Simulated` | `Simulated` | `Simulated` | Shared ACP protocol test suite; effective capabilities are negotiated during ACP `initialize` |
-| **`gemini`** | `acp` | `gemini --acp` | `Simulated` | `Simulated` | `Simulated` | Shared ACP protocol test suite; relies on upstream `--acp` flag and handshake capabilities |
-| **`qwen`** | `acp` | `qwen --acp` | `Simulated` | `Simulated` | `Simulated` | Shared ACP protocol test suite; relies on upstream `--acp` flag and handshake capabilities |
-| **`kimi`** | `acp` | `kimi acp` | `Simulated` | `Simulated` | `Simulated` | Shared ACP protocol test suite |
-| **`grok`** | `acp` | `grok agent stdio` | `Simulated` | `Simulated` | `Simulated` | Shared ACP protocol test suite |
-| **`dsh`** | `acp` | `dsh --profile acp` | `Simulated` | `Simulated` | `Simulated` | Read-only macOS checks cover version `0.2.2-rc.1`, ACP handshake, and configured catalog. Simulated tests cover multi-turn input, resume, cancel, and MCP. |
-| **`devin`** | `acp` | `devin acp` | `Simulated` | `Simulated` | `Simulated` | Shared ACP protocol test suite |
-| **`codebuddy`** | `acp` | `codebuddy acp` | `Simulated` | `Simulated` | `Simulated` | Shared ACP protocol test suite |
+Of the six ACP CLIs installed locally, OpenCode has a real inference acceptance record. The other five completed handshake, probe, or session regression checks with zero inference quota consumed. Full inference acceptance is pending.
 
-> **Extensions**:
-> - `~/.agentd/runtimes.d/*.yaml` (declarative ACP manifests): loader and ACP transport are `Simulated`; runtime behavior depends on the external ACP CLI.
-> - `~/.agentd/plugins/agentd-driver-*` (`hashicorp/go-plugin` gRPC plugins): discovery, health checks, fail-closed SHA-256 allowlist enforcement, and drain-safe reload are `Simulated` with polyglot examples; exact session capabilities come from the plugin's manifest.
+## Driver primitives
 
----
+| Capability | Codex | Claude | Pi | ACP | Cursor print |
+| --- | --- | --- | --- | --- | --- |
+| Resume | Implemented | Implemented | Implemented | Handshake advertises `session/resume` or `session/load` | Implemented |
+| `NOW` steering | Implemented | Implemented | Implemented | Requires steering advertisement in the handshake | Not integrated |
+| Withdrawal | Queued input | Queued input | Not implemented | Input still queued in agentd before dispatch to the CLI | Not implemented |
+| Fork | `thread/fork` | `--fork-session` | `--fork` | Requires advertised `session/fork` | Not integrated |
+| Session listing | `thread/list` | Not implemented | Paged persistent session directory | `session/list` or Gemini native command fallback | Not integrated |
+| Context compaction | `thread/compact/start` | `/compact` | `compact` | Explicit compaction is not integrated | Not integrated |
+| Image input | Implemented | Implemented | Implemented | Requires handshake advertisement | Not integrated |
+| Host interaction | Approval and questions | Approval and questions | Managed extension approval and questions | Permission callbacks and form/URL elicitation, subject to the upstream session | Not integrated |
+| MCP injection | stdio and Streamable HTTP with per-server allowlists | stdio and Streamable HTTP with per-server allowlists | stdio and Streamable HTTP with per-server allowlists | stdio. HTTP requires handshake advertisement. The driver cannot enforce per-server allowlists. | Not integrated |
+| `user_configuration_mode=exclude` | Current startup modes cannot guarantee exclusion | Implemented | Implemented | Not implemented | Not integrated |
+| Account / model probe | Implemented, with optional quota windows | Implemented | Implemented, with offline auth check | Bounded handshake and native catalog probing for applicable presets | `NOT_PROBED` for auth, model catalog not integrated |
+| Subagent attribution | `nested` | `attributed` | `opaque` | `nested` for OpenCode and Grok, `opaque` for the other built-in presets | `opaque` |
 
-## Native discovery and session protocols
-
-- OpenCode uses `models --pure`, `providers list --pure`, and resolved config. Gemini uses the JSON model catalog and settings, Kimi uses `provider list`, Antigravity uses `models`, `usage`, and local preferences, and Grok uses `models` while retaining ACP model metadata.
-- The OpenCode run command, Gemini and Kimi headless streams, and Grok's single-turn stream support individual tasks. Antigravity's native NDJSON accepts multiple turns. This round did not establish in-process per-turn cancellation or per-session MCP injection on that interface, so the built-in execution profiles use ACP for the persistent session, capability negotiation, and cancellation APIs.
-- DeepSeek Harness headless JSON exits after one task. The ACP profile supports multiple turns, resume, and cancellation and advertises HTTP MCP. `--profile acp --dump-config` provides configured routes and the default. Model IDs preserve the ACP `["provider","model"]` value.
-- A model catalog can exist independently of an account. `AUTHENTICATED` requires login or credential evidence from the CLI. Explicit unauthenticated results are preserved. A successful handshake without such evidence yields `UNKNOWN`.
-
-## Core primitive capability matrix
-
-Each cell reflects what the driver actually implements and advertises via `Probe` and `OpenSession`. Options marked `Unsupported` fail explicitly with `FAILURE_CODE_UNSUPPORTED_OPTION`.
-
-| Capability | `codex` | `claude` | `pi` | `opencode` (ACP) | Other ACP presets | `cursor` |
-| --- | --- | --- | --- | --- | --- | --- |
-| **Session resume (`Resume`)** | `Verified` | `Verified` | `Verified` | ACP handshake | ACP handshake | `Simulated` |
-| **Mid-turn steer (`NOW`)** | `Verified` | `Simulated` | `Simulated` | ACP handshake | ACP handshake | `Unsupported` |
-| **Withdraw queued input** | `Simulated` | `Simulated` | `Unsupported` | `Unsupported` | `Unsupported` | `Unsupported` |
-| **Session fork (`Fork`)** | `Simulated` | `Simulated` | `Unsupported` | ACP handshake | ACP handshake | `Unsupported` |
-| **Native session list** | `Simulated` | `Unsupported` | `Unsupported` | ACP handshake | ACP handshake | `Unsupported` |
-| **Context compaction (`Compact`)** | `Simulated` | `Simulated` | `Simulated` | `Unsupported` | `Unsupported` | `Unsupported` |
-| **Image input (`InputPart`)** | `Simulated` | `Simulated` | `Simulated` | ACP handshake | ACP handshake | `Unsupported` |
-| **Host interaction / approvals** | `Verified` | `Simulated` | `Unsupported` | ACP protocol | ACP protocol | `Unsupported` |
-| **MCP injection (HTTP / stdio)** | `Simulated` (HTTP+stdio) | `Simulated` (HTTP+stdio, no per-server `allowed_tools`) | `Unsupported` | ACP handshake | ACP handshake | `Unsupported` |
-| **Account / auth probe (`ACCOUNT`)** | `Simulated` (with optional `QuotaWindows`) | `Simulated` | `Simulated` | `Simulated` | `Simulated` | `Unsupported` (reports `NOT_PROBED`) |
-| **Model catalog probe (`MODELS`)** | `Simulated` | `Simulated` | `Simulated` | `Simulated` | `Simulated` | `Unsupported` |
-| **Subagent attribution tier** | `nested` | `attributed` | `opaque` | `nested` | `opaque` / `nested` (Grok) | `opaque` |
-| **Exclude host config (`exclude`)** | `Unsupported` | `Simulated` | `Unsupported` | `Unsupported` | `Unsupported` | `Unsupported` |
-
----
+ACP execution uses the shared session, multi-turn input, cancel, and MCP projection paths. Queued input withdrawal requires no upstream RPC. Use negotiated `RuntimeCapabilities` and `refused_options` when selecting a feature. Explicit policies that cannot be enforced return `FAILURE_CODE_UNSUPPORTED_OPTION`. ACP probes combine verifiable native catalogs with handshake metadata. Without explicit identity or service authentication evidence, local credential configuration can coexist with `UNKNOWN`. Custom YAML ACP manifests and external driver capabilities depend on the actual CLI or plugin.
 
 ## Orchestrator guide to runtime context and token limits {#runtime-context-and-token-limits}
 
@@ -76,72 +57,38 @@ Each cell reflects what the driver actually implements and advertises via `Probe
 - **During a run**, read `ControlEvent.usage` from `USAGE_REPORTED` records in local `SubscribeEvents` or remote `PushEvents`. Compute occupancy when both `context_used_tokens` and `context_window_tokens` are positive. Track the latest value by native session and model. Compaction and model switches can decrease occupancy. Display whichever value is available when a field is missing. Track cumulative input, output, and cache consumption separately.
 - **After a run**, `GetRunResponse.usage` locally and `CompleteRunRequest.usage` remotely carry the terminal summary when available. Use the event stream for live updates. A zero model window or empty quota list means the probe did not obtain that data. The orchestrator can use its gateway catalog, keyed by the effective provider, model, and route, as a sourced fallback for context and output limits. Use upstream reports for live occupancy.
 
-### Read-only macOS probe observations
+### Context window sources
 
-This table records the stdio handshake observations from this audit. The usage column describes fields the driver handles. The probes sent no inference prompts.
-
-| CLI | Pre-run probe observations | Usage during execution |
+| Driver | Before a Run | During a Run |
 | --- | --- | --- |
-| Codex | `model/list` returned models and reasoning efforts. Context and output limits were absent. `account/read` returned account identity. `account/rateLimits/read` returned `rateLimits` and `rateLimitsByLimitId`, with a `codex/primary` window in this probe. [Codex App Server](https://learn.chatgpt.com/docs/app-server) | `thread/tokenUsage/updated` can report `modelContextWindow` and `last.totalTokens`. |
-| Claude Code | `initialize` returned models and account metadata. Model limits and quota windows were absent. | `result.modelUsage[model ID]` can include `contextWindow` and optional `contextUsedTokens`. Read `maxOutputTokens` from the native result frame when supplied. |
-| Pi | `get_available_models` returned `contextWindow` and `maxTokens` with isolated configuration. Model availability depends on credentials and provider configuration. Quota windows were absent. | Explicit message usage fields or a best-effort refresh from `get_session_stats.contextUsage.{tokens,contextWindow}`. An empty session returned 0/272000. [Pi RPC](https://docs.pi.dev/latest/rpc-commands) |
-| Grok (ACP) | `initialize._meta.modelState` returned model IDs and names. Model limits and quota windows were absent. `session/new` in the isolated directory returned an error. | The ACP driver reads `used` / `size` when the peer emits `usage_update`. The handshake did not verify Grok execution events. |
-| OpenCode / Antigravity (ACP) | `initialize` returned no model limits. Isolated `session/new` returned configuration options and a model catalog respectively, with no observed model limits. | ACP `usage_update` supplies occupancy when the peer emits it. |
-| Kimi / Gemini (ACP) | Kimi initialized without a model catalog or limits and returned an error for `session/new`. The Gemini probe obtained no usable initialize response. | Depends on the CLI version's ACP usage support. |
+| Codex | `model/list` provides the catalog. The context window from `config/read` belongs to the applied model only. | `thread/tokenUsage/updated` can provide `modelContextWindow` and `last.totalTokens`. |
+| Claude | `get_settings` confirms the applied model. `get_context_usage` can supply its window. | `result.modelUsage` can provide `contextWindow` and `contextUsedTokens`. |
+| Pi | `get_available_models` can provide `contextWindow` and `maxTokens`. | Explicit fields in message usage or `get_session_stats.contextUsage`. |
+| ACP | Uses windows reported by the native catalog or handshake. | Reads `used` and `size` when the CLI sends `usage_update`. |
 
-Only Pi reported pre-run output limits in this audit. The SDK currently has no common output limit field in `ModelDescriptor`.
+[Codex native test](../../internal/runtimes/codex/native_test.go) · [Claude native test](../../internal/runtimes/claude/native_test.go) · [Pi native tests](../../internal/runtimes/pi/live_test.go)
 
----
+## Injected model providers and governance
 
-## `ModelProviderConfig` & gateway governance matrix
-
-`ModelProviderConfig` injects per-run model gateway endpoints and short-lived keys into isolated subprocess state without overwriting the host user's default login.
-
-| Runtime | Supported `ModelWireAPI` | Secret delivery mechanism | Live governance evidence (macOS × Bifrost v2.8.0) |
-| --- | --- | --- | --- |
-| **`codex`** | `OPENAI_RESPONSES`, `OPENAI_CHAT` | Isolated `CODEX_HOME` + `AGENTD_CODEX_API_KEY` env var (preserves host `~/.codex` when `base_url` is unset) | `Verified`: `/openai/v1/responses` live inference, worktree edits, strict JSON schema |
-| **`claude`** | `ANTHROPIC_MESSAGES` | Subprocess env vars `ANTHROPIC_BASE_URL` / `ANTHROPIC_API_KEY` / `ANTHROPIC_AUTH_TOKEN` | `Verified`: `401` fast-fail convergence to `AUTH_EXPIRED` in 0.91s, `402` → `BUDGET_EXCEEDED`, live `Read` tool call |
-| **`pi`** | `OPENAI_CHAT`, `OPENAI_RESPONSES`, `ANTHROPIC_MESSAGES` | Temp `models.json` references `${AGENTD_PI_API_KEY}` and `${AGENTD_PI_HEADER_*}` (zero plaintext on disk) | `Verified`: live file audit confirmed no plaintext secrets; `401` → `AUTH_EXPIRED`, `402` → `BUDGET_EXCEEDED`, `429` → `RATE_LIMITED` |
-| **`opencode`** | `OPENAI_CHAT`, `OPENAI_RESPONSES`, `ANTHROPIC_MESSAGES` | Temp `opencode.json` references `{env:AGENTD_OPENCODE_API_KEY}` and `{env:AGENTD_OPENCODE_HEADER_*}` (zero plaintext on disk) | `Verified`: live file audit confirmed no plaintext secrets; live ACP inference succeeded |
-| **Other ACP presets** | `OPENAI_CHAT`, `ANTHROPIC_MESSAGES` (no custom headers / `OPENAI_RESPONSES`) | Standard subprocess env vars (`OPENAI_*` / `ANTHROPIC_*`) | `Simulated` |
-| **`cursor`** | Subprocess env passthrough | Subprocess env vars | `Simulated` |
-
-> For cached-token accounting semantics across CLIs and gateway billing reconciliation on cancelled streams, see [Operations and hardening](operations.md).
-
----
-
-## Promotion checklist (`Simulated` → `Verified`)
-
-A Runtime × OS pair is promoted to `Verified` only after passing all six checks against a real CLI binary (with the tested CLI version recorded):
-
-1. **Honest probing**: `agentd runtime list --level account` reports accurate version, capabilities, and `RuntimeAuthState`.
-2. **Live execution & keep-alive**: First turn, follow-up or `--complete-if-idle` close, and lossless `RecordEnvelope` replay succeed.
-3. **Workspace isolation**: Isolated `git_worktree` run executes real file inspection or edits and captures redacted `diff_stats` without polluting the source checkout.
-4. **Zero-plaintext provider isolation**: Live `ModelProviderConfig` run writes no plaintext `api_key` or sensitive headers to disk and leaves host CLI auth untouched.
-5. **Governance failure mapping**: Real invalid/revoked key (`401` → `AUTH_EXPIRED`), exhausted budget (`402` → `BUDGET_EXCEEDED`), and rate limit (`429` → `RATE_LIMITED`) converge cleanly with accurate `retryable` flags.
-6. **Process-tree cleanup**: Cancel or close confirms descendant process reaping (`CLEANUP_STATE_CONFIRMED`).
-
----
-
-## Related documentation
-
-- [Runtime drivers and extensions](driver-spec.md)
-- [Operations and hardening](operations.md)
-- [Roadmap & non-goals](ROADMAP.md)
-
-## v0.19.0 warm sessions and approval
-
-| Driver | Warm reuse | `auto_safe` |
+| Runtime | Model provider wire APIs accepted by the driver | Credential delivery and evidence |
 | --- | --- | --- |
-| Codex app-server | Supported. An isolated macOS profile running Codex CLI 0.175.0 reused the process and native handle across two Runs. The process restarted after the idle TTL. | Automatically accepts form-free elicitation only from locked servers without per-tool restrictions. Other requests follow the host or unattended policy. |
-| Claude stream-json | Supported. The driver's `result` frame ends the turn. | Matches a locked server using the structured `can_use_tool.tool_name` field with `mcp__<server>__<tool>`. |
-| ACP | Supported. The SDK drains notifications that precede the prompt response before the turn ends. | Requires a structured locked MCP name and `read`, `search`, or `fetch` kind in the root session. Only `allow_once` is selected automatically. |
-| Pi, Cursor and external drivers | Cold startup. | Pi and Cursor reject this mode. Check external driver capability declarations. |
+| Codex | `OPENAI_RESPONSES` | Persistent managed or temporary `CODEX_HOME`, with `AGENTD_MODEL_API_KEY` in the child environment. The live inference baseline covered Responses, worktree edits, and strict JSON. |
+| Claude | `ANTHROPIC_MESSAGES` | Child environment `ANTHROPIC_BASE_URL`, `ANTHROPIC_API_KEY`, or `ANTHROPIC_AUTH_TOKEN`. The live inference baseline covered `Read`, `401` → `AUTH_EXPIRED`, and `402` → `BUDGET_EXCEEDED`. |
+| Pi | `OPENAI_CHAT`, `OPENAI_RESPONSES`, `ANTHROPIC_MESSAGES` | Temporary `models.json` references `${AGENTD_PI_API_KEY}` and `${AGENTD_PI_HEADER_*}`. The live inference baseline covered zero plaintext on disk and `401`, `402`, and `429` classification. |
+| OpenCode | `OPENAI_CHAT`, `OPENAI_RESPONSES`, `ANTHROPIC_MESSAGES` | Temporary configuration uses `{env:AGENTD_OPENCODE_API_KEY}` and `{env:AGENTD_OPENCODE_HEADER_*}`. The live inference baseline covered Chat Completions and zero plaintext on disk. |
+| Other ACP presets | Environment mapping for `OPENAI_CHAT`, `ANTHROPIC_MESSAGES` | The CLI consumes `OPENAI_*` or `ANTHROPIC_*`. The generic adapter rejects custom headers and `OPENAI_RESPONSES`. |
+| Cursor print | OpenAI endpoint and credentials forwarded in the environment | The driver sets `OPENAI_BASE_URL` and `OPENAI_API_KEY`. Consumption by the real CLI remains unverified. |
 
-In isolated local ACP handshakes, Antigravity `agy 1.5.27`, OpenCode `1.17.18` and DSH `0.2.2-rc.1` completed `initialize` and `session/new`. Antigravity advertised `compact` and returned an ordinary `end_turn` for `/compact`. OpenCode advertised no compaction command. DSH sent no command update during observation. ACP v1 compaction notifications report compaction activity. The driver keeps `supports_compact=false`. [ACP Prompt Turn](https://agentclientprotocol.com/protocol/v1/prompt-turn#session-compaction) [ACP Slash Commands](https://agentclientprotocol.com/protocol/v1/slash-commands)
+## Warm sessions and approval
 
-## Support tiers and probe scope
+| Driver | Warm sessions | Conditions for automatic `auto_safe` approval |
+| --- | --- | --- |
+| Codex | Implemented. `0.175.0` on macOS reused a process and handle across Runs and restarted after the idle TTL. | A locked server with verified registration provenance and no per-tool restriction, with an explicitly empty form. URLs, non-empty forms, and unverified sources follow host or unattended policy. |
+| Claude | Implemented. The streaming `result` frame marks the Run boundary. | The structured `can_use_tool.tool_name` matches a locked server and satisfies any applicable tool restriction. |
+| ACP | Implemented. The SDK drains notifications preceding the prompt response before ending the turn. | A structured tool name in the root session identifies a locked server, the tool kind is `read`, `search`, or `fetch`, and the selected option is `allow_once`. |
+| Pi | Cold startup. | The managed extension checks locked MCP provenance and the allowlist against the server and tool identity. |
+| Cursor print | Cold startup. | The driver accepts only `auto` or its default behavior. |
 
-**Tier-1** covers Codex, Claude, Pi, and OpenCode. **Tier-2** covers the remaining ACP runtimes and Cursor. The tiers indicate maintenance and validation priority. The matrix records actual validation by platform.
+External drivers follow their declared capabilities. Tier-1 covers Codex, Claude, Pi, and OpenCode. The remaining ACP presets and Cursor are Tier-2. Tiers indicate maintenance priority. When expanding live coverage, record the CLI version, probe results, inference and replay, and workspace and process-tree cleanup. Cover provider injection and failure classification where applicable.
 
-`ProbeRuntimes` provides best-effort snapshots of local installation, login, and upstream native model catalogs. Use an external model or MCP gateway for shared rate limits, routing, logs, and `allowed_models`.
+[Runtime drivers and extensions](driver-spec.md) · [Operations and hardening](operations.md) · [Roadmap and non-goals](ROADMAP.md)
