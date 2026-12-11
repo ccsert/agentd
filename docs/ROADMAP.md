@@ -45,10 +45,10 @@
 | **`v0.18.0`** | **Long-Running Reliability, Live Runtime Readiness & Orchestrator P1 Primitives** | **已完成** | 落地工具/交互感知停滞看门狗与交互请求级 TTL、全驱动细粒度 `RuntimeAuthState`/`ProbedAt`/可选 `RuntimeQuotaWindow` 与并行 `ProbeAll`、`TunnelClient.heartbeat()` 非阻塞缓存实时就绪快照、远端多文件 Skill 包（`.tar.gz`/`.zip` + 内联多文件）内容寻址缓存与 `applied_skills` 回执、清理前结构化 `diff_stats` 与可选 `output_schema_json` 验收、四类结构化崩溃恢复交接 `RecoveryHandoff`、Git 裸仓与 Skill 缓存盘点/GC、`agentd daemon status/logs` + 轮转日志、黄金 Wire 夹具 #31–#34 与 Chaos Gate 15 |
 | **`v0.18.1`** | **Live Gateway Compatibility & Zero-Plaintext Provider Config Hardening** | **已完成** | 补全通用上游错误分类对 `401:/402:/429:` 裸状态前缀与 `extra_fields` 的解析、修复 Claude `401` 重试循环自动快速失败收敛与 `402` 冗余 `success` 前缀、修复 `agentd run --close-after-turn` 首轮失败后跳过关闭会话、将 Pi 与 OpenCode 临时配置中的 `api_key` 及自定义请求头全面改为子进程环境变量引用（零明文落盘），并补充跨 CLI Token 口径运维说明 |
 | **[`v0.18.2`](https://github.com/ccsert/agentd/releases/tag/v0.18.2)** | **Runtime Context Discovery & Probe Reliability** | **已发布** | 模型默认项、上下文窗口与 Codex 配额探测，双语 CLI 上下文占用与探测失败状态；隔离 Codex 探测子调用超时，心跳对瞬时失败和空目录去抖；补齐远程临时工作区、本地同步永久拒绝处理以及入网守护进程与 Profile 凭据隔离。 |
-| **`v0.19.0`** | **Native Runtime Discovery & Local Stream Recovery** | **待发布** | ACP 认证未知状态、原生只读目录与登录探测、DeepSeek Harness 内置预设、独立探测预算与本地流策略恢复，逐 Run 审批模式、ACP 恢复分类及终态结构化交接事实，以及热会话保活、平台工具审批和本机 Run 诊断。 |
+| **[`v0.19.0`](https://github.com/ccsert/agentd/releases/tag/v0.19.0)** | **Native Runtime Discovery & Local Stream Recovery** | **已发布** | ACP 认证未知状态、原生只读目录与登录探测、DeepSeek Harness 内置预设、独立探测预算与本地流策略恢复，逐 Run 审批模式、ACP 恢复分类及终态结构化交接事实，以及热会话保活、平台工具审批和本机 Run 诊断。 |
 | **`v1.0.0`** | **GA 协议稳定版** | **锁定待确认** | `agentd.v1` 协议长期向后兼容承诺与生产级长期回归矩阵（**在人工明确确认前，版本号永久锁定在 Pre-1.0 `0.x.y`**） |
 
-待发布的[一键入网](integration-modes.md)包含 `ControlPlaneService.EnrollMachine`、`agentd connect` / `disconnect` 和第 35–36 组三语言黄金 Wire 夹具。控制面负责签发、消费一次性入网令牌和吊销机器凭据，CLI 负责建立或清除本机 Profile 绑定。入网使用所选探测级别上报运行时，并检测本地守护进程是否需要重启。模型探测向后兼容地追加可选默认模型信息。
+[一键入网](integration-modes.md)包含 `ControlPlaneService.EnrollMachine`、`agentd connect` / `disconnect` 和第 35–36 组三语言黄金 Wire 夹具。控制面负责签发、消费一次性入网令牌和吊销机器凭据，CLI 负责建立或清除本机 Profile 绑定。入网使用所选探测级别上报运行时，并检测本地守护进程是否需要重启。模型探测向后兼容地追加可选默认模型信息。
 - 远程无仓库任务使用逐 Run 临时空工作区，本地同步永久拒绝持久化，避免重复上报。
 
 
@@ -61,7 +61,7 @@
 3. **Runtime 维护承诺。** Tier-1 聚焦 `codex`、`claude`、`pi` 和 `opencode`，按 macOS、Linux、Windows 与固定 CLI 版本开展实机验证，在[兼容性矩阵](runtime-compatibility.md)记录结果和未覆盖组合。Tier-2 中缺少持续实机证据的内置预设逐步收敛到外部 YAML 模板或社区插件，迁移前记录替代接入与兼容窗口。
 4. **热会话复用。** `warmEligible` 当前只允许满足条件的原地工作区，拒绝从快照恢复以及携带逐 Run 凭据、工作区环境变量或代供密钥及请求头的会话。评估将复用扩展到具有稳定路径和明确所有权的 worktree，要求租约与清理生命周期覆盖热会话。短期凭据须支持逐 Run 重新授权、撤销和隔离，复用前验证无跨 Run 残留，无法保证时使用冷启动。
 
-### 控制面接入收敛（待发布）
+### `v0.19.0` 控制面接入收敛
 
 - 交互事件与 Run 状态在同一 WAL 事务内投影，支持多个未决请求、超时拒绝与终态保护。
 - 各驱动统一逐 Run 审批语义，显式上报可支持的模式与配置能力。安全模式无法执行时拒绝启动。
@@ -69,7 +69,7 @@
 - 迁移 `0008_run_interactions.sql` 增量添加已应用策略和未决交互投影。发布验收使用上一个稳定版发行二进制与候选二进制演练升级、历史 WAL 回放、游标续读以及还原升级前快照后的旧版回滚。
 - 迁移 `0009_local_stream_rejection_recovery.sql` 记录本地事件流的拒绝原因。首次元数据确认后才可上传本地 WAL。历史拒绝原因未知时保留原状态、游标与本地记录，等待明确授权。GC 保护待确认与原因未知的本地全量同步记录。
 
-### Runtime 驱动验收（待发布）
+### `v0.19.0` Runtime 驱动验收
 
 - Pi 1.9.0 通过零额度回环验收 MCP、逐服务工具白名单、宿主交互与审批、排除用户配置、原生分叉和会话列举。离线认证探测仅确认本地凭据可用性。
 - Claude 2.1.332 验证逐服务工具白名单与首轮前检查、仅 API Key 的账号探测和实际模型上下文窗口。原生列表由驱动待接入。Codex 0.175.0 验证原生和受管会话、宿主审批路由，模型代供收口为 Responses。
