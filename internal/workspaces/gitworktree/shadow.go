@@ -5,11 +5,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
+	"log/slog"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
+
+	"golang.org/x/sync/errgroup"
 )
 
 const (
@@ -77,7 +80,10 @@ func (p *Provider) prepareShadow(ctx context.Context, repo, source, id string) (
 		return meta, err
 	}
 	defer os.RemoveAll(staging)
-	if err := runGit(ctx, staging, "init", "--bare", "--initial-branch=agentd-base"); err != nil {
+	if err := runGit(ctx, staging, "init", "--bare", "--object-format=sha1", "--initial-branch=agentd-base"); err != nil {
+		return meta, err
+	}
+	if err := writeShadowExcludes(ctx, staging); err != nil {
 		return meta, err
 	}
 	root, err := os.OpenRoot(source)
@@ -103,14 +109,48 @@ func (p *Provider) prepareShadow(ctx context.Context, repo, source, id string) (
 	return meta, os.Rename(staging, repo)
 }
 
+func shadowTrackedPaths(ctx context.Context, repo, tree string) (map[string]bool, error) {
+	out, err := gitOutput(ctx, repo, "ls-tree", "-r", "--name-only", "-z", tree)
+	if err != nil {
+		return nil, err
+	}
+	// False identifies a file; true identifies an ancestor directory.
+	tracked := make(map[string]bool)
+	for name := range strings.SplitSeq(strings.TrimSuffix(string(out), "\x00"), "\x00") {
+		if name == "" {
+			continue
+		}
+		tracked[name] = false
+		for dir := path.Dir(name); dir != "." && !tracked[dir]; dir = path.Dir(dir) {
+			tracked[dir] = true
+		}
+	}
+	return tracked, nil
+}
+
 func (p *Provider) snapshotSource(ctx context.Context, repo string, root *os.Root, staging string) (string, error) {
+	return p.snapshotTrackedSource(ctx, repo, root, staging, nil)
+}
+
+// Files already in the tree being verified stay visible to the writeback
+// checks even when they would be ignored as new, untracked files.
+func (p *Provider) snapshotTrackedSource(ctx context.Context, repo string, root *os.Root, staging string, tracked map[string]bool) (string, error) {
+	objects, err := openShadowObjects(ctx, repo)
+	if err != nil {
+		return "", err
+	}
+	defer objects.root.Close()
+	writes, writeCtx := errgroup.WithContext(ctx)
+	writes.SetLimit(8)
 	var entries bytes.Buffer
 	var total int
-	err := fs.WalkDir(root.FS(), ".", func(path string, entry fs.DirEntry, err error) error {
+	var ignores shadowIgnores
+	var skippedFiles, skippedDirs int
+	err = fs.WalkDir(root.FS(), ".", func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		if err := ctx.Err(); err != nil {
+		if err := writeCtx.Err(); err != nil {
 			return err
 		}
 		if path == staging || strings.EqualFold(entry.Name(), ".git") {
@@ -119,50 +159,62 @@ func (p *Provider) snapshotSource(ctx context.Context, repo string, root *os.Roo
 			}
 			return nil
 		}
+		ignored := path != "." && ignores.matches(path, entry)
+		if ignored {
+			isDir, exists := tracked[path]
+			if !exists || isDir != entry.IsDir() {
+				if entry.IsDir() {
+					skippedDirs++
+					return fs.SkipDir
+				}
+				skippedFiles++
+				return nil
+			}
+		}
+		if entry.IsDir() {
+			if ignored {
+				ignores.enterIgnored(path)
+				return nil
+			}
+			return ignores.load(writeCtx, root, path)
+		}
 		if !entry.Type().IsRegular() {
 			return nil
 		}
-		f, err := root.Open(filepath.FromSlash(path))
-		if err != nil {
-			return err
-		}
-		defer f.Close()
-		info, err := f.Stat()
-		if err != nil {
-			return err
-		}
-		if !info.Mode().IsRegular() || info.Size() > shadowFileLimit {
-			return fmt.Errorf("invalid or oversized shadow snapshot file %q", path)
-		}
-		data, err := io.ReadAll(io.LimitReader(f, shadowFileLimit+1))
+		data, info, err := readShadowFile(writeCtx, root, path)
 		if err != nil {
 			return err
 		}
 		total += len(data)
-		if len(data) > shadowFileLimit || total > shadowTotalLimit {
+		if total > shadowTotalLimit {
 			return fmt.Errorf("shadow snapshot exceeds size limit at %q", path)
 		}
-		var hash bytes.Buffer
-		if err := executeGit(ctx, repo, nil, bytes.NewReader(data), &hash, "hash-object", "-w", "--stdin"); err != nil {
-			return err
+		hash, err := objects.writeBlob(writeCtx, writes, data)
+		if err != nil {
+			return fmt.Errorf("write shadow blob for %q: %w", path, err)
 		}
 		mode := "100644"
 		if info.Mode()&0100 != 0 {
 			mode = "100755"
 		}
-		fmt.Fprintf(&entries, "%s %s\t%s%c", mode, strings.TrimSpace(hash.String()), path, 0)
+		fmt.Fprintf(&entries, "%s %s\t%s%c", mode, hash, path, 0)
 		return nil
 	})
-	if err != nil {
+	if err := errors.Join(err, writes.Wait()); err != nil {
 		return "", err
 	}
 	indexStaging, err := p.stagingDir()
 	if err != nil {
 		return "", err
 	}
-	return indexTree(ctx, repo, indexStaging, func(env []string) error {
+	tree, err := indexTree(ctx, repo, indexStaging, func(env []string) error {
 		return executeGit(ctx, repo, env, &entries, nil, "update-index", "-z", "--index-info")
 	})
+	if err == nil && skippedFiles+skippedDirs != 0 {
+		slog.InfoContext(ctx, "shadow snapshot skipped ignored entries",
+			"skipped_files", skippedFiles, "skipped_directories", skippedDirs)
+	}
+	return tree, err
 }
 
 func commitTree(ctx context.Context, repo, tree, parent, message string) (string, error) {

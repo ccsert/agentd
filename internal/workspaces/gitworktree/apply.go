@@ -36,7 +36,11 @@ func (p *Provider) applyShadow(ctx context.Context, repo, base, commit string, r
 		return nil, err
 	}
 	defer root.Close()
-	current, err := p.snapshotSource(ctx, repo, root, "")
+	tracked, err := shadowTrackedPaths(ctx, repo, meta.BaseTree)
+	if err != nil {
+		return nil, err
+	}
+	current, err := p.snapshotTrackedSource(ctx, repo, root, "", tracked)
 	if err != nil {
 		return nil, err
 	}
@@ -76,7 +80,7 @@ func (p *Provider) applyShadow(ctx context.Context, repo, base, commit string, r
 		return errors.Join(err, j.recover(context.WithoutCancel(ctx), repo, root))
 	}
 	// Repeat the comparison after preparing replacement files.
-	current, err = p.snapshotSource(ctx, repo, root, changes.dir)
+	current, err = p.snapshotTrackedSource(ctx, repo, root, changes.dir, tracked)
 	if err != nil {
 		return nil, err
 	}
@@ -86,6 +90,10 @@ func (p *Provider) applyShadow(ctx context.Context, repo, base, commit string, r
 			return nil, err
 		}
 		return mergeConflicts(diff, "original local directory changed externally since shadow base snapshot"), nil
+	}
+	mergedPaths, err := shadowTrackedPaths(ctx, repo, result.MergedTreeSha)
+	if err != nil {
+		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -100,7 +108,7 @@ func (p *Provider) applyShadow(ctx context.Context, repo, base, commit string, r
 	if err := changes.install(ctx, repo, root, &j); err != nil {
 		return nil, rollback(err)
 	}
-	installed, err := p.snapshotSource(ctx, repo, root, changes.dir)
+	installed, err := p.snapshotTrackedSource(ctx, repo, root, changes.dir, mergedPaths)
 	if err != nil {
 		return nil, rollback(err)
 	}
@@ -247,6 +255,9 @@ func (s *stagedChanges) install(ctx context.Context, repo string, root *os.Root,
 		}
 		if !info.Mode().IsRegular() {
 			return fmt.Errorf("unsafe shadow destination %q", change.Path)
+		}
+		if change.Blob == "" {
+			return fmt.Errorf("shadow destination contains an untracked entry %q", change.Path)
 		}
 		if err := root.Rename(change.Path, change.Backup); err != nil {
 			return err
