@@ -98,7 +98,7 @@ func (k *Kernel) RejectLocalUpload(ctx context.Context, streamID, bundleVersion 
 	if k.hybrid.bundle.GetBundleVersion() != bundleVersion {
 		return false, nil
 	}
-	return k.store.RejectLocalEventStream(ctx, streamID)
+	return k.store.RejectLocalEventStream(ctx, streamID, spi.LocalUploadRejectPermissionDenied)
 }
 
 func (k *Kernel) CapabilityBundleVersion() string {

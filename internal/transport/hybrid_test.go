@@ -623,6 +623,10 @@ func (*legacyHybridPlane) SyncCapabilityBundle(context.Context, *connect.Request
 func TestTunnelHybridLegacyAndDisabledDispatch(t *testing.T) {
 	store, kernel, bus := hybridFixture(t)
 	run := seedHybridRun(t, store, "local", fullSync)
+	acked := seedHybridRun(t, store, "local-acked", fullSync)
+	if err := store.MarkLocalRunSyncAcked(t.Context(), acked.RunID, 1); err != nil {
+		t.Fatal(err)
+	}
 	plane := &legacyHybridPlane{}
 	plane.lastClaim.Store(-1)
 	plane.claimed = &pb.ClaimedRun{Spec: &pb.RunSpec{RunId: "unsolicited"}, Lease: &pb.LeaseRef{LeaseEpoch: 1}}
@@ -756,6 +760,11 @@ func TestLocalStreamPermanentRejectionsPreserveWAL(t *testing.T) {
 	if err := store.UpsertRun(t.Context(), gone); err != nil {
 		t.Fatal(err)
 	}
+	for _, id := range []string{denied.RunID, gone.RunID, waiting.RunID, healthy.RunID} {
+		if err := store.MarkLocalRunSyncAcked(t.Context(), id, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
 	plane := &hybridTestPlane{ackedSeq: 1, pushCodes: map[string]connect.Code{
 		denied.RunID:  connect.CodePermissionDenied,
 		gone.RunID:    connect.CodeNotFound,
@@ -799,6 +808,11 @@ func TestNewCapabilityBundleResumesActiveLocalUpload(t *testing.T) {
 	if err := store.UpsertRun(ctx, terminalRun); err != nil {
 		t.Fatal(err)
 	}
+	for _, id := range []string{active.RunID, terminalRun.RunID, metadata.RunID} {
+		if err := store.MarkLocalRunSyncAcked(ctx, id, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := store.AdvanceAckedSeq(ctx, active.StreamID, 1); err != nil {
 		t.Fatal(err)
 	}
@@ -834,7 +848,7 @@ func TestNewCapabilityBundleResumesActiveLocalUpload(t *testing.T) {
 	if err := uploadLocalWALOnce(ctx, tunnel, reg); err != nil || len(plane.pushes) != 2 {
 		t.Fatalf("expected active and terminal rejections, pushes=%v err=%v", plane.pushes, err)
 	}
-	if changed, err := store.RejectLocalEventStream(ctx, metadata.StreamID); err != nil || !changed {
+	if changed, err := store.RejectLocalEventStream(ctx, metadata.StreamID, spi.LocalUploadRejectPermissionDenied); err != nil || !changed {
 		t.Fatalf("seed metadata rejection: changed=%v err=%v", changed, err)
 	}
 
@@ -862,4 +876,55 @@ func TestNewCapabilityBundleResumesActiveLocalUpload(t *testing.T) {
 		t.Fatalf("did not resume from the original acknowledgment: %v", push)
 	}
 	assertBlocked()
+}
+
+func TestOfflineTerminalLocalRunRegistersBeforeUploadingEvents(t *testing.T) {
+	ctx := t.Context()
+	store, kernel, _ := hybridFixture(t)
+	offline := seedHybridRun(t, store, "offline-done", fullSync)
+	completed := time.Now().Add(-2 * time.Hour)
+	offline.CompletedAt = &completed
+	offline.State = pb.RunState_RUN_STATE_SUCCEEDED
+	if err := store.UpsertRun(ctx, offline); err != nil {
+		t.Fatal(err)
+	}
+	// Control plane returns NotFound until SyncLocalRun registers the run.
+	plane := &hybridTestPlane{ackedSeq: 1, pushCodes: map[string]connect.Code{offline.RunID: connect.CodeNotFound}}
+	server := hybridHTTPServer(t, plane)
+	tunnel := NewTunnelClient(config.Config{Profile: "hybrid", ControlPlaneEndpoint: server.URL}, "machine", "", kernel, store, nil)
+	reg, err := tunnel.register(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Even if uploadLocalWAL runs before syncLocalRuns, it must wait for initial registration
+	// instead of hitting NotFound and permanently disabling the terminal stream.
+	if err := uploadLocalWALOnce(ctx, tunnel, reg); err != nil || len(plane.pushes) != 0 {
+		t.Fatalf("events pushed before initial run sync: pushes=%d err=%v", len(plane.pushes), err)
+	}
+	// Also simulate a pre-existing terminal stream already marked rejected before first ACK.
+	if changed, err := store.RejectLocalEventStream(ctx, offline.StreamID, spi.LocalUploadRejectNotFound); err != nil || !changed {
+		t.Fatalf("seed rejected terminal stream: changed=%v err=%v", changed, err)
+	}
+	if _, err := tunnel.syncLocalRuns(ctx, reg); err != nil {
+		t.Fatal(err)
+	}
+	if len(plane.snapshots) != 1 || plane.snapshots[0].GetRun().GetRunId() != offline.RunID {
+		t.Fatalf("offline run was not registered: %v", plane.snapshots)
+	}
+	cutoff := time.Now().Add(-time.Hour)
+	runs, records, err := store.PruneExpiredTerminalRuns(ctx, cutoff, false, 10)
+	if err != nil || runs != 0 || records != 0 {
+		t.Fatalf("GC before event ACK: pruned %d runs and %d records, err=%v", runs, records, err)
+	}
+	delete(plane.pushCodes, offline.RunID)
+	if err := uploadLocalWALOnce(ctx, tunnel, reg); err != nil || len(plane.pushes) != 1 {
+		t.Fatalf("events did not upload after run registration: pushes=%d err=%v", len(plane.pushes), err)
+	}
+	if _, acked, err := store.GetStreamCursor(ctx, offline.StreamID); err != nil || acked != 1 {
+		t.Fatalf("stream cursor = %d, err=%v", acked, err)
+	}
+	runs, records, err = store.PruneExpiredTerminalRuns(ctx, cutoff, false, 10)
+	if err != nil || runs != 1 || records != 1 {
+		t.Fatalf("GC after event ACK: pruned %d runs and %d records, err=%v", runs, records, err)
+	}
 }

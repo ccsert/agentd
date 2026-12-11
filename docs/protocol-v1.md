@@ -73,6 +73,10 @@ RecordEnvelope {
 | `PushLocalEvents` | `agentd` → 平台 | 仅在 `LOCAL_SYNC_MODE_FULL_REDACTED` 下按 `(stream_id, seq)` 批量续传脱敏 WAL 记录并推进独立观测游标 |
 | `SyncCapabilityBundle` | `agentd` → 平台 | 按 `current_version` 增量拉取平台下发的 `CapabilityBundle` 与 `PolicyGuardrails`；`HeartbeatResponse` / `AttachResponse` 携带最新 `capability_bundle_version` 触发及时刷新 |
 
+本地 WAL 从控制面首次接受 `SyncLocalRun` 后开始上传。首次确认可恢复已明确记录为 `not_found` 的流。控制面下发允许共享及全量脱敏同步的新能力包时，仍活跃且明确记录为 `permission_denied` 的流可从已确认游标恢复。
+
+SQLite 迁移 `0009_local_stream_rejection_recovery.sql` 增加拒绝原因列。历史拒绝的原因保留为空，原拒绝标记与游标继续有效。元数据确认和通用能力包刷新都保留这类拒绝标记。原因未知且仍有未确认事件的本地全量同步流可从本机回放，受 GC 保护。重新上传此类历史流需要对该流的明确授权。
+
 > 平台对 `COLLABORATION_MODE_SHARED` 本地会话下发的控制指令仍复用 `CommandEnvelope`（携带 `sender: ActorRef`）；若目标本地会话处于 `COLLABORATION_MODE_LOCAL_ONLY`，`agentd` 必须直接拒绝并返回 `FAILURE_CODE_COLLABORATION_DISABLED`。
 
 ### C. `DaemonService` 增量 RPC（`daemon.proto`）
@@ -313,7 +317,7 @@ Go、Java、TypeScript 三套生成 SDK 均纳入同一仓库与 CI 门禁：
 
 - 撤回只作用于驱动队列中尚未派发的输入。Codex、Claude 和 ACP 实现这一操作。ACP 撤回在 agentd 内完成。原生列表依赖驱动实现与运行期能力。Claude 驱动未实现原生列表时，`ListRuntimeSessions` 返回 `Unimplemented`。
 - 四种显式审批模式由 Codex、Claude、Pi 和 ACP 驱动实现。Codex、Claude 和 Pi 可执行逐服务 `McpServerSpec.allowed_tools`，Claude 需要 `user_configuration_mode=exclude` 和无歧义命名。Pi 同时覆盖直接 MCP 调用与 codemode。Claude 与 Pi 实现 `exclude`。各驱动的具体限制与已验收版本见 [兼容性矩阵](runtime-compatibility.md)。
-- SQLite 迁移 `0008_run_interactions.sql` 为 Run 增加可空的已应用交互策略列，并建立当前未决交互的投影表及序号索引。升级时已有 Run、事件流与游标继续可读，旧 Run 可以没有策略字段。发布回滚从升级前的 SQLite 数据库及其 WAL/SHM 备份恢复，再启动旧版二进制。
+- SQLite 迁移 `0008_run_interactions.sql` 为 Run 增加可空的已应用交互策略列，并建立当前未决交互的投影表及序号索引。升级时已有 Run、事件流与游标继续可读，旧 Run 可以没有策略字段。发布回滚先恢复升级前的完整 Profile 备份，再启动旧版二进制。
 
 热池最多保留 4 个进程，按最早停放顺序驱逐。仅支持可持续使用的 `LOCAL_DIR` 和支持热复用的驱动。逐 Run 工作区、分叉、进程环境凭据、模型临时凭据以及无法桥接的 MCP 配置继续走冷启。下一轮使用新 `run_id`，复用 `session_id`，携带前一轮返回的 `native_session_handle`。启动参数或技能内容变化触发冷启。热停放的终态使用 `CLEANUP_STATE_DEFERRED`，并照常释放租约。空闲超时、淘汰、排空和停机会关闭保留的进程与临时投影。
 

@@ -134,7 +134,7 @@ func (t *TunnelClient) uploadLocalStream(ctx context.Context, reg *registration,
 			if code == connect.CodePermissionDenied {
 				changed, storeErr = t.kernel.RejectLocalUpload(ctx, stream.StreamID, bundleVersion)
 			} else {
-				changed, storeErr = t.store.RejectLocalEventStream(ctx, stream.StreamID)
+				changed, storeErr = t.store.RejectLocalEventStream(ctx, stream.StreamID, spi.LocalUploadRejectNotFound)
 			}
 			if changed {
 				t.logger.Warn("disabled upload for rejected local stream", "stream_id", stream.StreamID, "code", code.String())

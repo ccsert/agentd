@@ -337,6 +337,7 @@ FROM event_streams es
 JOIN runs r ON r.run_id = es.run_id
 JOIN run_hybrid_meta h ON h.run_id = r.run_id
 WHERE h.origin = 'local' AND h.local_sync_mode = 'full_redacted'
+  AND h.acked_sync_revision > 0
   AND es.local_upload_rejected = 0 AND es.latest_seq > es.acked_seq
 ORDER BY es.updated_at ASC, es.stream_id ASC
 LIMIT ?
@@ -401,13 +402,21 @@ func (q *Queries) MarkLocalRunSyncAcked(ctx context.Context, arg MarkLocalRunSyn
 }
 
 const rejectLocalEventStream = `-- name: RejectLocalEventStream :execrows
-UPDATE event_streams SET local_upload_rejected = 1
-WHERE stream_id = ? AND local_upload_rejected = 0
+UPDATE event_streams
+SET local_upload_rejected = 1,
+    local_upload_rejection_reason = ?1
+WHERE event_streams.stream_id = ?2
+  AND event_streams.local_upload_rejected = 0
   AND EXISTS (SELECT 1 FROM run_hybrid_meta h WHERE h.run_id = event_streams.run_id AND h.origin = 'local')
 `
 
-func (q *Queries) RejectLocalEventStream(ctx context.Context, streamID string) (int64, error) {
-	result, err := q.db.ExecContext(ctx, rejectLocalEventStream, streamID)
+type RejectLocalEventStreamParams struct {
+	Reason   string `json:"reason"`
+	StreamID string `json:"stream_id"`
+}
+
+func (q *Queries) RejectLocalEventStream(ctx context.Context, arg RejectLocalEventStreamParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, rejectLocalEventStream, arg.Reason, arg.StreamID)
 	if err != nil {
 		return 0, err
 	}
@@ -415,17 +424,36 @@ func (q *Queries) RejectLocalEventStream(ctx context.Context, streamID string) (
 }
 
 const retryRejectedActiveLocalEventStreams = `-- name: RetryRejectedActiveLocalEventStreams :exec
-UPDATE event_streams SET local_upload_rejected = 0
-WHERE local_upload_rejected = 1 AND EXISTS (
-    SELECT 1 FROM runs r JOIN run_hybrid_meta h ON h.run_id = r.run_id
-    WHERE r.run_id = event_streams.run_id
-      AND r.state IN ('claimed', 'running', 'waiting_interaction', 'aborting')
-      AND h.origin = 'local' AND h.local_sync_mode = 'full_redacted'
-)
+UPDATE event_streams
+SET local_upload_rejected = 0,
+    local_upload_rejection_reason = ''
+WHERE event_streams.local_upload_rejected = 1
+  AND event_streams.local_upload_rejection_reason = 'permission_denied'
+  AND EXISTS (
+      SELECT 1 FROM runs r JOIN run_hybrid_meta h ON h.run_id = r.run_id
+      WHERE r.run_id = event_streams.run_id
+        AND r.state IN ('claimed', 'running', 'waiting_interaction', 'aborting')
+        AND h.origin = 'local' AND h.local_sync_mode = 'full_redacted'
+  )
 `
 
 func (q *Queries) RetryRejectedActiveLocalEventStreams(ctx context.Context) error {
 	_, err := q.db.ExecContext(ctx, retryRejectedActiveLocalEventStreams)
+	return err
+}
+
+const retryRejectedLocalEventStreamsForRun = `-- name: RetryRejectedLocalEventStreamsForRun :exec
+UPDATE event_streams
+SET local_upload_rejected = 0,
+    local_upload_rejection_reason = ''
+WHERE event_streams.run_id = ?
+  AND event_streams.local_upload_rejected = 1
+  AND event_streams.local_upload_rejection_reason = 'not_found'
+  AND EXISTS (SELECT 1 FROM run_hybrid_meta h WHERE h.run_id = event_streams.run_id AND h.origin = 'local')
+`
+
+func (q *Queries) RetryRejectedLocalEventStreamsForRun(ctx context.Context, runID string) error {
+	_, err := q.db.ExecContext(ctx, retryRejectedLocalEventStreamsForRun, runID)
 	return err
 }
 

@@ -93,7 +93,11 @@ func (t *TunnelClient) startSyncWorkers(group *errgroup.Group, ctx context.Conte
 	})
 	start(func(ctx context.Context) error {
 		return t.runSyncBatches(ctx, interval, syncInterval, wake.localRun, func(ctx context.Context) (syncBatch, error) {
-			return t.syncLocalRuns(ctx, reg)
+			batch, err := t.syncLocalRuns(ctx, reg)
+			if batch.progress {
+				signalSync(wake.localWAL)
+			}
+			return batch, err
 		})
 	})
 	start(func(ctx context.Context) error {

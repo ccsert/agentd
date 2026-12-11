@@ -172,9 +172,8 @@ func TestHybridSyncFiltersStreamsAndRuns(t *testing.T) {
 		requireHybridWrite(t, st.AdvanceAckedSeq(ctx, streamID, 1))
 	}
 	streams, err := st.ListUnackedLocalEventStreams(ctx, 10)
-	wantStreams := []spi.LocalUnackedStream{{StreamID: "stream-full", RunID: "full", SessionID: "session", LatestSeq: 2, AckedSeq: 1}}
-	if err != nil || !reflect.DeepEqual(streams, wantStreams) {
-		t.Fatalf("unacked streams = %+v, err %v", streams, err)
+	if err != nil || len(streams) != 0 {
+		t.Fatalf("unacked streams before initial run sync ack = %+v, err %v", streams, err)
 	}
 	pending, err := st.ListPendingLocalRunSyncs(ctx, 10)
 	if err != nil || len(pending) != 2 {
@@ -189,10 +188,211 @@ func TestHybridSyncFiltersStreamsAndRuns(t *testing.T) {
 	if err != nil || len(limited) != 1 {
 		t.Fatalf("limited pending = %v, err %v", limited, err)
 	}
+	requireHybridWrite(t, st.MarkLocalRunSyncAcked(ctx, "full", 1))
+	streams, err = st.ListUnackedLocalEventStreams(ctx, 10)
+	wantStreams := []spi.LocalUnackedStream{{StreamID: "stream-full", RunID: "full", SessionID: "session", LatestSeq: 2, AckedSeq: 1}}
+	if err != nil || !reflect.DeepEqual(streams, wantStreams) {
+		t.Fatalf("unacked streams = %+v, err %v", streams, err)
+	}
 	requireHybridWrite(t, st.AdvanceAckedSeq(ctx, "stream-full", 2))
 	streams, err = st.ListUnackedLocalEventStreams(ctx, 10)
 	if err != nil || len(streams) != 0 {
 		t.Fatalf("after ACK streams = %v, err %v", streams, err)
+	}
+}
+
+func TestMarkLocalRunSyncAckedRecoversRejectedTerminalStream(t *testing.T) {
+	ctx := t.Context()
+	st := openHybridStore(t, filepath.Join(t.TempDir(), "state.db"))
+	completed := time.Now().UTC().Add(-time.Hour)
+	for _, tc := range []struct {
+		id     string
+		reason string
+	}{
+		{"offline-term", spi.LocalUploadRejectNotFound},
+		{"policy-denied", spi.LocalUploadRejectPermissionDenied},
+	} {
+		streamID := "stream-" + tc.id
+		requireHybridWrite(t, st.UpsertRun(ctx, spi.RunRecord{
+			RunID: tc.id, SessionID: "session", StreamID: streamID,
+			State: pb.RunState_RUN_STATE_SUCCEEDED, CompletedAt: &completed,
+		}))
+		requireHybridWrite(t, st.UpsertRunHybridMeta(ctx, spi.RunHybridMeta{
+			RunID: tc.id, Origin: pb.RunOrigin_RUN_ORIGIN_LOCAL,
+			LocalSyncMode: pb.LocalSyncMode_LOCAL_SYNC_MODE_FULL_REDACTED,
+		}))
+		requireHybridWrite(t, st.CreateEventStream(ctx, streamID, "", tc.id, "session"))
+		requireHybridWrite(t, st.AppendRecord(ctx, &pb.RecordEnvelope{
+			RunId: tc.id, StreamId: streamID, SessionId: "session", Seq: 1,
+		}))
+		changed, err := st.RejectLocalEventStream(ctx, streamID, tc.reason)
+		if err != nil || !changed {
+			t.Fatalf("reject %s: changed=%v err=%v", tc.id, changed, err)
+		}
+		requireHybridWrite(t, st.MarkLocalRunSyncAcked(ctx, tc.id, 1))
+	}
+	streams, err := st.ListUnackedLocalEventStreams(ctx, 10)
+	want := []spi.LocalUnackedStream{{
+		StreamID: "stream-offline-term", RunID: "offline-term", SessionID: "session",
+		LatestSeq: 1, AckedSeq: 0, Terminal: true,
+	}}
+	if err != nil || !reflect.DeepEqual(streams, want) {
+		t.Fatalf("recovered streams = %+v, err %v", streams, err)
+	}
+}
+
+func TestMigration0009PreservesLegacyRejectedStreams(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "legacy-rejected.db")
+	old, err := sql.Open("sqlite", path)
+	requireHybridWrite(t, err)
+	defer old.Close()
+	_, err = old.ExecContext(ctx, `CREATE TABLE schema_migrations (name TEXT PRIMARY KEY)`)
+	requireHybridWrite(t, err)
+	for _, name := range []string{
+		"0001_init.sql",
+		"0002_hybrid_sync_and_capabilities.sql",
+		"0003_workspace_group_and_visibility.sql",
+		"0004_operation_idempotency.sql",
+		"0005_managed_artifacts_and_snapshots.sql",
+		"0006_run_extras_and_recovery.sql",
+		"0007_local_stream_rejection.sql",
+		"0008_run_interactions.sql",
+	} {
+		schema, err := db.MigrationsFS.ReadFile("migrations/" + name)
+		requireHybridWrite(t, err)
+		_, err = old.ExecContext(ctx, string(schema))
+		requireHybridWrite(t, err)
+		_, err = old.ExecContext(ctx, `INSERT INTO schema_migrations (name) VALUES (?)`, name)
+		requireHybridWrite(t, err)
+	}
+	expired := time.Now().UTC().Add(-48 * time.Hour)
+	at := expired.Format(time.RFC3339Nano)
+	var records []*pb.RecordEnvelope
+	for _, tc := range []struct {
+		id          string
+		state       string
+		completedAt *string
+		ackedRev    int64
+	}{
+		{id: "legacy-acked", state: "succeeded", completedAt: &at, ackedRev: 1},
+		{id: "legacy-unregistered", state: "succeeded", completedAt: &at},
+		{id: "legacy-active", state: "running", ackedRev: 1},
+	} {
+		streamID := "stream-" + tc.id
+		_, err = old.ExecContext(ctx, `
+INSERT INTO runs (run_id, session_id, runtime_id, stream_id, lease_epoch, state, started_at, updated_at, completed_at)
+VALUES (?, 'session', 'test', ?, 0, ?, ?, ?, ?);
+`, tc.id, streamID, tc.state, at, at, tc.completedAt)
+		requireHybridWrite(t, err)
+		_, err = old.ExecContext(ctx, `
+INSERT INTO run_hybrid_meta (run_id, origin, local_sync_mode, sync_revision, acked_sync_revision, updated_at)
+VALUES (?, 'local', 'full_redacted', 1, ?, ?);
+`, tc.id, tc.ackedRev, at)
+		requireHybridWrite(t, err)
+		_, err = old.ExecContext(ctx, `
+INSERT INTO event_streams (stream_id, run_id, session_id, latest_seq, acked_seq, created_at, updated_at, local_upload_rejected)
+VALUES (?, ?, 'session', 2, 1, ?, ?, 1);
+`, streamID, tc.id, at, at)
+		requireHybridWrite(t, err)
+		record := &pb.RecordEnvelope{
+			RunId: tc.id, SessionId: "session", StreamId: streamID, Seq: 2, ObservedAt: timestamppb.New(expired),
+			Payload: &pb.RecordEnvelope_SemanticEvent{SemanticEvent: &pb.SemanticEvent{
+				Kind: pb.SemanticEventKind_SEMANTIC_EVENT_KIND_ASSISTANT_TEXT_DELTA, Text: "legacy record",
+			}},
+		}
+		payload, err := proto.Marshal(record)
+		requireHybridWrite(t, err)
+		_, err = old.ExecContext(ctx, `
+INSERT INTO event_wal (stream_id, seq, run_id, session_id, observed_at, payload_proto)
+VALUES (?, 2, ?, 'session', ?, ?);
+`, streamID, tc.id, at, payload)
+		requireHybridWrite(t, err)
+		records = append(records, record)
+	}
+	requireHybridWrite(t, old.Close())
+
+	st := openHybridStore(t, path)
+	requireHybridWrite(t, st.MarkLocalRunSyncAcked(ctx, "legacy-unregistered", 1))
+	requireHybridWrite(t, st.UpsertCapabilityBundle(ctx, "test", &pb.CapabilityBundle{BundleVersion: "updated"}, true))
+	streams, err := st.ListUnackedLocalEventStreams(ctx, 10)
+	if err != nil || len(streams) != 0 {
+		t.Fatalf("legacy rejected streams became eligible for upload: %+v, err %v", streams, err)
+	}
+
+	cutoff := time.Now().UTC().Add(-24 * time.Hour)
+	deletedRuns, deletedRecords, err := st.PruneExpiredTerminalRuns(ctx, cutoff, false, 100)
+	if err != nil || deletedRuns != 0 || deletedRecords != 0 {
+		t.Fatalf("GC pruned legacy rejected run: runs=%d records=%d err=%v", deletedRuns, deletedRecords, err)
+	}
+	for _, record := range records {
+		latest, acked, err := st.GetStreamCursor(ctx, record.GetStreamId())
+		if err != nil || latest != 2 || acked != 1 {
+			t.Fatalf("legacy cursor for %s = %d/%d, err %v", record.GetStreamId(), acked, latest, err)
+		}
+		got, err := st.ListRecordsAfter(ctx, record.GetStreamId(), acked, 10)
+		if err != nil || len(got) != 1 || !proto.Equal(got[0], record) {
+			t.Fatalf("local replay for %s = %v, err %v", record.GetStreamId(), got, err)
+		}
+	}
+}
+
+func TestGCProtectsUnackedLocalFullRedactedWAL(t *testing.T) {
+	ctx := t.Context()
+	st := openHybridStore(t, filepath.Join(t.TempDir(), "state.db"))
+	expired := time.Now().UTC().Add(-48 * time.Hour)
+	cutoff := time.Now().UTC().Add(-24 * time.Hour)
+
+	seedExpired := func(id string, mode pb.LocalSyncMode, ackMeta bool, ackWAL uint64, rejectReason string) {
+		t.Helper()
+		streamID := "stream-" + id
+		requireHybridWrite(t, st.UpsertRun(ctx, spi.RunRecord{
+			RunID: id, SessionID: "session", StreamID: streamID,
+			State: pb.RunState_RUN_STATE_SUCCEEDED, CompletedAt: &expired,
+		}))
+		requireHybridWrite(t, st.UpsertRunHybridMeta(ctx, spi.RunHybridMeta{
+			RunID: id, Origin: pb.RunOrigin_RUN_ORIGIN_LOCAL, LocalSyncMode: mode,
+		}))
+		if ackMeta {
+			requireHybridWrite(t, st.MarkLocalRunSyncAcked(ctx, id, 1))
+		}
+		requireHybridWrite(t, st.CreateEventStream(ctx, streamID, "", id, "session"))
+		requireHybridWrite(t, st.AppendRecord(ctx, &pb.RecordEnvelope{
+			RunId: id, StreamId: streamID, SessionId: "session", Seq: 1,
+		}))
+		if ackWAL > 0 {
+			requireHybridWrite(t, st.AdvanceAckedSeq(ctx, streamID, ackWAL))
+		}
+		if rejectReason != "" {
+			if _, err := st.RejectLocalEventStream(ctx, streamID, rejectReason); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	seedExpired("full-pending-wal", pb.LocalSyncMode_LOCAL_SYNC_MODE_FULL_REDACTED, true, 0, "")
+	seedExpired("full-acked", pb.LocalSyncMode_LOCAL_SYNC_MODE_FULL_REDACTED, true, 1, "")
+	seedExpired("full-rejected", pb.LocalSyncMode_LOCAL_SYNC_MODE_FULL_REDACTED, true, 0, spi.LocalUploadRejectPermissionDenied)
+	seedExpired("meta-only", pb.LocalSyncMode_LOCAL_SYNC_MODE_METADATA_USAGE, true, 0, "")
+
+	deletedRuns, deletedRecords, err := st.PruneExpiredTerminalRuns(ctx, cutoff, false, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if deletedRuns != 3 || deletedRecords != 3 {
+		t.Fatalf("pruned %d runs / %d records, want 3 / 3", deletedRuns, deletedRecords)
+	}
+	if _, err := st.GetRun(ctx, "full-pending-wal"); err != nil {
+		t.Fatalf("GC deleted local full_redacted run with unacked WAL: %v", err)
+	}
+	if recs, err := st.ListRecordsAfter(ctx, "stream-full-pending-wal", 0, 10); err != nil || len(recs) != 1 {
+		t.Fatalf("GC deleted unacked local WAL records: len=%d err=%v", len(recs), err)
+	}
+	// Once WAL is acknowledged, GC can prune the expired run.
+	requireHybridWrite(t, st.AdvanceAckedSeq(ctx, "stream-full-pending-wal", 1))
+	deletedRuns, deletedRecords, err = st.PruneExpiredTerminalRuns(ctx, cutoff, false, 100)
+	if err != nil || deletedRuns != 1 || deletedRecords != 1 {
+		t.Fatalf("after WAL ack pruned %d runs / %d records, err=%v", deletedRuns, deletedRecords, err)
 	}
 }
 

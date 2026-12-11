@@ -10,6 +10,14 @@ WHERE r.completed_at IS NOT NULL AND julianday(r.completed_at) < julianday(sqlc.
       SELECT 1 FROM run_hybrid_meta h WHERE h.run_id = r.run_id
         AND h.origin = 'local' AND h.local_sync_mode != 'off' AND h.sync_revision > h.acked_sync_revision
   )
+  AND NOT EXISTS (
+      SELECT 1 FROM run_hybrid_meta h
+      JOIN event_streams e ON e.run_id = h.run_id
+      WHERE h.run_id = r.run_id
+        AND h.origin = 'local' AND h.local_sync_mode = 'full_redacted'
+        AND e.latest_seq > e.acked_seq
+        AND (e.local_upload_rejected = 0 OR e.local_upload_rejection_reason = '')
+  )
 ORDER BY r.completed_at, r.run_id LIMIT sqlc.arg(row_limit);
 
 -- name: ListActiveWorkdirs :many

@@ -159,6 +159,11 @@ type InteractionStore interface {
 	InspectRun(ctx context.Context, runID string) (RunInspection, error)
 }
 
+const (
+	LocalUploadRejectPermissionDenied = "permission_denied"
+	LocalUploadRejectNotFound         = "not_found"
+)
+
 // HybridSyncStore persists enrollment, leases, outboxes, and control-plane sync state.
 type HybridSyncStore interface {
 	UpsertMachineState(ctx context.Context, profile, machineID, endpoint string) error
@@ -173,7 +178,7 @@ type HybridSyncStore interface {
 	MarkLocalRunSyncAcked(ctx context.Context, runID string, revision int64) error
 	ListPendingLocalRunSyncs(ctx context.Context, limit int64) ([]PendingLocalRunSync, error)
 	ListUnackedLocalEventStreams(ctx context.Context, limit int64) ([]LocalUnackedStream, error)
-	RejectLocalEventStream(ctx context.Context, streamID string) (bool, error)
+	RejectLocalEventStream(ctx context.Context, streamID, reason string) (bool, error)
 	UpsertCapabilityBundle(ctx context.Context, profile string, bundle *agentdv1.CapabilityBundle, retryLocalStreams bool) error
 	GetCapabilityBundle(ctx context.Context, profile string) (*agentdv1.CapabilityBundle, bool, error)
 	ListUnackedEventStreams(ctx context.Context, limit int64) ([]UnackedStream, error)

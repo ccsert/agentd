@@ -191,7 +191,7 @@ func TestTunnelWALUploadsKeepOtherRunsMoving(t *testing.T) {
 			}
 			// The healthy run appears after the first (slow) RPC is in flight.
 			healthy := seedWALUpload(t, store, "healthy", tc.local, 205)
-			bus.Publish(t.Context(), spi.Event{Kind: spi.EventRecordAppended, RunID: healthy.RunID, StreamID: healthy.StreamID})
+			bus.Publish(t.Context(), spi.Event{Kind: spi.EventRunStarted, RunID: healthy.RunID, StreamID: healthy.StreamID})
 			waitHybrid(t, "healthy run's three WAL batches", func() bool {
 				_, acked, _ := store.GetStreamCursor(t.Context(), healthy.StreamID)
 				return acked == 205

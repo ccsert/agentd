@@ -119,11 +119,32 @@ func (s *Store) UpdateRunCollaboration(ctx context.Context, runID string, mode a
 }
 
 func (s *Store) MarkLocalRunSyncAcked(ctx context.Context, runID string, revision int64) error {
-	changed, err := s.writeQueries.MarkLocalRunSyncAcked(ctx, sqlcgen.MarkLocalRunSyncAckedParams{
+	tx, err := s.writeDB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	q := s.writeQueries.WithTx(tx)
+	row, err := q.GetRunHybridMeta(ctx, runID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return spi.ErrRunHybridMetaNotFound
+	}
+	if err != nil {
+		return err
+	}
+	changed, err := q.MarkLocalRunSyncAcked(ctx, sqlcgen.MarkLocalRunSyncAckedParams{
 		RunID:    runID,
 		Revision: revision,
 	})
-	return hybridWriteResult(changed, err)
+	if err := hybridWriteResult(changed, err); err != nil {
+		return err
+	}
+	if row.AckedSyncRevision == 0 && revision > 0 {
+		if err := q.RetryRejectedLocalEventStreamsForRun(ctx, runID); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func hybridWriteResult(changed int64, err error) error {
@@ -175,8 +196,11 @@ func (s *Store) ListUnackedLocalEventStreams(ctx context.Context, limit int64) (
 	return out, nil
 }
 
-func (s *Store) RejectLocalEventStream(ctx context.Context, streamID string) (bool, error) {
-	n, err := s.writeQueries.RejectLocalEventStream(ctx, streamID)
+func (s *Store) RejectLocalEventStream(ctx context.Context, streamID, reason string) (bool, error) {
+	n, err := s.writeQueries.RejectLocalEventStream(ctx, sqlcgen.RejectLocalEventStreamParams{
+		Reason:   reason,
+		StreamID: streamID,
+	})
 	return n > 0, err
 }
 

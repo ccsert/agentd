@@ -52,23 +52,40 @@ FROM event_streams es
 JOIN runs r ON r.run_id = es.run_id
 JOIN run_hybrid_meta h ON h.run_id = r.run_id
 WHERE h.origin = 'local' AND h.local_sync_mode = 'full_redacted'
+  AND h.acked_sync_revision > 0
   AND es.local_upload_rejected = 0 AND es.latest_seq > es.acked_seq
 ORDER BY es.updated_at ASC, es.stream_id ASC
 LIMIT ?;
 
 -- name: RejectLocalEventStream :execrows
-UPDATE event_streams SET local_upload_rejected = 1
-WHERE stream_id = ? AND local_upload_rejected = 0
+UPDATE event_streams
+SET local_upload_rejected = 1,
+    local_upload_rejection_reason = sqlc.arg(reason)
+WHERE event_streams.stream_id = sqlc.arg(stream_id)
+  AND event_streams.local_upload_rejected = 0
+  AND EXISTS (SELECT 1 FROM run_hybrid_meta h WHERE h.run_id = event_streams.run_id AND h.origin = 'local');
+
+-- name: RetryRejectedLocalEventStreamsForRun :exec
+UPDATE event_streams
+SET local_upload_rejected = 0,
+    local_upload_rejection_reason = ''
+WHERE event_streams.run_id = ?
+  AND event_streams.local_upload_rejected = 1
+  AND event_streams.local_upload_rejection_reason = 'not_found'
   AND EXISTS (SELECT 1 FROM run_hybrid_meta h WHERE h.run_id = event_streams.run_id AND h.origin = 'local');
 
 -- name: RetryRejectedActiveLocalEventStreams :exec
-UPDATE event_streams SET local_upload_rejected = 0
-WHERE local_upload_rejected = 1 AND EXISTS (
-    SELECT 1 FROM runs r JOIN run_hybrid_meta h ON h.run_id = r.run_id
-    WHERE r.run_id = event_streams.run_id
-      AND r.state IN ('claimed', 'running', 'waiting_interaction', 'aborting')
-      AND h.origin = 'local' AND h.local_sync_mode = 'full_redacted'
-);
+UPDATE event_streams
+SET local_upload_rejected = 0,
+    local_upload_rejection_reason = ''
+WHERE event_streams.local_upload_rejected = 1
+  AND event_streams.local_upload_rejection_reason = 'permission_denied'
+  AND EXISTS (
+      SELECT 1 FROM runs r JOIN run_hybrid_meta h ON h.run_id = r.run_id
+      WHERE r.run_id = event_streams.run_id
+        AND r.state IN ('claimed', 'running', 'waiting_interaction', 'aborting')
+        AND h.origin = 'local' AND h.local_sync_mode = 'full_redacted'
+  );
 
 -- name: ListRunsPaged :many
 SELECT sqlc.embed(r),
