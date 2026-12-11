@@ -94,7 +94,7 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Test platform-sensitive packages
-        run: go test -v ./internal/procgroup ./internal/localnet ./internal/config ./internal/hooks ./internal/core ./internal/cli ./internal/archtest
+        run: go test -v ./internal/procgroup ./internal/localnet ./internal/config ./internal/hooks ./internal/core ./internal/cli ./internal/archtest ./scripts/release-upgrade
       - name: Build static binary
         env:
           CGO_ENABLED: "0"

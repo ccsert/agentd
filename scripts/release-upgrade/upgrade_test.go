@@ -53,8 +53,12 @@ func TestReleaseUpgrade(t *testing.T) {
 		t.Fatalf("baseline reveal = %q, want %q", got, originalSecret)
 	}
 	oldDaemon.stop(t)
+	originalToken := readReleaseLocalToken(t, profile.data)
 	backup := filepath.Join(profile.home, "pre-upgrade")
 	copyProfileData(t, profile.data, backup)
+	if readReleaseLocalToken(t, backup) != originalToken {
+		t.Fatal("backup changed the local daemon token")
+	}
 	t.Logf("baseline %s: persisted successful run with %d records and vault secret", oldVersion, len(records))
 
 	newDaemon := profile.launch(t, candidate, newVersion)
@@ -89,6 +93,9 @@ func TestReleaseUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 	copyProfileData(t, backup, profile.data)
+	if readReleaseLocalToken(t, profile.data) != originalToken {
+		t.Fatal("rollback changed the local daemon token")
+	}
 	rollbackDaemon := profile.launch(t, baseline, oldVersion)
 	if rollbackDaemon.machineID != oldDaemon.machineID {
 		t.Fatal("rollback changed the profile's machine identity")

@@ -21,6 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Harden ACP model selection and startup error reporting, allow up to 15 seconds for native session resume within the startup budget, and preserve structured failures when reporting rejected Run claims.
 - Honor delivery modes across active and idle turns, and bound concurrent runtime probes. Resume syncing active local WAL streams when a capability policy update permits it.
 - Deduplicate daemon log output when the foreground stream already points at the log file. If Windows blocks rename because the file is in use, publish a complete backup before truncating in place so later writes and `daemon logs -f` can continue.
+- Preserve Windows named-pipe connections when the HTTP server aborts a pending read between requests, so subsequent event subscriptions keep a live request context.
 - Register local Runs before uploading their events. Preserve unacknowledged history during garbage collection. Existing streams with an unknown rejection reason stay available for local replay and require explicit authorization before upload.
 - Apply Git ignore rules consistently when creating Shadow Git snapshots, including character classes and multibyte filenames.
 

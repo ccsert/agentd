@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"agentd.dev/agentd/internal/localnet"
 	"agentd.dev/agentd/internal/procgroup"
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -249,10 +250,32 @@ func copyProfileData(t *testing.T, from, to string) {
 		if err != nil {
 			return err
 		}
-		return os.WriteFile(dest, data, 0o600)
+		return writeProfileBackupFile(path, dest, data)
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func readReleaseLocalToken(t *testing.T, dir string) string {
+	t.Helper()
+	token, err := localnet.ReadLocalToken(filepath.Join(dir, "daemon.token"))
+	if err != nil {
+		t.Fatalf("read profile token: %v", err)
+	}
+	return token
+}
+
+func TestCopyProfileDataPreservesLocalToken(t *testing.T) {
+	root := t.TempDir()
+	source, backup := filepath.Join(root, "profile"), filepath.Join(root, "backup")
+	want, err := localnet.EnsureLocalToken(filepath.Join(source, "daemon.token"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	copyProfileData(t, source, backup)
+	if readReleaseLocalToken(t, backup) != want {
+		t.Fatal("backup changed the local daemon token")
 	}
 }
 
