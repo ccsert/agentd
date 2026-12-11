@@ -80,30 +80,35 @@ pnpm --dir sdk/ts install --frozen-lockfile
 pnpm --dir sdk/ts build
 ```
 
-使用 `@connectrpc/connect` + `@connectrpc/connect-web`（或 `@connectrpc/connect-node`）调用：
+将 `AGENTD_RUN_ID` 设为已有 Run 的 ID。恢复应用上次处理的位置时，将 `AGENTD_AFTER_SEQ` 设为已处理的最后一个序号：
 
 ```ts
-import { createClient } from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-web";
-import { DaemonService } from "../../sdk/ts/dist/index.js";
+import {
+  createAgentdClient,
+  createBearerAuthInterceptor,
+  extractTextDelta,
+} from "../../sdk/ts/dist/index.js";
 
-const token = process.env.AGENTD_LOCAL_TOKEN ?? "";
-const transport = createConnectTransport({
-  baseUrl: process.env.AGENTD_ADDR ?? process.env.AGENTD_ENDPOINT ?? "http://127.0.0.1:17420",
-  interceptors: token
-    ? [
-        (next) => (req) => {
-          req.header.set("Authorization", `Bearer ${token}`);
-          return next(req);
-        },
-      ]
-    : [],
-});
+const runId = process.env.AGENTD_RUN_ID;
+const token = process.env.AGENTD_LOCAL_TOKEN;
+if (!runId || !token) throw new Error("Set AGENTD_RUN_ID and AGENTD_LOCAL_TOKEN");
+const client = createAgentdClient(createConnectTransport({
+  baseUrl: "http://127.0.0.1:17420",
+  interceptors: [createBearerAuthInterceptor(token)],
+}));
 
-const client = createClient(DaemonService, transport);
-const status = await client.getStatus({});
-console.log(status.machine?.machineId, status.machine?.agentdVersion, status.activeRunCount);
+for await (const record of client.subscribeEventsWithResume({
+  runId,
+  afterSeq: BigInt(process.env.AGENTD_AFTER_SEQ ?? "0"),
+  follow: true,
+}, { signal: AbortSignal.timeout(60_000), maxRetries: 5 })) {
+  const text = extractTextDelta(record);
+  if (text !== undefined) process.stdout.write(text);
+}
 ```
+
+`createBearerAuthInterceptor` 也支持每次 RPC 取值的同步或异步函数，并保留调用方显式设置的 `Authorization`。原有 `createDaemonClient` 可以直接传给导出的 `subscribeEventsWithResume(client, request, options)`。订阅遇到暂时性传输错误时从最后交付的序号恢复，过滤重复记录，在收到 Run 终态或服务端正常结束时退出。可通过 `AbortSignal` 取消订阅。
 
 完整示例（含 `run`、`watch`、`steer`、`compact`、`fork`、`sessions`、`diff`、`merge-check`、`siblings`）见 [`examples/ts-direct-client/README.md`](../examples/ts-direct-client/README.md)。
 
@@ -115,35 +120,48 @@ console.log(status.machine?.machineId, status.machine?.agentdVersion, status.act
 mvn -f sdk/java/pom.xml -B install -DskipTests
 ```
 
-`agentd` 的 `connect-go` 单端口原生兼容标准 HTTP/2 `grpc-java`：
+`agentd` 支持标准 HTTP/2 gRPC。运行示例的应用需要 gRPC 传输依赖，仓库的 Java 直连客户端已配置 `grpc-netty-shaded`。沿用上面的环境变量，使用 `try` 自动关闭订阅。
 
 ```java
-import dev.agentd.v1.DaemonServiceGrpc;
-import dev.agentd.v1.GetStatusRequest;
+import dev.agentd.sdk.AgentdClients;
+import dev.agentd.sdk.BearerAuthClientInterceptor;
+import dev.agentd.sdk.ResumableEventStream;
+import dev.agentd.v1.SemanticEventKind;
+import dev.agentd.v1.SubscribeEventsRequest;
 import io.grpc.ManagedChannel;
 import io.grpc.ManagedChannelBuilder;
-import io.grpc.Metadata;
-import io.grpc.stub.MetadataUtils;
 
-ManagedChannel channel = ManagedChannelBuilder
-    .forAddress("127.0.0.1", 17420)
-    .usePlaintext()
-    .build();
-
-Metadata headers = new Metadata();
-headers.put(
-    Metadata.Key.of("authorization", Metadata.ASCII_STRING_MARSHALLER),
-    "Bearer " + System.getenv("AGENTD_LOCAL_TOKEN")
-);
-
-DaemonServiceGrpc.DaemonServiceBlockingStub stub =
-    DaemonServiceGrpc.newBlockingStub(channel)
-        .withInterceptors(MetadataUtils.newAttachHeadersInterceptor(headers));
-
-var status = stub.getStatus(GetStatusRequest.getDefaultInstance());
-System.out.println(status.getMachine().getMachineId() + " " + status.getMachine().getAgentdVersion());
-channel.shutdownNow();
+class WatchRun {
+    public static void main(String[] args) {
+        String runId = System.getenv("AGENTD_RUN_ID");
+        String token = System.getenv("AGENTD_LOCAL_TOKEN");
+        if (runId == null || token == null) {
+            throw new IllegalArgumentException("Set AGENTD_RUN_ID and AGENTD_LOCAL_TOKEN");
+        }
+        long afterSeq = Long.parseUnsignedLong(System.getenv().getOrDefault("AGENTD_AFTER_SEQ", "0"));
+        ManagedChannel channel = ManagedChannelBuilder.forAddress("127.0.0.1", 17420)
+                .usePlaintext().build();
+        try {
+            var daemon = AgentdClients.blockingDaemon(channel)
+                    .withInterceptors(new BearerAuthClientInterceptor(token));
+            var request = SubscribeEventsRequest.newBuilder()
+                    .setRunId(runId).setAfterSeq(afterSeq).setFollow(true).build();
+            try (var events = new ResumableEventStream(daemon, request)) {
+                while (events.hasNext()) {
+                    var event = events.next().getSemanticEvent();
+                    if (event.getKind() == SemanticEventKind.SEMANTIC_EVENT_KIND_ASSISTANT_TEXT_DELTA) {
+                        System.out.print(event.getText());
+                    }
+                }
+            }
+        } finally {
+            channel.shutdownNow();
+        }
+    }
+}
 ```
+
+`AgentdClients.blockingDaemon(channel, token)` 可以直接挂载相同拦截器，也支持传入 `Supplier<String>`。`ResumableEventStream` 默认按指数退避重连最多五次，可以通过 `Options` 调整。调用 `close()` 会取消当前 RPC，也会结束退避等待。收到交互请求后，可用 `AgentdClients.answerInteraction(daemon, event, commandId, answer)` 提交操作员的应答。
 
 完整 Java 17 示例见 [`examples/java-direct-client/README.md`](../examples/java-direct-client/README.md)。
 

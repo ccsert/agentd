@@ -66,23 +66,35 @@ pnpm --dir sdk/ts install --frozen-lockfile
 pnpm --dir sdk/ts build
 ```
 
+Set `AGENTD_RUN_ID` to an existing Run ID. To resume after restarting your application, set `AGENTD_AFTER_SEQ` to the last sequence your application processed.
+
 ```ts
 import { createConnectTransport } from "@connectrpc/connect-web";
-import { createDaemonClient } from "../../sdk/ts/dist/index.js";
+import {
+  createAgentdClient,
+  createBearerAuthInterceptor,
+  extractTextDelta,
+} from "../../sdk/ts/dist/index.js";
 
-const token = process.env.AGENTD_LOCAL_TOKEN ?? "";
-const addr = process.env.AGENTD_ADDR ?? process.env.AGENTD_ENDPOINT ?? "127.0.0.1:17420";
-const client = createDaemonClient(createConnectTransport({
-  baseUrl: addr.includes("://") ? addr : "http://" + addr,
-  interceptors: [(next) => (request) => {
-    request.header.set("Authorization", "Bearer " + token);
-    return next(request);
-  }],
+const runId = process.env.AGENTD_RUN_ID;
+const token = process.env.AGENTD_LOCAL_TOKEN;
+if (!runId || !token) throw new Error("Set AGENTD_RUN_ID and AGENTD_LOCAL_TOKEN");
+const client = createAgentdClient(createConnectTransport({
+  baseUrl: "http://127.0.0.1:17420",
+  interceptors: [createBearerAuthInterceptor(token)],
 }));
 
-const status = await client.getStatus({});
-console.log(status.machine?.machineId, status.machine?.agentdVersion, status.activeRunCount);
+for await (const record of client.subscribeEventsWithResume({
+  runId,
+  afterSeq: BigInt(process.env.AGENTD_AFTER_SEQ ?? "0"),
+  follow: true,
+}, { signal: AbortSignal.timeout(60_000), maxRetries: 5 })) {
+  const text = extractTextDelta(record);
+  if (text !== undefined) process.stdout.write(text);
+}
 ```
+
+`createBearerAuthInterceptor` also accepts a synchronous or asynchronous token supplier evaluated per RPC and preserves an explicit `Authorization` header. An existing `createDaemonClient` client can use the exported `subscribeEventsWithResume(client, request, options)` directly. The subscription reconnects after transient transport failures from the last delivered sequence, skips repeats, and ends on a terminal record or normal end of stream. Pass an `AbortSignal` to cancel it.
 
 The [TypeScript direct client](../../examples/ts-direct-client/README.md) demonstrates status, session discovery, forking, workspace inspection, and Run streaming.
 
@@ -94,34 +106,48 @@ Install `dev.agentd:agentd-sdk-java` into your local Maven repository and add it
 mvn -f sdk/java/pom.xml -B install -DskipTests
 ```
 
+The application needs a gRPC transport. The bundled Java direct client already includes `grpc-netty-shaded`. Use the same environment variables and a try-with-resources block to close the subscription.
+
 ```java
-import dev.agentd.v1.DaemonServiceGrpc;
-import dev.agentd.v1.GetStatusRequest;
+import dev.agentd.sdk.AgentdClients;
+import dev.agentd.sdk.BearerAuthClientInterceptor;
+import dev.agentd.sdk.ResumableEventStream;
+import dev.agentd.v1.SemanticEventKind;
+import dev.agentd.v1.SubscribeEventsRequest;
 import io.grpc.ManagedChannel;
 import io.grpc.ManagedChannelBuilder;
-import io.grpc.Metadata;
-import io.grpc.stub.MetadataUtils;
 
-ManagedChannel channel = ManagedChannelBuilder
-    .forAddress("127.0.0.1", 17420)
-    .usePlaintext()
-    .build();
-
-Metadata headers = new Metadata();
-headers.put(
-    Metadata.Key.of("authorization", Metadata.ASCII_STRING_MARSHALLER),
-    "Bearer " + System.getenv("AGENTD_LOCAL_TOKEN")
-);
-
-try {
-    var daemon = DaemonServiceGrpc.newBlockingStub(channel)
-        .withInterceptors(MetadataUtils.newAttachHeadersInterceptor(headers));
-    var status = daemon.getStatus(GetStatusRequest.getDefaultInstance());
-    System.out.println(status.getMachine().getMachineId() + " " + status.getMachine().getAgentdVersion());
-} finally {
-    channel.shutdownNow();
+class WatchRun {
+    public static void main(String[] args) {
+        String runId = System.getenv("AGENTD_RUN_ID");
+        String token = System.getenv("AGENTD_LOCAL_TOKEN");
+        if (runId == null || token == null) {
+            throw new IllegalArgumentException("Set AGENTD_RUN_ID and AGENTD_LOCAL_TOKEN");
+        }
+        long afterSeq = Long.parseUnsignedLong(System.getenv().getOrDefault("AGENTD_AFTER_SEQ", "0"));
+        ManagedChannel channel = ManagedChannelBuilder.forAddress("127.0.0.1", 17420)
+                .usePlaintext().build();
+        try {
+            var daemon = AgentdClients.blockingDaemon(channel)
+                    .withInterceptors(new BearerAuthClientInterceptor(token));
+            var request = SubscribeEventsRequest.newBuilder()
+                    .setRunId(runId).setAfterSeq(afterSeq).setFollow(true).build();
+            try (var events = new ResumableEventStream(daemon, request)) {
+                while (events.hasNext()) {
+                    var event = events.next().getSemanticEvent();
+                    if (event.getKind() == SemanticEventKind.SEMANTIC_EVENT_KIND_ASSISTANT_TEXT_DELTA) {
+                        System.out.print(event.getText());
+                    }
+                }
+            }
+        } finally {
+            channel.shutdownNow();
+        }
+    }
 }
 ```
+
+`AgentdClients.blockingDaemon(channel, token)` attaches the same interceptor and also accepts a `Supplier<String>`. `ResumableEventStream` defaults to five reconnects with exponential backoff. Pass `Options` to change the policy. Calling `close()` cancels the current RPC and wakes any pending backoff. When an interaction arrives, use `AgentdClients.answerInteraction(daemon, event, commandId, answer)` to submit the operator's response.
 
 See the [runnable Java example](../../examples/java-direct-client/README.md) for Maven commands and Run control.
 

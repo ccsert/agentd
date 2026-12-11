@@ -1,0 +1,79 @@
+name: Linux Tier-1 Live Runtimes
+
+on:
+  workflow_dispatch:
+    inputs:
+      runtimes:
+        description: Tier-1 runtime to check
+        type: choice
+        default: all
+        options: [all, codex, claude, pi, opencode]
+  schedule:
+    - cron: '17 3 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  select:
+    if: github.event_name == 'workflow_dispatch' || github.repository == 'ccsert/agentd'
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - id: matrix
+        env:
+          RUNTIMES: ${{ inputs.runtimes }}
+        run: |
+          matrix=$(jq -ce --arg requested "${RUNTIMES:-all}" '
+            {include: map(select($requested == "all" or .runtime == $requested))}
+            | select(.include | length > 0)
+          ' <<'JSON'
+          [
+            {"runtime":"codex", "package":"@openai/codex@0.175.0", "secret":"OPENAI_API_KEY", "model":"gpt-5.4-mini"},
+            {"runtime":"claude", "package":"@anthropic-ai/claude-code@2.1.332", "secret":"ANTHROPIC_API_KEY", "model":"haiku"},
+            {"runtime":"pi", "package":"@earendil-works/pi-coding-agent@1.9.0", "secret":"OPENAI_API_KEY", "model":"openai/gpt-5.4-mini"},
+            {"runtime":"opencode", "package":"@opencode/cli@2.5.1", "secret":"OPENCODE_API_KEY", "model":"opencode/gpt-5.4-mini"}
+          ]
+          JSON
+          )
+          printf 'matrix=%s\n' "$matrix" >> "$GITHUB_OUTPUT"
+
+  smoke:
+    name: Linux / ${{ matrix.runtime }}
+    needs: select
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.select.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Build static agentd
+        env:
+          CGO_ENABLED: '0'
+        run: go build -o "$RUNNER_TEMP/agentd" ./cmd/agentd
+
+      - name: Install pinned upstream CLI
+        env:
+          RUNTIME_PACKAGE: ${{ matrix.package }}
+        run: |
+          npm install --global --prefix "$RUNNER_TEMP/runtime" --no-audit --no-fund "$RUNTIME_PACKAGE"
+          printf '%s\n' "$RUNNER_TEMP/runtime/bin" >> "$GITHUB_PATH"
+
+      - name: Probe and exercise the runtime
+        env:
+          RUNTIME: ${{ matrix.runtime }}
+          RUNTIME_MODEL: ${{ matrix.model }}
+          RUNTIME_SECRET_NAME: ${{ matrix.secret }}
+          RUNTIME_API_KEY: ${{ secrets[matrix.secret] }}
+        run: bash scripts/check-linux-live-runtime.sh "$RUNNER_TEMP/agentd" "$RUNTIME" "$RUNTIME_MODEL" "$RUNTIME_SECRET_NAME"

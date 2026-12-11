@@ -15,7 +15,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "build": "tsc",
-    "test": "tsc && node --test test/wire_conformance.mjs"
+    "test": "tsc && node --test test/*.mjs"
   },
   "dependencies": {
     "@bufbuild/protobuf": "^2.2.5",
