@@ -180,6 +180,8 @@ const hybridChaosCrashRun = "hybrid-run-at-kill"
 
 func testHybridChaosSIGKILL(t *testing.T) {
 	plane := newHybridChaosPlane(t, nil)
+	ackGate := make(chan struct{})
+	plane.localACKGate = ackGate
 	cfg := hybridChaosConfig(serveHybridChaosPlane(t, plane, "").URL)
 	path := filepath.Join(t.TempDir(), "state.db")
 	child := startHybridChaosChild(t, cfg.ControlPlaneEndpoint, path)
@@ -197,6 +199,11 @@ FROM run_hybrid_meta h JOIN runs r ON r.run_id = h.run_id WHERE h.run_id = ?`, h
 			Scan(&priorRevision, &acked, &epoch, &state, &origin)
 		return err == nil && priorRevision > 0 && priorRevision == acked && epoch == 0 && state == "running" && origin == "local"
 	})
+	waitForChaos(t, "control plane has persisted events while the daemon still awaits their ACK", func(ctx context.Context) bool {
+		var acked uint64
+		err := db.QueryRowContext(ctx, "SELECT acked_seq FROM event_streams WHERE stream_id = ?", streamID).Scan(&acked)
+		return err == nil && acked == 0 && len(plane.received()) != 0
+	})
 
 	// Process.Kill sends SIGKILL on Unix and terminates the process on Windows.
 	if err := child.cmd.Process.Kill(); err != nil {
@@ -206,6 +213,7 @@ FROM run_hybrid_meta h JOIN runs r ON r.run_id = h.run_id WHERE h.run_id = ?`, h
 	if err := child.wait(t); !errors.As(err, &killed) {
 		t.Fatalf("daemon did not exit abruptly: %v", err)
 	}
+	close(ackGate)
 
 	node := openChaosNode(t, path, hybridChaosMachine, nil)
 	setHybridChaosPolicy(node, cfg)
@@ -491,11 +499,12 @@ func requireHybridChaosRevision(t *testing.T, node *chaosNode, runID string, pre
 
 type hybridChaosPlane struct {
 	chaosPlane
-	t         *testing.T
-	bundle    *v1.CapabilityBundle
-	snapshots chan *v1.SyncLocalRunRequest
-	mu        sync.Mutex
-	records   []*v1.RecordEnvelope
+	t            *testing.T
+	bundle       *v1.CapabilityBundle
+	snapshots    chan *v1.SyncLocalRunRequest
+	localACKGate <-chan struct{}
+	mu           sync.Mutex
+	records      []*v1.RecordEnvelope
 }
 
 func newHybridChaosPlane(t *testing.T, bundle *v1.CapabilityBundle) *hybridChaosPlane {
@@ -534,27 +543,54 @@ func (p *hybridChaosPlane) SyncLocalRun(ctx context.Context, req *connect.Reques
 	return connect.NewResponse(&v1.SyncLocalRunResponse{Accepted: true}), nil
 }
 
-func (p *hybridChaosPlane) PushLocalEvents(_ context.Context, req *connect.Request[v1.PushLocalEventsRequest]) (*connect.Response[v1.PushLocalEventsResponse], error) {
+func (p *hybridChaosPlane) PushLocalEvents(ctx context.Context, req *connect.Request[v1.PushLocalEventsRequest]) (*connect.Response[v1.PushLocalEventsResponse], error) {
+	acked, err := p.ingestLocalEvents(req.Msg)
+	if err != nil {
+		return nil, err
+	}
+	if p.localACKGate != nil {
+		select {
+		case <-p.localACKGate:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	return connect.NewResponse(&v1.PushLocalEventsResponse{AckedSeq: acked}), nil
+}
+
+func (p *hybridChaosPlane) ingestLocalEvents(msg *v1.PushLocalEventsRequest) (uint64, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	msg := req.Msg
 	batch := msg.GetRecords()
 	if msg.GetMachineId() != hybridChaosMachine || msg.GetRunId() == "" ||
 		msg.GetStreamId() != hybridChaosMachine+"-"+msg.GetRunId() || len(batch) == 0 || len(batch) > 100 {
 		p.t.Errorf("invalid PushLocalEvents batch: machine=%q run=%q stream=%q records=%d",
 			msg.GetMachineId(), msg.GetRunId(), msg.GetStreamId(), len(batch))
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("invalid local WAL batch"))
+		return 0, connect.NewError(connect.CodeInvalidArgument, errors.New("invalid local WAL batch"))
+	}
+	cursor := uint64(len(p.records))
+	first := batch[0].GetSeq()
+	if first == 0 || first > cursor+1 {
+		p.t.Errorf("local WAL %s starts at %d after cursor %d", msg.GetStreamId(), first, cursor)
+		return 0, connect.NewError(connect.CodeInvalidArgument, errors.New("local WAL gap"))
 	}
 	for i, record := range batch {
-		want := uint64(len(p.records) + i + 1)
+		want := first + uint64(i)
 		if record.GetRunId() != msg.GetRunId() || record.GetStreamId() != msg.GetStreamId() || record.GetSeq() != want {
 			p.t.Errorf("expected local WAL %s/%d, got %s/%s/%d",
 				msg.GetStreamId(), want, record.GetRunId(), record.GetStreamId(), record.GetSeq())
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("local WAL gap or duplicate"))
+			return 0, connect.NewError(connect.CodeInvalidArgument, errors.New("non-contiguous local WAL batch"))
+		}
+		if want <= cursor && !proto.Equal(p.records[want-1], record) {
+			p.t.Errorf("local WAL %s/%d changed on replay", msg.GetStreamId(), want)
+			return 0, connect.NewError(connect.CodeInvalidArgument, errors.New("conflicting local WAL replay"))
 		}
 	}
-	p.records = append(p.records, batch...)
-	return connect.NewResponse(&v1.PushLocalEventsResponse{AckedSeq: batch[len(batch)-1].GetSeq()}), nil
+	last := batch[len(batch)-1].GetSeq()
+	if last > cursor {
+		p.records = append(p.records, batch[cursor+1-first:]...)
+	}
+	return last, nil
 }
 
 func (p *hybridChaosPlane) SyncCapabilityBundle(_ context.Context, req *connect.Request[v1.SyncCapabilityBundleRequest]) (*connect.Response[v1.SyncCapabilityBundleResponse], error) {
