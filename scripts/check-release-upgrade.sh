@@ -11,7 +11,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 extract_verified_binary() {
-  local archive=$1 checksums=$2 dest=$3 expected actual binary
+  local archive=$1 checksums=$2 dest=$3 expected actual binary system_root
   expected=$(awk -v name="${archive##*/}" '$2 == name {print $1}' "$checksums") || return
   if command -v sha256sum >/dev/null; then
     actual=$(sha256sum < "$archive") || return
@@ -31,7 +31,13 @@ extract_verified_binary() {
       ;;
     *.zip)
       binary="$dest/agentd.exe"
-      unzip -p "$archive" agentd.exe > "$binary" || return
+      if [[ $OSTYPE == msys* || $OSTYPE == cygwin* ]]; then
+        # The Windows system bsdtar reads ZIP archives even when Git Bash has no unzip.
+        system_root=$(cygpath -u "${SYSTEMROOT:-${SystemRoot:?Windows SystemRoot is required}}") || return
+        "$system_root/System32/tar.exe" -xOf "$archive" agentd.exe > "$binary" || return
+      else
+        unzip -p "$archive" agentd.exe > "$binary" || return
+      fi
       ;;
     *) printf 'Unsupported archive: %s\n' "$archive" >&2; return 2 ;;
   esac
