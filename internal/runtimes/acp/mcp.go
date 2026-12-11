@@ -27,7 +27,7 @@ func mcpServers(req spi.OpenRequest) ([]acpsdk.McpServer, error) {
 			return nil, fmt.Errorf("ACP MCP server name is required")
 		}
 		if len(server.GetAllowedTools()) != 0 {
-			return nil, fmt.Errorf("ACP MCP server %q cannot enforce allowed_tools", name)
+			return nil, unsupportedSelection(refuseMCPAllowedTools)
 		}
 		switch server.GetTransport() {
 		case "http":
@@ -53,7 +53,7 @@ func mcpServers(req spi.OpenRequest) ([]acpsdk.McpServer, error) {
 				Name: name, Command: server.GetCommand(), Args: server.GetArgs(), Env: env,
 			}})
 		default:
-			return nil, fmt.Errorf("ACP MCP server %q has unsupported transport %q", name, server.GetTransport())
+			return nil, fmt.Errorf("ACP MCP server %q uses transport %q, which the ACP MCP projection has not implemented", name, server.GetTransport())
 		}
 	}
 	return servers, nil

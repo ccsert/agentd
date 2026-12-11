@@ -34,7 +34,7 @@ func newPromptInput(id string, sender *pb.ActorRef, content string, parts []*pb.
 			summary = append(summary, part.GetText())
 		case "image":
 			if !imageSupported {
-				return promptInput{}, errors.New("ACP agent does not support image input")
+				return promptInput{}, errors.New("The ACP handshake did not advertise image input")
 			}
 			block, err := imageBlock(part)
 			if err != nil {

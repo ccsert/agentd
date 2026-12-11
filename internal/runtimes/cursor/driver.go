@@ -50,12 +50,14 @@ func capabilities() *pb.RuntimeCapabilities {
 		SupportsResume:         true,
 		AttributionTier:        pb.AttributionTier_ATTRIBUTION_TIER_OPAQUE,
 		RefusedOptions: map[string]string{
-			"mcp_servers":                "Cursor print mode cannot inject MCP servers",
-			"user_questions_mode_host":   "Cursor print mode cannot forward questions to the host",
-			"user_configuration_exclude": "Cursor print mode cannot exclude all user configuration",
-			"fork_session":               "Cursor print mode cannot fork sessions",
-			"image_input":                "Cursor print mode cannot attach image input",
-			"reasoning_effort":           "Cursor print mode has no reasoning effort option",
+			"mcp_servers":                driverRefusal("mcp_servers"),
+			"mcp_allowed_tools":          driverRefusal("mcp_servers.allowed_tools"),
+			"user_questions_mode_host":   driverRefusal("user_questions_mode=host"),
+			"user_configuration_exclude": driverRefusal("user_configuration_mode=exclude"),
+			"fork_session":               driverRefusal("fork_session"),
+			"image_input":                driverRefusal("image_input"),
+			"reasoning_effort":           driverRefusal("reasoning_effort"),
+			"model_provider_headers":     driverRefusal("model_provider.headers"),
 		},
 	}
 }
@@ -72,7 +74,7 @@ func (d *Driver) Probe(ctx context.Context, _ pb.ProbeLevel) (*pb.RuntimeDescrip
 	desc := &pb.RuntimeDescriptor{
 		RuntimeId: d.ID(), DisplayName: "Cursor Agent (stream-json)", ProtocolFamily: d.Family(),
 		Source: d.Source(), Installed: err == nil, ExecutablePath: path, Capabilities: capabilities(),
-		// Print mode provides no account probe.
+		// This driver performs only installation and version checks.
 		AuthState: pb.RuntimeAuthState_RUNTIME_AUTH_STATE_NOT_PROBED, ProbedAt: timestamppb.Now(),
 	}
 	if err == nil {
@@ -169,19 +171,23 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 func validateSpec(spec *pb.RunSpec) error {
 	switch {
 	case spec.GetForkSession():
-		return unsupported("Cursor does not support fork_session")
+		return unsupported(driverRefusal("fork_session"))
 	case len(spec.GetMcpServers()) != 0:
-		return unsupported("Cursor does not support injected mcp_servers")
+		return unsupported(driverRefusal("mcp_servers"))
 	case spec.GetApprovalMode() != "" && spec.GetApprovalMode() != "auto":
-		return unsupported("Cursor does not support approval_mode=" + spec.GetApprovalMode())
+		return unsupported(driverRefusal("approval_mode=" + spec.GetApprovalMode()))
 	case spec.GetUserQuestionsMode() != "" && spec.GetUserQuestionsMode() != "unattended":
-		return unsupported("Cursor does not support user_questions_mode=" + spec.GetUserQuestionsMode())
+		return unsupported(driverRefusal("user_questions_mode=" + spec.GetUserQuestionsMode()))
 	case spec.GetUserConfigurationMode() != "" && spec.GetUserConfigurationMode() != "include":
-		return unsupported("Cursor does not support user_configuration_mode=" + spec.GetUserConfigurationMode())
+		return unsupported(driverRefusal("user_configuration_mode=" + spec.GetUserConfigurationMode()))
 	case spec.GetReasoningEffort() != "":
-		return unsupported("Cursor does not support reasoning_effort")
+		return unsupported(driverRefusal("reasoning_effort"))
 	}
 	return nil
+}
+
+func driverRefusal(option string) string {
+	return "The agentd Cursor print driver does not accept " + option
 }
 
 func unsupported(message string) error {

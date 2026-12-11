@@ -19,12 +19,6 @@ import (
 
 var _ spi.SessionLister = (*Driver)(nil)
 
-func applySessionCapabilities(caps *agentdv1.RuntimeCapabilities, agent acpsdk.AgentCapabilities) {
-	caps.SupportsFork = agent.SessionCapabilities.Fork != nil
-	caps.SupportsSessionList = agent.SessionCapabilities.List != nil
-	caps.SupportsImageInput = agent.PromptCapabilities.Image
-}
-
 type sessionSetup struct {
 	id      acpsdk.SessionId
 	options []acpsdk.SessionConfigOption
@@ -46,17 +40,17 @@ func openNativeSession(ctx context.Context, conn sessionConn, handle acpsdk.Sess
 			SessionId: handle, Cwd: cwd, McpServers: servers,
 		})
 		if err == nil || !caps.LoadSession || !resumeRequestsLoad(err, handle) {
-			return restoredSession(restoreCtx, handle, result, err)
+			return restoredSession(restoreCtx, handle, result, err, "session/resume")
 		}
 	}
 	if caps.LoadSession {
 		result, err := conn.open(restoreCtx, acpsdk.AgentMethodSessionLoad, acpsdk.LoadSessionRequest{
 			SessionId: handle, Cwd: cwd, McpServers: servers,
 		})
-		return restoredSession(restoreCtx, handle, result, err)
+		return restoredSession(restoreCtx, handle, result, err, "session/load")
 	}
 	return sessionSetup{}, &spi.StartupError{Code: agentdv1.FailureCode_FAILURE_CODE_RESUME_REJECTED,
-		Message: "ACP agent does not advertise session resume or load"}
+		Message: "The ACP handshake did not advertise session/resume or session/load"}
 }
 
 func resumeRequestsLoad(err error, handle acpsdk.SessionId) bool {
@@ -72,13 +66,13 @@ func resumeRequestsLoad(err error, handle acpsdk.SessionId) bool {
 
 func forkNativeSession(ctx context.Context, conn sessionConn, handle acpsdk.SessionId, cwd string, servers []acpsdk.McpServer, supported bool) (sessionSetup, error) {
 	if !supported {
-		return sessionSetup{}, unsupportedSessionMethod("session/fork")
+		return sessionSetup{}, undeclaredCapability("session/fork")
 	}
 	result, err := conn.open(ctx, acpsdk.AgentMethodSessionFork, acpsdk.UnstableForkSessionRequest{
 		SessionId: handle, Cwd: cwd, McpServers: servers,
 	})
 	if rpcErrorCode(err, -32601) {
-		return sessionSetup{}, unsupportedSessionMethod("session/fork")
+		return sessionSetup{}, missingSessionMethod("session/fork")
 	}
 	if err != nil {
 		return sessionSetup{}, sessionStartupError("fork session", err)
@@ -89,7 +83,10 @@ func forkNativeSession(ctx context.Context, conn sessionConn, handle acpsdk.Sess
 	return result, nil
 }
 
-func restoredSession(ctx context.Context, handle acpsdk.SessionId, result sessionSetup, err error) (sessionSetup, error) {
+func restoredSession(ctx context.Context, handle acpsdk.SessionId, result sessionSetup, err error, method string) (sessionSetup, error) {
+	if rpcErrorCode(err, -32601) {
+		return sessionSetup{}, missingSessionMethod(method)
+	}
 	if err != nil {
 		return sessionSetup{}, sessionResumeError(ctx, err)
 	}
@@ -133,7 +130,11 @@ func sessionStartupError(action string, err error) error {
 }
 
 func (d *Driver) ListSessions(ctx context.Context, workdir string, limit int, cursor string) ([]*agentdv1.RuntimeSessionInfo, string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	budget := 5 * time.Second
+	if d.isGeminiPreset() {
+		budget = 10 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
 
 	page, err := decodeSessionCursor(cursor)
@@ -145,7 +146,7 @@ func (d *Driver) ListSessions(ctx context.Context, workdir string, limit int, cu
 		params.Cursor = &page.Cursor
 	}
 	if workdir != "" {
-		cwd, err := filepath.Abs(workdir)
+		cwd, err := d.sessionWorkdir(workdir)
 		if err != nil {
 			return nil, "", fmt.Errorf("resolve ACP workdir: %w", err)
 		}
@@ -156,6 +157,9 @@ func (d *Driver) ListSessions(ctx context.Context, workdir string, limit int, cu
 		return nil, "", fmt.Errorf("find ACP executable: %w", err)
 	}
 	cmd := exec.CommandContext(ctx, path, d.spec.Args...)
+	if d.isGeminiPreset() && params.Cwd != nil {
+		cmd.Dir = *params.Cwd
+	}
 	cmd.Env = d.filterEnvironment(cmd.Environ())
 	// The session supervisor terminates the process group on Close.
 	cmd.Cancel = nil
@@ -165,22 +169,22 @@ func (d *Driver) ListSessions(ctx context.Context, workdir string, limit int, cu
 	}
 	defer sess.Close(context.Background(), true)
 
-	init, err := sess.conn.Initialize(ctx, acpsdk.InitializeRequest{
-		ProtocolVersion: acpsdk.ProtocolVersionNumber,
-		ClientInfo:      &acpsdk.Implementation{Name: "agentd", Version: "0.2.0"},
-	})
+	init, err := sess.conn.Initialize(ctx, "0.2.0", nil)
 	if err != nil {
 		return nil, "", fmt.Errorf("ACP initialize: %w", safeRPCError(err))
 	}
-	if init.ProtocolVersion != acpsdk.ProtocolVersionNumber {
-		return nil, "", fmt.Errorf("unsupported ACP protocol version %d", init.ProtocolVersion)
-	}
-	if init.AgentCapabilities.SessionCapabilities.List == nil {
-		return nil, "", unsupportedSessionMethod("session/list")
+	if page.GeminiAfter != "" || init.AgentCapabilities.SessionCapabilities.List == nil {
+		if d.hasNativeSessionList(init) {
+			return d.listGeminiSessions(ctx, path, params.Cwd, limit, page)
+		}
+		return nil, "", undeclaredCapability("session/list")
 	}
 	result, err := sess.conn.ListSessions(ctx, params)
 	if rpcErrorCode(err, -32601) {
-		return nil, "", unsupportedSessionMethod("session/list")
+		if d.hasNativeSessionList(init) && cursor == "" {
+			return d.listGeminiSessions(ctx, path, params.Cwd, limit, page)
+		}
+		return nil, "", missingSessionMethod("session/list")
 	}
 	if err != nil {
 		return nil, "", fmt.Errorf("ACP list sessions: %w", safeRPCError(err))
@@ -188,17 +192,24 @@ func (d *Driver) ListSessions(ctx context.Context, workdir string, limit int, cu
 	if page.Offset > len(result.Sessions) {
 		return nil, "", errors.New("ACP session list cursor no longer matches the native page")
 	}
-	items := result.Sessions[page.Offset:]
-	next := sessionListCursor{}
-	if limit > 0 && len(items) > limit {
-		items = items[:limit]
-		next = sessionListCursor{Cursor: page.Cursor, Offset: page.Offset + limit}
-	} else if result.NextCursor != nil {
+	var sessions []*agentdv1.RuntimeSessionInfo
+	var next sessionListCursor
+	if result.NextCursor != nil {
 		next.Cursor = *result.NextCursor
 	}
-
-	sessions := make([]*agentdv1.RuntimeSessionInfo, 0, len(items))
-	for _, item := range items {
+	var cwd string
+	if params.Cwd != nil {
+		cwd = canonicalSessionDir(*params.Cwd)
+	}
+	for i, item := range result.Sessions[page.Offset:] {
+		if cwd != "" && (!filepath.IsAbs(item.Cwd) || canonicalSessionDir(item.Cwd) != cwd) {
+			continue
+		}
+		if limit > 0 && len(sessions) == limit {
+			// Offset counts native rows, including rows filtered out locally.
+			next = sessionListCursor{Cursor: page.Cursor, Offset: page.Offset + i}
+			break
+		}
 		info := &agentdv1.RuntimeSessionInfo{
 			RuntimeId: d.ID(), NativeSessionHandle: string(item.SessionId), Workdir: item.Cwd,
 		}
@@ -215,15 +226,40 @@ func (d *Driver) ListSessions(ctx context.Context, workdir string, limit int, cu
 	return sessions, next.encode(), nil
 }
 
-func unsupportedSessionMethod(method string) error {
-	return &spi.StartupError{Code: agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: "ACP agent does not support " + method}
+func (d *Driver) sessionWorkdir(workdir string) (string, error) {
+	cwd, err := filepath.Abs(workdir)
+	if err != nil {
+		return "", err
+	}
+	if d.isGeminiPreset() {
+		// Gemini's CLI uses the process directory for project history while
+		// session/load resolves the path supplied on the wire.
+		cwd = canonicalSessionDir(cwd)
+	}
+	return cwd, nil
+}
+
+func canonicalSessionDir(dir string) string {
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+		return resolved
+	}
+	return filepath.Clean(dir)
+}
+
+func undeclaredCapability(capability string) error {
+	return unsupportedSelection("The ACP handshake did not advertise " + capability)
+}
+
+func missingSessionMethod(method string) error {
+	return unsupportedSelection("ACP " + method + " returned -32601 (method not found)")
 }
 
 // ACP chooses the native page size. Preserve the offset within a partially
 // consumed page so the next call can return the remaining sessions.
 type sessionListCursor struct {
-	Cursor string `json:"cursor"`
-	Offset int    `json:"offset"`
+	Cursor      string `json:"cursor"`
+	Offset      int    `json:"offset"`
+	GeminiAfter string `json:"geminiAfter,omitempty"`
 }
 
 const sessionCursorPrefix = "agentd-acp:"
@@ -235,14 +271,15 @@ func decodeSessionCursor(value string) (sessionListCursor, error) {
 	}
 	var page sessionListCursor
 	data, err := base64.RawURLEncoding.DecodeString(encoded)
-	if err != nil || json.Unmarshal(data, &page) != nil || page.Offset < 0 {
+	if err != nil || json.Unmarshal(data, &page) != nil || page.Offset < 0 ||
+		page.GeminiAfter != "" && (page.Cursor != "" || page.Offset != 0) {
 		return sessionListCursor{}, errors.New("invalid ACP session list cursor")
 	}
 	return page, nil
 }
 
 func (page sessionListCursor) encode() string {
-	if page.Offset == 0 && !strings.HasPrefix(page.Cursor, sessionCursorPrefix) {
+	if page.Offset == 0 && page.GeminiAfter == "" && !strings.HasPrefix(page.Cursor, sessionCursorPrefix) {
 		return page.Cursor
 	}
 	data, _ := json.Marshal(page)

@@ -41,7 +41,7 @@ func (s *acpSession) CreateElicitation(ctx context.Context, params acpsdk.Create
 		s.mu.Lock()
 		s.controlLocked(&agentdv1.ControlEvent{
 			Kind:    agentdv1.ControlEventKind_CONTROL_EVENT_KIND_WARNING,
-			Message: "ACP elicitation declined because the mode is unsupported",
+			Message: "The ACP driver declined elicitation because it implements only form and URL modes",
 		})
 		s.mu.Unlock()
 		return acpsdk.CreateElicitationResponse{Decline: &acpsdk.CreateElicitationDecline{}}, nil

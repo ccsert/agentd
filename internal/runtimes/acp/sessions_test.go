@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -75,15 +76,19 @@ func TestACPUnsupportedSessionMethods(t *testing.T) {
 			d := fakeDriver(t, scenario, false)
 			workdir := t.TempDir()
 			t.Setenv("AGENTD_TEST_ACP_SESSION_CWD", workdir)
+			want := "The ACP handshake did not advertise"
+			if scenario == "session-methods-not-found" {
+				want = "returned -32601"
+			}
 			s, err := d.OpenSession(t.Context(), spi.OpenRequest{
 				ResolvedWorkdir: workdir,
 				Spec:            &pb.RunSpec{ForkSession: true, NativeSessionHandle: "source", Prompt: "must not run"},
 			})
-			if s != nil || err == nil || !strings.Contains(err.Error(), "ACP agent does not support session/fork") {
+			if s != nil || err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "session/fork") {
 				t.Fatalf("session %v, error %v", s, err)
 			}
 			items, cursor, err := d.ListSessions(t.Context(), workdir, 1, "")
-			if len(items) != 0 || cursor != "" || err == nil || !strings.Contains(err.Error(), "ACP agent does not support session/list") {
+			if len(items) != 0 || cursor != "" || err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "session/list") {
 				t.Fatalf("items %v, cursor %q, error %v", items, cursor, err)
 			}
 		})
@@ -138,11 +143,34 @@ func (a *fakeAgent) ListSessions(_ context.Context, req acpsdk.ListSessionsReque
 		return resp, errors.New("invalid list workdir")
 	}
 	switch a.scenario {
-	case "sessions":
-	case "session-methods-not-found":
+	case "sessions", "cross-directory-sessions":
+	case "session-methods-not-found", "gemini-list-method-missing":
 		return resp, acpsdk.NewMethodNotFound("session/list")
 	default:
 		return resp, errors.New("list called without capability")
+	}
+	if a.scenario == "cross-directory-sessions" {
+		next := "agentd-acp:literal-native-cursor"
+		switch {
+		case req.Cursor == nil:
+			return acpsdk.ListSessionsResponse{
+				Sessions: []acpsdk.SessionInfo{
+					{SessionId: "leak-before", Cwd: filepath.Dir(*req.Cwd)},
+					{SessionId: "one", Cwd: *req.Cwd + string(os.PathSeparator) + "."},
+					{SessionId: "leak-middle", Cwd: "relative"},
+					{SessionId: "two", Cwd: *req.Cwd},
+				}, NextCursor: &next,
+			}, nil
+		case *req.Cursor == next:
+			third := "next-final"
+			return acpsdk.ListSessionsResponse{
+				Sessions: []acpsdk.SessionInfo{{SessionId: "leak-only", Cwd: filepath.Dir(*req.Cwd)}}, NextCursor: &third,
+			}, nil
+		case *req.Cursor == "next-final":
+			return acpsdk.ListSessionsResponse{Sessions: []acpsdk.SessionInfo{{SessionId: "three", Cwd: *req.Cwd}}}, nil
+		default:
+			return resp, errors.New("unexpected opaque upstream cursor")
+		}
 	}
 	var ids []string
 	switch {
@@ -162,4 +190,40 @@ func (a *fakeAgent) ListSessions(_ context.Context, req acpsdk.ListSessionsReque
 		})
 	}
 	return resp, nil
+}
+
+func TestACPListSessionsFiltersDirectoriesAcrossNativePages(t *testing.T) {
+	d := fakeDriver(t, "cross-directory-sessions", false)
+	workdir := t.TempDir()
+	t.Setenv("AGENTD_TEST_ACP_SESSION_CWD", workdir)
+	var cursor string
+	for _, want := range []string{"one", "two", "", "three"} {
+		items, next, err := d.ListSessions(t.Context(), workdir, 1, cursor)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want == "" {
+			if len(items) != 0 {
+				t.Fatalf("cross-directory session escaped filtering: %v", items)
+			}
+		} else if len(items) != 1 || items[0].GetNativeSessionHandle() != want {
+			t.Fatalf("items = %v, want %q", items, want)
+		}
+		if (next == "") != (want == "three") {
+			t.Fatalf("unexpected cursor %q after %q", next, want)
+		}
+		cursor = next
+	}
+}
+
+func TestCodeBuddyBuiltinPreset(t *testing.T) {
+	for _, spec := range BuiltinPresets() {
+		if spec.ID == "codebuddy" {
+			if spec.Executable != "codebuddy" || !slices.Equal(spec.Args, []string{"--acp"}) {
+				t.Fatalf("unexpected CodeBuddy preset: %+v", spec)
+			}
+			return
+		}
+	}
+	t.Fatal("missing CodeBuddy preset")
 }

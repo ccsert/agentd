@@ -76,7 +76,7 @@ func newInput(id, commandID string, sender *pb.ActorRef, content string, parts [
 			}
 			text = append(text, "File: "+strings.TrimSpace(part.GetLabel()+" "+path))
 		default:
-			return input{}, unsupported(fmt.Sprintf("Cursor input part kind %q", part.GetKind()))
+			return input{}, unsupported(driverRefusal(fmt.Sprintf("input part kind %q", part.GetKind())))
 		}
 	}
 	prompt := strings.Join(text, "\n")
@@ -129,7 +129,7 @@ func (s *session) Deliver(ctx context.Context, commandID string, sender *pb.Acto
 		pb.DeliveryMode_DELIVERY_MODE_AFTER_TURN, pb.DeliveryMode_DELIVERY_MODE_INTERRUPT:
 	default:
 		return refuse(res, pb.DeliveryStatus_DELIVERY_STATUS_REJECTED_UNSUPPORTED,
-			pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, "Cursor cannot inject input into an active turn"), nil
+			pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, driverRefusal("input injection into an active turn")), nil
 	}
 	next, err := newInput(cmd.GetInputId(), commandID, sender, cmd.GetContent(), cmd.GetParts())
 	if err != nil {
@@ -203,7 +203,7 @@ func refuse(res *pb.CommandResult, status pb.DeliveryStatus, code pb.FailureCode
 
 func busy(res *pb.CommandResult) *pb.CommandResult {
 	return refuse(res, pb.DeliveryStatus_DELIVERY_STATUS_REJECTED_BUSY,
-		pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, "Cursor is busy and cannot queue inputs")
+		pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, driverRefusal("queued input while busy"))
 }
 
 func (s *session) isClosing() bool {
@@ -241,11 +241,11 @@ func (s *session) Abort(ctx context.Context, reason string) error {
 }
 
 func (s *session) Withdraw(context.Context, string) error {
-	return unsupported("Cursor does not queue inputs")
+	return unsupported(driverRefusal("queued input"))
 }
 
 func (s *session) AnswerInteraction(context.Context, *pb.AnswerInteractionCommand) error {
-	return unsupported("Cursor does not support host-mediated interactions")
+	return unsupported(driverRefusal("host-mediated interactions"))
 }
 
 func (s *session) Close(ctx context.Context, force bool) pb.CleanupState {

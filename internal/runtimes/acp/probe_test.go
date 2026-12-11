@@ -84,6 +84,9 @@ spec:
 }
 
 func TestMain(m *testing.M) {
+	if os.Getenv("AGENTD_TEST_GEMINI_LIST") != "" && slices.Contains(os.Args, "--list-sessions") {
+		os.Exit(runGeminiListFixture())
+	}
 	if pidFile := os.Getenv(probeFixtureEnv); pidFile != "" {
 		os.Exit(runProbeAgent(pidFile))
 	}
@@ -144,6 +147,7 @@ func TestProbeLevels(t *testing.T) {
 		{name: "unspecified", resume: true, http: true, steer: true, level: pb.ProbeLevel_PROBE_LEVEL_UNSPECIFIED},
 		{name: "local", resume: true, http: true, steer: true, level: pb.ProbeLevel_PROBE_LEVEL_LOCAL},
 		{name: "no_advertised_auth_methods", result: `{"protocolVersion":1,"authMethods":[]}`, level: pb.ProbeLevel_PROBE_LEVEL_ACCOUNT},
+		{name: "provider_metadata_only", result: `{"protocolVersion":1,"account":{"provider":"fixture","type":"api_key"}}`, level: pb.ProbeLevel_PROBE_LEVEL_ACCOUNT},
 		{name: "advertised_login", result: `{"protocolVersion":1,"authMethods":[{"id":"device","name":"Device sign-in"}]}`, level: pb.ProbeLevel_PROBE_LEVEL_ACCOUNT},
 		{name: "explicit_not_ready", result: `{"protocolVersion":1,"authenticated":false,"authMethods":[]}`, level: pb.ProbeLevel_PROBE_LEVEL_ACCOUNT},
 		{name: "explicit_ready", result: `{"protocolVersion":1,"authenticated":true,"authMethods":[{"id":"device"}]}`, ready: true, level: pb.ProbeLevel_PROBE_LEVEL_ACCOUNT},
@@ -307,7 +311,11 @@ func TestProbeReadsModelStateWithoutInferringAuthentication(t *testing.T) {
 		}}
 	}`)
 	desc := &pb.RuntimeDescriptor{Capabilities: &pb.RuntimeCapabilities{}, ProbeError: "initialize pending"}
-	applyProbeResult(desc, pb.ProbeLevel_PROBE_LEVEL_MODELS, raw)
+	init, err := parseHandshake(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	applyProbeMetadata(desc, pb.ProbeLevel_PROBE_LEVEL_MODELS, init.extra)
 	if desc.GetAuthState() != pb.RuntimeAuthState_RUNTIME_AUTH_STATE_UNKNOWN ||
 		desc.GetProbeError() != "" || desc.GetDefaultModel() != "selected" || len(desc.GetModels()) != 2 ||
 		!desc.GetModels()[0].GetIsDefault() || desc.GetModels()[1].GetIsDefault() {

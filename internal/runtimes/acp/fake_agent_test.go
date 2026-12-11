@@ -38,7 +38,7 @@ func (a *fakeAgent) Initialize(_ context.Context, params acpsdk.InitializeReques
 	result.ProtocolVersion = acpsdk.ProtocolVersionNumber
 	result.AgentCapabilities.McpCapabilities.Http = strings.HasPrefix(a.scenario, "mcp")
 	switch a.scenario {
-	case "sessions", "session-methods-not-found":
+	case "sessions", "session-methods-not-found", "cross-directory-sessions":
 		result.AgentCapabilities.SessionCapabilities.Fork = &acpsdk.SessionForkCapabilities{}
 		result.AgentCapabilities.SessionCapabilities.List = &acpsdk.SessionListCapabilities{}
 		result.AgentCapabilities.PromptCapabilities.Image = true
@@ -51,8 +51,13 @@ func (a *fakeAgent) Initialize(_ context.Context, params acpsdk.InitializeReques
 	case "mcp-fallback", "mcp-resume-rejected", "resume-cold-miss", "resume-generic-error":
 		result.AgentCapabilities.SessionCapabilities.Resume = &acpsdk.SessionResumeCapabilities{}
 		result.AgentCapabilities.LoadSession = true
-	case "mcp-load":
+	case "mcp-load", "gemini-list":
 		result.AgentCapabilities.LoadSession = true
+	case "gemini-list-method-missing":
+		result.AgentCapabilities.LoadSession = true
+		result.AgentCapabilities.SessionCapabilities.List = &acpsdk.SessionListCapabilities{}
+	case "invalid-protocol":
+		result.ProtocolVersion = 2
 	}
 	return result, nil
 }

@@ -66,22 +66,16 @@ func (d *Driver) probeInitialize(ctx context.Context, path string, level agentdv
 	})
 	defer stop()
 
-	// Use the SDK transport with a raw result because InitializeResponse
-	// discards vendor fields outside of the standardized ACP schema.
-	params := struct {
-		ProtocolVersion    acpsdk.ProtocolVersion `json:"protocolVersion"`
-		ClientCapabilities struct{}               `json:"clientCapabilities"`
-		ClientInfo         acpsdk.Implementation  `json:"clientInfo"`
-	}{
-		ProtocolVersion: acpsdk.ProtocolVersionNumber,
-		ClientInfo:      acpsdk.Implementation{Name: "agentd", Version: "probe"},
+	init, err := (sessionConn{conn}).Initialize(ctx, "probe", nil)
+	if err == nil {
+		err = ctx.Err()
 	}
-	raw, err := acpsdk.SendRequest[json.RawMessage](conn, ctx, acpsdk.AgentMethodInitialize, params)
-	if err != nil || ctx.Err() != nil {
-		desc.ProbeError = "ACP initialize handshake failed"
+	if err != nil {
+		desc.ProbeError = "ACP initialize handshake failed: " + safeRPCError(err).Error()
 		return
 	}
-	applyProbeResult(desc, level, raw)
+	d.applyHandshake(desc.Capabilities, init)
+	applyProbeMetadata(desc, level, init.extra)
 }
 
 type probeExtensions struct {
@@ -94,25 +88,11 @@ type probeExtensions struct {
 		ModelState json.RawMessage `json:"modelState"`
 	} `json:"_meta"`
 	Capabilities struct {
-		LoadSession         bool            `json:"load_session"`
-		SessionCapabilities acpsdk.Meta     `json:"sessionCapabilities"`
-		Models              json.RawMessage `json:"models"`
+		Models json.RawMessage `json:"models"`
 	} `json:"agentCapabilities"`
 }
 
-func applyProbeResult(desc *agentdv1.RuntimeDescriptor, level agentdv1.ProbeLevel, raw json.RawMessage) {
-	var init acpsdk.InitializeResponse
-	var extra probeExtensions
-	if json.Unmarshal(raw, &init) != nil || init.ProtocolVersion != acpsdk.ProtocolVersionNumber ||
-		json.Unmarshal(raw, &extra) != nil {
-		desc.ProbeError = "ACP initialize returned an invalid response"
-		return
-	}
-	agent := init.AgentCapabilities
-	applySessionCapabilities(desc.Capabilities, agent)
-	desc.Capabilities.SupportsResume = agent.LoadSession || extra.Capabilities.LoadSession || agent.SessionCapabilities.Resume != nil
-	desc.Capabilities.SupportsMcpHttp = agent.McpCapabilities.Http
-	desc.Capabilities.SupportsSteer = advertisesSteering(init, extra.Capabilities.SessionCapabilities)
+func applyProbeMetadata(desc *agentdv1.RuntimeDescriptor, level agentdv1.ProbeLevel, extra probeExtensions) {
 	// Authentication methods advertise supported flows without reporting the
 	// result of those flows. Keep readiness unknown without account evidence.
 	desc.AuthState = agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_UNKNOWN
@@ -150,7 +130,7 @@ func (extra probeExtensions) accountState() (bool, string, bool) {
 	if account != nil && account.Authenticated != nil {
 		return *account.Authenticated, label, true
 	}
-	ready := account != nil && (account.ID != "" || label != "")
+	ready := account != nil && (account.ID != "" || account.Email != "")
 	known := ready || accountReported && account == nil
 	return ready, label, known
 }

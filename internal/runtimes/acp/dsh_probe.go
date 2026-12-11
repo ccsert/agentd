@@ -10,6 +10,8 @@ import (
 )
 
 func discoverDSH(probe nativeProbe, models bool) discovery {
+	// The composed profile is a local catalog. It contains no service
+	// authentication result, even when a provider has a credential.
 	if !models {
 		return discovery{}
 	}

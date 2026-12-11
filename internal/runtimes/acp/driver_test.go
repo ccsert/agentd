@@ -153,7 +153,7 @@ const (
 	interrupt   = agentdv1.DeliveryMode_DELIVERY_MODE_INTERRUPT
 )
 
-func send(t *testing.T, s *acpSession, ctx context.Context, id, text string, mode agentdv1.DeliveryMode, want agentdv1.DeliveryStatus) {
+func send(t *testing.T, s *acpSession, ctx context.Context, id, text string, mode agentdv1.DeliveryMode, want agentdv1.DeliveryStatus) *agentdv1.CommandResult {
 	t.Helper()
 	reply, err := s.Deliver(ctx, "cmd-"+id, &agentdv1.ActorRef{ActorId: "sender"}, &agentdv1.DeliverInputCommand{
 		InputId: id, Content: text, Mode: mode,
@@ -166,6 +166,7 @@ func send(t *testing.T, s *acpSession, ctx context.Context, id, text string, mod
 		reply.GetProcessedAt() == nil || (reply.GetFailure() == nil) != accepted {
 		t.Fatalf("deliver %s: got %v, want %s", id, reply, want)
 	}
+	return reply
 }
 
 func release(t *testing.T, s *acpSession) {
@@ -206,7 +207,7 @@ func TestACPSkipsOptionalHTTPMCPWhenUnavailable(t *testing.T) {
 
 	spec.McpServers[0].Optional = false
 	_, err := fakeDriver(t, "unsupported", false).OpenSession(t.Context(), spi.OpenRequest{Spec: spec})
-	if err == nil || !strings.Contains(err.Error(), "does not support HTTP MCP server") {
+	if err == nil || !strings.Contains(err.Error(), "did not advertise HTTP MCP servers") {
 		t.Fatalf("required MCP server error: %v", err)
 	}
 }
@@ -316,7 +317,7 @@ func TestACPResumeAndLoad(t *testing.T) {
 		_, err := fakeDriver(t, "unsupported", false).OpenSession(t.Context(), spi.OpenRequest{
 			Spec: &agentdv1.RunSpec{NativeSessionHandle: "retained"},
 		})
-		if err == nil || !strings.Contains(err.Error(), "does not advertise session resume or load") {
+		if err == nil || !strings.Contains(err.Error(), "did not advertise session/resume or session/load") {
 			t.Fatalf("expected unsupported resume, got %v", err)
 		}
 	})
@@ -343,9 +344,16 @@ func TestACPSteer(t *testing.T) {
 			case "steer-idle":
 				send(t, s, t.Context(), "reject", "ignore", now, agentdv1.DeliveryStatus_DELIVERY_STATUS_REJECTED_NO_ACTIVE_TURN)
 			default:
-				send(t, s, t.Context(), "reject", "ignore", now, agentdv1.DeliveryStatus_DELIVERY_STATUS_REJECTED_UNSUPPORTED)
-				if scenario == "stale-steer" && records.control(capsUpdated).GetCapabilities().GetSupportsSteer() {
-					t.Fatal("method-not-found did not downgrade steering")
+				reply := send(t, s, t.Context(), "reject", "ignore", now, agentdv1.DeliveryStatus_DELIVERY_STATUS_REJECTED_UNSUPPORTED)
+				want := "handshake did not advertise steering"
+				if scenario == "stale-steer" {
+					want = "returned -32601"
+					if records.control(capsUpdated).GetCapabilities().GetSupportsSteer() {
+						t.Fatal("method-not-found did not downgrade steering")
+					}
+				}
+				if !strings.Contains(reply.GetFailure().GetMessage(), want) {
+					t.Fatalf("wrong steering rejection: %v", reply.GetFailure())
 				}
 			}
 			release(t, s)
