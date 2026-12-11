@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -51,9 +52,22 @@ func newReleaseProfile(t *testing.T) releaseProfile {
 	if err != nil {
 		t.Fatal(err)
 	}
+	listenAddr := "auto"
+	if runtime.GOOS == "windows" {
+		// The v0.18.2 CLI can lose its streaming request on a named pipe
+		// after StartRun. Use authenticated loopback for the archive rehearsal.
+		listener, err := net.Listen("tcp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		listenAddr = listener.Addr().String()
+		if err := listener.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
 	// JSON is accepted by the daemon's YAML loader and quotes Windows paths safely.
 	writeJSONFile(t, p.config, map[string]any{
-		"data_dir": p.data, "listen_addr": "auto", "local_auth": true,
+		"data_dir": p.data, "listen_addr": listenAddr, "local_auth": true,
 		"runtimes_dir": runtimes, "default_workspace_mode": "local_dir",
 		"allowed_workspace_roots": []string{p.workspace},
 	})
