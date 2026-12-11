@@ -527,6 +527,20 @@ func hybridHTTPServer(t *testing.T, plane agentdv1connect.ControlPlaneServiceHan
 	return server
 }
 
+// The protocol outcome tests exercise exactly one RPC per pending stream.
+func uploadLocalWALOnce(ctx context.Context, tunnel *TunnelClient, reg *registration) error {
+	jobs, err := tunnel.localWALJobs(ctx, reg)
+	if err != nil {
+		return err
+	}
+	var batchErr error
+	for _, job := range jobs {
+		_, err := job.upload(ctx)
+		batchErr = errors.Join(batchErr, err)
+	}
+	return batchErr
+}
+
 func TestTunnelHybridSyncWorkers(t *testing.T) {
 	store, kernel, _ := hybridFixture(t)
 	full := seedHybridRun(t, store, "full", fullSync)
@@ -555,7 +569,7 @@ func TestTunnelHybridSyncWorkers(t *testing.T) {
 	if err != nil || hb.GetCapabilityBundleVersion() != "advertised" {
 		t.Fatalf("cached bundle version missing from heartbeat: %v, %v", hb, err)
 	}
-	if err := tunnel.syncLocalRuns(ctx, reg); err != nil {
+	if _, err := tunnel.syncLocalRuns(ctx, reg); err != nil {
 		t.Fatal(err)
 	}
 	if len(plane.snapshots) != 2 {
@@ -569,14 +583,14 @@ func TestTunnelHybridSyncWorkers(t *testing.T) {
 	if pending, err := store.ListPendingLocalRunSyncs(ctx, 32); err != nil || len(pending) != 0 {
 		t.Fatalf("snapshots not acknowledged: %v, %v", pending, err)
 	}
-	if err := tunnel.uploadLocalWAL(ctx, reg); err == nil {
+	if err := uploadLocalWALOnce(ctx, tunnel, reg); err == nil {
 		t.Fatal("out of range WAL acknowledgment was accepted")
 	}
 	if _, acked, err := store.GetStreamCursor(ctx, full.StreamID); err != nil || acked != 0 {
 		t.Fatalf("invalid acknowledgment moved the cursor to %d: %v", acked, err)
 	}
 	plane.ackedSeq = 1
-	if err := tunnel.uploadLocalWAL(ctx, reg); err != nil {
+	if err := uploadLocalWALOnce(ctx, tunnel, reg); err != nil {
 		t.Fatal(err)
 	}
 	if _, acked, err := store.GetStreamCursor(ctx, full.StreamID); err != nil || acked != 1 {
@@ -755,7 +769,7 @@ func TestLocalStreamPermanentRejectionsPreserveWAL(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := tunnel.uploadLocalWAL(t.Context(), reg); err == nil {
+		if err := uploadLocalWALOnce(t.Context(), tunnel, reg); err == nil {
 			t.Fatal("active NotFound must remain retryable")
 		}
 	}
@@ -817,7 +831,7 @@ func TestNewCapabilityBundleResumesActiveLocalUpload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := tunnel.uploadLocalWAL(ctx, reg); err != nil || len(plane.pushes) != 2 {
+	if err := uploadLocalWALOnce(ctx, tunnel, reg); err != nil || len(plane.pushes) != 2 {
 		t.Fatalf("expected active and terminal rejections, pushes=%v err=%v", plane.pushes, err)
 	}
 	if changed, err := store.RejectLocalEventStream(ctx, metadata.StreamID); err != nil || !changed {
@@ -840,7 +854,7 @@ func TestNewCapabilityBundleResumesActiveLocalUpload(t *testing.T) {
 		t.Fatalf("late reply reapplied rejection: changed=%v err=%v", changed, err)
 	}
 	delete(plane.pushCodes, active.RunID)
-	if err := tunnel.uploadLocalWAL(ctx, reg); err != nil || len(plane.pushes) != 3 {
+	if err := uploadLocalWALOnce(ctx, tunnel, reg); err != nil || len(plane.pushes) != 3 {
 		t.Fatalf("expected only the active run to resume, pushes=%v err=%v", plane.pushes, err)
 	}
 	push := plane.pushes[2]

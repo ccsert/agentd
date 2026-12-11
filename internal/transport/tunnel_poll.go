@@ -23,7 +23,8 @@ func (t *TunnelClient) servePolling(ctx context.Context, reg *registration, unti
 	group, pollCtx := errgroup.WithContext(ctx)
 	reg.claims = t.startClaimPool(pollCtx, reg)
 	defer reg.claims.wg.Wait()
-	t.startSyncWorkers(group, pollCtx, reg, nil)
+	stopSync := t.startSyncWorkers(group, pollCtx, reg, nil)
+	defer stopSync()
 	group.Go(func() error {
 		return runPeriodic(pollCtx, reg.heartbeat, func(ctx context.Context) error {
 			hb, err := t.heartbeat(ctx, reg)
@@ -85,10 +86,9 @@ func (t *TunnelClient) claimRuns(ctx context.Context, reg *registration) error {
 		reg.claims.release(runID)
 	}
 	for _, runID := range resp.Msg.GetReleaseRunIds() {
-		lock := t.runLock(runID)
-		lock.Lock()
+		unlock := t.lockRun(runID, true)
 		err := t.fenceRun(ctx, runID)
-		lock.Unlock()
+		unlock()
 		if err != nil {
 			return err
 		}
@@ -128,7 +128,7 @@ func (t *TunnelClient) pollCommands(ctx context.Context, reg *registration) erro
 	}
 	pending := make([]pendingCommand, len(commands))
 	for i, cmd := range commands {
-		result, wait := reg.claims.pendingCommand(cmd)
+		result, wait := reg.claims.pendingCommand(cmd, true)
 		pending[i] = pendingCommand{result: result, starting: wait != nil}
 	}
 	for i, cmd := range commands {

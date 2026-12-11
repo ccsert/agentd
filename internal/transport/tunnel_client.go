@@ -3,7 +3,6 @@ package transport
 import (
 	"context"
 	"errors"
-	"hash/maphash"
 	"log/slog"
 	"net/http"
 	"os"
@@ -32,20 +31,20 @@ const (
 )
 
 type TunnelClient struct {
-	cfg       config.Config
-	machineID string
-	token     string
-	kernel    *core.Kernel
-	store     spi.Store
-	unary     agentdv1connect.ControlPlaneServiceClient
-	attach    agentdv1connect.ControlPlaneServiceClient
-	logger    *slog.Logger
-	bus       spi.EventBus
-	connected atomic.Bool
+	cfg        config.Config
+	machineID  string
+	token      string
+	kernel     *core.Kernel
+	store      spi.Store
+	unary      agentdv1connect.ControlPlaneServiceClient
+	attach     agentdv1connect.ControlPlaneServiceClient
+	logger     *slog.Logger
+	bus        spi.EventBus
+	connected  atomic.Bool
+	syncEvents *tunnelSyncEvents
 
 	runtimeProbes *runtimeProbeCache
-	lockSeed      maphash.Seed
-	runLocks      [64]sync.Mutex
+	runLocks      tunnelRunLocks
 	leases        sync.Map // run ID -> *agentdv1.LeaseRef
 }
 
@@ -73,7 +72,6 @@ func NewTunnelClient(cfg config.Config, machineID, token string, kernel *core.Ke
 		cfg: cfg, machineID: machineID, token: token, kernel: kernel, store: store, logger: logger,
 		unary:         agentdv1connect.NewControlPlaneServiceClient(statusHTTPClient{unaryHTTP}, cfg.ControlPlaneEndpoint, opts),
 		attach:        agentdv1connect.NewControlPlaneServiceClient(statusHTTPClient{attachHTTP}, cfg.ControlPlaneEndpoint, opts),
-		lockSeed:      maphash.MakeSeed(),
 		runtimeProbes: newRuntimeProbeCache(cfg, kernel.Runtimes()),
 	}
 }
@@ -238,10 +236,6 @@ func (t *TunnelClient) applyHeartbeat(reg *registration, resp *agentdv1.Heartbea
 		}
 	}
 	return nil
-}
-
-func (t *TunnelClient) runLock(runID string) *sync.Mutex {
-	return &t.runLocks[maphash.String(t.lockSeed, runID)%uint64(len(t.runLocks))]
 }
 
 func intervalSeconds(seconds int32, defaultInterval time.Duration) time.Duration {

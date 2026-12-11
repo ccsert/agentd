@@ -4,13 +4,33 @@ import (
 	"context"
 	"errors"
 	"io"
+	"sync"
 	"sync/atomic"
 	"time"
 
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 	"connectrpc.com/connect"
 	"golang.org/x/sync/errgroup"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
+
+const (
+	maxAttachCommandRuns    = 32
+	maxAttachCommandsPerRun = 64
+	maxAttachCommands       = 256
+)
+
+type attachCommand struct {
+	cmd    *agentdv1.CommandEnvelope
+	done   <-chan struct{}
+	result *agentdv1.CommandResult
+}
+
+type attachCommands struct {
+	mu      sync.Mutex
+	runs    map[string][]attachCommand
+	pending int // Includes commands currently waiting, executing, or publishing a result.
+}
 
 func (t *TunnelClient) serveAttach(ctx context.Context, reg *registration) (bool, error) {
 	defer t.setConnected(ctx, false)
@@ -32,11 +52,7 @@ func (t *TunnelClient) serveAttach(ctx context.Context, reg *registration) (bool
 	var attached atomic.Bool
 	ready := make(chan struct{})
 	results := make(chan *agentdv1.CommandResult, 32)
-	type pendingCommand struct {
-		cmd  *agentdv1.CommandEnvelope
-		done <-chan struct{}
-	}
-	commands := make(chan pendingCommand, 32)
+	commands := attachCommands{runs: make(map[string][]attachCommand)}
 	sendResult := func(result *agentdv1.CommandResult) error {
 		select {
 		case results <- result:
@@ -45,29 +61,9 @@ func (t *TunnelClient) serveAttach(ctx context.Context, reg *registration) (bool
 			return streamCtx.Err()
 		}
 	}
-	group.Go(func() error {
-		for {
-			select {
-			case <-streamCtx.Done():
-				return streamCtx.Err()
-			case command := <-commands:
-				if command.done != nil {
-					select {
-					case <-command.done:
-					case <-streamCtx.Done():
-						return streamCtx.Err()
-					}
-				}
-				result, err := t.executeCommand(streamCtx, command.cmd)
-				if err != nil {
-					return err
-				}
-				if err := sendResult(result); err != nil {
-					return err
-				}
-			}
-		}
-	})
+	runCommand := func(command attachCommand) error {
+		return t.runAttachCommand(streamCtx, command, sendResult)
+	}
 	group.Go(func() error { return t.sendAttach(streamCtx, reg, stream, results) })
 	group.Go(func() error {
 		defer func() { _ = stream.CloseResponse() }()
@@ -87,17 +83,8 @@ func (t *TunnelClient) serveAttach(ctx context.Context, reg *registration) (bool
 					return err
 				}
 			case *agentdv1.AttachResponse_Command:
-				result, done := reg.claims.pendingCommand(msg.Command)
-				if result != nil {
-					if err := sendResult(result); err != nil {
-						return err
-					}
-					continue
-				}
-				select {
-				case commands <- pendingCommand{cmd: msg.Command, done: done}:
-				default:
-					return errors.New("Attach command queue is full")
+				if err := commands.enqueue(group, reg.claims, msg.Command, runCommand, sendResult); err != nil {
+					return err
 				}
 			case *agentdv1.AttachResponse_Heartbeat:
 				if err := t.applyHeartbeat(reg, msg.Heartbeat); err != nil {
@@ -110,12 +97,83 @@ func (t *TunnelClient) serveAttach(ctx context.Context, reg *registration) (bool
 			}
 		}
 	})
-	t.startSyncWorkers(group, streamCtx, reg, ready)
+	stopSync := t.startSyncWorkers(group, streamCtx, reg, ready)
+	defer stopSync()
 	err := group.Wait()
 	if cause := context.Cause(ctx); cause != nil {
 		err = cause
 	}
 	return attached.Load(), err
+}
+
+func (q *attachCommands) enqueue(
+	group *errgroup.Group, claims *claimPool, cmd *agentdv1.CommandEnvelope,
+	run func(attachCommand) error, sendResult func(*agentdv1.CommandResult) error,
+) error {
+	id := cmd.GetRunId()
+	q.mu.Lock()
+	queue, running := q.runs[id]
+	if q.pending >= maxAttachCommands || len(queue) >= maxAttachCommandsPerRun ||
+		(!running && len(q.runs) >= maxAttachCommandRuns) {
+		q.mu.Unlock()
+		return sendResult(&agentdv1.CommandResult{
+			RunId: id, CommandId: cmd.GetCommandId(), ProcessedAt: timestamppb.Now(),
+			DeliveryStatus: agentdv1.DeliveryStatus_DELIVERY_STATUS_REJECTED_BUSY,
+			Failure: &agentdv1.FailureDetail{
+				Code: agentdv1.FailureCode_FAILURE_CODE_RATE_LIMITED, Message: "Attach command queue is full", Retryable: true,
+			},
+		})
+	}
+	// Only the first command may interrupt a pending claim. Later commands
+	// must wait in order, including cancellation of the same run.
+	result, done := claims.pendingCommand(cmd, !running)
+	q.runs[id] = append(queue, attachCommand{cmd: cmd, done: done, result: result})
+	q.pending++
+	q.mu.Unlock()
+	if !running {
+		group.Go(func() error { return q.drain(id, run) })
+	}
+	return nil
+}
+
+func (q *attachCommands) drain(id string, run func(attachCommand) error) error {
+	q.mu.Lock()
+	for len(q.runs[id]) > 0 {
+		command := q.runs[id][0]
+		q.mu.Unlock()
+		if err := run(command); err != nil {
+			return err
+		}
+		q.mu.Lock()
+		q.runs[id][0] = attachCommand{}
+		q.runs[id] = q.runs[id][1:]
+		q.pending--
+	}
+	delete(q.runs, id)
+	q.mu.Unlock()
+	return nil
+}
+
+func (t *TunnelClient) runAttachCommand(ctx context.Context, command attachCommand, sendResult func(*agentdv1.CommandResult) error) error {
+	if command.done != nil {
+		select {
+		case <-command.done:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	result := command.result
+	if result == nil {
+		var err error
+		result, err = t.executeCommand(ctx, command.cmd)
+		if err != nil {
+			return err
+		}
+	}
+	return sendResult(result)
 }
 
 func (t *TunnelClient) sendAttach(

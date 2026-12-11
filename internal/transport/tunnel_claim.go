@@ -115,16 +115,16 @@ func (job *claimStart) stop(cause error, cmd *pb.CommandEnvelope) {
 	}
 }
 
-// pendingCommand accepts cancellation immediately, even when the run has not
-// been persisted. Other commands may wait for the run or be retried by polling.
-func (p *claimPool) pendingCommand(cmd *pb.CommandEnvelope) (*pb.CommandResult, <-chan struct{}) {
+// pendingCommand lets a cancellation at the head of the queue interrupt startup.
+// Other commands may wait for the run or be retried by polling.
+func (p *claimPool) pendingCommand(cmd *pb.CommandEnvelope, interruptStartup bool) (*pb.CommandResult, <-chan struct{}) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	job := p.starts[cmd.GetRunId()]
 	if job == nil {
 		return nil, nil
 	}
-	if !job.finished && cmd.GetCancelRun() != nil && cmd.GetCommandId() != "" {
+	if interruptStartup && !job.finished && cmd.GetCancelRun() != nil && cmd.GetCommandId() != "" {
 		job.stop(errClaimCancelled, cmd)
 		return &pb.CommandResult{
 			RunId: cmd.GetRunId(), CommandId: cmd.GetCommandId(), Accepted: true, ProcessedAt: timestamppb.Now(),
@@ -207,9 +207,8 @@ func (t *TunnelClient) startClaim(ctx context.Context, reg *registration, p *cla
 	}
 	p.mu.Unlock()
 
-	lock := t.runLock(id)
-	lock.Lock()
-	defer lock.Unlock()
+	unlock := t.lockRun(id, true)
+	defer unlock()
 	var started *pb.StartRunResponse
 	err := startCtx.Err()
 	if err == nil {

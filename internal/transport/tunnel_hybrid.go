@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"agentd.dev/agentd/internal/spi"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
@@ -12,9 +13,10 @@ import (
 
 var errHybridRPCUnsupported = errors.New("control plane does not support hybrid RPC")
 
-// WithEventBus configures connection lifecycle notifications before RunLoop.
+// WithEventBus configures connection notifications and sync wakeups before RunLoop.
 func (t *TunnelClient) WithEventBus(bus spi.EventBus) *TunnelClient {
 	t.bus = bus
+	t.syncEvents = &tunnelSyncEvents{}
 	return t
 }
 
@@ -41,15 +43,16 @@ func (t *TunnelClient) syncCapabilities(ctx context.Context, reg *registration) 
 	return nil
 }
 
-func (t *TunnelClient) syncLocalRuns(ctx context.Context, reg *registration) error {
+func (t *TunnelClient) syncLocalRuns(ctx context.Context, reg *registration) (syncBatch, error) {
 	items, err := t.store.ListPendingLocalRunSyncs(ctx, 32)
 	if err != nil {
-		return err
+		return syncBatch{}, err
 	}
+	var batch syncBatch
 	var batchErr error
 	for _, item := range items {
 		if ctx.Err() != nil {
-			return ctx.Err()
+			return batch, ctx.Err()
 		}
 		switch item.Run.GetLocalSyncMode() {
 		case agentdv1.LocalSyncMode_LOCAL_SYNC_MODE_METADATA_USAGE, agentdv1.LocalSyncMode_LOCAL_SYNC_MODE_FULL_REDACTED:
@@ -71,43 +74,51 @@ func (t *TunnelClient) syncLocalRuns(ctx context.Context, reg *registration) err
 		if err != nil {
 			err = hybridRPCFailure(err)
 			if errors.Is(err, errHybridRPCUnsupported) {
-				return err
+				return batch, err
 			}
 		} else if resp.Msg.GetAccepted() {
 			err = t.store.MarkLocalRunSyncAcked(ctx, item.Run.GetRunId(), item.SyncRevision)
+			batch.progress = batch.progress || err == nil
+		} else {
+			batch.retryAt = earlierRetry(batch.retryAt, time.Now().Add(syncInterval))
 		}
 		if err != nil {
 			batchErr = errors.Join(batchErr, fmt.Errorf("sync local run %s: %w", item.Run.GetRunId(), err))
 		}
 	}
-	return batchErr
+	return batch, batchErr
 }
 
-func (t *TunnelClient) uploadLocalWAL(ctx context.Context, reg *registration) error {
-	streams, err := t.store.ListUnackedLocalEventStreams(ctx, 64)
+func (t *TunnelClient) uploadLocalWAL(ctx context.Context, reg *registration, interval time.Duration, wake <-chan struct{}) error {
+	return t.runWALUploads(ctx, interval, wake, nil, func(ctx context.Context) ([]walJob, error) {
+		return t.localWALJobs(ctx, reg)
+	})
+}
+
+func (t *TunnelClient) localWALJobs(ctx context.Context, reg *registration) ([]walJob, error) {
+	streams, err := t.store.ListUnackedLocalEventStreams(ctx, walScanLimit)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	var batchErr error
+	jobs := make([]walJob, 0, len(streams))
 	for _, stream := range streams {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		err := t.uploadLocalStream(ctx, reg, stream)
-		if errors.Is(err, errHybridRPCUnsupported) {
-			return err
-		}
-		if err != nil {
-			batchErr = errors.Join(batchErr, fmt.Errorf("upload local stream %s: %w", stream.StreamID, err))
-		}
+		jobs = append(jobs, walJob{runID: stream.RunID, streamID: stream.StreamID, upload: func(ctx context.Context) (bool, error) {
+			return t.uploadLocalStream(ctx, reg, stream)
+		}})
 	}
-	return batchErr
+	return jobs, nil
 }
 
-func (t *TunnelClient) uploadLocalStream(ctx context.Context, reg *registration, stream spi.LocalUnackedStream) error {
-	records, err := t.store.ListRecordsAfter(ctx, stream.StreamID, stream.AckedSeq, 100)
+func (t *TunnelClient) uploadLocalStream(ctx context.Context, reg *registration, stream spi.LocalUnackedStream) (bool, error) {
+	unlock := t.lockRun(stream.RunID, true)
+	defer unlock()
+	latest, acked, err := t.store.GetStreamCursor(ctx, stream.StreamID)
+	if err != nil || latest <= acked {
+		return false, err
+	}
+	records, err := t.store.ListRecordsAfter(ctx, stream.StreamID, acked, walRecordLimit)
 	if err != nil || len(records) == 0 {
-		return err
+		return false, err
 	}
 	rpcCtx, cancel := context.WithTimeout(ctx, rpcTimeout)
 	defer cancel()
@@ -128,21 +139,22 @@ func (t *TunnelClient) uploadLocalStream(ctx context.Context, reg *registration,
 			if changed {
 				t.logger.Warn("disabled upload for rejected local stream", "stream_id", stream.StreamID, "code", code.String())
 			}
-			return storeErr
+			return changed, storeErr
 		}
 		err = hybridRPCFailure(err)
 		if errors.Is(err, errHybridRPCUnsupported) {
-			return err
+			return false, err
 		}
 		// Rotate this stream behind other pending streams without acknowledging data.
-		return errors.Join(err, t.store.AdvanceAckedSeq(ctx, stream.StreamID, stream.AckedSeq))
+		return false, errors.Join(err, t.store.AdvanceAckedSeq(ctx, stream.StreamID, acked))
 	}
-	acked := resp.Msg.GetAckedSeq()
-	if acked > records[len(records)-1].GetSeq() {
-		return errors.Join(errors.New("local acknowledgment exceeds the last sequence sent"),
-			t.store.AdvanceAckedSeq(ctx, stream.StreamID, stream.AckedSeq))
+	next := resp.Msg.GetAckedSeq()
+	if next > records[len(records)-1].GetSeq() {
+		return false, errors.Join(errors.New("local acknowledgment exceeds the last sequence sent"),
+			t.store.AdvanceAckedSeq(ctx, stream.StreamID, acked))
 	}
-	return t.store.AdvanceAckedSeq(ctx, stream.StreamID, acked)
+	err = t.store.AdvanceAckedSeq(ctx, stream.StreamID, next)
+	return next > acked && err == nil, err
 }
 
 func hybridRPCFailure(err error) error {
