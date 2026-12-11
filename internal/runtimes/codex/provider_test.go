@@ -129,14 +129,9 @@ func TestCodexProviderValidation(t *testing.T) {
 	req := spi.OpenRequest{Spec: &pb.RunSpec{ModelProvider: &pb.ModelProviderConfig{
 		BaseUrl: "http://localhost", WireApi: pb.ModelWireAPI_MODEL_WIRE_API_OPENAI_CHAT,
 	}}}
-	launch, err := configureProvider(req, &params)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(launch.tempDir)
-	data, err := os.ReadFile(filepath.Join(launch.tempDir, "config.toml"))
-	if err != nil || !strings.Contains(string(data), "wire_api = \"chat\"") || params.Model != "zcode/GLM-5.3-Flash" {
-		t.Fatalf("Chat config or model mismatch: %q %q %v", data, params.Model, err)
+	_, err := configureProvider(req, &params)
+	if err == nil || !strings.Contains(err.Error(), "UNSUPPORTED_OPTION") || !strings.Contains(err.Error(), "OPENAI_RESPONSES") {
+		t.Fatalf("Chat config should be refused: %v", err)
 	}
 }
 
@@ -158,7 +153,7 @@ func TestCodexProviderPersistentSessions(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer s.Close(context.Background(), true)
-		if got := s.NativeSessionHandle(); got != want {
+		if got := s.NativeSessionHandle(); got != managedHandlePrefix+want {
 			t.Fatalf("handle = %q, want %q", got, want)
 		}
 	}
@@ -169,7 +164,7 @@ func TestCodexProviderPersistentSessions(t *testing.T) {
 	if info, err := os.Stat(home); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o700 {
 		t.Fatalf("persistent Codex home: %v, %v", info, err)
 	}
-	spec.NativeSessionHandle = "root"
+	spec.NativeSessionHandle = managedHandlePrefix + "root"
 	// Create a fresh driver as after a daemon restart.
 	reopened := NewWithSessionStore(d.executable, store)
 	reopened.prefixArgs = d.prefixArgs
@@ -179,28 +174,22 @@ func TestCodexProviderPersistentSessions(t *testing.T) {
 	spec.ForkSession = true
 	open("forked")
 	items, _, err := d.ListSessions(t.Context(), workdir, 10, "")
-	if err != nil || len(items) != 1 || items[0].GetNativeSessionHandle() != "root" {
+	if err != nil || len(items) != 1 || items[0].GetNativeSessionHandle() != managedHandlePrefix+"root" {
 		t.Fatalf("persisted sessions: %v, %v", items, err)
 	}
 }
 
 func TestCodexDefaultProviderPreservesHostCodexHome(t *testing.T) {
-	store := t.TempDir()
+	store, home := t.TempDir(), t.TempDir()
+	t.Setenv("CODEX_HOME", home)
+	t.Setenv("CODEX_SQLITE_HOME", "")
 	var params threadParams
 	launch, err := configureProvider(spi.OpenRequest{
-		Spec:            &pb.RunSpec{RuntimeId: "codex"},
-		SessionStoreDir: store,
+		Spec: &pb.RunSpec{RuntimeId: "codex"}, SessionStoreDir: store,
 	}, &params)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if launch.tempDir != "" || len(launch.args) != 0 {
-		t.Fatalf("unexpected custom launch for default provider: %+v", launch)
-	}
-	for _, entry := range launch.env {
-		if strings.HasPrefix(entry, "CODEX_HOME=") {
-			t.Fatalf("default provider must not override CODEX_HOME: %v", launch.env)
-		}
+	if err != nil || launch.tempDir != "" || len(launch.args) != 0 || len(launch.env) != 1 ||
+		launch.env[0] != "CODEX_HOME="+home || launch.managed {
+		t.Fatalf("unexpected native launch: %+v, %v", launch, err)
 	}
 }
 
@@ -216,14 +205,22 @@ func TestCodexCustomProviderResumeRequiresPersistentHome(t *testing.T) {
 func (s *fakeServer) persistentSession(msg rpcMessage) {
 	s.t.Helper()
 	home := os.Getenv("CODEX_HOME")
+	if home != os.Getenv("AGENTD_TEST_CODEX_HOME") && msg.Method == "thread/list" {
+		s.reply(msg.ID, map[string]any{"data": []any{}})
+		return
+	}
 	if home != os.Getenv("AGENTD_TEST_CODEX_HOME") {
 		s.t.Fatalf("unexpected Codex home %q", home)
 	}
 	marker := filepath.Join(home, "native-thread")
 	if msg.Method == "thread/list" {
-		var params struct{ ModelProviders []string }
+		var params struct{ ModelProviders, SourceKinds []string }
 		if err := json.Unmarshal(msg.Params, &params); err != nil || params.ModelProviders == nil || len(params.ModelProviders) != 0 {
 			s.t.Fatalf("listing must include all model providers: %s", msg.Params)
+		}
+		if len(params.SourceKinds) > 0 {
+			s.reply(msg.ID, map[string]any{"data": []any{}})
+			return
 		}
 		if _, err := os.Stat(marker); err != nil {
 			s.t.Fatal(err)

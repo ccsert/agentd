@@ -47,7 +47,7 @@ func (s *session) startTurn(ctx context.Context, turn *turnState, input delivery
 	params := struct {
 		turnInput
 		Effort string `json:"effort,omitempty"`
-	}{turnInput{s.NativeSessionHandle(), input.items}, s.effort}
+	}{turnInput{s.threadID(), input.items}, s.effort}
 	var result struct {
 		Turn turnInfo `json:"turn"`
 	}
@@ -171,7 +171,7 @@ func (s *session) steer(ctx context.Context, turnID string, input delivery) (str
 	params := struct {
 		turnInput
 		ExpectedTurnID string `json:"expectedTurnId"`
-	}{turnInput{s.NativeSessionHandle(), input.items}, turnID}
+	}{turnInput{s.threadID(), input.items}, turnID}
 	var result struct {
 		TurnID string `json:"turnId"`
 	}
@@ -274,7 +274,7 @@ func (s *session) interrupt(ctx context.Context, target *turnState) error {
 	err := s.call(ctx, "turn/interrupt", struct {
 		ThreadID string `json:"threadId"`
 		TurnID   string `json:"turnId"`
-	}{s.NativeSessionHandle(), target.id}, nil)
+	}{s.threadID(), target.id}, nil)
 	if staleTurnError(err) {
 		return nil
 	}

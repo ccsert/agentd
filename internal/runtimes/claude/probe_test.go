@@ -33,19 +33,32 @@ func runProbeCLI(pidFile string) int {
 		fmt.Println("2.0.0 fixture")
 		return 0
 	}
+	scenario := os.Getenv("AGENTD_TEST_CLAUDE_PROBE_SCENARIO")
+	if slices.Equal(args, []string{"auth", "status", "--json"}) {
+		switch scenario {
+		case "ambiguous-token":
+			fmt.Println(`{"loggedIn":true,"authMethod":"oauth_token"}`)
+			return 0
+		case "unauthenticated":
+			fmt.Println(`{"loggedIn":false,"authMethod":"none"}`)
+			return 1
+		}
+		return 2
+	}
 	wantArgs := []string{"-p", "--output-format", "stream-json", "--input-format", "stream-json", "--verbose", "--permission-prompts", "none"}
 	if !slices.Equal(args, wantArgs) {
 		return 2
 	}
 	var request wireRequest
-	if json.NewDecoder(os.Stdin).Decode(&request) != nil ||
+	dec := json.NewDecoder(os.Stdin)
+	if dec.Decode(&request) != nil ||
 		request.Type != "control_request" || request.RequestID != "probe-init" || request.Request.Subtype != "initialize" {
 		return 2
 	}
 	if os.WriteFile(pidFile, []byte(strconv.Itoa(os.Getpid())), 0600) != nil {
 		return 2
 	}
-	switch os.Getenv("AGENTD_TEST_CLAUDE_PROBE_SCENARIO") {
+	switch scenario {
 	case "exit":
 		return 3
 	case "timeout":
@@ -61,10 +74,30 @@ func runProbeCLI(pidFile string) int {
 		fmt.Println("a malformed banner")
 		fmt.Println(`{"type":"control_response","response":{"request_id":"unrelated","subtype":"success","response":{}}}`)
 		fmt.Println(`{"type":"control_response","response":{"request_id":"probe-init","subtype":"success","response":{"account":{"tokenSource":"oauth","apiProvider":"firstParty","email":"user@example.invalid","token":"raw-secret"},"models":[]}}}`)
-	case "models":
+	case "api-key":
+		fmt.Println(`{"type":"control_response","response":{"request_id":"probe-init","subtype":"success","response":{"account":{"tokenSource":"none","apiKeySource":"ANTHROPIC_API_KEY"}}}}`)
+	case "auth-token":
+		fmt.Println(`{"type":"control_response","response":{"request_id":"probe-init","subtype":"success","response":{"account":{"tokenSource":"ANTHROPIC_AUTH_TOKEN"}}}}`)
+	case "ambiguous-token", "auth-status-failed":
+		fmt.Println(`{"type":"control_response","response":{"request_id":"probe-init","subtype":"success","response":{"account":{"tokenSource":"none"}}}}`)
+	case "models", "mismatched-context":
 		fmt.Println(`{"type":"control_response","response":{"request_id":"probe-init","subtype":"success","response":{"account":{"tokenSource":"oauth","apiProvider":"firstParty","token":"raw-secret"},"models":[{"value":"default","resolvedModel":"sonnet-latest","displayName":"Default","inputTokenLimit":64000},{"value":"sonnet","resolvedModel":"sonnet-latest","displayName":"Sonnet","supportedEffortLevels":["low","high","high"]},{"value":"sonnet","supportedEffortLevels":["high","max"]},{"resolvedModel":"haiku","displayName":"Haiku"},{"displayName":"Missing ID"}]}}}`)
 	default:
 		return 2
+	}
+	if (scenario == "models" || scenario == "mismatched-context") && dec.Decode(&request) == nil {
+		if request.Request.Subtype != "get_settings" {
+			return 2
+		}
+		fmt.Printf(`{"type":"control_response","response":{"request_id":%q,"subtype":"success","response":{"applied":{"model":"haiku"}}}}`+"\n", request.RequestID)
+		if dec.Decode(&request) != nil || request.Request.Subtype != "get_context_usage" {
+			return 2
+		}
+		contextModel := "haiku"
+		if scenario == "mismatched-context" {
+			contextModel = "sonnet-latest"
+		}
+		fmt.Printf(`{"type":"control_response","response":{"request_id":%q,"subtype":"success","response":{"model":%q,"maxTokens":100000,"rawMaxTokens":200000,"totalTokens":14205}}}`+"\n", request.RequestID, contextModel)
 	}
 	// Hold the process open so these tests verify the probe actually stops it.
 	time.Sleep(30 * time.Second)
@@ -83,7 +116,12 @@ func TestProbeLevels(t *testing.T) {
 		{name: "authenticated", scenario: "authenticated", level: pb.ProbeLevel_PROBE_LEVEL_ACCOUNT, authenticated: true, label: "user@example.invalid"},
 		{name: "account_omits_models", scenario: "models", level: pb.ProbeLevel_PROBE_LEVEL_ACCOUNT, authenticated: true, label: "firstParty"},
 		{name: "unauthenticated", scenario: "unauthenticated", level: pb.ProbeLevel_PROBE_LEVEL_ACCOUNT},
+		{name: "api-key", scenario: "api-key", level: pb.ProbeLevel_PROBE_LEVEL_ACCOUNT, authenticated: true, label: "ANTHROPIC_API_KEY"},
+		{name: "auth-token", scenario: "auth-token", level: pb.ProbeLevel_PROBE_LEVEL_ACCOUNT, authenticated: true, label: "ANTHROPIC_AUTH_TOKEN"},
+		{name: "ambiguous-token", scenario: "ambiguous-token", level: pb.ProbeLevel_PROBE_LEVEL_ACCOUNT, authenticated: true, label: "Claude Code"},
+		{name: "auth-status-failed", scenario: "auth-status-failed", level: pb.ProbeLevel_PROBE_LEVEL_ACCOUNT},
 		{name: "models", scenario: "models", level: pb.ProbeLevel_PROBE_LEVEL_MODELS, authenticated: true, label: "firstParty", models: 3},
+		{name: "mismatched-context", scenario: "mismatched-context", level: pb.ProbeLevel_PROBE_LEVEL_MODELS, authenticated: true, label: "firstParty", models: 3},
 		{name: "exit", scenario: "exit", level: pb.ProbeLevel_PROBE_LEVEL_MODELS},
 		{name: "rejected", scenario: "rejected", level: pb.ProbeLevel_PROBE_LEVEL_ACCOUNT},
 		{name: "malformed", scenario: "malformed", level: pb.ProbeLevel_PROBE_LEVEL_MODELS},
@@ -116,11 +154,11 @@ func TestProbeLevels(t *testing.T) {
 			}
 			want := pb.RuntimeAuthState_RUNTIME_AUTH_STATE_NOT_PROBED
 			switch tc.scenario {
-			case "authenticated", "models":
+			case "authenticated", "models", "mismatched-context", "api-key", "auth-token", "ambiguous-token":
 				want = pb.RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED
 			case "unauthenticated":
 				want = pb.RuntimeAuthState_RUNTIME_AUTH_STATE_UNAUTHENTICATED
-			case "exit", "rejected", "malformed", "timeout":
+			case "exit", "rejected", "malformed", "timeout", "auth-status-failed":
 				want = pb.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED
 			}
 			if desc.GetAuthState() != want || !desc.GetProbedAt().IsValid() ||
@@ -133,10 +171,14 @@ func TestProbeLevels(t *testing.T) {
 			}
 			if tc.models == 3 {
 				defaultModel, sonnet, haiku := desc.Models[0], desc.Models[1], desc.Models[2]
+				var window int64
+				if tc.scenario == "models" {
+					window = 100000
+				}
 				if sonnet.Id != "sonnet" || sonnet.DisplayName != "Sonnet" ||
 					!slices.Equal(sonnet.ReasoningEfforts, []string{"low", "high", "max"}) ||
 					haiku.Id != "haiku" || haiku.DisplayName != "Haiku" ||
-					defaultModel.GetContextWindow() != 64000 || haiku.GetContextWindow() != 0 || !defaultModel.GetIsDefault() || sonnet.GetIsDefault() || desc.GetDefaultModel() != "sonnet-latest" {
+					defaultModel.GetContextWindow() != 64000 || haiku.GetContextWindow() != window || defaultModel.GetIsDefault() || sonnet.GetIsDefault() || !haiku.GetIsDefault() || desc.GetDefaultModel() != "haiku" {
 					t.Fatalf("unexpected models %v", desc.Models)
 				}
 			}

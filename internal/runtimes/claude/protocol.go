@@ -21,18 +21,14 @@ const (
 )
 
 type frame struct {
-	Type, Subtype string
-	SessionID     string `json:"session_id"`
-	Parent        string `json:"parent_tool_use_id"`
-	Message       message
-	Event         partialEvent
-	RequestID     string `json:"request_id"`
-	Request       controlRequest
-	Response      struct {
-		Subtype   string
-		RequestID string `json:"request_id"`
-		Error     string
-	}
+	Type, Subtype     string
+	SessionID         string `json:"session_id"`
+	Parent            string `json:"parent_tool_use_id"`
+	Message           message
+	Event             partialEvent
+	RequestID         string `json:"request_id"`
+	Request           controlRequest
+	Response          controlReply
 	IsError           bool `json:"is_error"`
 	Error             json.RawMessage
 	Errors            []json.RawMessage
@@ -46,6 +42,13 @@ type frame struct {
 	RequestUpstreamID string                `json:"upstream_request_id"`
 	RetryAfter        int                   `json:"retry_after_seconds"`
 	ErrorType         string                `json:"error_type"`
+}
+
+type controlReply struct {
+	Subtype   string
+	RequestID string `json:"request_id"`
+	Error     string
+	Payload   json.RawMessage `json:"response"`
 }
 
 type message struct {
@@ -145,6 +148,24 @@ func (s *session) handleFrame(line []byte, tooLarge bool) error {
 	}
 	if decodeErr == nil && f.Parent == "" && f.SessionID != "" {
 		s.nativeID = f.SessionID
+	}
+	// Startup readbacks can contain full config (including MCP credentials).
+	// Consume them inside the handshake and never publish their native frames.
+	if s.verifying {
+		if decodeErr != nil {
+			return errors.New("invalid Claude frame during MCP policy verification")
+		}
+		if f.Type == "control_request" && f.RequestID != "" {
+			return s.deny(context.Background(), f.RequestID, "Claude MCP policy verification is in progress")
+		}
+		if f.Type == "control_response" && s.startup != nil && f.Response.RequestID == s.startup.id {
+			s.startup.reply <- f.Response
+			s.startup = nil
+		}
+		return nil
+	}
+	if f.Type == "control_response" && (f.Response.RequestID == settingsID || strings.HasPrefix(f.Response.RequestID, mcpStatusIDPrefix)) {
+		return nil
 	}
 	s.native(f, line, tooLarge)
 	if decodeErr != nil {

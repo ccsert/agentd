@@ -63,7 +63,21 @@ func (s *session) handleInteraction(f frame) error {
 		return s.sendInteractionResponse(ctx, f.RequestID, nil, "unsupported Claude control request")
 	}
 
-	if req.Subtype == "can_use_tool" && !s.isStopping() && s.active != nil && s.lockedTools.Allows(req.ToolName) {
+	if s.mcpPolicy != nil && req.Subtype == "can_use_tool" && req.ToolName == "" {
+		return s.deny(ctx, f.RequestID, "Claude tool identity is missing")
+	}
+	if s.mcpPolicy != nil && strings.HasPrefix(req.ToolName, "mcp__") {
+		serverName, _, _ := strings.Cut(strings.TrimPrefix(req.ToolName, "mcp__"), "__")
+		server := s.mcpPolicy.servers[serverName]
+		locked, verified := s.mcpPolicy.allowed[req.ToolName]
+		if server == nil || len(server.GetAllowedTools()) != 0 && !verified {
+			return s.deny(ctx, f.RequestID, "Claude MCP tool is outside the verified allowed_tools policy")
+		}
+		if req.Subtype == "can_use_tool" && s.active != nil && !s.isStopping() && verified &&
+			(s.approvalMode == "auto" || s.approvalMode == "auto_safe" && locked) {
+			return s.sendInteractionResponse(ctx, f.RequestID, &permissionResponse{Behavior: "allow", UpdatedInput: req.Input}, "")
+		}
+	} else if s.mcpPolicy == nil && req.Subtype == "can_use_tool" && !s.isStopping() && s.active != nil && s.lockedTools.Allows(req.ToolName) {
 		return s.sendInteractionResponse(ctx, f.RequestID, &permissionResponse{Behavior: "allow", UpdatedInput: req.Input}, "")
 	}
 	if !s.hostMode || s.isStopping() {

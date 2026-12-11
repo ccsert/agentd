@@ -24,7 +24,7 @@ func TestBuiltinApprovalCapabilityContract(t *testing.T) {
 		config    bool
 	}{
 		{codex.New(missing), true, true, false},
-		{claude.New(missing), true, false, true},
+		{claude.New(missing), true, true, true},
 		{acp.New(acp.Spec{ID: "fixture", Executable: missing}), true, false, false},
 		{pi.New(missing), true, true, true},
 		{cursor.NewWithExecutable("fixture-cursor", missing), false, false, false},

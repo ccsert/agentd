@@ -25,32 +25,56 @@ type questionAnswer struct {
 }
 
 type interaction struct {
-	wireID      json.RawMessage
-	method      string
-	serverName  string
-	mode        string
-	formFields  bool
-	at          recordLocation
-	permissions json.RawMessage
-	requests    []*agentdv1.InteractionRequest
-	questions   []question
-	answers     map[string]questionAnswer
-	sending     bool
+	wireID        json.RawMessage
+	method        string
+	serverName    string
+	environmentID string
+	threadID      string
+	emptyForm     bool
+	mode          string
+	formFields    bool
+	at            recordLocation
+	permissions   json.RawMessage
+	requests      []*agentdv1.InteractionRequest
+	questions     []question
+	answers       map[string]questionAnswer
+	sending       bool
 }
 
-func hasFormProperties(raw json.RawMessage) bool {
-	if len(raw) == 0 {
+// Only accept a simple object schema whose properties are explicitly empty.
+func emptyObjectSchema(raw json.RawMessage) bool {
+	var schema map[string]json.RawMessage
+	if json.Unmarshal(raw, &schema) != nil || string(schema["type"]) != `"object"` {
 		return false
 	}
-	var schema struct {
-		Properties map[string]json.RawMessage `json:"properties"`
+	var properties map[string]json.RawMessage
+	if json.Unmarshal(schema["properties"], &properties) != nil || properties == nil || len(properties) != 0 {
+		return false
 	}
-	return json.Unmarshal(raw, &schema) == nil && len(schema.Properties) > 0
+	for key, value := range schema {
+		switch key {
+		case "type", "properties", "title", "description", "$schema":
+		case "required":
+			var required []string
+			if json.Unmarshal(value, &required) != nil || required == nil || len(required) != 0 {
+				return false
+			}
+		case "additionalProperties":
+			if string(value) != "false" {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 func parseInteraction(msg rpcMessage, at recordLocation) (*interaction, error) {
 	var params struct {
 		ServerName      string          `json:"serverName"`
+		EnvironmentID   json.RawMessage `json:"environmentId"`
+		ThreadID        string          `json:"threadId"`
 		Mode            string          `json:"mode"`
 		RequestedSchema json.RawMessage `json:"requestedSchema"`
 		Reason          string          `json:"reason"`
@@ -111,7 +135,9 @@ func parseInteraction(msg rpcMessage, at recordLocation) (*interaction, error) {
 	case "mcpServer/elicitation/request":
 		p.serverName = params.ServerName
 		p.mode = params.Mode
-		p.formFields = hasFormProperties(params.RequestedSchema)
+		p.environmentID, p.threadID = string(params.EnvironmentID), params.ThreadID
+		p.emptyForm = params.Mode == "form" && emptyObjectSchema(params.RequestedSchema)
+		p.formFields = params.Mode != "url" && !p.emptyForm
 		kind := "approval"
 		if p.formFields {
 			kind = "question"
@@ -147,8 +173,11 @@ func (s *session) handleInteraction(msg rpcMessage, at recordLocation) bool {
 	if p == nil {
 		return s.rejectRequest(msg.ID, -32601, "agentd does not handle this codex server request")
 	}
-	locked := p.method == "mcpServer/elicitation/request" && !p.formFields && s.lockedMCP[p.serverName]
-	if locked && (s.approvalMode == "auto_safe" || (!s.hostQuestions && s.approvalMode != "unattended" && s.approvalMode != "ask")) {
+	s.mu.Lock()
+	locked := p.method == "mcpServer/elicitation/request" && p.emptyForm && p.threadID != "" &&
+		p.threadID == s.nativeID && p.environmentID != "" && s.lockedMCP[p.serverName] == p.environmentID
+	s.mu.Unlock()
+	if locked && s.mayAutoAcceptMCP() {
 		result, _ := p.result(&agentdv1.AnswerInteractionCommand{Approved: true})
 		return s.sendAutomaticResponse(p.wireID, result, nil)
 	}

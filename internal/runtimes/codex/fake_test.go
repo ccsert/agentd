@@ -25,7 +25,7 @@ func TestCodexFakeAppServer(t *testing.T) {
 		fmt.Fprintln(os.Stderr, "Logged in using ChatGPT (raw-secret)")
 		os.Exit(0)
 	} else if !slices.Equal(os.Args[i+1:], []string{"app-server", "--listen", "stdio://"}) &&
-		!(scenario == "persistent" && len(os.Args) > i+4 &&
+		!((scenario == "persistent" || scenario == "dual-home") && len(os.Args) > i+4 &&
 			slices.Equal(os.Args[i+1:i+5], []string{"app-server", "--listen", "stdio://", "-c"})) {
 		t.Fatalf("unexpected fake server argv: %q", os.Args[i+1:])
 	}
@@ -92,6 +92,10 @@ func (s *fakeServer) run() {
 }
 
 func (s *fakeServer) handle(msg rpcMessage) {
+	if s.scenario == "dual-home" {
+		s.dualHomeSession(msg)
+		return
+	}
 	if s.scenario == "persistent" {
 		s.persistentSession(msg)
 		return
@@ -170,11 +174,39 @@ func (s *fakeServer) handle(msg rpcMessage) {
 			s.t.Fatalf("unexpected quota request for %s", s.scenario)
 		}
 	case "config/read":
-		config := map[string]string{}
+		config := map[string]any{}
+		if strings.HasPrefix(s.scenario, "mcp-") {
+			servers := map[string]any{}
+			if s.scenario == "mcp-collision" {
+				servers["fixture"] = map[string]string{"url": "http://127.0.0.1:6789/mcp"}
+			}
+			config["mcp_servers"] = servers
+		}
 		if s.scenario == "configured-default" {
 			config["model"] = "second"
+			config["model_context_window"] = 23456
 		}
 		s.reply(msg.ID, map[string]any{"config": config})
+	case "mcpServerStatus/list":
+		if s.scenario == "mcp-collision" || s.scenario == "mcp-restricted" {
+			s.t.Fatal("an ineligible registration was queried")
+		}
+		var params struct{ ThreadID, ServerName string }
+		if json.Unmarshal(msg.Params, &params) != nil || params.ThreadID != "root" || params.ServerName != "fixture" {
+			s.t.Fatalf("bad MCP status params: %s", msg.Params)
+		}
+		entry := map[string]any{"name": "fixture", "environmentId": nil, "pluginId": nil, "httpOrigin": "http://127.0.0.1:1234"}
+		switch s.scenario {
+		case "mcp-unscoped":
+			delete(entry, "environmentId")
+		case "mcp-other-environment":
+			entry["environmentId"] = "other"
+		case "mcp-plugin":
+			entry["pluginId"] = "fixture-plugin"
+		case "mcp-other-origin":
+			entry["httpOrigin"] = "http://127.0.0.1:4321"
+		}
+		s.reply(msg.ID, map[string]any{"data": []any{entry}})
 	case "model/list":
 		if s.scenario == "models-unresponsive" {
 			return
@@ -207,6 +239,9 @@ func (s *fakeServer) open(msg rpcMessage) {
 	var p threadParams
 	if err := json.Unmarshal(msg.Params, &p); err != nil {
 		s.t.Fatal(err)
+	}
+	if want := os.Getenv("AGENTD_TEST_CODEX_REVIEWER"); want != "" && p.ApprovalsReviewer != want {
+		s.t.Fatalf("expected reviewer %q, got %q", want, p.ApprovalsReviewer)
 	}
 	if strings.HasPrefix(s.scenario, "provider") {
 		checkCodexProvider(s.t, p)
@@ -255,7 +290,14 @@ func (s *fakeServer) open(msg rpcMessage) {
 	if s.scenario == "resume" {
 		id = p.ThreadID
 	}
-	s.reply(msg.ID, map[string]any{"thread": map[string]string{"id": id}})
+	reviewer := p.ApprovalsReviewer
+	switch s.scenario {
+	case "reviewer-mismatch":
+		reviewer = "auto_review"
+	case "reviewer-missing":
+		reviewer = ""
+	}
+	s.reply(msg.ID, map[string]any{"thread": map[string]string{"id": id}, "approvalsReviewer": reviewer})
 	s.notify("thread/started", map[string]any{"thread": map[string]string{"id": id}})
 	if s.scenario == "closed" {
 		s.notify("thread/closed", map[string]string{"threadId": id})

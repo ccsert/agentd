@@ -144,14 +144,26 @@ func (d *Driver) Probe(ctx context.Context, level agentdv1.ProbeLevel) (*agentdv
 	if modelsProbe {
 		var config struct {
 			Config struct {
-				Model string `json:"model"`
+				Model         string `json:"model"`
+				ContextWindow int64  `json:"model_context_window"`
 			} `json:"config"`
 		}
 		// The user's configured selection takes precedence over the catalog default.
 		configCtx, cancelConfig := context.WithTimeout(ctx, 2*time.Second)
-		_ = s.call(configCtx, "config/read", struct{}{}, &config)
+		configErr := s.call(configCtx, "config/read", struct{}{}, &config)
 		cancelConfig()
-		runtimes.SetProbeDefaultModel(desc, cmp.Or(strings.TrimSpace(config.Config.Model), catalogDefault))
+		var selected string
+		if configErr == nil {
+			selected = strings.TrimSpace(config.Config.Model)
+		}
+		if selected != "" && config.Config.ContextWindow > 0 {
+			for _, model := range desc.Models {
+				if model.Id == selected {
+					model.ContextWindow = config.Config.ContextWindow
+				}
+			}
+		}
+		runtimes.SetProbeDefaultModel(desc, cmp.Or(selected, catalogDefault))
 	}
 	return desc, nil
 }
@@ -261,7 +273,7 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	}
 	openCtx, cancel := context.WithTimeout(ctx, rpcTimeout)
 	defer cancel()
-	if err := s.open(openCtx, params, initial, spec.GetForkSession()); err != nil {
+	if err := s.open(openCtx, params, initial, spec.GetForkSession(), spec.GetMcpServers(), launch.managed); err != nil {
 		s.Close(context.Background(), true)
 		var rejected *rpcError
 		if errors.As(err, &rejected) {
@@ -276,10 +288,11 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	return s, nil
 }
 
-func (s *session) open(ctx context.Context, params threadParams, input delivery, fork bool) error {
+func (s *session) open(ctx context.Context, params threadParams, input delivery, fork bool, servers []*agentdv1.McpServerSpec, managed bool) error {
 	if err := s.initialize(ctx); err != nil {
 		return err
 	}
+	candidates := s.eligibleMCPRegistrations(ctx, params.Cwd, servers)
 	method := "thread/start"
 	if fork {
 		method = "thread/fork"
@@ -287,9 +300,10 @@ func (s *session) open(ctx context.Context, params threadParams, input delivery,
 		method = "thread/resume"
 	}
 	var result struct {
-		Thread        threadInfo `json:"thread"`
-		Model         string     `json:"model"`
-		ModelProvider string     `json:"modelProvider"`
+		Thread            threadInfo `json:"thread"`
+		Model             string     `json:"model"`
+		ModelProvider     string     `json:"modelProvider"`
+		ApprovalsReviewer string     `json:"approvalsReviewer"`
 	}
 	if err := s.call(ctx, method, params, &result); err != nil {
 		var rejected *rpcError
@@ -306,7 +320,17 @@ func (s *session) open(ctx context.Context, params threadParams, input delivery,
 	if result.Thread.ID == "" {
 		return fmt.Errorf("codex %s response did not contain a thread ID", method)
 	}
+	if params.ApprovalsReviewer != "" && result.ApprovalsReviewer != params.ApprovalsReviewer {
+		return &spi.StartupError{Code: agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION,
+			Message: "Codex did not confirm approvalsReviewer=user for host approval routing"}
+	}
+	verified := s.verifyMCPRegistrations(ctx, result.Thread.ID, candidates)
 	s.mu.Lock()
+	s.lockedMCP, s.managed = verified, managed
+	s.emitLocked(recordLocation{}, &agentdv1.ControlEvent{
+		Kind:     agentdv1.ControlEventKind_CONTROL_EVENT_KIND_SESSION_OPENED,
+		RunState: agentdv1.RunState_RUN_STATE_RUNNING, Capabilities: s.EffectiveCapabilities(),
+	})
 	if params.Model != "" {
 		s.modelID = params.Model
 	}
@@ -347,6 +371,8 @@ func explicitResumeRejection(err *rpcError) bool {
 	return false
 }
 
+const excludeUnsupported = "This version of Codex app-server has no supported startup mode that disables all user configuration sources while preserving the same session storage view."
+
 func defaultCapabilities() *agentdv1.RuntimeCapabilities {
 	return &agentdv1.RuntimeCapabilities{
 		SupportedApprovalModes: spi.CallbackApprovalModes(), SupportsMcpAllowedTools: true,
@@ -354,20 +380,21 @@ func defaultCapabilities() *agentdv1.RuntimeCapabilities {
 		SupportsFork: true, SupportsSessionList: true, SupportsImageInput: true,
 		SupportsMcpHttp: true, SupportsMcpStdio: true, AttributionTier: agentdv1.AttributionTier_ATTRIBUTION_TIER_NESTED,
 		RefusedOptions: map[string]string{
-			"user_configuration_exclude": "Codex does not provide a safe user-config exclusion without isolating rollout indexes.",
+			"user_configuration_exclude": excludeUnsupported,
 		},
 	}
 }
 
 type threadParams struct {
-	ThreadID         string                     `json:"threadId,omitempty"`
-	Model            string                     `json:"model,omitempty"`
-	ModelProvider    string                     `json:"modelProvider,omitempty"`
-	Cwd              string                     `json:"cwd,omitempty"`
-	BaseInstructions string                     `json:"baseInstructions,omitempty"`
-	ApprovalPolicy   string                     `json:"approvalPolicy,omitempty"`
-	ExcludeTurns     bool                       `json:"excludeTurns,omitempty"`
-	Config           map[string]json.RawMessage `json:"config,omitempty"`
+	ThreadID          string                     `json:"threadId,omitempty"`
+	Model             string                     `json:"model,omitempty"`
+	ModelProvider     string                     `json:"modelProvider,omitempty"`
+	Cwd               string                     `json:"cwd,omitempty"`
+	BaseInstructions  string                     `json:"baseInstructions,omitempty"`
+	ApprovalPolicy    string                     `json:"approvalPolicy,omitempty"`
+	ApprovalsReviewer string                     `json:"approvalsReviewer,omitempty"`
+	ExcludeTurns      bool                       `json:"excludeTurns,omitempty"`
+	Config            map[string]json.RawMessage `json:"config,omitempty"`
 }
 
 type mcpConfig struct {
@@ -390,7 +417,7 @@ func sessionConfig(req spi.OpenRequest) ([]string, threadParams, error) {
 	switch spec.GetUserConfigurationMode() {
 	case "", "include":
 	case "exclude":
-		return nil, threadParams{}, &spi.StartupError{Code: agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: "unsupported option user_configuration=exclude on codex: temporary-home exclusion corrupts shared rollout indexes"}
+		return nil, threadParams{}, &spi.StartupError{Code: agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: "user_configuration=exclude: " + excludeUnsupported}
 	default:
 		return nil, threadParams{}, &spi.StartupError{Code: agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: fmt.Sprintf("unsupported option user_configuration=%q on codex", spec.GetUserConfigurationMode())}
 	}
@@ -419,6 +446,10 @@ func sessionConfig(req spi.OpenRequest) ([]string, threadParams, error) {
 		params.ApprovalPolicy = "on-request"
 	}
 
+	if params.ApprovalPolicy == "on-request" {
+		params.ApprovalsReviewer = "user"
+	}
+
 	env := make(map[string]string)
 	register := func(value string) {
 		if req.Host != nil && value != "" {
@@ -429,6 +460,10 @@ func sessionConfig(req spi.OpenRequest) ([]string, threadParams, error) {
 		for key, value := range values {
 			if key == "" || strings.ContainsAny(key, "=\x00") || strings.ContainsRune(value, 0) {
 				return nil, threadParams{}, errors.New("invalid codex environment entry")
+			}
+			if strings.EqualFold(key, "CODEX_HOME") || strings.EqualFold(key, "CODEX_SQLITE_HOME") {
+				return nil, threadParams{}, &spi.StartupError{Code: agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION,
+					Message: "set Codex storage environment on the daemon to share the same session source with ListSessions"}
 			}
 			env[key] = value
 			register(value)

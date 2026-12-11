@@ -49,6 +49,10 @@ type session struct {
 
 	streamID, sessionID, runID string
 	resuming, hostMode         bool
+	approvalMode               string
+	mcpPolicy                  *mcpPolicy
+	verifying                  bool
+	startup                    *startupExchange
 	lockedTools                spi.LockedMCPToolPolicy
 	diagnostics                runtimes.DiagnosticScrubber
 	stderr                     runtimes.StderrTail
@@ -74,7 +78,7 @@ type session struct {
 	parked       bool
 }
 
-func startSession(ctx context.Context, cmd *exec.Cmd, spec *pb.RunSpec, config, tempDir string) (*session, error) {
+func startSession(ctx context.Context, cmd *exec.Cmd, spec *pb.RunSpec, config, tempDir string, policy *mcpPolicy) (*session, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -126,8 +130,9 @@ func startSession(ctx context.Context, cmd *exec.Cmd, spec *pb.RunSpec, config, 
 		stopping: make(chan struct{}), done: make(chan struct{}),
 		streamID: uuid.NewString(), sessionID: spec.GetSessionId(), runID: spec.GetRunId(),
 		resuming: spec.GetNativeSessionHandle() != "", nativeID: nativeID,
-		lockedTools: spi.NewLockedMCPToolPolicy(spec),
-		hostMode:    spi.EffectiveUserQuestionsMode(spec) == "host", interactions: make(map[string]pendingInteraction),
+		lockedTools:  spi.NewLockedMCPToolPolicy(spec),
+		approvalMode: spec.GetApprovalMode(), mcpPolicy: policy, verifying: policy != nil,
+		hostMode: spi.EffectiveUserQuestionsMode(spec) == "host", interactions: make(map[string]pendingInteraction),
 		diagnostics: runtimes.NewDiagnosticScrubber(spec),
 		modelID:     spec.GetModel(), providerID: spec.GetModelProvider().GetProviderId(),
 	}
@@ -147,8 +152,25 @@ func startSession(ctx context.Context, cmd *exec.Cmd, spec *pb.RunSpec, config, 
 	})
 	s.wg.Go(func() { s.supervise(out, errOut, waited, read, diagnostics, config, tempDir) })
 
+	if policy != nil {
+		if err := policy.verify(ctx, s); err != nil {
+			s.Close(context.WithoutCancel(ctx), true)
+			return nil, err
+		}
+	}
 	s.mu.Lock()
-	err = s.write(ctx, newControlRequest("initialize", initializeID))
+	if policy != nil {
+		s.verifying, s.startup = false, nil
+		err = ctx.Err()
+		if err == nil && s.isStopping() {
+			err = errClosed
+		}
+		if err == nil {
+			s.openSession()
+		}
+	} else {
+		err = s.write(ctx, newControlRequest("initialize", initializeID))
+	}
 	if err == nil && (spec.GetPrompt() != "" || len(spec.GetInputParts()) != 0) {
 		err = s.startTurn(ctx, initial)
 	}
