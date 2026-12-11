@@ -142,3 +142,9 @@ Implement the [`ControlPlaneService` contract](../../proto/agentd/v1/control_pla
 5. Use `SubscribeEvents` to replay a Run from a persisted cursor. Keep the Run, session, and stream IDs distinct when the native process is reopened.
 
 The [reference control plane](../../examples/minimal-control-plane/README.md) exercises both transports. See the [protocol specification](protocol-v1.md) for delivery receipts and lease semantics.
+
+## Go control-plane kit and diagnostics
+
+Embed the polling protocol handler from `sdk/go/cpkit` in a Go control plane. The kit handles heartbeats, bundles, leases, command acknowledgments, contiguous WAL, and interaction projection. The integrating application owns machine authentication, external persistence, and orchestration. See the [Go package guide](../../sdk/go/cpkit/README.md).
+
+`ProbeRuntimes` gives best-effort evidence of installation, login, and upstream native model catalogs. Use an external model or MCP gateway to enforce shared rate limits, routing, logging, and `allowed_models`.

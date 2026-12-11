@@ -220,7 +220,7 @@ func newRunCmd(flags *globalFlags) *cobra.Command {
 				}
 				opts.prompt = strings.Join(args, " ")
 			}
-			if opts.approval == "ask" && !cmd.Flags().Changed("user-questions") {
+			if (opts.approval == "ask" || opts.approval == "auto_safe") && !cmd.Flags().Changed("user-questions") {
 				opts.questions = "host"
 			}
 			if strings.TrimSpace(opts.prompt) == "" && len(opts.attachments) == 0 {
@@ -288,6 +288,7 @@ func newRunCmd(flags *globalFlags) *cobra.Command {
 	f.Int32Var(&opts.warmIdleSeconds, "warm-idle-seconds", 0, "idle retention in seconds for eligible --close-after-turn sessions")
 	f.BoolVar(&watch, "watch", true, "follow events for the initial turn")
 	opts.bindRunExtensions(cmd)
+	cmd.AddCommand(newRunInspectCmd(flags))
 	return cmd
 }
 

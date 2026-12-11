@@ -52,7 +52,7 @@ func (q *Queries) AdvanceStreamLatestSeq(ctx context.Context, arg AdvanceStreamL
 	return err
 }
 
-const appendEventWAL = `-- name: AppendEventWAL :exec
+const appendEventWAL = `-- name: AppendEventWAL :execrows
 INSERT INTO event_wal (
     stream_id, seq, run_id, session_id, observed_at, redacted, payload_proto
 ) VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -69,8 +69,8 @@ type AppendEventWALParams struct {
 	PayloadProto []byte `json:"payload_proto"`
 }
 
-func (q *Queries) AppendEventWAL(ctx context.Context, arg AppendEventWALParams) error {
-	_, err := q.db.ExecContext(ctx, appendEventWAL,
+func (q *Queries) AppendEventWAL(ctx context.Context, arg AppendEventWALParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, appendEventWAL,
 		arg.StreamID,
 		arg.Seq,
 		arg.RunID,
@@ -79,7 +79,10 @@ func (q *Queries) AppendEventWAL(ctx context.Context, arg AppendEventWALParams) 
 		arg.Redacted,
 		arg.PayloadProto,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const createEventStream = `-- name: CreateEventStream :exec
@@ -221,7 +224,7 @@ func (q *Queries) GetMachineState(ctx context.Context, profileName string) (Mach
 const getRun = `-- name: GetRun :one
 SELECT run_id, session_id, runtime_id, stream_id, lease_epoch,
        state, cleanup_state, native_session_handle, workdir,
-       started_at, updated_at, completed_at
+       started_at, updated_at, completed_at, interaction_policy_proto
 FROM runs
 WHERE run_id = ?
 `
@@ -242,6 +245,7 @@ func (q *Queries) GetRun(ctx context.Context, runID string) (Run, error) {
 		&i.StartedAt,
 		&i.UpdatedAt,
 		&i.CompletedAt,
+		&i.InteractionPolicyProto,
 	)
 	return i, err
 }
@@ -325,7 +329,7 @@ func (q *Queries) ListHeldRunIDs(ctx context.Context, limit int64) ([]string, er
 const listInterruptedRuns = `-- name: ListInterruptedRuns :many
 SELECT run_id, session_id, runtime_id, stream_id, lease_epoch,
        state, cleanup_state, native_session_handle, workdir,
-       started_at, updated_at, completed_at
+       started_at, updated_at, completed_at, interaction_policy_proto
 FROM runs
 WHERE state IN ('claimed', 'running', 'waiting_interaction')
 ORDER BY started_at ASC, run_id ASC
@@ -354,6 +358,7 @@ func (q *Queries) ListInterruptedRuns(ctx context.Context, limit int64) ([]Run, 
 			&i.StartedAt,
 			&i.UpdatedAt,
 			&i.CompletedAt,
+			&i.InteractionPolicyProto,
 		); err != nil {
 			return nil, err
 		}
@@ -371,7 +376,7 @@ func (q *Queries) ListInterruptedRuns(ctx context.Context, limit int64) ([]Run, 
 const listInterruptedRunsAfter = `-- name: ListInterruptedRunsAfter :many
 SELECT run_id, session_id, runtime_id, stream_id, lease_epoch,
        state, cleanup_state, native_session_handle, workdir,
-       started_at, updated_at, completed_at
+       started_at, updated_at, completed_at, interaction_policy_proto
 FROM runs
 WHERE state IN ('claimed', 'running', 'waiting_interaction')
   AND (started_at > ? OR (started_at = ? AND run_id > ?))
@@ -413,6 +418,7 @@ func (q *Queries) ListInterruptedRunsAfter(ctx context.Context, arg ListInterrup
 			&i.StartedAt,
 			&i.UpdatedAt,
 			&i.CompletedAt,
+			&i.InteractionPolicyProto,
 		); err != nil {
 			return nil, err
 		}
@@ -778,8 +784,8 @@ const upsertRun = `-- name: UpsertRun :exec
 INSERT INTO runs (
     run_id, session_id, runtime_id, stream_id, lease_epoch,
     state, cleanup_state, native_session_handle, workdir,
-    started_at, updated_at, completed_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    started_at, updated_at, completed_at, interaction_policy_proto
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(run_id) DO UPDATE SET
     session_id = excluded.session_id,
     runtime_id = excluded.runtime_id,
@@ -791,23 +797,26 @@ ON CONFLICT(run_id) DO UPDATE SET
     workdir = CASE WHEN excluded.workdir != '' THEN excluded.workdir ELSE runs.workdir END,
     started_at = excluded.started_at,
     updated_at = excluded.updated_at,
-    completed_at = excluded.completed_at
+    completed_at = excluded.completed_at,
+    interaction_policy_proto = CASE WHEN runs.stream_id = excluded.stream_id
+      THEN COALESCE(excluded.interaction_policy_proto, runs.interaction_policy_proto) ELSE excluded.interaction_policy_proto END
 WHERE excluded.lease_epoch >= runs.lease_epoch
 `
 
 type UpsertRunParams struct {
-	RunID               string         `json:"run_id"`
-	SessionID           string         `json:"session_id"`
-	RuntimeID           string         `json:"runtime_id"`
-	StreamID            string         `json:"stream_id"`
-	LeaseEpoch          int64          `json:"lease_epoch"`
-	State               string         `json:"state"`
-	CleanupState        string         `json:"cleanup_state"`
-	NativeSessionHandle string         `json:"native_session_handle"`
-	Workdir             string         `json:"workdir"`
-	StartedAt           string         `json:"started_at"`
-	UpdatedAt           string         `json:"updated_at"`
-	CompletedAt         sql.NullString `json:"completed_at"`
+	RunID                  string         `json:"run_id"`
+	SessionID              string         `json:"session_id"`
+	RuntimeID              string         `json:"runtime_id"`
+	StreamID               string         `json:"stream_id"`
+	LeaseEpoch             int64          `json:"lease_epoch"`
+	State                  string         `json:"state"`
+	CleanupState           string         `json:"cleanup_state"`
+	NativeSessionHandle    string         `json:"native_session_handle"`
+	Workdir                string         `json:"workdir"`
+	StartedAt              string         `json:"started_at"`
+	UpdatedAt              string         `json:"updated_at"`
+	CompletedAt            sql.NullString `json:"completed_at"`
+	InteractionPolicyProto []byte         `json:"interaction_policy_proto"`
 }
 
 func (q *Queries) UpsertRun(ctx context.Context, arg UpsertRunParams) error {
@@ -824,6 +833,7 @@ func (q *Queries) UpsertRun(ctx context.Context, arg UpsertRunParams) error {
 		arg.StartedAt,
 		arg.UpdatedAt,
 		arg.CompletedAt,
+		arg.InteractionPolicyProto,
 	)
 	return err
 }

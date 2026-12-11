@@ -948,6 +948,7 @@ type CompleteRunRequest struct {
 	WorkspaceSummary    *WorkspaceSummary       `protobuf:"bytes,14,opt,name=workspace_summary,json=workspaceSummary,proto3" json:"workspace_summary,omitempty"`
 	StructuredOutput    *StructuredOutputResult `protobuf:"bytes,15,opt,name=structured_output,json=structuredOutput,proto3" json:"structured_output,omitempty"`
 	RecoveryHandoff     *RecoveryHandoff        `protobuf:"bytes,16,opt,name=recovery_handoff,json=recoveryHandoff,proto3" json:"recovery_handoff,omitempty"`
+	NoEventStream       bool                    `protobuf:"varint,17,opt,name=no_event_stream,json=noEventStream,proto3" json:"no_event_stream,omitempty"` // Failed startup with no persisted event stream.
 	unknownFields       protoimpl.UnknownFields
 	sizeCache           protoimpl.SizeCache
 }
@@ -1092,6 +1093,13 @@ func (x *CompleteRunRequest) GetRecoveryHandoff() *RecoveryHandoff {
 		return x.RecoveryHandoff
 	}
 	return nil
+}
+
+func (x *CompleteRunRequest) GetNoEventStream() bool {
+	if x != nil {
+		return x.NoEventStream
+	}
+	return false
 }
 
 type CompleteRunResponse struct {
@@ -1987,7 +1995,7 @@ const file_agentd_v1_control_plane_proto_rawDesc = "" +
 	"\x12AckCommandResponse\x12\x1a\n" +
 	"\baccepted\x18\x01 \x01(\bR\baccepted\x12\x16\n" +
 	"\x06fenced\x18\x02 \x01(\bR\x06fenced\x12\x1c\n" +
-	"\tduplicate\x18\x03 \x01(\bR\tduplicate\"\xda\x06\n" +
+	"\tduplicate\x18\x03 \x01(\bR\tduplicate\"\x82\a\n" +
 	"\x12CompleteRunRequest\x12\x1d\n" +
 	"\n" +
 	"machine_id\x18\x01 \x01(\tR\tmachineId\x12\x15\n" +
@@ -2007,7 +2015,8 @@ const file_agentd_v1_control_plane_proto_rawDesc = "" +
 	"\x0eapplied_skills\x18\r \x03(\v2\x17.agentd.v1.SkillReceiptR\rappliedSkills\x12H\n" +
 	"\x11workspace_summary\x18\x0e \x01(\v2\x1b.agentd.v1.WorkspaceSummaryR\x10workspaceSummary\x12N\n" +
 	"\x11structured_output\x18\x0f \x01(\v2!.agentd.v1.StructuredOutputResultR\x10structuredOutput\x12E\n" +
-	"\x10recovery_handoff\x18\x10 \x01(\v2\x1a.agentd.v1.RecoveryHandoffR\x0frecoveryHandoff\"I\n" +
+	"\x10recovery_handoff\x18\x10 \x01(\v2\x1a.agentd.v1.RecoveryHandoffR\x0frecoveryHandoff\x12&\n" +
+	"\x0fno_event_stream\x18\x11 \x01(\bR\rnoEventStream\"I\n" +
 	"\x13CompleteRunResponse\x12\x1a\n" +
 	"\baccepted\x18\x01 \x01(\bR\baccepted\x12\x16\n" +
 	"\x06fenced\x18\x02 \x01(\bR\x06fenced\"\xbe\x02\n" +

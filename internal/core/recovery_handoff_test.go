@@ -120,7 +120,7 @@ func TestStructuredRecoveryHandoff(t *testing.T) {
 			}
 			k.Workspaces().MustRegister(workspace)
 			rec := spi.RunRecord{RunID: "interrupted", SessionID: "s1", StreamID: "stream", RuntimeID: "fake", LeaseEpoch: 3,
-				State: pb.RunState_RUN_STATE_WAITING_INTERACTION, StartedAt: time.Now()}
+				State: pb.RunState_RUN_STATE_RUNNING, StartedAt: time.Now()}
 			if test.workdir {
 				rec.Workdir = t.TempDir()
 			} else if test.missing {
@@ -178,10 +178,14 @@ func TestStructuredRecoveryHandoff(t *testing.T) {
 				t.Fatal(err)
 			}
 			handoff := got.GetRecoveryHandoff()
+			previousState := pb.RunState_RUN_STATE_RUNNING
+			if test.pending {
+				previousState = pb.RunState_RUN_STATE_WAITING_INTERACTION
+			}
 			details := got.GetFailure().GetDetails()
 			if got.GetState() != pb.RunState_RUN_STATE_UNKNOWN_RECONCILING || got.GetLatestSeq() != seq+1 ||
 				handoff.GetClassification() != test.class || handoff.GetRecommendation() != test.recommendation ||
-				handoff.GetPreviousState() != rec.State || handoff.GetHasNativeSessionHandle() != test.native ||
+				handoff.GetPreviousState() != previousState || handoff.GetHasNativeSessionHandle() != test.native ||
 				handoff.GetLastSeq() != seq || handoff.GetWorkspaceExists() != test.workdir || handoff.GetWorkspaceDirty() != test.dirty ||
 				(handoff.GetFilesChanged() > 0) != test.changed || handoff.GetToolCallsStarted() != test.started ||
 				handoff.GetToolCallsCompleted() != test.completed || handoff.GetPendingInteraction() != test.pending ||

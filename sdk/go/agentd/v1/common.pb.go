@@ -2409,8 +2409,12 @@ type RuntimeCapabilities struct {
 	SupportsFork          bool                   `protobuf:"varint,11,opt,name=supports_fork,json=supportsFork,proto3" json:"supports_fork,omitempty"`
 	SupportsSessionList   bool                   `protobuf:"varint,12,opt,name=supports_session_list,json=supportsSessionList,proto3" json:"supports_session_list,omitempty"`
 	SupportsImageInput    bool                   `protobuf:"varint,13,opt,name=supports_image_input,json=supportsImageInput,proto3" json:"supports_image_input,omitempty"`
-	unknownFields         protoimpl.UnknownFields
-	sizeCache             protoimpl.SizeCache
+	// Empty on older peers or when the driver has not declared its modes.
+	SupportedApprovalModes    []string `protobuf:"bytes,14,rep,name=supported_approval_modes,json=supportedApprovalModes,proto3" json:"supported_approval_modes,omitempty"`
+	SupportsMcpAllowedTools   bool     `protobuf:"varint,15,opt,name=supports_mcp_allowed_tools,json=supportsMcpAllowedTools,proto3" json:"supports_mcp_allowed_tools,omitempty"`
+	SupportsUserConfigExclude bool     `protobuf:"varint,16,opt,name=supports_user_config_exclude,json=supportsUserConfigExclude,proto3" json:"supports_user_config_exclude,omitempty"`
+	unknownFields             protoimpl.UnknownFields
+	sizeCache                 protoimpl.SizeCache
 }
 
 func (x *RuntimeCapabilities) Reset() {
@@ -2530,6 +2534,27 @@ func (x *RuntimeCapabilities) GetSupportsSessionList() bool {
 func (x *RuntimeCapabilities) GetSupportsImageInput() bool {
 	if x != nil {
 		return x.SupportsImageInput
+	}
+	return false
+}
+
+func (x *RuntimeCapabilities) GetSupportedApprovalModes() []string {
+	if x != nil {
+		return x.SupportedApprovalModes
+	}
+	return nil
+}
+
+func (x *RuntimeCapabilities) GetSupportsMcpAllowedTools() bool {
+	if x != nil {
+		return x.SupportsMcpAllowedTools
+	}
+	return false
+}
+
+func (x *RuntimeCapabilities) GetSupportsUserConfigExclude() bool {
+	if x != nil {
+		return x.SupportsUserConfigExclude
 	}
 	return false
 }
@@ -6245,7 +6270,7 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\x0ftarget_runtimes\x18\v \x03(\tR\x0etargetRuntimes\x1a6\n" +
 	"\bEnvEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xf3\x05\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xab\a\n" +
 	"\x13RuntimeCapabilities\x12'\n" +
 	"\x0fsupports_resume\x18\x01 \x01(\bR\x0esupportsResume\x12%\n" +
 	"\x0esupports_steer\x18\x02 \x01(\bR\rsupportsSteer\x12+\n" +
@@ -6260,7 +6285,10 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	" \x03(\v22.agentd.v1.RuntimeCapabilities.RefusedOptionsEntryR\x0erefusedOptions\x12#\n" +
 	"\rsupports_fork\x18\v \x01(\bR\fsupportsFork\x122\n" +
 	"\x15supports_session_list\x18\f \x01(\bR\x13supportsSessionList\x120\n" +
-	"\x14supports_image_input\x18\r \x01(\bR\x12supportsImageInput\x1aA\n" +
+	"\x14supports_image_input\x18\r \x01(\bR\x12supportsImageInput\x128\n" +
+	"\x18supported_approval_modes\x18\x0e \x03(\tR\x16supportedApprovalModes\x12;\n" +
+	"\x1asupports_mcp_allowed_tools\x18\x0f \x01(\bR\x17supportsMcpAllowedTools\x12?\n" +
+	"\x1csupports_user_config_exclude\x18\x10 \x01(\bR\x19supportsUserConfigExclude\x1aA\n" +
 	"\x13RefusedOptionsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xb7\x01\n" +

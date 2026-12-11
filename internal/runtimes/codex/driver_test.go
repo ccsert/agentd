@@ -323,11 +323,12 @@ func TestCodexInteractions(t *testing.T) {
 				t.Fatal("incorrect effective question capability")
 			}
 			for i, id := range []string{"approval-1", "71:1", "71:2"} {
-				r.find(func(record *v1.RecordEnvelope) bool {
-					e := record.GetControlEvent()
-					return e.GetKind() == v1.ControlEventKind_CONTROL_EVENT_KIND_INTERACTION_REQUESTED && e.GetInteraction().GetRequestId() == id
-				})
 				if mode == "host" {
+					r.find(func(record *v1.RecordEnvelope) bool {
+						e := record.GetControlEvent()
+						return e.GetKind() == v1.ControlEventKind_CONTROL_EVENT_KIND_INTERACTION_REQUESTED &&
+							e.GetRunState() == v1.RunState_RUN_STATE_WAITING_INTERACTION && e.GetInteraction().GetRequestId() == id
+					})
 					answer := &v1.AnswerInteractionCommand{RequestId: id}
 					switch i {
 					case 0:
@@ -348,6 +349,13 @@ func TestCodexInteractions(t *testing.T) {
 					e := record.GetControlEvent()
 					return e.GetKind() == v1.ControlEventKind_CONTROL_EVENT_KIND_INTERACTION_RESOLVED && e.GetInteraction().GetRequestId() == id
 				})
+			}
+			if mode == "unattended" {
+				for _, rec := range r.records {
+					if rec.GetControlEvent().GetKind() == v1.ControlEventKind_CONTROL_EVENT_KIND_INTERACTION_REQUESTED {
+						t.Fatalf("unattended interaction hung waiting for an answer: %v", rec)
+					}
+				}
 			}
 			if mode == "host" && !host.registered("test-answer-secret") {
 				t.Fatal("secret answer was not registered")

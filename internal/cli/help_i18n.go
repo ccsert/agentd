@@ -12,11 +12,11 @@ func configureHelp(root *cobra.Command, flags *globalFlags) {
 	groups := []struct {
 		id, en, zh, commands string
 	}{
-		{"daemon", "Daemon & Enrollment", "守护进程与接入", "daemon connect disconnect profile"},
+		{"daemon", "Daemon & Enrollment", "守护进程与接入", "daemon init connect disconnect profile"},
 		{"runs", "Runs & Interactive Chat", "任务与交互会话", "run chat watch runs status steer abort cancel compact withdraw answer fork sessions share events"},
 		{"workspace", "Workspace & Storage", "工作区与存储", "diff merge-check merge-apply siblings workspace-cleanup workspace-restore storage gc"},
 		{"runtime", "Runtimes, Plugins & Secrets", "运行时、插件与密钥", "runtime plugin secret capabilities"},
-		{"diagnostics", "Diagnostics", "诊断与版本", "doctor version"},
+		{"diagnostics", "Diagnostics", "诊断与版本", "diag doctor version"},
 	}
 	for _, group := range groups {
 		root.AddGroup(&cobra.Group{ID: group.id, Title: group.en + ":"})
@@ -108,6 +108,9 @@ var longDescriptions = map[string]string{
 }
 
 var commandDescriptions = map[string]string{
+	"init":                  "初始化本机或控制面配置档",
+	"diag":                  "查看配置档诊断或指定任务的脱敏诊断",
+	"run inspect":           "查看任务状态、未决交互和生效策略",
 	"agentd":                "通用 AI Agent 执行微内核、守护进程与命令行工具",
 	"daemon":                "运行或管理 agentd 后台服务",
 	"daemon run":            "前台运行守护进程，提供本地 API 和可选的控制面隧道",
@@ -184,8 +187,10 @@ var commandDescriptions = map[string]string{
 }
 
 var flagDescriptions = map[string]string{
-	"isolated profile name":              "隔离的配置档名称",
-	"optional config.yaml override path": "指定 config.yaml 配置文件路径",
+	"profile scenario: local | control-plane":           "配置档场景：local | control-plane",
+	"control-plane HTTP(S) endpoint for initialization": "初始化使用的控制面 HTTP(S) 地址",
+	"isolated profile name":                             "隔离的配置档名称",
+	"optional config.yaml override path":                "指定 config.yaml 配置文件路径",
 	"daemon endpoint (host:port, HTTP(S), unix://, npipe://, or auto, defaults to AGENTD_ENDPOINT or profile)": "守护进程地址（host:port、HTTP(S)、unix://、npipe:// 或 auto；默认使用 AGENTD_ENDPOINT 或配置档）",
 	"daemon Bearer token (defaults to AGENTD_LOCAL_TOKEN, AGENTD_RUN_TOKEN, or the local profile token)":       "守护进程 Bearer 令牌（默认使用 AGENTD_LOCAL_TOKEN、AGENTD_RUN_TOKEN 或配置档令牌）",
 	"output machine-readable JSON":                                                   "输出机器可读的 JSON",

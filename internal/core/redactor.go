@@ -235,11 +235,16 @@ func (r *Redactor) Process(_ context.Context, env *agentdv1.RecordEnvelope) erro
 		changed = r.scrubText(&ce.CommandId) || changed
 		if caps := ce.GetCapabilities(); caps != nil {
 			changed = r.scrubRecordLabels(&caps.RefusedOptions) || changed
+			for i := range caps.SupportedApprovalModes {
+				changed = r.scrubText(&caps.SupportedApprovalModes[i]) || changed
+			}
 		}
 		changed = r.scrubActor(ce.GetSender()) || changed
 		if req := ce.GetInteraction(); req != nil {
 			changed = r.scrubText(&req.Prompt) || changed
 			changed = r.scrubText(&req.RequestId) || changed
+			changed = r.scrubText(&req.Kind) || changed
+			changed = r.scrubText(&req.TimeoutAction) || changed
 			for i := range req.Options {
 				changed = r.scrubText(&req.Options[i]) || changed
 			}

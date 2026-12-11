@@ -176,3 +176,9 @@ spec:
 4. **Codex 探测预算与心跳去抖（`v0.19.0`）**：
    - 启动握手与账号查询分别最多等待 12、10 秒。`account/read` 出错后可用 `codex login status` 确认本机登录。模型列表（含分页）、配额和配置读取的上限分别为 6、3、2 秒。
    - 同时最多探测 3 个 Runtime。每个驱动取到执行槽后有 40 秒预算，并受调用方截止时间约束。心跳缓存保留单次探测失败、认证证据暂缺或空目录之前的结果。明确的认证结果立即生效。
+
+## 13. 审批能力与临时文件
+
+Codex、Claude 和 ACP 支持 `auto`、`ask`、`unattended`、`auto_safe`。Pi 和 Cursor 只有 `auto` 与驱动默认路径。Codex 的 MCP elicitation 回调仅提供服务名，无法证明工具身份，只有无表单且没有逐工具限制的锁定服务可自动放行。Claude 和 ACP 用结构化工具名识别来源。只有 Codex 原生执行逐服务 `allowed_tools`，只有 Claude 支持 `user_configuration_mode=exclude`。
+
+Claude 优先使用子进程环境中可写的绝对临时路径。路径缺失或无法创建文件时，使用 Profile scratch 根下的会话私有目录，并在进程组退出后清理。

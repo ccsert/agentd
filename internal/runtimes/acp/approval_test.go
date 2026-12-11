@@ -26,7 +26,7 @@ func TestAutomaticPermissions(t *testing.T) {
 		{"cancel only when no reject option is offered", "unattended", options[:1], ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			session := &acpSession{approvalMode: tc.mode}
+			session := &acpSession{approvalMode: tc.mode, records: newRecordStream("stream")}
 			response, err := session.RequestPermission(t.Context(), acpsdk.RequestPermissionRequest{Options: tc.options})
 			if err != nil {
 				t.Fatal(err)
@@ -46,13 +46,14 @@ func TestAutoSafeApprovesOnlyStructuredReadTool(t *testing.T) {
 	spec := &pb.RunSpec{ApprovalMode: "auto_safe", UserQuestionsMode: "unattended", McpServers: []*pb.McpServerSpec{
 		{Name: "platform", Locked: true, AllowedTools: []string{"read_status"}}, {Name: "external"},
 	}}
-	s := &acpSession{approvalMode: "auto_safe", nativeID: "root", hostQuestions: spi.EffectiveUserQuestionsMode(spec) == "host",
+	s := &acpSession{approvalMode: "auto_safe", nativeID: "root", records: newRecordStream("stream"), hostQuestions: spi.EffectiveUserQuestionsMode(spec) == "host",
 		lockedTools: spi.NewLockedMCPToolPolicy(spec), active: &promptTurn{interactions: make(chan struct{})}}
-	if !s.hostQuestions {
-		t.Fatal("auto_safe must enable host approval")
+	if s.hostQuestions {
+		t.Fatal("explicit unattended must disable host approval")
 	}
 	req := acpsdk.RequestPermissionRequest{SessionId: "root", Options: []acpsdk.PermissionOption{
 		{OptionId: "always", Kind: acpsdk.PermissionOptionKindAllowAlways},
+		{OptionId: "deny", Kind: acpsdk.PermissionOptionKindRejectOnce},
 		{OptionId: "once", Kind: acpsdk.PermissionOptionKindAllowOnce},
 	}, ToolCall: acpsdk.ToolCallUpdate{Kind: acpsdk.PatchSet(acpsdk.ToolKindRead), Name: acpsdk.PatchSet("mcp__platform__read_status")}}
 	res, err := s.RequestPermission(t.Context(), req)
@@ -73,8 +74,17 @@ func TestAutoSafeApprovesOnlyStructuredReadTool(t *testing.T) {
 		req.ToolCall.Kind = acpsdk.PatchSet(tc.kind)
 		req.ToolCall.Name = acpsdk.PatchSet(tc.name)
 		req.ToolCall.Title = acpsdk.PatchSet("mcp__platform__read_status")
-		if s.canAutoApproveLocked(t.Context(), req) {
-			t.Errorf("unexpected automatic approval for %s (%s)", tc.name, tc.kind)
+		response, err := s.RequestPermission(t.Context(), req)
+		if err != nil || response.Outcome.Selected == nil || response.Outcome.Selected.OptionId != "deny" {
+			t.Errorf("expected explicit decline for %s (%s): %v, %v", tc.name, tc.kind, response, err)
+		}
+		n := len(s.records.pending)
+		warning := s.records.pending[n-2].GetControlEvent()
+		resolved := s.records.pending[n-1].GetControlEvent()
+		if warning.GetKind() != pb.ControlEventKind_CONTROL_EVENT_KIND_WARNING ||
+			resolved.GetKind() != pb.ControlEventKind_CONTROL_EVENT_KIND_INTERACTION_RESOLVED ||
+			resolved.GetInteraction().GetRequestId() == "" {
+			t.Fatalf("missing decline evidence: %v, %v", warning, resolved)
 		}
 	}
 }

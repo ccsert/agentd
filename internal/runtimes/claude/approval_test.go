@@ -39,3 +39,39 @@ func TestAutoSafeClaudeUsesStructuredToolName(t *testing.T) {
 		}
 	}
 }
+
+func TestAutoSafeClaudeUnattendedDeclinesUntrustedTools(t *testing.T) {
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	defer writer.Close()
+	spec := &pb.RunSpec{ApprovalMode: "auto_safe", UserQuestionsMode: "unattended",
+		McpServers: []*pb.McpServerSpec{{Name: "platform", Locked: true}}}
+	s := &session{hostMode: spi.EffectiveUserQuestionsMode(spec) == "host", lockedTools: spi.NewLockedMCPToolPolicy(spec),
+		stdin: writer, active: &input{}, stopping: make(chan struct{}),
+		interactions: make(map[string]pendingInteraction), events: make(chan *pb.RecordEnvelope, 4)}
+	decoder := json.NewDecoder(reader)
+	for _, tc := range []struct{ tool, want string }{{"mcp__platform__read", "allow"}, {"Bash", "deny"}, {"AskUserQuestion", "deny"}} {
+		msg := frame{RequestID: tc.tool, Request: controlRequest{Subtype: "can_use_tool", ToolName: tc.tool, Input: json.RawMessage("{}")}}
+		if err := s.handleInteraction(msg); err != nil {
+			t.Fatal(err)
+		}
+		var response wireResponse
+		if err := decoder.Decode(&response); err != nil || response.Response.Payload == nil || response.Response.Payload.Behavior != tc.want {
+			t.Fatalf("%s = %v, %v", tc.tool, response, err)
+		}
+		if tc.want == "deny" {
+			warning, resolved := (<-s.events).GetControlEvent(), (<-s.events).GetControlEvent()
+			if warning.GetKind() != pb.ControlEventKind_CONTROL_EVENT_KIND_WARNING ||
+				resolved.GetKind() != pb.ControlEventKind_CONTROL_EVENT_KIND_INTERACTION_RESOLVED ||
+				resolved.GetInteraction().GetRequestId() != tc.tool {
+				t.Fatalf("missing denial evidence: %v %v", warning, resolved)
+			}
+		}
+	}
+	if len(s.interactions) != 0 || len(s.events) != 0 {
+		t.Fatal("automatically handled interactions created pending requests")
+	}
+}

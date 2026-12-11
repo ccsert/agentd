@@ -319,9 +319,6 @@ func (s *session) open(ctx context.Context, params threadParams, input delivery,
 	if result.ModelProvider != "" {
 		s.providerID = result.ModelProvider
 	}
-	if s.approvalMode == "auto_safe" {
-		s.autoSafeWarningLocked()
-	}
 	if len(input.items) == 0 {
 		s.mu.Unlock()
 		return nil
@@ -352,6 +349,7 @@ func explicitResumeRejection(err *rpcError) bool {
 
 func defaultCapabilities() *agentdv1.RuntimeCapabilities {
 	return &agentdv1.RuntimeCapabilities{
+		SupportedApprovalModes: spi.CallbackApprovalModes(), SupportsMcpAllowedTools: true,
 		SupportsResume: true, SupportsSteer: true, SupportsWithdraw: true, SupportsUserQuestions: true, SupportsCompact: true,
 		SupportsFork: true, SupportsSessionList: true, SupportsImageInput: true,
 		SupportsMcpHttp: true, SupportsMcpStdio: true, AttributionTier: agentdv1.AttributionTier_ATTRIBUTION_TIER_NESTED,
@@ -414,8 +412,11 @@ func sessionConfig(req spi.OpenRequest) ([]string, threadParams, error) {
 		return nil, threadParams{}, &spi.StartupError{Code: agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: fmt.Sprintf("unsupported option user_questions_mode=%q on codex", spec.GetUserQuestionsMode())}
 	}
 
-	if spec.GetApprovalMode() == "auto" || spec.GetApprovalMode() == "unattended" {
+	switch spec.GetApprovalMode() {
+	case "auto":
 		params.ApprovalPolicy = "never"
+	case "ask", "unattended", "auto_safe":
+		params.ApprovalPolicy = "on-request"
 	}
 
 	env := make(map[string]string)

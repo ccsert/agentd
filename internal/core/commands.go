@@ -120,7 +120,11 @@ func answerInteraction(commandID string, sender *agentdv1.ActorRef, answer *agen
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		pending := ar.inputs.expect(interactionResolutionRecord(commandID, sender, answer), sender.GetKind() == "hook" || deadline != nil)
+		record := interactionResolutionRecord(commandID, sender, answer)
+		if deadline != nil {
+			record.GetControlEvent().Message = "interaction request timed out without a response; automatically declined"
+		}
+		pending := ar.inputs.expect(record, sender.GetKind() == "hook" || deadline != nil)
 		err := ar.session.AnswerInteraction(ctx, answer)
 		ar.inputs.resolve(pending, err == nil)
 		if err == nil {

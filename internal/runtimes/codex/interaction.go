@@ -147,15 +147,27 @@ func (s *session) handleInteraction(msg rpcMessage, at recordLocation) bool {
 	if p == nil {
 		return s.rejectRequest(msg.ID, -32601, "agentd does not handle this codex server request")
 	}
-	if s.approvalMode == "unattended" || (s.approvalMode == "auto" && !s.hostQuestions) {
-		var answer *agentdv1.AnswerInteractionCommand
-		// The native approval policy handles commands and edits within the existing
-		// sandbox. Only form-free approval for an injected locked MCP is allowed here.
-		if s.approvalMode == "auto" && p.method == "mcpServer/elicitation/request" && !p.formFields && s.lockedMCP[p.serverName] {
-			answer = &agentdv1.AnswerInteractionCommand{Approved: true}
-		}
-		result, _ := p.result(answer)
+	locked := p.method == "mcpServer/elicitation/request" && !p.formFields && s.lockedMCP[p.serverName]
+	if locked && (s.approvalMode == "auto_safe" || (!s.hostQuestions && s.approvalMode != "unattended" && s.approvalMode != "ask")) {
+		result, _ := p.result(&agentdv1.AnswerInteractionCommand{Approved: true})
 		return s.sendAutomaticResponse(p.wireID, result, nil)
+	}
+	if !s.hostQuestions {
+		result, _ := p.result(nil)
+		if !s.sendAutomaticResponse(p.wireID, result, nil) {
+			return false
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		const reason = "Codex interaction declined because host interaction is disabled"
+		s.emitLocked(at, &agentdv1.ControlEvent{Kind: agentdv1.ControlEventKind_CONTROL_EVENT_KIND_WARNING, Message: reason})
+		for _, req := range p.requests {
+			s.emitLocked(at, &agentdv1.ControlEvent{
+				Kind: agentdv1.ControlEventKind_CONTROL_EVENT_KIND_INTERACTION_RESOLVED, Message: reason,
+				Interaction: &agentdv1.InteractionRequest{RequestId: req.GetRequestId()},
+			})
+		}
+		return true
 	}
 	s.mu.Lock()
 	wireID := string(p.wireID)
@@ -172,25 +184,12 @@ func (s *session) handleInteraction(msg rpcMessage, at recordLocation) bool {
 		}
 		s.emitLocked(at, &agentdv1.ControlEvent{
 			Kind:        agentdv1.ControlEventKind_CONTROL_EVENT_KIND_INTERACTION_REQUESTED,
-			Interaction: request,
+			Interaction: request, RunState: agentdv1.RunState_RUN_STATE_WAITING_INTERACTION,
 		})
 	}
 	s.interactions[wireID] = p
 	s.mu.Unlock()
-	if s.hostQuestions {
-		return true
-	}
-	var autoCmd *agentdv1.AnswerInteractionCommand
-	if p.method == "mcpServer/elicitation/request" && !p.formFields && s.lockedMCP[p.serverName] {
-		autoCmd = &agentdv1.AnswerInteractionCommand{Approved: true}
-	}
-	result, _ := p.result(autoCmd)
-	if !s.sendAutomaticResponse(p.wireID, result, nil) {
-		return false
-	}
-	s.mu.Lock()
-	s.resolveInteractionLocked(p)
-	s.mu.Unlock()
+
 	return true
 }
 

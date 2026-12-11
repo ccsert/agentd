@@ -143,3 +143,9 @@ agentd --profile local run --runtime codex --workdir . --session-id <session_id>
 `diag` reads the existing Run and WAL through the local daemon. It reports state, cleanup, failure codes, redacted failure and warning summaries, capabilities, and structured recovery facts. It scans the first 64 and latest 128 records and displays up to 24 recent entries. Native frames, prompts, tool arguments and results, conversation excerpts, and credentials are excluded.
 
 For the next Run, use a new `--run-id` with the same `--session-id` and pass the previous `native_session_handle` from `agentd status <run_id> --json` as `--resume`. `--warm-idle-seconds` defaults to zero and accepts 0–600. A positive value tells the CLI to wait for the daemon to persist the terminal.
+
+## Initialization and diagnostics
+
+- `agentd init --mode local` creates a local Profile configuration. `agentd init --mode control-plane --endpoint URL` configures a remote connection. Then enroll with `agentd connect` or supply pre-issued machine credentials.
+- `agentd diag` checks the current Profile, control-plane connectivity, bundle lock sources, scratch writability, and Tier-1 runtimes.
+- `agentd run inspect <run-id>` shows state, pending requests, applied policy, and recent key events. `agentd diag <run-id>` remains available for existing callers.

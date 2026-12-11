@@ -70,19 +70,28 @@ type ManagedArtifact struct {
 	MetadataJson string        `json:"metadata_json"`
 }
 
+type PendingRunInteraction struct {
+	RunID        string `json:"run_id"`
+	StreamID     string `json:"stream_id"`
+	RequestID    string `json:"request_id"`
+	Seq          int64  `json:"seq"`
+	SummaryProto []byte `json:"summary_proto"`
+}
+
 type Run struct {
-	RunID               string         `json:"run_id"`
-	SessionID           string         `json:"session_id"`
-	RuntimeID           string         `json:"runtime_id"`
-	StreamID            string         `json:"stream_id"`
-	LeaseEpoch          int64          `json:"lease_epoch"`
-	State               string         `json:"state"`
-	CleanupState        string         `json:"cleanup_state"`
-	NativeSessionHandle string         `json:"native_session_handle"`
-	Workdir             string         `json:"workdir"`
-	StartedAt           string         `json:"started_at"`
-	UpdatedAt           string         `json:"updated_at"`
-	CompletedAt         sql.NullString `json:"completed_at"`
+	RunID                  string         `json:"run_id"`
+	SessionID              string         `json:"session_id"`
+	RuntimeID              string         `json:"runtime_id"`
+	StreamID               string         `json:"stream_id"`
+	LeaseEpoch             int64          `json:"lease_epoch"`
+	State                  string         `json:"state"`
+	CleanupState           string         `json:"cleanup_state"`
+	NativeSessionHandle    string         `json:"native_session_handle"`
+	Workdir                string         `json:"workdir"`
+	StartedAt              string         `json:"started_at"`
+	UpdatedAt              string         `json:"updated_at"`
+	CompletedAt            sql.NullString `json:"completed_at"`
+	InteractionPolicyProto []byte         `json:"interaction_policy_proto"`
 }
 
 type RunCreationKey struct {

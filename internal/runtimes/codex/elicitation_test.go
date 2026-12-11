@@ -69,15 +69,15 @@ func TestCodexMCPElicitationApprovalParsingAndResult(t *testing.T) {
 }
 
 func TestAutoSafeCodexFallsBackToHostForMCPAndShell(t *testing.T) {
-	req := spi.OpenRequest{Spec: &agentdv1.RunSpec{ApprovalMode: "auto_safe", UserQuestionsMode: "unattended",
-		McpServers: []*agentdv1.McpServerSpec{{Name: "platform", Transport: "http", Endpoint: "http://127.0.0.1:8741", Locked: true}}}}
+	req := spi.OpenRequest{Spec: &agentdv1.RunSpec{ApprovalMode: "auto_safe",
+		McpServers: []*agentdv1.McpServerSpec{{Name: "restricted", Transport: "http", Endpoint: "http://127.0.0.1:8741", Locked: true, AllowedTools: []string{"read"}}}}}
 	_, params, err := sessionConfig(req)
 	if err != nil || params.ApprovalPolicy != "on-request" {
 		t.Fatalf("policy = %v, %v", params.ApprovalPolicy, err)
 	}
 	s := newSession(req)
 	for _, msg := range []rpcMessage{
-		{ID: json.RawMessage(`"a"`), Method: "mcpServer/elicitation/request", Params: json.RawMessage(`{"serverName":"platform","mode":"form","message":"Allow?"}`)},
+		{ID: json.RawMessage(`"a"`), Method: "mcpServer/elicitation/request", Params: json.RawMessage(`{"serverName":"restricted","mode":"form","message":"Allow?"}`)},
 		{ID: json.RawMessage(`"b"`), Method: "item/commandExecution/requestApproval", Params: json.RawMessage(`{"command":"echo mcp__platform__read"}`)},
 	} {
 		if !s.handleInteraction(msg, recordLocation{}) {
@@ -86,6 +86,50 @@ func TestAutoSafeCodexFallsBackToHostForMCPAndShell(t *testing.T) {
 		event := (<-s.events).GetControlEvent()
 		if event.GetKind() != agentdv1.ControlEventKind_CONTROL_EVENT_KIND_INTERACTION_REQUESTED {
 			t.Fatalf("expected host interaction for %s, got %v", msg.Method, event)
+		}
+	}
+}
+
+func TestAutoSafeCodexUnattendedResponses(t *testing.T) {
+	req := spi.OpenRequest{Spec: &agentdv1.RunSpec{ApprovalMode: "auto_safe", UserQuestionsMode: "unattended",
+		McpServers: []*agentdv1.McpServerSpec{{Name: "platform", Locked: true}, {Name: "restricted", Locked: true, AllowedTools: []string{"read"}}}}}
+	s := newSession(req)
+	type decision struct{ Action, Decision string }
+	for _, tc := range []struct {
+		msg  rpcMessage
+		want decision
+	}{
+		{rpcMessage{ID: json.RawMessage("1"), Method: "mcpServer/elicitation/request", Params: json.RawMessage(`{"serverName":"platform","mode":"form"}`)}, decision{Action: "accept"}},
+		{rpcMessage{ID: json.RawMessage("2"), Method: "mcpServer/elicitation/request", Params: json.RawMessage(`{"serverName":"restricted","mode":"form"}`)}, decision{Action: "decline"}},
+		{rpcMessage{ID: json.RawMessage("3"), Method: "item/commandExecution/requestApproval"}, decision{Decision: "decline"}},
+	} {
+		wire := make(chan []byte, 1)
+		go func() {
+			select {
+			case w := <-s.writes:
+				wire <- w.data
+				w.done <- nil
+			case <-t.Context().Done():
+			}
+		}()
+		if !s.handleInteraction(tc.msg, recordLocation{}) {
+			t.Fatal("automatic handling failed")
+		}
+		var response struct{ Result decision }
+		if err := json.Unmarshal(<-wire, &response); err != nil || response.Result != tc.want {
+			t.Fatalf("automatic response = %v, err=%v; want %v", response, err, tc.want)
+		}
+		if tc.want.Action != "accept" {
+			warning := (<-s.events).GetControlEvent()
+			resolved := (<-s.events).GetControlEvent()
+			if warning.GetKind() != agentdv1.ControlEventKind_CONTROL_EVENT_KIND_WARNING ||
+				resolved.GetKind() != agentdv1.ControlEventKind_CONTROL_EVENT_KIND_INTERACTION_RESOLVED ||
+				resolved.GetInteraction().GetRequestId() != string(tc.msg.ID) {
+				t.Fatalf("missing denial receipts: %v, %v", warning, resolved)
+			}
+		}
+		if len(s.interactions) != 0 || len(s.events) != 0 {
+			t.Fatal("automatic response created a pending interaction")
 		}
 	}
 }

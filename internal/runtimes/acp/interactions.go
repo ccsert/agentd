@@ -31,6 +31,7 @@ func (s *acpSession) RequestPermission(ctx context.Context, params acpsdk.Reques
 		if s.approvalMode == "auto" {
 			return selectPermission(params.Options, acpsdk.PermissionOptionKindAllowOnce, acpsdk.PermissionOptionKindAllowAlways), nil
 		}
+		s.reportDeclinedInteraction(s.controlLocked, "approval")
 		return selectPermission(params.Options, acpsdk.PermissionOptionKindRejectOnce), nil
 	}
 	if s.approvalMode == "auto_safe" {
@@ -42,6 +43,12 @@ func (s *acpSession) RequestPermission(ctx context.Context, params acpsdk.Reques
 			if result.Outcome.Selected != nil {
 				return result, nil
 			}
+		}
+		if !s.hostQuestions {
+			s.mu.Lock()
+			s.reportDeclinedInteraction(s.controlLocked, "approval")
+			s.mu.Unlock()
+			return selectPermission(params.Options, acpsdk.PermissionOptionKindRejectOnce), nil
 		}
 	}
 	req := &agentdv1.InteractionRequest{
@@ -122,10 +129,7 @@ func (s *acpSession) ask(ctx context.Context, nativeID acpsdk.SessionId, tags se
 		})
 	}
 	if !s.hostQuestions || s.caps == nil {
-		emit(&agentdv1.ControlEvent{
-			Kind:    agentdv1.ControlEventKind_CONTROL_EVENT_KIND_WARNING,
-			Message: "ACP " + req.Kind + " declined because host interaction is unavailable",
-		})
+		s.reportDeclinedInteraction(emit, req.GetKind())
 		s.mu.Unlock()
 		return interactionReply{}, false
 	}
@@ -188,6 +192,13 @@ func (s *acpSession) ask(ctx context.Context, nativeID acpsdk.SessionId, tags se
 		Message:     message,
 	})
 	return reply, answered
+}
+
+func (s *acpSession) reportDeclinedInteraction(emit func(*agentdv1.ControlEvent), kind string) {
+	reason := "ACP " + kind + " declined because host interaction is unavailable"
+	emit(&agentdv1.ControlEvent{Kind: agentdv1.ControlEventKind_CONTROL_EVENT_KIND_WARNING, Message: reason})
+	emit(&agentdv1.ControlEvent{Kind: agentdv1.ControlEventKind_CONTROL_EVENT_KIND_INTERACTION_RESOLVED,
+		Interaction: &agentdv1.InteractionRequest{RequestId: uuid.NewString(), Kind: kind}, Message: reason})
 }
 
 func (s *acpSession) AnswerInteraction(ctx context.Context, cmd *agentdv1.AnswerInteractionCommand) error {

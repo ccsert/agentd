@@ -14,10 +14,11 @@ import (
 
 // GetRun fetches persisted run state and the latest WAL cursor.
 func (k *Kernel) GetRun(ctx context.Context, runID string) (*agentdv1.GetRunResponse, error) {
-	rec, err := k.store.GetRun(ctx, runID)
+	inspection, err := k.store.InspectRun(ctx, runID)
 	if err != nil {
 		return nil, err
 	}
+	rec := inspection.RunRecord
 	run, err := k.getRunSummary(ctx, rec)
 	if err != nil {
 		return nil, err
@@ -29,6 +30,8 @@ func (k *Kernel) GetRun(ctx context.Context, runID string) (*agentdv1.GetRunResp
 		Origin: run.Origin, CollaborationMode: run.CollaborationMode, LocalSyncMode: run.LocalSyncMode,
 		Model: run.Model, WorkspaceSummary: run.WorkspaceSummary, ResolvedWorkdir: rec.Workdir,
 		AppliedSkills: run.AppliedSkills, StructuredOutput: run.StructuredOutput, RecoveryHandoff: run.RecoveryHandoff,
+		InteractionPolicy: rec.InteractionPolicy, PendingInteractions: inspection.PendingInteractions,
+		PendingInteractionsTruncated: inspection.PendingInteractionsTruncated,
 	}, nil
 }
 

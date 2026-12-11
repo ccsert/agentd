@@ -106,3 +106,9 @@ Codex bounds startup and account lookup separately at 12 and 10 seconds. If `acc
 The drivers use structured upstream failure classification so the control plane can respond to authorization expiry, exhausted budget, policy rejection, transient rate limits, and server errors. Preserve the observed HTTP status, upstream request ID, retry delay, and error type where available. Claude Code converges quickly after two consecutive non-retryable `401` or authentication failures without stream progress, then collects the child process. Transient `429` and `503` retain recovery behavior. Usage reports preserve source, scope, and completeness for accounting.
 
 See [the protocol](protocol-v1.md) for errors and delivery receipts or [operations](operations.md) for deployment workflows.
+
+## Approval capabilities and temporary files
+
+Codex, Claude, and ACP support `auto`, `ask`, `unattended`, and `auto_safe`. Pi and Cursor offer `auto` and their driver defaults. Codex MCP elicitation identifies the server. Automatic approval requires a locked server with no per-tool restriction and a form-free request. Claude and ACP identify tools from structured callback fields. Codex enforces per-server `allowed_tools`. Claude supports `user_configuration_mode=exclude`.
+
+Claude honors a writable absolute temporary path from the child environment. If it cannot create files there or the path is missing, the driver creates a private directory under Profile scratch and cleans it after process-group exit.

@@ -144,6 +144,11 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 		Workdir:             prepared.Path,
 		StartedAt:           now,
 		UpdatedAt:           now,
+		InteractionPolicy: &agentdv1.RunInteractionPolicy{
+			ApprovalMode:          scrub(redactor, spec.GetApprovalMode()),
+			UserQuestionsMode:     scrub(redactor, spi.EffectiveUserQuestionsMode(spec)),
+			UserConfigurationMode: scrub(redactor, spec.GetUserConfigurationMode()),
+		},
 	}
 	if err := k.store.UpsertRun(ctx, record); err != nil {
 		sess.Close(context.WithoutCancel(ctx), true)
