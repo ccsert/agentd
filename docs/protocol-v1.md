@@ -302,12 +302,16 @@ Go、Java、TypeScript 三套生成 SDK 均纳入同一仓库与 CI 门禁：
 
 ### 逐 Run 审批与交接事实
 
-- `RunSpec.approval_mode` 为空时沿用现有驱动行为。`auto` 使用原生非阻塞执行或自动批准工具。`ask` 在支持宿主交互的驱动上转发人工确认。`unattended` 禁止向宿主提问。在支持人工交互的驱动上，显式 `user_questions_mode` 仍可控制追问，`unattended` 优先关闭宿主交互。不支持宿主审批的驱动对单独的 `ask` 发告警，显式要求 `user_questions_mode=host` 时仍保留原有能力校验。
+- `RunSpec.approval_mode` 留空时沿用驱动默认。显式 `auto` 使用原生非阻塞执行或自动批准审批，仍受上游沙箱和权限限制。`unattended` 对需要审批的操作及提问自动拒绝。`ask` 默认走宿主审批，显式关闭宿主提问时自动拒绝请求。显式 `user_questions_mode=host` 可在 `auto` 下保留宿主提问，`unattended` 优先关闭。无法落实显式策略的驱动返回 `UNSUPPORTED_OPTION`。需要原有 Codex 非交互自动批准行为的调用方应改用 `auto`。
 - `RecoveryHandoff` 可用于正常完成、失败与崩溃恢复，提供有限长度的文件路径、diff 统计、最后的助手文字和近期工具名称及状态。文件和工具字段仅来自已脱敏的工作区统计或语义记录，不携带原始补丁、调用参数或工具输出。字段缺失表示未观测到。
 
 - `RunSpec.warm_idle_seconds = 34` 默认 0，允许 0–600 秒。配合 `close_after_turn` 使用。成功的本地目录会话可在新 Run 中按同一逻辑会话、原生句柄及启动配置复用。每个 Run 拥有独立 WAL 和终态。
-- `approval_mode=auto_safe` 保留宿主审批，仅在驱动的结构化回调能证明属于锁定 MCP 时自动准许符合规则的单次请求。其他操作走宿主确认。
+- `auto_safe` 仅在结构化回调能证明属于锁定 MCP 且符合工具限制时允许本次审批。其余请求在 `user_questions_mode` 留空或为 `host` 时走宿主，显式为 `unattended` 时自动拒绝并记录 warning 和 `INTERACTION_RESOLVED`，无需等待人工。
+- WAL 按当前流的请求 ID 投影交互。有未决请求时 Run 为 `WAITING_INTERACTION`，最后一个请求解决后恢复 `RUNNING`。重复请求、无对应请求的解决事件和历史流事件不会清除其他请求，终态优先。超时走自动拒绝，无法递送或指定 `abort_run` 时以 `INTERACTION_TIMEOUT` 终止并在 `failure.details.request_id` 中携带请求 ID。
+- `RuntimeCapabilities` 追加 `supported_approval_modes`、`supports_mcp_allowed_tools` 与 `supports_user_config_exclude`。旧节点可能没有这些声明。`GetRun` 追加最多 128 个当前未决交互的 ID、类型和时限，附带截断标记及已应用的逐 Run 审批和用户配置模式，供本机诊断。
 
 热池最多保留 4 个进程，按最早停放顺序驱逐。仅支持可持续使用的 `LOCAL_DIR` 和支持热复用的驱动。逐 Run 工作区、分叉、进程环境凭据、模型临时凭据以及无法桥接的 MCP 配置继续走冷启。下一轮使用新 `run_id`，复用 `session_id`，携带前一轮返回的 `native_session_handle`。启动参数或技能内容变化触发冷启。热停放的终态使用 `CLEANUP_STATE_DEFERRED`，并照常释放租约。空闲超时、淘汰、排空和停机会关闭保留的进程与临时投影。
 
 锁定的工具型 HTTP MCP 可以经过每会话回环桥。子进程只收到回环 URL 与随机本地令牌。桥在切轮时建立新的上游会话，绑定当轮端点和 Bearer Token。终态前撤销凭据并取消在途调用。收到不同工具目录时退回冷启。工具型桥支持工具发现与调用。
+- `GetStatus` 追加实际侦听端点与本机鉴权状态。旧节点响应中可缺省。诊断器可在 `GetStatusRequest` 设置 `skip_runtime_probe`，并通过 `ProbeRuntimes` 单独探测指定运行时。
+- `CompleteRunRequest.no_event_stream` 表示远程启动失败发生在创建事件流之前。此类终态可在没有 WAL 终态帧时交付。

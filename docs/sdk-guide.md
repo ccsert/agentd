@@ -167,3 +167,9 @@ channel.shutdownNow();
    - **能力与策略下发**：通过 `SyncCapabilityBundle` 下发版本化 `CapabilityBundle` 与 `PolicyGuardrails`，并在心跳响应中带回最新 `capability_bundle_version` 触发宿主机按需拉取。
 
 参考实现请直接阅读 [`examples/minimal-control-plane`](../examples/minimal-control-plane/README.md)。
+
+## Go 控制面套件与现场诊断
+
+Go 控制面可通过 `sdk/go/cpkit` 嵌入轮询协议处理器。套件负责心跳、Bundle、租约、命令回执、连续 WAL 和交互投影。调用方负责机器鉴权、进程外持久化和业务编排。参见 [Go 包说明](../sdk/go/cpkit/README.md)。
+
+`ProbeRuntimes` 尽力报告安装、登录与上游原生模型目录。统一限流、路由、日志与 `allowed_models` 建议由外部模型或 MCP 网关执行。

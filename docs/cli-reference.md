@@ -170,3 +170,9 @@ agentd --profile local run --runtime codex --workdir . --session-id <session_id>
 `diag` 通过本机守护进程读取已有 Run 和 WAL。输出包含状态、清理、失败码、已脱敏的失败与告警摘要、能力和结构化恢复交接事实。事件扫描限于开头 64 条与最近 128 条，摘要最多 24 项。它省略原生帧、提示词、工具参数和结果、对话摘录及凭据。
 
 后续 Run 使用新的 `--run-id`，保持 `--session-id`，并将上轮 `agentd status <run_id> --json` 的 `native_session_handle` 传给 `--resume`。`--warm-idle-seconds` 默认为 0，取值 0–600。指定正值时，CLI 等待守护进程写入本轮终态。
+
+## 初始化与诊断
+
+- `agentd init --mode local` 创建本机 Profile 配置。`agentd init --mode control-plane --endpoint URL` 配置远端连接，再通过 `agentd connect` 完成入网或使用预发的机器凭据。
+- `agentd diag` 检查当前 Profile、控制面连接、Bundle 锁定来源、临时目录可写性和 Tier-1 Runtime。
+- `agentd run inspect <run-id>` 显示状态、未决请求、生效策略与近期关键事件。`agentd diag <run-id>` 保留为兼容入口。

@@ -54,6 +54,12 @@
 
 ---
 
+### 控制面接入收敛（待发布）
+
+- 交互事件与 Run 状态在同一 WAL 事务内投影，支持多个未决请求、超时拒绝与终态保护。
+- 各驱动统一逐 Run 审批语义，显式上报可支持的模式与配置能力。安全模式无法执行时拒绝启动。
+- 提供独立 Go `cpkit` 接入包、只读 Run 检查、Profile 场景初始化、一页诊断和 Claude 临时目录兜底。控制面认证及服务部署归接入方。
+
 ## 三、`v0.2.0` 交付清单（已全部完成）
 
 - [x] **Codex Clean-Room Driver (`internal/runtimes/codex`)**：`codex app-server` stdio JSON-RPC 2.0 握手、`thread/start` / `thread/resume`、`turn/start`、`turn/steer`（带 `expectedTurnId`）、`turn/interrupt`、子线程 `nested` 归因与 `RecordEnvelope` 无损映射 + 假进程协议单测。

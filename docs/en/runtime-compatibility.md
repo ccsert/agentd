@@ -133,9 +133,15 @@ A Runtime × OS pair is promoted to `Verified` only after passing all six checks
 
 | Driver | Warm reuse | `auto_safe` |
 | --- | --- | --- |
-| Codex app-server | Supported. An isolated macOS profile running Codex CLI 0.175.0 reused the process and native handle across two Runs. The process restarted after the idle TTL. | Host approval with one warning per Run. App-server MCP elicitation does not identify a per-tool authorization. |
+| Codex app-server | Supported. An isolated macOS profile running Codex CLI 0.175.0 reused the process and native handle across two Runs. The process restarted after the idle TTL. | Automatically accepts form-free elicitation only from locked servers without per-tool restrictions. Other requests follow the host or unattended policy. |
 | Claude stream-json | Supported. The driver's `result` frame ends the turn. | Matches a locked server using the structured `can_use_tool.tool_name` field with `mcp__<server>__<tool>`. |
 | ACP | Supported. The SDK drains notifications that precede the prompt response before the turn ends. | Requires a structured locked MCP name and `read`, `search`, or `fetch` kind in the root session. Only `allow_once` is selected automatically. |
-| Pi, Cursor and external drivers | Cold startup. | Pi and Cursor warn about the absence of host approval callbacks and retain their native execution policies. |
+| Pi, Cursor and external drivers | Cold startup. | Pi and Cursor reject this mode. Check external driver capability declarations. |
 
 In isolated local ACP handshakes, Antigravity `agy 1.5.27`, OpenCode `1.17.18` and DSH `0.2.2-rc.1` completed `initialize` and `session/new`. Antigravity advertised `compact` and returned an ordinary `end_turn` for `/compact`. OpenCode advertised no compaction command. DSH sent no command update during observation. ACP v1 compaction notifications report compaction activity. The driver keeps `supports_compact=false`. [ACP Prompt Turn](https://agentclientprotocol.com/protocol/v1/prompt-turn#session-compaction) [ACP Slash Commands](https://agentclientprotocol.com/protocol/v1/slash-commands)
+
+## Support tiers and probe scope
+
+**Tier-1** covers Codex, Claude, Pi, and OpenCode. **Tier-2** covers the remaining ACP runtimes and Cursor. The tiers indicate maintenance and validation priority. The matrix records actual validation by platform.
+
+`ProbeRuntimes` provides best-effort snapshots of local installation, login, and upstream native model catalogs. Use an external model or MCP gateway for shared rate limits, routing, logs, and `allowed_models`.
