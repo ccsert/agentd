@@ -1,6 +1,6 @@
 # Java direct client
 
-Use an agentd v0.10.0 daemon build. From the repository root, start it on a loopback TCP address with `bin/agentd daemon run --local --listen 127.0.0.1:17420`. The Java 17 example uses plaintext HTTP/2 gRPC. To require local authentication, add `--local-auth` and set `AGENTD_LOCAL_TOKEN` in the client environment to the token from the profile's `daemon.token` file. Install the SDK from this checkout so Maven resolves the RPCs at the version pinned in the example POM.
+Build the daemon and install the SDK from the same checkout. From the repository root, start the daemon on loopback TCP with `bin/agentd daemon run --local --listen 127.0.0.1:17420`. The Java 17 example uses plaintext HTTP/2 gRPC. Local authentication is enabled by default. Set `AGENTD_LOCAL_TOKEN` in the client environment to the token from the active Profile's `daemon.token` file. The example POM pins the SDK version.
 
 ```sh
 mvn -f sdk/java/pom.xml -B install -DskipTests

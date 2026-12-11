@@ -3,17 +3,20 @@ name: Release
 on:
   push:
     tags: ['v0.*.*']
+  workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  release:
+  prepare:
     runs-on: ubuntu-latest
+    outputs:
+      baseline: ${{ steps.baseline.outputs.tag }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -21,6 +24,7 @@ jobs:
           persist-credentials: false
 
       - name: Check pre-1.0 release tag
+        if: github.ref_type == 'tag'
         env:
           RELEASE_TAG: ${{ github.ref_name }}
         run: make release-tag-check
@@ -28,6 +32,31 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+
+      - name: Select the previous published stable version
+        id: baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          candidate="v$(cat VERSION)"
+          candidate_core=${candidate%%-*}
+          releases=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name')
+          baseline=$(printf '%s\n' "$candidate_core" "$releases" \
+            | awk '/^v0\.[0-9]+\.[0-9]+$/' \
+            | sort -Vu \
+            | awk -v candidate="$candidate_core" '$0 == candidate {print previous; exit} {previous=$0}')
+          if [[ -z "$baseline" ]]; then
+            echo "No published stable release before $candidate" >&2
+            exit 1
+          fi
+          git rev-parse --verify "refs/tags/$baseline^{commit}"
+          printf 'tag=%s\ncandidate=%s\n' "$baseline" "$candidate" >> "$GITHUB_OUTPUT"
+
+      - name: Check compatibility with the published Protobuf contract
+        env:
+          BASELINE: ${{ steps.baseline.outputs.tag }}
+        run: make check-breaking "BREAKING_AGAINST=.git#tag=$BASELINE"
 
       - uses: pnpm/action-setup@v6
         with:
@@ -55,6 +84,87 @@ jobs:
         with:
           syft-version: v1.42.3
 
+      - name: Package candidate archives
+        uses: goreleaser/goreleaser-action@v7
+        with:
+          version: v2.20.5
+          args: release --clean --skip=publish ${{ github.ref_type != 'tag' && '--snapshot' || '' }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GORELEASER_CURRENT_TAG: ${{ steps.baseline.outputs.candidate }}
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: candidate-archives
+          path: |
+            dist/agentd_*.tar.gz
+            dist/agentd_*.zip
+            dist/checksums.txt
+          if-no-files-found: error
+          retention-days: 7
+
+  upgrade:
+    name: Upgrade and rollback (${{ matrix.platform }})
+    needs: prepare
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, platform: linux_amd64, extension: tar.gz }
+          - { runner: ubuntu-24.04-arm, platform: linux_arm64, extension: tar.gz }
+          - { runner: macos-15, platform: darwin_arm64, extension: tar.gz }
+          - { runner: macos-15-intel, platform: darwin_amd64, extension: tar.gz }
+          - { runner: windows-2025, platform: windows_amd64, extension: zip }
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@v8
+        with:
+          name: candidate-archives
+          path: candidate
+      - name: Test released and candidate archives
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASELINE: ${{ needs.prepare.outputs.baseline }}
+          PLATFORM: ${{ matrix.platform }}
+          EXTENSION: ${{ matrix.extension }}
+        run: |
+          old_archive="agentd_${BASELINE#v}_${PLATFORM}.${EXTENSION}"
+          gh release download "$BASELINE" --repo "$GITHUB_REPOSITORY" --dir baseline \
+            --pattern "$old_archive" --pattern checksums.txt
+          shopt -s nullglob
+          candidates=(candidate/agentd_*_"${PLATFORM}.${EXTENSION}")
+          if [[ ${#candidates[@]} -ne 1 ]]; then
+            echo "Expected one candidate archive for $PLATFORM, got ${#candidates[@]}" >&2
+            exit 1
+          fi
+          bash scripts/check-release-upgrade.sh \
+            "baseline/$old_archive" baseline/checksums.txt "${candidates[0]}" candidate/checksums.txt
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: upgrade
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Install Syft
+        uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          syft-version: v1.42.3
       - name: Package and publish release
         uses: goreleaser/goreleaser-action@v7
         with:

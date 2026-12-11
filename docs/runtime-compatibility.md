@@ -114,7 +114,7 @@
 
 任何 Runtime × OS 组合要将状态从 `Simulated` 升级为 `Verified`，必须完整通过以下 6 项实机验收并记录 CLI 版本号：
 
-1. **探测准确**：`agentd runtime list --probe account` 返回正确版本号、能力集与预期 `RuntimeAuthState`。
+1. **探测准确**：`agentd runtime list --level account` 返回正确版本号、能力集与预期 `RuntimeAuthState`。
 2. **基础执行与多轮保活**：完成首轮真实推理、多轮追问（或空闲收口 `--complete-if-idle`）及完整 `RecordEnvelope` 回放。
 3. **工作区隔离与观测**：在 `git_worktree` 模式下完成真实文件读取或修改，采集脱敏 `diff_stats` 且不污染原始目录。
 4. **模型代供与零明文审计**：通过 `ModelProviderConfig` 对接真实网关时，验证临时目录无明文 `api_key` 或自定义敏感请求头落盘，且不破坏宿主机默认配置。

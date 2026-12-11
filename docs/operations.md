@@ -159,13 +159,20 @@ Docker 工作区通过 `StartRun.spec.workspace` 选择 `mode: WORKSPACE_MODE_DO
 
 1. 运行 `make version-check`、`make check-breaking` 和 `make verify`。兼容检查默认比较本地 `main`，也可用 `BREAKING_AGAINST` 指定已发布的 Buf 基线。运行 `make cross-build`，核对 `bin/cross-build/` 下的 macOS 与 Linux 各两种架构、Windows amd64 共五个目标。
 2. 先用 GoReleaser v2 和 Syft 在干净的发布提交上执行 `goreleaser check` 与 `goreleaser release --snapshot --clean`。发布标签必须符合 `v0.*.*`，并与提交中的 `v$(cat VERSION)` 完全一致，可用 `make release-tag-check RELEASE_TAG="v$(cat VERSION)"` 预检。Pre-1.0 门禁要求主版本号保持为 `0`。
-3. 推送已核验的标签后，发布工作流会重跑 `make verify`，由 GoReleaser 生成五个平台的归档、SHA-256 校验和、SPDX SBOM 以及包管理器清单。Homebrew cask 和 Scoop 清单的上传分别依赖 `HOMEBREW_TAP` 或 `SCOOP_BUCKET`，两者均需要配置 `PACKAGE_PUBLISH_TOKEN`。
+3. 在候选分支上手动运行 [Release 工作流](https://github.com/ccsert/agentd/actions/workflows/release.yml) 可演练而不发布。流水线重跑 `make verify`，按上一公开稳定版本检查 Protobuf 兼容性，并对五个平台分别校验归档哈希、执行升级与回滚测试。测试使用隔离且开启鉴权的 Profile 和本地 ACP 测试进程，覆盖旧版写入、新版按游标回放及旧版从备份恢复。标签触发发布须先通过这些检查。Homebrew cask 和 Scoop 清单的上传分别依赖 `HOMEBREW_TAP` 或 `SCOOP_BUCKET`，两者均需要配置 `PACKAGE_PUBLISH_TOKEN`。
 4. 将同一发布的归档、`checksums.txt` 和对应的 `<归档名>.sbom.json` 下载到同一目录。在 Linux 执行 `sha256sum -c checksums.txt`，在 macOS 执行 `shasum -a 256 -c checksums.txt`。确认五个归档均通过校验，并各有一份同名归档对应的 SBOM。将下例的 `archive` 设为要核验的归档文件名，检查 SPDX JSON，按依赖审查要求核对包的版本、许可证和来源，再解压执行 `agentd version` 比对发布标签与 commit。文件命名见 [GoReleaser v2.20.5 SBOM 配置默认值](https://github.com/goreleaser/goreleaser/blob/v2.20.5/internal/pipe/sbom/sbom.go#L57-L82)。
 
    ```sh
    jq -e '(.spdxVersion | startswith("SPDX-")) and (.packages | type == "array")' \
      "$archive.sbom.json"
    ```
+
+也可在本机使用同平台的上一版归档、候选归档及各自的 `checksums.txt` 复跑，无需模型账号。
+
+```bash
+./scripts/check-release-upgrade.sh \
+  "$baseline_archive" "$baseline_checksums" "$candidate_archive" "$candidate_checksums"
+```
 
 <a id="system-services"></a>
 

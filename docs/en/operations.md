@@ -146,4 +146,13 @@ Stop and drain each Profile, preserve the old binary and a consistent SQLite bac
 
 [`VERSION`](../../VERSION) is the version source. `make version-check` verifies Go, TypeScript, Java, and the Java example. Use `make version-bump PART=patch|minor|dev|release` to update pre-1.0 versions through the repository script. Run `make verify`, `make check-breaking` against the release baseline, and `make cross-build` for macOS and Linux on amd64 and arm64 plus Windows on amd64. Use GoReleaser snapshot mode to rehearse packaging, and check `RELEASE_TAG` with `make release-tag-check`. A release tag must match `v$(cat VERSION)` and remain on major version zero.
 
+Run the [Release workflow](https://github.com/ccsert/agentd/actions/workflows/release.yml) manually on the candidate branch to rehearse without publishing. It checks the Protobuf contract against the previous published stable release and verifies both archives against their checksums before testing each of the five platform targets. Each worker starts an isolated, authenticated Profile, runs a local ACP fixture with the old binary, checks exact record replay and cursor resumption after upgrade, and restores the pre-upgrade database before restarting the old binary. The fixture needs no model account. Tag builds publish after these checks pass.
+
+For a local rehearsal, supply the two archives for your own platform and their respective `checksums.txt` files.
+
+```bash
+./scripts/check-release-upgrade.sh \
+  "$baseline_archive" "$baseline_checksums" "$candidate_archive" "$candidate_checksums"
+```
+
 For installation or audit, verify downloaded archives against `checksums.txt`, review the corresponding SPDX SBOMs, and match `agentd version` to the release tag and commit. See the [changelog](../../CHANGELOG.md) and [contribution guide](../../CONTRIBUTING.md) for release history and development checks.

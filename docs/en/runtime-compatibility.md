@@ -114,7 +114,7 @@ Only Pi reported pre-run output limits in this audit. The SDK currently has no c
 
 A Runtime × OS pair is promoted to `Verified` only after passing all six checks against a real CLI binary (with the tested CLI version recorded):
 
-1. **Honest probing**: `agentd runtime list --probe account` reports accurate version, capabilities, and `RuntimeAuthState`.
+1. **Honest probing**: `agentd runtime list --level account` reports accurate version, capabilities, and `RuntimeAuthState`.
 2. **Live execution & keep-alive**: First turn, follow-up or `--complete-if-idle` close, and lossless `RecordEnvelope` replay succeed.
 3. **Workspace isolation**: Isolated `git_worktree` run executes real file inspection or edits and captures redacted `diff_stats` without polluting the source checkout.
 4. **Zero-plaintext provider isolation**: Live `ModelProviderConfig` run writes no plaintext `api_key` or sensitive headers to disk and leaves host CLI auth untouched.
