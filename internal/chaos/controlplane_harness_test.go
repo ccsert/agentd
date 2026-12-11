@@ -22,6 +22,7 @@ import (
 	v1 "agentd.dev/agentd/sdk/go/agentd/v1"
 	"agentd.dev/agentd/sdk/go/agentd/v1/agentdv1connect"
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 )
 
 const chaosTimeout = 12 * time.Second
@@ -332,17 +333,32 @@ func (u *chaosUploads) push(req *v1.PushEventsRequest) *v1.PushEventsResponse {
 		u.t.Errorf("stream %q: invalid batch length %d", streamID, len(records))
 		return &v1.PushEventsResponse{}
 	}
-	for _, rec := range records {
-		want := uint64(len(u.records[streamID]) + 1)
+	stored := u.records[streamID]
+	cursor, first := uint64(len(stored)), records[0].GetSeq()
+	if first == 0 || first > cursor+1 {
+		u.t.Errorf("stream %q: batch starts at %d after cursor %d", streamID, first, cursor)
+		return &v1.PushEventsResponse{}
+	}
+	for i, rec := range records {
+		want := first + uint64(i)
 		if rec.GetStreamId() != streamID || rec.GetRunId() != req.GetRunId() || rec.GetSeq() != want {
 			u.t.Errorf("stream %q: expected %s/%d, got %s/%s/%d", streamID, req.GetRunId(), want, rec.GetRunId(), rec.GetStreamId(), rec.GetSeq())
+			return &v1.PushEventsResponse{}
 		}
 		if event := rec.GetSemanticEvent(); event != nil && event.GetText() != fmt.Sprintf("record %d\n", want) {
 			u.t.Errorf("stream %q sequence %d: unexpected runtime text %q", streamID, want, event.GetText())
+			return &v1.PushEventsResponse{}
 		}
-		u.records[streamID] = append(u.records[streamID], rec)
+		if want <= cursor && !proto.Equal(stored[want-1], rec) {
+			u.t.Errorf("stream %q sequence %d: persisted record changed on replay", streamID, want)
+			return &v1.PushEventsResponse{}
+		}
 	}
-	return &v1.PushEventsResponse{AckedSeq: records[len(records)-1].GetSeq()}
+	last := records[len(records)-1].GetSeq()
+	if last > cursor {
+		u.records[streamID] = append(stored, records[cursor+1-first:]...)
+	}
+	return &v1.PushEventsResponse{AckedSeq: last}
 }
 
 func (u *chaosUploads) tail(streamID string) (int, *v1.RecordEnvelope) {

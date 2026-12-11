@@ -388,7 +388,7 @@ func TestChaos3NetworkOutageWALResumption(t *testing.T) {
 	dropAttach := make(chan struct{})
 	rejected := make(chan struct{}, 1)
 	finished := make(chan *v1.CompleteRunRequest, 2)
-	var offline, assigned, attachedHTTP2 atomic.Bool
+	var offline, assigned, attachedHTTP2, dropReplayACK atomic.Bool
 	plane := &chaosPlane{leaseTTL: 120, push: uploads.push}
 	plane.attach = func(ctx context.Context, stream *connect.BidiStream[v1.AttachRequest, v1.AttachResponse]) error {
 		first, err := stream.Receive()
@@ -446,6 +446,16 @@ func TestChaos3NetworkOutageWALResumption(t *testing.T) {
 			if r.URL.Path == agentdv1connect.ControlPlaneServiceAttachProcedure && r.ProtoMajor == 2 {
 				attachedHTTP2.Store(true)
 			}
+			if r.URL.Path == agentdv1connect.ControlPlaneServicePushEventsProcedure && dropReplayACK.CompareAndSwap(true, false) {
+				// Persist the first replay batch and lose its ACK on the wire.
+				response := httptest.NewRecorder()
+				next.ServeHTTP(response, r)
+				if response.Code != http.StatusOK {
+					t.Errorf("failed to accept replay batch before dropping ACK: HTTP %d", response.Code)
+				}
+				http.Error(w, "replay acknowledgment lost", http.StatusServiceUnavailable)
+				return
+			}
 			next.ServeHTTP(w, r)
 		})
 	})
@@ -492,6 +502,7 @@ func TestChaos3NetworkOutageWALResumption(t *testing.T) {
 		t.Fatalf("control plane received %d records during outage, want watermark %d", count, watermark)
 	}
 
+	dropReplayACK.Store(true)
 	offline.Store(false)
 	run.succeed()
 	// A long outage can drive production reconnect backoff up to 45s.
@@ -500,6 +511,9 @@ func TestChaos3NetworkOutageWALResumption(t *testing.T) {
 		recoveryTimeout = time.Minute
 	}
 	report := awaitChaosWithin(t, finished, recoveryTimeout, "completion after WAL replay")
+	if dropReplayACK.Load() {
+		t.Fatal("replay ACK was not dropped")
+	}
 	if report.GetRunId() != runID || report.GetLeaseEpoch() != 1 || report.GetTerminalState() != v1.RunState_RUN_STATE_SUCCEEDED {
 		t.Fatalf("unexpected completion after reconnect: %v", report)
 	}
