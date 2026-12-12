@@ -131,17 +131,6 @@ func (d *Driver) Probe(ctx context.Context, level agentdv1.ProbeLevel) (*agentdv
 		modelsCtx, cancelModels := context.WithTimeout(ctx, 6*time.Second)
 		desc.Models, catalogDefault = s.probeModels(modelsCtx)
 		cancelModels()
-	}
-	if desc.Authenticated && len(desc.QuotaWindows) == 0 {
-		// Quota is optional. Give it a bounded budget after readiness and models.
-		quotaCtx, cancelQuota := context.WithTimeout(ctx, 3*time.Second)
-		var limits probeRateLimits
-		if s.call(quotaCtx, "account/rateLimits/read", struct{}{}, &limits) == nil {
-			desc.QuotaWindows = limits.windows()
-		}
-		cancelQuota()
-	}
-	if modelsProbe {
 		var config struct {
 			Config struct {
 				Model         string `json:"model"`
@@ -149,13 +138,16 @@ func (d *Driver) Probe(ctx context.Context, level agentdv1.ProbeLevel) (*agentdv
 			} `json:"config"`
 		}
 		// The user's configured selection takes precedence over the catalog default.
-		configCtx, cancelConfig := context.WithTimeout(ctx, 2*time.Second)
-		configErr := s.call(configCtx, "config/read", struct{}{}, &config)
-		cancelConfig()
+		configBudget := 2 * time.Second
+		if deadline, ok := ctx.Deadline(); ok {
+			configBudget = min(configBudget, time.Until(deadline)-2*cleanupGrace)
+		}
+		configCtx, cancelConfig := context.WithTimeout(ctx, configBudget)
 		var selected string
-		if configErr == nil {
+		if configBudget > 0 && s.call(configCtx, "config/read", struct{}{}, &config) == nil {
 			selected = strings.TrimSpace(config.Config.Model)
 		}
+		cancelConfig()
 		if selected != "" && config.Config.ContextWindow > 0 {
 			for _, model := range desc.Models {
 				if model.Id == selected {
@@ -164,6 +156,18 @@ func (d *Driver) Probe(ctx context.Context, level agentdv1.ProbeLevel) (*agentdv
 			}
 		}
 		runtimes.SetProbeDefaultModel(desc, cmp.Or(selected, catalogDefault))
+	}
+	// During a short inventory check a slow optional RPC would cause the
+	// registry to discard the already verified account and model catalog.
+	const quotaBudget = 3 * time.Second
+	deadline, bounded := ctx.Deadline()
+	if desc.Authenticated && len(desc.QuotaWindows) == 0 && (!modelsProbe || !bounded || time.Until(deadline) >= quotaBudget+2*cleanupGrace) {
+		quotaCtx, cancelQuota := context.WithTimeout(ctx, quotaBudget)
+		var limits probeRateLimits
+		if s.call(quotaCtx, "account/rateLimits/read", struct{}{}, &limits) == nil {
+			desc.QuotaWindows = limits.windows()
+		}
+		cancelQuota()
 	}
 	return desc, nil
 }

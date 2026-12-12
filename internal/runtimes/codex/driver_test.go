@@ -601,3 +601,26 @@ func TestCodexMixedQuestionsCanDeclineSecret(t *testing.T) {
 		t.Fatal("late answer accepted")
 	}
 }
+
+func TestCodexModelProbePreservesCatalogWithShortDeadline(t *testing.T) {
+	// quota-rpc would provide a window if a separate lookup were issued.
+	for _, tc := range []struct {
+		scenario, selected string
+		windows            int
+	}{
+		{"quota-rpc", "model", 0},
+		{"quota-unresponsive", "model", 0},
+		{"configured-default", "second", 0},
+		{"quota-object", "model", 2},
+	} {
+		t.Run(tc.scenario, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 3500*time.Millisecond)
+			defer cancel()
+			d, err := fakeDriver(t, tc.scenario).Probe(ctx, v1.ProbeLevel_PROBE_LEVEL_MODELS)
+			if err != nil || ctx.Err() != nil || !d.GetAuthenticated() || len(d.GetModels()) != 2 ||
+				d.GetDefaultModel() != tc.selected || len(d.GetQuotaWindows()) != tc.windows {
+				t.Fatalf("short probe: %v, deadline %v, selected %q, models %d, windows %d", err, ctx.Err(), d.GetDefaultModel(), len(d.GetModels()), len(d.GetQuotaWindows()))
+			}
+		})
+	}
+}
