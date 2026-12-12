@@ -9,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"agentd.dev/agentd/internal/spi"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 )
 
@@ -54,6 +55,7 @@ func (r *Redactor) RegisterSecret(secret string) {
 type redactionEntry struct {
 	secret      string
 	replacement string
+	shortAnswer bool
 }
 
 const placeholderPattern = `\{\{[a-zA-Z0-9:._-]{1,128}\}\}`
@@ -78,6 +80,14 @@ func (r *Redactor) registerKnownSecret(secret string) {
 	}
 }
 
+// A short answer (e.g. "1") can occur in a public interaction ID (e.g. "71:1").
+// Scrub its occurrences in output without changing the ID used to close the request.
+func (r *Redactor) registerInteractionAnswer(value string) {
+	if value != "" {
+		r.registerRedaction(redactionEntry{secret: value, replacement: redactedMarker, shortAnswer: len(value) < 8})
+	}
+}
+
 func (r *Redactor) registerRedaction(entry redactionEntry) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -87,7 +97,10 @@ func (r *Redactor) registerRedaction(entry redactionEntry) {
 	})
 	if index >= 0 {
 		existing := next.secrets[index]
-		if entry.replacement == redactedMarker || (existing.replacement != redactedMarker && existing.replacement <= entry.replacement) {
+		if entry.replacement == redactedMarker && (!existing.shortAnswer || entry.shortAnswer) {
+			return
+		}
+		if existing.replacement != redactedMarker && existing.replacement <= entry.replacement {
 			return
 		}
 		next.secrets = slices.Clone(next.secrets)
@@ -135,6 +148,10 @@ type redactionChunk struct {
 
 // Scrub matches longest exact values first, then looks for unknown tokens.
 func (r *Redactor) Scrub(input string) (string, bool) {
+	return r.scrub(input, false)
+}
+
+func (r *Redactor) scrub(input string, interactionMetadata bool) (string, bool) {
 	if input == "" {
 		return "", false
 	}
@@ -143,6 +160,9 @@ func (r *Redactor) Scrub(input string) (string, bool) {
 	if snapshot.hasSecrets {
 		chunks := []redactionChunk{{text: input}}
 		for _, entry := range snapshot.secrets {
+			if interactionMetadata && entry.shortAnswer {
+				continue
+			}
 			chunks = replaceExact(chunks, entry, snapshot.named)
 		}
 		if len(chunks) > 1 {
@@ -238,9 +258,12 @@ func (r *Redactor) Process(_ context.Context, env *agentdv1.RecordEnvelope) erro
 		changed = r.scrubActor(ce.GetSender()) || changed
 		if req := ce.GetInteraction(); req != nil {
 			changed = r.scrubText(&req.Prompt) || changed
-			changed = r.scrubText(&req.RequestId) || changed
-			changed = r.scrubText(&req.Kind) || changed
-			changed = r.scrubText(&req.TimeoutAction) || changed
+			changed = r.scrubInteractionMetadata(&req.RequestId) || changed
+			// A registered value or custom pattern must not erase the host-only marker.
+			if req.Kind != spi.InteractionKindSecret {
+				changed = r.scrubInteractionMetadata(&req.Kind) || changed
+			}
+			changed = r.scrubInteractionMetadata(&req.TimeoutAction) || changed
 			for i := range req.Options {
 				changed = r.scrubText(&req.Options[i]) || changed
 			}
@@ -292,6 +315,12 @@ func (r *Redactor) scrubRecordLabels(labels *map[string]string) bool {
 		}
 	}
 	return false
+}
+
+func (r *Redactor) scrubInteractionMetadata(value *string) bool {
+	out, changed := r.scrub(*value, true)
+	*value = out
+	return changed
 }
 
 func (r *Redactor) scrubText(value *string) bool {

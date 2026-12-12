@@ -114,17 +114,36 @@ func (k *Kernel) answerInteraction(ctx context.Context, runID, commandID string,
 
 func answerInteraction(commandID string, sender *agentdv1.ActorRef, answer *agentdv1.AnswerInteractionCommand, deadline *interactionDeadline) runCommand {
 	return sessionCommand(func(ctx context.Context, ar *activeRun) error {
-		if deadline != nil && !ar.watchdog.interactionPending(answer.GetRequestId(), deadline) {
+		request := ar.watchdog.pendingInteraction(answer.GetRequestId())
+		if deadline != nil && request != deadline {
 			return errors.New("interaction is no longer pending")
 		}
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		record := interactionResolutionRecord(commandID, sender, answer)
+		secret := request != nil && request.secret
+		receipt := answer
+		if secret {
+			if sender.GetKind() == "hook" || (deadline == nil && !request.at.IsZero() && !time.Now().Before(request.at)) {
+				return errors.New("secret interaction requires a timely manual response")
+			}
+			// Register even short values before the driver can echo them, but
+			// never queue an answer value in a synthesized WAL receipt.
+			ar.redactor.registerInteractionAnswer(answer.GetAnswerText())
+			for _, option := range answer.GetSelectedOptions() {
+				ar.redactor.registerInteractionAnswer(option)
+			}
+			receipt = &agentdv1.AnswerInteractionCommand{RequestId: answer.GetRequestId()}
+		}
+		record := interactionResolutionRecord(commandID, sender, receipt)
+		if secret {
+			record.GetControlEvent().Interaction.Kind = spi.InteractionKindSecret
+			record.Redacted = answer.GetAnswerText() != "" || len(answer.GetSelectedOptions()) > 0
+		}
 		if deadline != nil {
 			record.GetControlEvent().Message = "interaction request timed out without a response; automatically declined"
 		}
-		pending := ar.inputs.expect(record, sender.GetKind() == "hook" || deadline != nil)
+		pending := ar.inputs.expect(record, secret || sender.GetKind() == "hook" || deadline != nil)
 		err := ar.session.AnswerInteraction(ctx, answer)
 		ar.inputs.resolve(pending, err == nil)
 		if err == nil {

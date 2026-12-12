@@ -324,11 +324,14 @@ func TestCodexInteractions(t *testing.T) {
 			}
 			for i, id := range []string{"approval-1", "71:1", "71:2"} {
 				if mode == "host" {
-					r.find(func(record *v1.RecordEnvelope) bool {
+					req := r.find(func(record *v1.RecordEnvelope) bool {
 						e := record.GetControlEvent()
 						return e.GetKind() == v1.ControlEventKind_CONTROL_EVENT_KIND_INTERACTION_REQUESTED &&
 							e.GetRunState() == v1.RunState_RUN_STATE_WAITING_INTERACTION && e.GetInteraction().GetRequestId() == id
-					})
+					}).GetControlEvent().GetInteraction()
+					if want := []string{"approval", "question", "secret"}[i]; req.GetKind() != want {
+						t.Fatalf("%s: got %q, want %q", id, req.GetKind(), want)
+					}
 					answer := &v1.AnswerInteractionCommand{RequestId: id}
 					switch i {
 					case 0:
@@ -345,10 +348,16 @@ func TestCodexInteractions(t *testing.T) {
 			}
 			r.control(v1.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED, "turn-1")
 			for _, id := range []string{"approval-1", "71:1", "71:2"} {
-				r.find(func(record *v1.RecordEnvelope) bool {
+				rec := r.find(func(record *v1.RecordEnvelope) bool {
 					e := record.GetControlEvent()
 					return e.GetKind() == v1.ControlEventKind_CONTROL_EVENT_KIND_INTERACTION_RESOLVED && e.GetInteraction().GetRequestId() == id
 				})
+				if id == "71:2" && rec.GetControlEvent().GetInteraction().GetKind() != "secret" {
+					t.Fatal("secret resolution lost its kind")
+				}
+				if strings.Contains(rec.String(), "test-answer-secret") {
+					t.Fatal("resolution exposed a secret answer")
+				}
 			}
 			if mode == "unattended" {
 				for _, rec := range r.records {
@@ -532,5 +541,63 @@ func TestCodexNativeLoginSurvivesAccountRPCError(t *testing.T) {
 	if err != nil || desc.GetAuthState() != v1.RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED ||
 		!desc.GetAuthenticated() || desc.GetAccountLabel() != "" || desc.GetProbeError() != "" || len(desc.GetModels()) != 2 {
 		t.Fatalf("unexpected probe result: %v, %v", desc, err)
+	}
+}
+
+func TestCodexMixedQuestionsCanDeclineSecret(t *testing.T) {
+	s := newSession(spi.OpenRequest{Spec: &v1.RunSpec{UserQuestionsMode: "host"}})
+	raw := []byte(`{"id":"group","method":"item/tool/requestUserInput","params":{"questions":[
+		{"id":"private","question":"Private prompt","isSecret":true},
+		{"id":"public","question":"Ordinary prompt","isSecret":false}
+	]}}`)
+	if !s.handleFrame(raw, len(raw)) {
+		t.Fatal("failed to handle mixed questions")
+	}
+	r := &eventReader{t: t, ch: s.events}
+	if frame := r.find(func(rec *v1.RecordEnvelope) bool { return rec.GetNativeFrame() != nil }); strings.Contains(frame.String(), "Private prompt") {
+		t.Fatal("untyped frame duplicated a private question")
+	}
+	for i, kind := range []string{"secret", "question"} {
+		id := fmt.Sprintf("group:%d", i+1)
+		req := r.find(func(rec *v1.RecordEnvelope) bool {
+			return rec.GetControlEvent().GetInteraction().GetRequestId() == id
+		}).GetControlEvent().GetInteraction()
+		if req.GetKind() != kind || !req.GetAllowFreeText() {
+			t.Fatalf("wrong question type or input mode for %s", id)
+		}
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	decline := &v1.AnswerInteractionCommand{RequestId: "group:1"}
+	if err := s.AnswerInteraction(ctx, decline); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AnswerInteraction(ctx, decline); err == nil {
+		t.Fatal("duplicate answer accepted")
+	}
+	wire := make(chan []byte, 1)
+	go func() {
+		select {
+		case w := <-s.writes:
+			wire <- w.data
+			w.done <- nil
+		case <-ctx.Done():
+		}
+	}()
+	if err := s.AnswerInteraction(ctx, &v1.AnswerInteractionCommand{RequestId: "group:2", AnswerText: "public"}); err != nil {
+		t.Fatal(err)
+	}
+	var reply struct {
+		Result struct{ Answers map[string]questionAnswer }
+	}
+	if err := json.Unmarshal(<-wire, &reply); err != nil {
+		t.Fatal(err)
+	}
+	if answers := reply.Result.Answers; len(answers) != 2 || answers["private"].Answers == nil || len(answers["private"].Answers) != 0 ||
+		!slices.Equal(answers["public"].Answers, []string{"public"}) {
+		t.Fatal("expected an empty secret answer and an unaffected ordinary answer")
+	}
+	if err := s.AnswerInteraction(ctx, decline); err == nil {
+		t.Fatal("late answer accepted")
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"agentd.dev/agentd/internal/spi"
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -53,6 +54,7 @@ type runWatchdog struct {
 type interactionDeadline struct {
 	at       time.Time
 	abortRun bool
+	secret   bool
 	cancel   context.CancelFunc
 }
 
@@ -162,7 +164,10 @@ func (w *runWatchdog) prepareInteraction(req *pb.InteractionRequest, now time.Ti
 	pending := w.pending[id]
 	fresh := pending == nil
 	if fresh {
-		pending = &interactionDeadline{abortRun: strings.EqualFold(req.GetTimeoutAction(), "abort_run")}
+		pending = &interactionDeadline{
+			abortRun: strings.EqualFold(req.GetTimeoutAction(), "abort_run"),
+			secret:   req.GetKind() == spi.InteractionKindSecret,
+		}
 		switch {
 		case req.GetTimeoutSeconds() > 0:
 			pending.at = now.Add(time.Duration(req.GetTimeoutSeconds()) * time.Second)
@@ -201,10 +206,10 @@ func (w *runWatchdog) resolveInteraction(id string) {
 	}
 }
 
-func (w *runWatchdog) interactionPending(id string, pending *interactionDeadline) bool {
+func (w *runWatchdog) pendingInteraction(id string) *interactionDeadline {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.pending[id] == pending
+	return w.pending[id]
 }
 
 func (k *Kernel) watchInteraction(ctx context.Context, ar *activeRun, id string, pending *interactionDeadline) {

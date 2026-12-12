@@ -324,6 +324,7 @@ Go、Java、TypeScript 三套生成 SDK 均纳入同一仓库与 CI 门禁：
 
 - `RunSpec.warm_idle_seconds = 34` 默认 0，允许 0–600 秒。配合 `close_after_turn` 使用。成功的本地目录会话可在新 Run 中按同一逻辑会话、原生句柄及启动配置复用。每个 Run 拥有独立 WAL 和终态。
 - `auto_safe` 仅在结构化回调能证明属于锁定 MCP 且符合工具限制时允许本次审批。其余请求在 `user_questions_mode` 留空或为 `host` 时走宿主，显式为 `unattended` 时自动拒绝并记录 warning 和 `INTERACTION_RESOLVED`，无需等待人工。
+- `InteractionRequest.kind=secret` 表示仅限人工处理的保密输入。宿主按请求 ID 区分同组各题，不得交给其他模型或自动应答。内核跳过该题的 `EvaluateInteraction`，保留时限和超时策略。人工答案只用于回复发起请求的运行时，`INTERACTION_RESOLVED` 保留 `secret` 标识，不携带答案文本或所选值。旧节点可能将保密输入标为 `question`，宿主不能仅凭该值或 `allow_free_text` 判定可自动应答。
 - WAL 按当前流的请求 ID 投影交互。有未决请求时 Run 为 `WAITING_INTERACTION`，最后一个请求解决后恢复 `RUNNING`。重复请求、无对应请求的解决事件和历史流事件不会清除其他请求，终态优先。超时走自动拒绝，无法递送或指定 `abort_run` 时以 `INTERACTION_TIMEOUT` 终止并在 `failure.details.request_id` 中携带请求 ID。
 - `RuntimeCapabilities` 追加 `supported_approval_modes`、`supports_mcp_allowed_tools` 与 `supports_user_config_exclude`。旧节点可能没有这些声明。`GetRun` 追加最多 128 个当前未决交互的 ID、类型和时限，附带截断标记及已应用的逐 Run 审批和用户配置模式，供本机诊断。
 

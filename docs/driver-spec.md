@@ -182,6 +182,7 @@ spec:
 Codex、Claude、Pi 和 ACP 驱动支持 `auto`、`ask`、`unattended`、`auto_safe`。agentd 的 Cursor 驱动以显式命令 `cursor-agent` 启动 print 模式，仅接受 `auto` 或默认模式。
 
 - Codex 在原生和受管会话各自的 `CODEX_HOME` / `CODEX_SQLITE_HOME` 视图内执行、探测或列举相应会话。宿主审批校验 `approvalsReviewer=user`。Codex 配置负责执行逐服务 `allowed_tools`。自动放行 MCP elicitation 要求服务来自已核验的注册、服务锁定、无逐工具限制，且请求携带显式空表单。代供协议限于 `OPENAI_RESPONSES`。`0.175.0` 拒绝 `wire_api="chat"`，也缺少同时关闭全部用户配置并保留原会话存储视图的启动方式，驱动据此拒绝 `exclude`。
+- Codex 将 `item/tool/requestUserInput` 中每个 `isSecret=true` 的问题映射为 `kind=secret`。未声明或显式为 `false` 的问题仍为 `question`。同组各题沿用原请求 ID、顺序、选项和自由输入规则。含保密题的原生帧仅保留脱敏占位，宿主从逐题控制事件读取提示。开启宿主交互时，空答案表示拒绝该题，逐题收齐后才回复原生请求。关闭宿主交互时整组拒绝。
 - Claude 的逐服务 `allowed_tools` 要求 `exclude` 与唯一且无歧义的命名。首轮前回读 `get_settings` 确认有效的 `permissions.ask`，并通过 `mcp_status` 核对注册来源和原始工具名。审批依据结构化工具名。账号探测识别仅 `ANTHROPIC_API_KEY` 的配置，模型探测将 `get_context_usage` 的结果归到 `get_settings` 确认的实际模型。当前驱动未实现 `ListSessions`。
 - Pi 以受管配置和内嵌 `managed.ts` 提供审批、宿主提问、`exclude`、stdio 与 Streamable HTTP MCP。逐服务 `allowed_tools` 同时检查直调与 codemode。`ListSessions` 分页读取原生持久会话，分叉调用 `--fork`。离线 `auth check` 的 `ready` 只确认本地凭据可用。
 - ACP 权限回调按结构化工具名识别来源，支持撤回尚在 agentd 队列中的输入。原生能力依赖握手及预设适配。OpenCode 2.5.1 使用 `--standalone models`、`debug config` 和 `auth list --format json` 做原生发现，代供写入 V2 `providers` 配置并保留 V1 路径。连接记录提供本地凭据证据。通用驱动无法强制逐服务 `allowed_tools`，当前也未实现逐 Run `exclude`。对 `antigravity` 按 `cwd` 过滤会话列表，`gemini` 在缺少 ACP 列表 RPC 时以 `gemini --list-sessions` 发现可交给 `session/load` 的 UUID。

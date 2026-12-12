@@ -20,7 +20,10 @@ type notification struct {
 	Message   string          `json:"message"`
 	Title     string          `json:"title"`
 	RequestID json.RawMessage `json:"requestId"`
-	Usage     struct {
+	Questions []struct {
+		IsSecret bool `json:"isSecret"`
+	} `json:"questions"`
+	Usage struct {
 		Total         *tokenUsage `json:"total"`
 		Last          *tokenUsage `json:"last"`
 		ContextWindow int64       `json:"modelContextWindow"`

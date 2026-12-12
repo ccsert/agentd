@@ -285,6 +285,15 @@ func (s *session) handleFrame(raw []byte, size int) bool {
 	if msg.Method != "" && len(msg.Params) != 0 {
 		_ = json.Unmarshal(msg.Params, &notice)
 	}
+	// Do not duplicate private questions in an untyped diagnostic payload.
+	if msg.Method == "item/tool/requestUserInput" {
+		for _, q := range notice.Questions {
+			if q.IsSecret {
+				rawJSON = `{"redacted":true}`
+				break
+			}
+		}
+	}
 	s.mu.Lock()
 	if s.ignoreParkedFrameLocked(msg, notice, request) {
 		s.mu.Unlock()

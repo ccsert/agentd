@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"agentd.dev/agentd/internal/spi"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 )
 
@@ -127,6 +128,9 @@ func parseInteraction(msg rpcMessage, at recordLocation) (*interaction, error) {
 				RequestId: requestID, Kind: "question", Prompt: boundedText(q.Question),
 				AllowFreeText: q.IsOther || len(q.Options) == 0, AllowMultiSelect: true,
 			}
+			if q.IsSecret {
+				ask.Kind = spi.InteractionKindSecret
+			}
 			for _, option := range q.Options {
 				ask.Options = append(ask.Options, boundedText(option.Label))
 			}
@@ -193,7 +197,7 @@ func (s *session) handleInteraction(msg rpcMessage, at recordLocation) bool {
 		for _, req := range p.requests {
 			s.emitLocked(at, &agentdv1.ControlEvent{
 				Kind: agentdv1.ControlEventKind_CONTROL_EVENT_KIND_INTERACTION_RESOLVED, Message: reason,
-				Interaction: &agentdv1.InteractionRequest{RequestId: req.GetRequestId()},
+				Interaction: resolutionRequest(req, false),
 			})
 		}
 		return true
@@ -233,6 +237,16 @@ func (s *session) findInteractionLocked(id string) (*interaction, int) {
 	return nil, 0
 }
 
+func resolutionRequest(req *agentdv1.InteractionRequest, host bool) *agentdv1.InteractionRequest {
+	if req.GetKind() == spi.InteractionKindSecret {
+		return &agentdv1.InteractionRequest{RequestId: req.GetRequestId(), Kind: req.GetKind()}
+	}
+	if !host {
+		return &agentdv1.InteractionRequest{RequestId: req.GetRequestId()}
+	}
+	return req
+}
+
 func (s *session) resolveInteractionLocked(p *interaction) {
 	if p == nil || s.interactions[string(p.wireID)] != p {
 		return
@@ -240,7 +254,7 @@ func (s *session) resolveInteractionLocked(p *interaction) {
 	delete(s.interactions, string(p.wireID))
 	for _, request := range p.requests {
 		s.emitLocked(p.at, &agentdv1.ControlEvent{
-			Kind: agentdv1.ControlEventKind_CONTROL_EVENT_KIND_INTERACTION_RESOLVED, Interaction: request,
+			Kind: agentdv1.ControlEventKind_CONTROL_EVENT_KIND_INTERACTION_RESOLVED, Interaction: resolutionRequest(request, true),
 		})
 	}
 }

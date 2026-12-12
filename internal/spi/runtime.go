@@ -31,6 +31,9 @@ type HostRuntime interface {
 	PublishEvent(ctx context.Context, ev Event)
 }
 
+// InteractionKindSecret marks a human-only input. Never send it to an automatic answer hook.
+const InteractionKindSecret = "secret"
+
 // RuntimeSession represents one live, isolated agent execution session producing
 // a lossless single-stream of RecordEnvelope items.
 type RuntimeSession interface {

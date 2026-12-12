@@ -203,6 +203,9 @@ func (k *Kernel) evaluateInteraction(ctx context.Context, ar *activeRun, rec *pb
 	if rec.GetKind() != pb.ControlEventKind_CONTROL_EVENT_KIND_INTERACTION_REQUESTED || rec.GetInteraction() == nil || ctx.Err() != nil {
 		return
 	}
+	if rec.GetInteraction().GetKind() == spi.InteractionKindSecret {
+		return
+	}
 	hooks := k.hooksAt(pb.HookPoint_HOOK_POINT_EVALUATE_INTERACTION)
 	if len(hooks) == 0 {
 		return
