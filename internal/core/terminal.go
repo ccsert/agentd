@@ -224,10 +224,15 @@ func (ar *activeRun) inspectWorkspace(ctx context.Context) *agentdv1.WorkspaceSu
 	if summary == nil {
 		summary = workspaceSummary(&agentdv1.WorkspaceSpec{}, ar.prepared, ar.redactor)
 	}
+	includePatch := ar.includeWorkspacePatch && ar.origin == originRemote && ar.prepared.ManagedWT && !ar.prepared.ShadowGit &&
+		summary.GetManagedWorktree() && summary.GetMode() == agentdv1.WorkspaceMode_WORKSPACE_MODE_GIT_WORKTREE
 	if inspector, ok := ar.workspace.(spi.WorkspaceInspector); ok {
 		inspectCtx, cancel := context.WithTimeout(ctx, workspaceInspectionTimeout)
 		final, err := inspector.Inspect(inspectCtx, ar.record.Workdir)
 		cancel()
+		// Do not publish contents if ownership could not be reconfirmed at completion.
+		includePatch = includePatch && err == nil && final.GetManagedWorktree() && !final.GetShadowGit() &&
+			(final.GetMode() == 0 || final.GetMode() == summary.GetMode())
 		if err == nil && final != nil {
 			if final.GetMode() != 0 {
 				summary.Mode = final.GetMode()
@@ -240,6 +245,17 @@ func (ar *activeRun) inspectWorkspace(ctx context.Context) *agentdv1.WorkspaceSu
 		}
 	}
 	if differ, ok := ar.workspace.(spi.WorkspaceDiffer); ok {
+		if includePatch {
+			patchCtx, cancel := context.WithTimeout(ctx, workspaceInspectionTimeout)
+			diff, err := differ.Diff(patchCtx, ar.record.Workdir, true, maxWorkspacePatchInput)
+			cancel()
+			if err == nil && diff != nil {
+				summary.DiffStats = workspaceDiffStats(diff, ar.redactor)
+				summary.PatchPreview, summary.PatchTruncated = workspacePatchPreview(diff, ar.redactor)
+				return summary
+			}
+			// A patch failure must not suppress the ordinary file statistics.
+		}
 		diff, err := inspectWorkspaceDiff(ctx, differ, ar.record.Workdir)
 		if err == nil && diff != nil {
 			summary.DiffStats = workspaceDiffStats(diff, ar.redactor)
@@ -297,6 +313,13 @@ func (k *Kernel) persistTerminal(ctx context.Context, rec spi.RunRecord, report 
 	metadata := spi.TerminalRunMetadata{
 		FinalSummary: report.GetFinalSummary(), WorkspaceSummary: report.GetWorkspaceSummary(),
 		AppliedSkills: report.GetAppliedSkills(), StructuredOutput: report.GetStructuredOutput(), RecoveryHandoff: report.GetRecoveryHandoff(),
+	}
+	// Only the remote completion outbox may retain the preview. Run metadata
+	// also feeds local sync and session discovery, independently of this lease.
+	if ws := metadata.WorkspaceSummary; ws.GetPatchPreview() != "" || ws.GetPatchTruncated() {
+		metadata.WorkspaceSummary = proto.CloneOf(ws)
+		metadata.WorkspaceSummary.PatchPreview = ""
+		metadata.WorkspaceSummary.PatchTruncated = false
 	}
 	if rec.LeaseEpoch <= 0 || fenced {
 		report = nil

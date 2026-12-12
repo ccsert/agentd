@@ -3572,8 +3572,10 @@ type RunSpec struct {
 	ApprovalMode              string                 `protobuf:"bytes,33,opt,name=approval_mode,json=approvalMode,proto3" json:"approval_mode,omitempty"` // "", "auto", "ask", "auto_safe", or "unattended"
 	// Idle retention for eligible close_after_turn sessions (0 disables it, maximum 600).
 	WarmIdleSeconds int32 `protobuf:"varint,34,opt,name=warm_idle_seconds,json=warmIdleSeconds,proto3" json:"warm_idle_seconds,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Request a redacted terminal preview for this remote run's managed Git worktree only.
+	IncludeWorkspacePatch bool `protobuf:"varint,35,opt,name=include_workspace_patch,json=includeWorkspacePatch,proto3" json:"include_workspace_patch,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *RunSpec) Reset() {
@@ -3842,6 +3844,13 @@ func (x *RunSpec) GetWarmIdleSeconds() int32 {
 		return x.WarmIdleSeconds
 	}
 	return 0
+}
+
+func (x *RunSpec) GetIncludeWorkspacePatch() bool {
+	if x != nil {
+		return x.IncludeWorkspacePatch
+	}
+	return false
 }
 
 type DeliverInputCommand struct {
@@ -4972,8 +4981,12 @@ type WorkspaceSummary struct {
 	ManagedWorktree bool                   `protobuf:"varint,10,opt,name=managed_worktree,json=managedWorktree,proto3" json:"managed_worktree,omitempty"`
 	CleanupPolicy   WorktreeCleanupPolicy  `protobuf:"varint,11,opt,name=cleanup_policy,json=cleanupPolicy,proto3,enum=agentd.v1.WorktreeCleanupPolicy" json:"cleanup_policy,omitempty"`
 	DiffStats       *WorkspaceDiffStats    `protobuf:"bytes,12,opt,name=diff_stats,json=diffStats,proto3" json:"diff_stats,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// CompleteRun only, opt-in, at most 32 KiB of redacted UTF-8.
+	PatchPreview string `protobuf:"bytes,13,opt,name=patch_preview,json=patchPreview,proto3" json:"patch_preview,omitempty"`
+	// The preview was shortened or withheld, independently of diff_stats.truncated.
+	PatchTruncated bool `protobuf:"varint,14,opt,name=patch_truncated,json=patchTruncated,proto3" json:"patch_truncated,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *WorkspaceSummary) Reset() {
@@ -5088,6 +5101,20 @@ func (x *WorkspaceSummary) GetDiffStats() *WorkspaceDiffStats {
 		return x.DiffStats
 	}
 	return nil
+}
+
+func (x *WorkspaceSummary) GetPatchPreview() string {
+	if x != nil {
+		return x.PatchPreview
+	}
+	return ""
+}
+
+func (x *WorkspaceSummary) GetPatchTruncated() bool {
+	if x != nil {
+		return x.PatchTruncated
+	}
+	return false
 }
 
 type InstructionLayer struct {
@@ -6403,7 +6430,7 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\x0ftarget_runtimes\x18\x06 \x03(\tR\x0etargetRuntimes\x12\x18\n" +
 	"\aversion\x18\a \x01(\tR\aversion\x12J\n" +
 	"\x0fbundle_transfer\x18\b \x01(\v2!.agentd.v1.ArtifactTransferTargetR\x0ebundleTransfer\x12*\n" +
-	"\x05files\x18\t \x03(\v2\x14.agentd.v1.SkillFileR\x05files\"\xea\x0e\n" +
+	"\x05files\x18\t \x03(\v2\x14.agentd.v1.SkillFileR\x05files\"\xa2\x0f\n" +
 	"\aRunSpec\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x1d\n" +
 	"\n" +
@@ -6443,7 +6470,8 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\x14strict_output_schema\x18\x1f \x01(\bR\x12strictOutputSchema\x12(\n" +
 	"\x10close_after_turn\x18  \x01(\bR\x0ecloseAfterTurn\x12#\n" +
 	"\rapproval_mode\x18! \x01(\tR\fapprovalMode\x12*\n" +
-	"\x11warm_idle_seconds\x18\" \x01(\x05R\x0fwarmIdleSeconds\x1aA\n" +
+	"\x11warm_idle_seconds\x18\" \x01(\x05R\x0fwarmIdleSeconds\x126\n" +
+	"\x17include_workspace_patch\x18# \x01(\bR\x15includeWorkspacePatch\x1aA\n" +
 	"\x13CorrelationRefEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a;\n" +
@@ -6550,7 +6578,7 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\rchanged_files\x18\f \x03(\tR\fchangedFiles\x124\n" +
 	"\x16workspace_diff_summary\x18\r \x01(\tR\x14workspaceDiffSummary\x124\n" +
 	"\x16last_assistant_excerpt\x18\x0e \x01(\tR\x14lastAssistantExcerpt\x122\n" +
-	"\x15recent_tool_summaries\x18\x0f \x03(\tR\x13recentToolSummaries\"\xe3\x03\n" +
+	"\x15recent_tool_summaries\x18\x0f \x03(\tR\x13recentToolSummaries\"\xb1\x04\n" +
 	"\x10WorkspaceSummary\x12,\n" +
 	"\x04mode\x18\x01 \x01(\x0e2\x18.agentd.v1.WorkspaceModeR\x04mode\x12\x19\n" +
 	"\brepo_url\x18\x02 \x01(\tR\arepoUrl\x12\x19\n" +
@@ -6566,7 +6594,9 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	" \x01(\bR\x0fmanagedWorktree\x12G\n" +
 	"\x0ecleanup_policy\x18\v \x01(\x0e2 .agentd.v1.WorktreeCleanupPolicyR\rcleanupPolicy\x12<\n" +
 	"\n" +
-	"diff_stats\x18\f \x01(\v2\x1d.agentd.v1.WorkspaceDiffStatsR\tdiffStats\"\x86\x01\n" +
+	"diff_stats\x18\f \x01(\v2\x1d.agentd.v1.WorkspaceDiffStatsR\tdiffStats\x12#\n" +
+	"\rpatch_preview\x18\r \x01(\tR\fpatchPreview\x12'\n" +
+	"\x0fpatch_truncated\x18\x0e \x01(\bR\x0epatchTruncated\"\x86\x01\n" +
 	"\x10InstructionLayer\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05scope\x18\x02 \x01(\tR\x05scope\x12\x1a\n" +

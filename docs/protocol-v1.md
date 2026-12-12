@@ -249,6 +249,14 @@ SQLite 迁移 `0009_local_stream_rejection_recovery.sql` 增加拒绝原因列�
 
 响应可建议 `recommended_local_sync_mode` 和 `recommended_remote_dispatch_mode`，显式 CLI 选项优先。带版本号的初始 `capability_bundle` 可在入网时缓存。`heartbeat_interval_seconds`、`lease_ttl_seconds` 与 `server_capabilities` 由协议保留供服务端传达，当前 CLI 入网流程不应用这三个字段。参见[接入模式与一键入网](integration-modes.md)。
 
+## 2.15 托管工作树终态补丁预览
+
+远程调用方在本次 `RunSpec` 显式设置 `bool include_workspace_patch = 35` 后，执行节点可在清理前采集一次补丁。默认关闭，后续 Run、分叉和崩溃恢复均不继承授权。仅允许实际由节点托管的 Git 工作树（`managed_worktree = true`）。原地目录、从普通目录复制的影子工作树、外部自管工作树、临时目录及本地 Run 均不采集预览。
+
+- `CompleteRunRequest.workspace_summary` 增加 `string patch_preview = 13` 和 `bool patch_truncated = 14`。预览与终态一起进入本机待重报队列，沿用相同的确认与重试机制。普通 Run 元数据、`SyncLocalRun`、事件流和恢复交接均不携带预览。`GetRunDiff` 仍限本机调用。
+- 内容沿用工作树基线到终态的差异，可能包含同一工作树上的早期改动、未跟踪文件及删除行。按 Run 脱敏后在 UTF-8 字符边界限制为 32 KiB。截短时 `patch_truncated = true`。若原始补丁超过 256 KiB、提供方已截断原始补丁，或变更包含常见凭据文件（如 `.env`、私钥、凭据目录），整份预览留空且标记截断。文件统计独立保留。
+- 采集失败时回退到原有统计请求，运行结果保持不变。空预览也可能表示未请求、不支持、无变更或旧节点，不能据此判断工作树干净。接收方须按源码保护预览，仅用于审阅。脱敏规则无法识别任意业务秘密，敏感仓库应关闭此选项。
+
 ---
 
 ## 3. 诚实能力声明与 `Deliver` 投递原语

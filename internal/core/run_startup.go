@@ -38,6 +38,7 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 	if !ok {
 		return nil, fmt.Errorf("%w: %q", ErrRuntimeNotRegistered, spec.GetRuntimeId())
 	}
+	includeWorkspacePatch := spec.GetIncludeWorkspacePatch()
 	var prepared spi.PreparedWorkspace
 	ownsWorkspace := false
 	snapshot := workspaceSnapshotPolicy(spec, guard)
@@ -188,7 +189,8 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 	ar := &activeRun{
 		scopeToken: scopeToken, broker: broker, skills: skills, skillCachePaths: skillCachePaths, warm: warm,
 		appliedSkills: meta.AppliedSkills, workspaceSummary: meta.WorkspaceSummary,
-		outputSchema: schema, strictOutputSchema: spec.GetStrictOutputSchema(),
+		includeWorkspacePatch: includeWorkspacePatch,
+		outputSchema:          schema, strictOutputSchema: spec.GetStrictOutputSchema(),
 		watchdog: runWatchdog{
 			idle:           time.Duration(spec.GetIdleTimeoutSeconds()) * time.Second,
 			toolIdle:       time.Duration(spec.GetToolIdleTimeoutSeconds()) * time.Second,

@@ -35,6 +35,7 @@ type activeRun struct {
 	watchdog              runWatchdog
 	outputSchema          *outputSchema
 	strictOutputSchema    bool
+	includeWorkspacePatch bool
 	workspaceSummary      *agentdv1.WorkspaceSummary
 	appliedSkills         []*agentdv1.SkillReceipt
 	skillCachePaths       []string

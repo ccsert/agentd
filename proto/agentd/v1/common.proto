@@ -432,6 +432,8 @@ message RunSpec {
   string approval_mode = 33; // "", "auto", "ask", "auto_safe", or "unattended"
   // Idle retention for eligible close_after_turn sessions (0 disables it, maximum 600).
   int32 warm_idle_seconds = 34;
+  // Request a redacted terminal preview for this remote run's managed Git worktree only.
+  bool include_workspace_patch = 35;
 }
 
 message DeliverInputCommand {
@@ -600,6 +602,10 @@ message WorkspaceSummary {
   bool managed_worktree = 10;
   WorktreeCleanupPolicy cleanup_policy = 11;
   WorkspaceDiffStats diff_stats = 12;
+  // CompleteRun only, opt-in, at most 32 KiB of redacted UTF-8.
+  string patch_preview = 13;
+  // The preview was shortened or withheld, independently of diff_stats.truncated.
+  bool patch_truncated = 14;
 }
 
 message InstructionLayer {
