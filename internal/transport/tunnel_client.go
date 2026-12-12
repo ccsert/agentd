@@ -162,7 +162,7 @@ func (t *TunnelClient) register(ctx context.Context) (*registration, error) {
 	if err != nil {
 		return nil, err
 	}
-	runtimes = t.runtimeProbes.seed(runtimes, agentdv1.ProbeLevel_PROBE_LEVEL_LOCAL)
+	runtimes = t.registrationInventory(ctx, runtimes)
 	host, _ := os.Hostname()
 	trust := agentdv1.TrustTier_TRUST_TIER_PERSONAL
 	if t.cfg.TrustTier == "shared_isolated" {

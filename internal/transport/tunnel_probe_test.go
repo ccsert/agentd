@@ -266,3 +266,88 @@ func TestRuntimeProbeCacheReRegistrationInvalidation(t *testing.T) {
 		})
 	}
 }
+
+type expiredInventoryDriver struct {
+	reconnectProbeDriver
+	refuse bool
+}
+
+func (d *expiredInventoryDriver) Probe(ctx context.Context, level agentdv1.ProbeLevel) (*agentdv1.RuntimeDescriptor, error) {
+	r, err := d.reconnectProbeDriver.Probe(ctx, level)
+	if level == agentdv1.ProbeLevel_PROBE_LEVEL_MODELS {
+		if d.refuse {
+			r.AuthState = agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_UNAUTHENTICATED
+		}
+		r.Models[0].Id = "fresh"
+	}
+	return r, err
+}
+
+func TestTunnelExpiredModelInventory(t *testing.T) {
+	for _, kind := range []string{"expired driver", "expired batch", "lease", "sign-out", "different version", "cancelled"} {
+		t.Run(kind, func(t *testing.T) {
+			store, kernel, _ := hybridFixture(t)
+			driver := &expiredInventoryDriver{}
+			kernel.Runtimes().MustRegister(driver)
+			tunnel := NewTunnelClient(config.Config{HeartbeatProbeLevel: config.HeartbeatProbeLevelModels, HeartbeatProbeIntervalSeconds: 30}, "machine", "", kernel, store, nil)
+			recorder := &registrationRecorder{}
+			tunnel.unary = recorder
+			local, err := kernel.Runtimes().ProbeAll(t.Context(), agentdv1.ProbeLevel_PROBE_LEVEL_LOCAL, nil)
+			if err != nil || len(local) != 1 {
+				t.Fatalf("local inventory: %v", err)
+			}
+			old := proto.CloneOf(local[0])
+			old.Models = []*agentdv1.ModelDescriptor{{Id: "stale"}}
+			old.AuthState = agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_UNKNOWN
+			old.ProbedAt = timestamppb.New(time.Now().Add(-32 * time.Second))
+			if kind == "expired batch" {
+				old.ProbedAt = timestamppb.Now()
+			}
+			if kind == "different version" {
+				old.Version = "previous"
+			}
+			cache := tunnel.runtimeProbes
+			cache.seed([]*agentdv1.RuntimeDescriptor{old}, cache.desired)
+			if kind == "expired batch" {
+				cache.lastProbedAt = time.Now().Add(-31 * time.Second)
+			}
+			if kind == "lease" {
+				tunnel.leases.Store("active", &agentdv1.LeaseRef{})
+			}
+			if kind == "sign-out" {
+				driver.refuse = true
+			}
+			if kind == "cancelled" {
+				ctx, cancel := context.WithCancel(t.Context())
+				cancel()
+				got := tunnel.registrationInventory(ctx, local)
+				if len(got) != 1 || len(got[0].Models) != 0 || driver.deepCalls != 0 {
+					t.Fatal("cancelled probe ran or used expired catalog")
+				}
+				return
+			}
+			if _, err := tunnel.register(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			want := kind == "expired batch" || kind == "expired driver"
+			calls := 0
+			if want || kind == "sign-out" {
+				calls = 1
+			}
+			if driver.deepCalls != calls {
+				t.Fatalf("deep calls = %d, want %d", driver.deepCalls, calls)
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+			for _, row := range []*agentdv1.RuntimeDescriptor{recorder.runtimes[0], cache.snapshot(ctx)[0]} {
+				if want {
+					if len(row.Models) != 1 || row.Models[0].Id != "fresh" || !row.ProbedAt.AsTime().After(old.ProbedAt.AsTime()) {
+						t.Fatalf("missing new probe: %v", row)
+					}
+				} else if len(row.Models) != 0 || row.Authenticated {
+					t.Fatalf("reused invalid models: %v", row)
+				}
+			}
+		})
+	}
+}

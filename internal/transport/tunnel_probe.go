@@ -55,6 +55,10 @@ func (t *TunnelClient) runtimeSnapshot(ctx context.Context) []*agentdv1.RuntimeD
 // seed reconciles registration with the live inventory. Never renew the deep
 // probe deadline just because the control plane requested another registration.
 func (c *runtimeProbeCache) seed(runtimes []*agentdv1.RuntimeDescriptor, level agentdv1.ProbeLevel) []*agentdv1.RuntimeDescriptor {
+	return c.seedInventory(runtimes, level, nil)
+}
+
+func (c *runtimeProbeCache) seedInventory(runtimes []*agentdv1.RuntimeDescriptor, level agentdv1.ProbeLevel, fresh map[string]*agentdv1.RuntimeDescriptor) []*agentdv1.RuntimeDescriptor {
 	if c.desired == agentdv1.ProbeLevel_PROBE_LEVEL_UNSPECIFIED {
 		c.mu.Lock()
 		c.runtimes, c.level, c.lastProbedAt = nil, c.desired, time.Time{}
@@ -66,11 +70,20 @@ func (c *runtimeProbeCache) seed(runtimes []*agentdv1.RuntimeDescriptor, level a
 	now := time.Now()
 	c.refreshPending = false
 	if level == agentdv1.ProbeLevel_PROBE_LEVEL_LOCAL && c.level == c.desired &&
-		c.desired != level && now.Sub(c.lastProbedAt) < c.interval {
+		c.desired != level && (now.Sub(c.lastProbedAt) < c.interval || len(fresh) > 0) {
 		previous := c.byIDLocked()
+		if now.Sub(c.lastProbedAt) >= c.interval {
+			// Only the new results qualify for this batch.
+			previous = nil
+			c.lastProbedAt = now
+		}
 		for i, local := range current {
 			id := local.GetRuntimeId()
-			if cached := previous[id]; c.canReuseLocked(local, cached, now) {
+			cached := previous[id]
+			if checked, ok := fresh[id]; ok {
+				cached = checked
+			}
+			if c.canReuseLocked(local, cached, now) {
 				current[i] = cached
 			} else {
 				c.refreshPending = c.refreshPending || local.GetInstalled()
@@ -98,6 +111,10 @@ func (c *runtimeProbeCache) byIDLocked() map[string]*agentdv1.RuntimeDescriptor 
 }
 
 func (c *runtimeProbeCache) canReuseLocked(local, cached *agentdv1.RuntimeDescriptor, now time.Time) bool {
+	return c.matchesLocked(local, cached, now) && now.Sub(cached.GetProbedAt().AsTime()) < c.interval
+}
+
+func (c *runtimeProbeCache) matchesLocked(local, cached *agentdv1.RuntimeDescriptor, now time.Time) bool {
 	id := local.GetRuntimeId()
 	if id == "" || !local.GetInstalled() || !cached.GetInstalled() ||
 		local.GetAuthState() != agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_NOT_PROBED ||
@@ -110,7 +127,7 @@ func (c *runtimeProbeCache) canReuseLocked(local, cached *agentdv1.RuntimeDescri
 	// A debounced failure or empty catalog is not a new successful probe.
 	age := now.Sub(cached.GetProbedAt().AsTime())
 	if c.consecutiveFailures[id] != 0 || c.consecutiveEmptyMod[id] != 0 ||
-		!cached.GetProbedAt().IsValid() || age < 0 || age >= c.interval {
+		!cached.GetProbedAt().IsValid() || age < 0 {
 		return false
 	}
 	switch cached.GetAuthState() {
