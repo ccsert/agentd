@@ -1,11 +1,17 @@
 package transport
 
 import (
+	"context"
 	"testing"
+	"time"
 
 	"agentd.dev/agentd/internal/config"
 	"agentd.dev/agentd/internal/spi"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
+	"agentd.dev/agentd/sdk/go/agentd/v1/agentdv1connect"
+	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 func TestRuntimeProbeCacheSnapshotDoesNotShareDescriptors(t *testing.T) {
@@ -115,6 +121,147 @@ func TestRuntimeProbeCacheDebouncesLostAuthenticationEvidence(t *testing.T) {
 				if got := cache.runtimes[0]; got.GetAuthState() != tc.want[i] || len(got.GetModels()) != 1 {
 					t.Fatalf("probe %d merged to %v, want %v with models", i, got, tc.want[i])
 				}
+			}
+		})
+	}
+}
+
+type reconnectProbeDriver struct {
+	compactTestDriver
+	deepCalls int
+}
+
+func (d *reconnectProbeDriver) Probe(_ context.Context, level agentdv1.ProbeLevel) (*agentdv1.RuntimeDescriptor, error) {
+	desc := &agentdv1.RuntimeDescriptor{RuntimeId: d.ID(), Installed: true, Version: "1", ExecutablePath: "/bin/test-runtime"}
+	if level == agentdv1.ProbeLevel_PROBE_LEVEL_MODELS {
+		d.deepCalls++
+		desc.AuthState = agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_UNKNOWN
+		desc.DefaultModel = "selected"
+		desc.Models = []*agentdv1.ModelDescriptor{{Id: "selected", ReasoningEfforts: []string{"high"}}}
+	}
+	return desc, nil
+}
+
+type registrationRecorder struct {
+	agentdv1connect.ControlPlaneServiceClient
+	runtimes []*agentdv1.RuntimeDescriptor
+}
+
+func (r *registrationRecorder) RegisterMachine(_ context.Context, req *connect.Request[agentdv1.RegisterMachineRequest]) (*connect.Response[agentdv1.RegisterMachineResponse], error) {
+	r.runtimes = req.Msg.GetMachine().GetRuntimes()
+	return connect.NewResponse(&agentdv1.RegisterMachineResponse{}), nil
+}
+
+func TestTunnelReRegistrationKeepsWarmRuntimeSnapshot(t *testing.T) {
+	store, kernel, _ := hybridFixture(t)
+	driver := &reconnectProbeDriver{}
+	kernel.Runtimes().MustRegister(driver)
+	tunnel := NewTunnelClient(config.Config{HeartbeatProbeLevel: config.HeartbeatProbeLevelModels}, "machine", "", kernel, store, nil)
+	recorder := &registrationRecorder{}
+	tunnel.unary = recorder
+	register := func() *registration {
+		t.Helper()
+		reg, err := tunnel.register(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return reg
+	}
+	heartbeat := func(reg *registration) *agentdv1.RuntimeDescriptor {
+		t.Helper()
+		hb, err := tunnel.heartbeat(t.Context(), reg)
+		tunnel.runtimeProbes.wg.Wait()
+		if err != nil || len(hb.GetRuntimes()) != 1 {
+			t.Fatalf("heartbeat = %v, %v", hb, err)
+		}
+		return hb.Runtimes[0]
+	}
+
+	reg := register()
+	if len(recorder.runtimes) != 1 || len(recorder.runtimes[0].Models) != 0 || driver.deepCalls != 0 {
+		t.Fatalf("cold registration ran a deep probe: %v", recorder.runtimes)
+	}
+	heartbeat(reg) // Triggers the first background probe.
+	warm := heartbeat(reg)
+	if len(warm.Models) != 1 {
+		t.Fatalf("missing background result: %v", warm)
+	}
+	last := tunnel.runtimeProbes.lastProbedAt
+	for range 2 {
+		reg = register()
+		if len(recorder.runtimes) != 1 || !proto.Equal(recorder.runtimes[0], warm) {
+			t.Fatalf("registration lost warm snapshot: %v", recorder.runtimes)
+		}
+		recorder.runtimes[0].Models[0].ReasoningEfforts[0] = "mutated"
+		got := heartbeat(reg)
+		if !proto.Equal(got, warm) || driver.deepCalls != 1 || !last.Equal(tunnel.runtimeProbes.lastProbedAt) {
+			t.Fatalf("first heartbeat changed snapshot or refresh deadline: %v, probes=%d", got, driver.deepCalls)
+		}
+		got.Models[0].Id = "mutated"
+	}
+}
+
+func TestRuntimeProbeCacheReRegistrationInvalidation(t *testing.T) {
+	const localLevel = agentdv1.ProbeLevel_PROBE_LEVEL_LOCAL
+	for _, name := range []string{
+		"expired batch", "expired driver", "uninstalled", "removed", "version", "path",
+		"sign-out", "failed", "local sign-out", "local failure", "debounced failure", "debounced empty",
+		"account downgrade", "local downgrade", "disabled",
+	} {
+		t.Run(name, func(t *testing.T) {
+			cache := newRuntimeProbeCache(config.Config{HeartbeatProbeLevel: config.HeartbeatProbeLevelModels}, nil)
+			local := &agentdv1.RuntimeDescriptor{RuntimeId: "fixture", Installed: true, Version: "1", ExecutablePath: "/bin/fixture",
+				AuthState: agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_NOT_PROBED, ProbedAt: timestamppb.Now()}
+			warm := proto.CloneOf(local)
+			warm.AuthState = agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED
+			warm.Authenticated, warm.AccountLabel = true, "account"
+			warm.Models = []*agentdv1.ModelDescriptor{{Id: "model"}}
+			cache.seed([]*agentdv1.RuntimeDescriptor{warm}, cache.desired)
+			switch name {
+			case "expired batch":
+				cache.lastProbedAt = time.Now().Add(-cache.interval)
+			case "expired driver":
+				cache.runtimes[0].ProbedAt = timestamppb.New(time.Now().Add(-cache.interval))
+			case "uninstalled":
+				local.Installed = false
+			case "removed":
+				local.RuntimeId = "replacement"
+			case "version":
+				local.Version = "2"
+			case "path":
+				local.ExecutablePath += "-other"
+			case "sign-out":
+				cache.runtimes[0].AuthState = agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_UNAUTHENTICATED
+			case "failed":
+				cache.runtimes[0].AuthState = agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED
+			case "local sign-out":
+				local.AuthState = agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_UNAUTHENTICATED
+			case "local failure":
+				local.ProbeError = "version probe failed"
+			case "debounced failure":
+				cache.consecutiveFailures[local.RuntimeId] = 1
+			case "debounced empty":
+				cache.consecutiveEmptyMod[local.RuntimeId] = 1
+			case "account downgrade":
+				cache.desired = agentdv1.ProbeLevel_PROBE_LEVEL_ACCOUNT
+			case "local downgrade":
+				cache.desired = localLevel
+			case "disabled":
+				cache.desired = agentdv1.ProbeLevel_PROBE_LEVEL_UNSPECIFIED
+			}
+			got := cache.seed([]*agentdv1.RuntimeDescriptor{local}, localLevel)
+			if len(got) != 1 || !proto.Equal(got[0], local) {
+				t.Fatalf("unexpected registration: %v", got)
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel() // Inspect the next heartbeat without starting another probe.
+			hb := cache.snapshot(ctx)
+			if name == "disabled" {
+				if hb != nil {
+					t.Fatalf("unexpected disabled heartbeat: %v", hb)
+				}
+			} else if len(hb) != 1 || !proto.Equal(hb[0], local) {
+				t.Fatalf("unexpected heartbeat: %v", hb)
 			}
 		})
 	}

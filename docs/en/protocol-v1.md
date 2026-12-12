@@ -69,6 +69,8 @@ Supply `command_id` for command idempotency, `input_id` for logical input attrib
 
 Drivers advertise `RuntimeAuthState`, `probed_at`, and a redacted `probe_error`, where applicable. `RUNTIME_AUTH_STATE_NOT_PROBED = 1` covers local-only probes and missing executables. `RUNTIME_AUTH_STATE_UNKNOWN = 5` means a deep handshake succeeded without conclusive authentication evidence. A catalog or advertised login methods alone cannot confirm login. Existing enum numbers remain compatible.
 
+Tunnel registration only runs a `LOCAL` probe. When the same process reconnects to the same control plane, `RegisterMachine.machine.runtimes` and the first heartbeat may reuse successful in-memory results from the current heartbeat level (`account` or `models`) within the refresh interval. Each installed runtime must match the local inventory by ID, source, protocol family, version, and executable path. Reuse preserves `probed_at`, the refresh deadline, and any unknown authentication state. Removal, explicit sign-out, probe failure, expiry, or a level change prevents reuse. Registration never waits for a deep probe.
+
 When a new capability bundle permits full local synchronization and shared collaboration, active local streams that opted into full sync can retry from the existing acknowledgment watermark. Terminal streams and runs configured for metadata-only or no sync retain their original handling.
 
 ## Error taxonomy and recovery

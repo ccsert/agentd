@@ -24,6 +24,7 @@ type runtimeProbeCache struct {
 	level               agentdv1.ProbeLevel
 	lastProbedAt        time.Time
 	inFlight            bool
+	refreshPending      bool
 	consecutiveFailures map[string]int
 	consecutiveEmptyMod map[string]int
 }
@@ -51,17 +52,72 @@ func (t *TunnelClient) runtimeSnapshot(ctx context.Context) []*agentdv1.RuntimeD
 	return t.runtimeProbes.snapshot(ctx)
 }
 
-func (c *runtimeProbeCache) seed(runtimes []*agentdv1.RuntimeDescriptor, level agentdv1.ProbeLevel) {
+// seed reconciles registration with the live inventory. Never renew the deep
+// probe deadline just because the control plane requested another registration.
+func (c *runtimeProbeCache) seed(runtimes []*agentdv1.RuntimeDescriptor, level agentdv1.ProbeLevel) []*agentdv1.RuntimeDescriptor {
 	if c.desired == agentdv1.ProbeLevel_PROBE_LEVEL_UNSPECIFIED {
-		return
+		c.mu.Lock()
+		c.runtimes, c.level, c.lastProbedAt = nil, c.desired, time.Time{}
+		c.mu.Unlock()
+		return runtimes
 	}
-	runtimes = cloneRuntimeSnapshot(runtimes)
+	current := cloneRuntimeSnapshot(runtimes)
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.runtimes, c.level = runtimes, level
-	c.lastProbedAt = time.Time{}
-	if len(runtimes) > 0 {
-		c.lastProbedAt = time.Now()
+	now := time.Now()
+	c.refreshPending = false
+	if level == agentdv1.ProbeLevel_PROBE_LEVEL_LOCAL && c.level == c.desired &&
+		c.desired != level && now.Sub(c.lastProbedAt) < c.interval {
+		previous := c.byIDLocked()
+		for i, local := range current {
+			id := local.GetRuntimeId()
+			if cached := previous[id]; c.canReuseLocked(local, cached, now) {
+				current[i] = cached
+			} else {
+				c.refreshPending = c.refreshPending || local.GetInstalled()
+				delete(c.consecutiveFailures, id)
+				delete(c.consecutiveEmptyMod, id)
+			}
+		}
+	} else {
+		c.level, c.lastProbedAt = level, now
+		if len(current) == 0 {
+			c.lastProbedAt = time.Time{}
+		}
+	}
+	c.runtimes = current
+	c.mu.Unlock()
+	return cloneRuntimeSnapshot(current)
+}
+
+func (c *runtimeProbeCache) byIDLocked() map[string]*agentdv1.RuntimeDescriptor {
+	byID := make(map[string]*agentdv1.RuntimeDescriptor, len(c.runtimes))
+	for _, desc := range c.runtimes {
+		byID[desc.GetRuntimeId()] = desc
+	}
+	return byID
+}
+
+func (c *runtimeProbeCache) canReuseLocked(local, cached *agentdv1.RuntimeDescriptor, now time.Time) bool {
+	id := local.GetRuntimeId()
+	if id == "" || !local.GetInstalled() || !cached.GetInstalled() ||
+		local.GetAuthState() != agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_NOT_PROBED ||
+		local.GetProbeError() != "" || cached.GetProbeError() != "" ||
+		local.GetVersion() == "" || local.GetVersion() != cached.GetVersion() ||
+		local.GetExecutablePath() == "" || local.GetExecutablePath() != cached.GetExecutablePath() ||
+		local.GetSource() != cached.GetSource() || local.GetProtocolFamily() != cached.GetProtocolFamily() {
+		return false
+	}
+	// A debounced failure or empty catalog is not a new successful probe.
+	age := now.Sub(cached.GetProbedAt().AsTime())
+	if c.consecutiveFailures[id] != 0 || c.consecutiveEmptyMod[id] != 0 ||
+		!cached.GetProbedAt().IsValid() || age < 0 || age >= c.interval {
+		return false
+	}
+	switch cached.GetAuthState() {
+	case agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED, agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_UNKNOWN:
+		return c.desired != agentdv1.ProbeLevel_PROBE_LEVEL_MODELS || len(cached.GetModels()) > 0
+	default:
+		return false
 	}
 }
 
@@ -71,7 +127,7 @@ func (c *runtimeProbeCache) snapshot(ctx context.Context) []*agentdv1.RuntimeDes
 	}
 	c.mu.Lock()
 	current := c.runtimes
-	stale := c.level != c.desired || time.Since(c.lastProbedAt) >= c.interval
+	stale := c.refreshPending || c.level != c.desired || time.Since(c.lastProbedAt) >= c.interval
 	if stale && !c.inFlight && ctx.Err() == nil {
 		c.inFlight = true
 		c.wg.Add(1)
@@ -91,6 +147,7 @@ func (c *runtimeProbeCache) refresh(ctx context.Context) {
 	defer c.mu.Unlock()
 	c.inFlight = false
 	if err == nil && ctx.Err() == nil {
+		c.refreshPending = false
 		merged := c.mergeWithPreviousLocked(runtimes)
 		c.runtimes, c.level, c.lastProbedAt = merged, c.desired, time.Now()
 	}
@@ -112,10 +169,7 @@ func (c *runtimeProbeCache) mergeWithPreviousLocked(next []*agentdv1.RuntimeDesc
 		return next
 	}
 
-	prevByID := make(map[string]*agentdv1.RuntimeDescriptor, len(c.runtimes))
-	for _, prev := range c.runtimes {
-		prevByID[prev.GetRuntimeId()] = prev
-	}
+	prevByID := c.byIDLocked()
 
 	merged := make([]*agentdv1.RuntimeDescriptor, len(next))
 	for i, desc := range next {
