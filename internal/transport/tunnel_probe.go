@@ -2,12 +2,15 @@ package transport
 
 import (
 	"context"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"agentd.dev/agentd/internal/config"
 	"agentd.dev/agentd/internal/spi"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
+	"golang.org/x/sync/errgroup"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -23,7 +26,7 @@ type runtimeProbeCache struct {
 	runtimes            []*agentdv1.RuntimeDescriptor
 	level               agentdv1.ProbeLevel
 	lastProbedAt        time.Time
-	inFlight            bool
+	inFlight            *heartbeatRefresh
 	refreshPending      bool
 	consecutiveFailures map[string]int
 	consecutiveEmptyMod map[string]int
@@ -61,12 +64,14 @@ func (c *runtimeProbeCache) seed(runtimes []*agentdv1.RuntimeDescriptor, level a
 func (c *runtimeProbeCache) seedInventory(runtimes []*agentdv1.RuntimeDescriptor, level agentdv1.ProbeLevel, fresh map[string]*agentdv1.RuntimeDescriptor) []*agentdv1.RuntimeDescriptor {
 	if c.desired == agentdv1.ProbeLevel_PROBE_LEVEL_UNSPECIFIED {
 		c.mu.Lock()
+		c.cancelRefreshLocked()
 		c.runtimes, c.level, c.lastProbedAt = nil, c.desired, time.Time{}
 		c.mu.Unlock()
 		return runtimes
 	}
 	current := cloneRuntimeSnapshot(runtimes)
 	c.mu.Lock()
+	c.cancelRefreshLocked()
 	now := time.Now()
 	c.refreshPending = false
 	if level == agentdv1.ProbeLevel_PROBE_LEVEL_LOCAL && c.level == c.desired &&
@@ -145,29 +150,85 @@ func (c *runtimeProbeCache) snapshot(ctx context.Context) []*agentdv1.RuntimeDes
 	c.mu.Lock()
 	current := c.runtimes
 	stale := c.refreshPending || c.level != c.desired || time.Since(c.lastProbedAt) >= c.interval
-	if stale && !c.inFlight && ctx.Err() == nil {
-		c.inFlight = true
+	if stale && c.inFlight == nil && ctx.Err() == nil {
+		probeCtx, cancel := context.WithCancel(ctx)
+		c.inFlight = &heartbeatRefresh{cancel: cancel}
 		c.wg.Add(1)
-		go c.refresh(ctx)
+		go c.refresh(probeCtx, c.inFlight)
 	}
 	c.mu.Unlock()
 	// Cached descriptors are immutable. Clone after releasing the lock.
 	return cloneRuntimeSnapshot(current)
 }
 
-func (c *runtimeProbeCache) refresh(ctx context.Context) {
-	defer c.wg.Done()
-	runtimes, err := c.registry.ProbeAll(ctx, c.desired, nil)
-	runtimes = cloneRuntimeSnapshot(runtimes)
+type heartbeatRefresh struct {
+	cancel context.CancelFunc
+}
 
+func (c *runtimeProbeCache) cancelRefreshLocked() {
+	if c.inFlight != nil {
+		c.inFlight.cancel()
+		c.inFlight = nil
+	}
+}
+
+// A slow driver must not hold back a completed inventory. Probes still use
+// the registry's global slots and the transport's cancellation lifetime.
+func (c *runtimeProbeCache) refresh(ctx context.Context, batch *heartbeatRefresh) {
+	defer c.wg.Done()
+	defer batch.cancel()
+	ids := c.registry.IDs()
+	var group errgroup.Group
+	group.SetLimit(3)
+	for _, id := range ids {
+		if ctx.Err() != nil {
+			break
+		}
+		group.Go(func() error {
+			rows, err := c.registry.ProbeAll(ctx, c.desired, []string{id})
+			if err == nil && len(rows) == 1 && rows[0].GetRuntimeId() == id {
+				c.publishProbe(ctx, batch, proto.CloneOf(rows[0]))
+			}
+			return err
+		})
+	}
+	err := group.Wait()
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.inFlight = false
-	if err == nil && ctx.Err() == nil {
-		c.refreshPending = false
-		merged := c.mergeWithPreviousLocked(runtimes)
-		c.runtimes, c.level, c.lastProbedAt = merged, c.desired, time.Now()
+	if c.inFlight != batch {
+		return
 	}
+	c.inFlight = nil
+	if ctx.Err() == nil && err == nil {
+		c.refreshPending = false
+		c.lastProbedAt = time.Now()
+		c.level = c.desired
+	}
+}
+
+func (c *runtimeProbeCache) publishProbe(ctx context.Context, batch *heartbeatRefresh, desc *agentdv1.RuntimeDescriptor) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.inFlight != batch || ctx.Err() != nil {
+		return
+	}
+	// Readers clone immutable snapshots outside the lock. Replace the slice
+	// and one descriptor, keeping the rest in registry order.
+	updated := slices.Clone(c.runtimes)
+	next := c.mergeWithPreviousLocked([]*agentdv1.RuntimeDescriptor{desc})[0]
+	i, found := slices.BinarySearchFunc(updated, desc.GetRuntimeId(), func(d *agentdv1.RuntimeDescriptor, id string) int {
+		return strings.Compare(d.GetRuntimeId(), id)
+	})
+	if found {
+		updated[i] = next
+	} else {
+		updated = slices.Insert(updated, i, next)
+	}
+	c.runtimes = updated
+	c.level = c.desired
+	// A canceled batch must retry unfinished drivers on the next connection.
+	c.refreshPending = true
+	c.lastProbedAt = time.Now()
 }
 
 // mergeWithPreviousLocked shields heartbeats from single-shot transient CLI probe

@@ -351,3 +351,98 @@ func TestTunnelExpiredModelInventory(t *testing.T) {
 		})
 	}
 }
+
+type inventoryBarrierDriver struct {
+	compactTestDriver
+	id      string
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (d *inventoryBarrierDriver) ID() string { return d.id }
+func (d *inventoryBarrierDriver) Probe(ctx context.Context, level agentdv1.ProbeLevel) (*agentdv1.RuntimeDescriptor, error) {
+	r := &agentdv1.RuntimeDescriptor{RuntimeId: d.ID(), Installed: true, ExecutablePath: "/bin/" + d.ID(), Version: "1"}
+	if level == agentdv1.ProbeLevel_PROBE_LEVEL_MODELS {
+		if d.entered != nil {
+			close(d.entered)
+			// A driver that is still cleaning up after cancellation.
+			select {
+			case <-d.release:
+			case <-time.After(5 * time.Second):
+				return nil, context.DeadlineExceeded
+			}
+		}
+		r.AuthState = agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_UNKNOWN
+		r.Models = []*agentdv1.ModelDescriptor{{Id: d.ID() + "-model"}}
+	}
+	return r, nil
+}
+
+func TestHeartbeatIndependentModelSnapshots(t *testing.T) {
+	for _, reconnect := range []bool{false, true} {
+		name := "finish"
+		if reconnect {
+			name = "re-register"
+		}
+		t.Run(name, func(t *testing.T) {
+			store, kernel, _ := hybridFixture(t)
+			fast := &inventoryBarrierDriver{id: "fast-fixture"}
+			slow := &inventoryBarrierDriver{id: "slow-fixture", entered: make(chan struct{}), release: make(chan struct{})}
+			for _, d := range []*inventoryBarrierDriver{slow, fast} {
+				kernel.Runtimes().MustRegister(d)
+			}
+			client := NewTunnelClient(config.Config{HeartbeatProbeLevel: config.HeartbeatProbeLevelModels}, "machine", "", kernel, store, nil)
+			recorder := &registrationRecorder{}
+			client.unary = recorder
+			c := client.runtimeProbes
+			t.Cleanup(func() {
+				select {
+				case <-slow.release:
+				default:
+					close(slow.release)
+				}
+				c.wg.Wait()
+			})
+			if _, err := client.register(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			first := c.snapshot(t.Context())
+			if len(first) != 2 || len(first[0].Models) != 0 {
+				t.Fatal("expected only the local inventory")
+			}
+			select {
+			case <-slow.entered:
+			case <-time.After(2 * time.Second):
+				t.Fatal("slow probe never started")
+			}
+			deadline := time.Now().Add(2 * time.Second)
+			for {
+				rows := c.snapshot(t.Context())
+				if len(rows) == 2 && rows[0].GetRuntimeId() == fast.ID() && len(rows[0].Models) == 1 && len(rows[1].Models) == 0 {
+					rows[0].Models[0].Id = "mutated"
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatal("fast catalog stalled behind pending driver")
+				}
+				time.Sleep(time.Millisecond)
+			}
+			if reconnect {
+				if _, err := client.register(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				if rows := recorder.runtimes; len(rows) != 2 || len(rows[0].Models) != 1 || rows[0].Models[0].Id != "fast-fixture-model" || len(rows[1].Models) != 0 {
+					t.Fatalf("registration lost an independently completed driver: %v", rows)
+				}
+			}
+			close(slow.release)
+			c.wg.Wait()
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+			rows := c.snapshot(ctx)
+			if len(rows) != 2 || len(rows[0].Models) != 1 || rows[0].Models[0].Id != "fast-fixture-model" || (len(rows[1].Models) > 0) == reconnect {
+				t.Fatalf("snapshot not fenced by registration: %v", rows)
+			}
+		})
+	}
+}

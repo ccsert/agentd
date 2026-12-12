@@ -15,7 +15,10 @@ import (
 func (c *runtimeProbeCache) expiredModels(local []*pb.RuntimeDescriptor) []string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.inFlight || c.desired != pb.ProbeLevel_PROBE_LEVEL_MODELS || c.level != c.desired {
+	// Registration supersedes the old transport. Keep completed drivers
+	// available for the usual per-driver freshness checks.
+	c.cancelRefreshLocked()
+	if c.desired != pb.ProbeLevel_PROBE_LEVEL_MODELS || c.level != c.desired {
 		return nil
 	}
 	now := time.Now()
