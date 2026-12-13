@@ -38,6 +38,19 @@ func TestLaunchdProfileRecovery(t *testing.T) {
 	launch := func(ctx context.Context, args ...string) error {
 		return exec.CommandContext(ctx, "/bin/launchctl", args...).Run()
 	}
+	jobAbsent := func(ctx context.Context, label string) (bool, error) {
+		err := launch(ctx, "print", label)
+		if ctx.Err() != nil {
+			return false, ctx.Err()
+		}
+		// launchctl print reports 113 for an unknown service in this domain.
+		// A failed query alone must never count as successful removal.
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && exit.ExitCode() == 113 {
+			return true, nil
+		}
+		return false, err
+	}
 	if err := launch(ctx, "print", domain); err != nil {
 		t.Fatalf("no GUI domain: %v", err)
 	}
@@ -80,7 +93,11 @@ func TestLaunchdProfileRecovery(t *testing.T) {
 		cfg.Option["LogDirectory"] = dir
 		label := domain + "/" + cfg.Name
 		src := filepath.Join(who.HomeDir, "Library", "LaunchAgents", cfg.Name+".plist")
-		if _, err := os.Lstat(src); !errors.Is(err, os.ErrNotExist) || launch(ctx, "print", label) == nil {
+		absent, err := jobAbsent(ctx, label)
+		if err != nil {
+			t.Fatalf("check temporary job %s: %v", label, err)
+		}
+		if _, err := os.Lstat(src); !errors.Is(err, os.ErrNotExist) || !absent {
 			t.Fatal("refusing to touch an existing service")
 		}
 		svc, err := kservice.New(&program{}, cfg)
@@ -106,8 +123,17 @@ func TestLaunchdProfileRecovery(t *testing.T) {
 			if err := launch(c, "bootout", label); err != nil {
 				t.Errorf("remove %s: %v", label, err)
 			}
-			if launch(c, "print", label) == nil || c.Err() != nil {
-				t.Errorf("job %s still registered or cleanup timed out", label)
+			// bootout can return while the job is still unloading.
+			for {
+				gone, err := jobAbsent(c, label)
+				if err != nil {
+					t.Errorf("confirm removal of %s: %v", label, err)
+					break
+				}
+				if gone {
+					break
+				}
+				time.Sleep(50 * time.Millisecond)
 			}
 			if _, err := os.Lstat(src); !errors.Is(err, os.ErrNotExist) {
 				t.Errorf("unexpected login entry for %s", label)
