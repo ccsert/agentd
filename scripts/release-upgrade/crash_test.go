@@ -2,9 +2,9 @@ package releaseupgrade
 
 import (
 	"context"
-	"encoding/json"
+	"crypto/sha256"
 	"fmt"
-	"os"
+	"slices"
 	"testing"
 	"time"
 
@@ -38,21 +38,28 @@ func TestCrashDuringApproval(t *testing.T) {
 	if *candidateBinary == "" {
 		t.Skip("requires a packaged candidate")
 	}
+	checkCrashDuringApproval(t, newReleaseProfile(t, loopbackAddr(t)))
+}
+
+func TestDefaultEndpointRecovery(t *testing.T) {
+	if *candidateBinary == "" {
+		t.Skip("requires a packaged candidate")
+	}
+	checkCrashDuringApproval(t, newReleaseProfile(t, "auto"))
+}
+
+func checkCrashDuringApproval(t *testing.T, p releaseProfile) {
 	binary := resolveBinary(t, *candidateBinary)
-	p := newReleaseProfile(t)
-	var build buildIdentity
-	if err := json.Unmarshal(p.mustCall(t, binary, "--json", "version"), &build); err != nil {
-		t.Fatal(err)
-	}
-	if err := build.validate(buildIdentity{Version: os.Getenv("AGENTD_CANDIDATE_VERSION"), Commit: os.Getenv("AGENTD_CANDIDATE_COMMIT")}); err != nil {
-		t.Fatal(err)
-	}
-	for i, v := range p.env {
+	build := p.inspectBuild(t, binary, candidateRole)
+	// Only the interrupted daemon should launch the blocking ACP fixture.
+	crash := p
+	crash.env = slices.Clone(p.env)
+	for i, v := range crash.env {
 		if v == fixtureEnv+"=1" {
-			p.env[i] = fixtureEnv + "=" + crashMode
+			crash.env[i] = fixtureEnv + "=" + crashMode
 		}
 	}
-	first := p.launch(t, binary, build.Version)
+	first := crash.launch(t, binary, build.Version)
 	token := readReleaseLocalToken(t, p.data)
 	var started pb.StartRunResponse
 	p.readJSON(t, binary, &started, "run", "--watch=false", "--approval", "ask", "--runtime", "release-acp", "--workdir", p.workspace, "wait for decision")
@@ -76,6 +83,10 @@ func TestCrashDuringApproval(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	approval := waiting.GetPendingInteractions()[0]
+	if approval.GetRequestId() == "" || approval.GetKind() != "approval" {
+		t.Fatal("missing live approval identity")
+	}
 	before := p.replay(t, binary, id)
 	var usage *pb.UsageMetrics
 	for _, r := range before {
@@ -93,11 +104,13 @@ func TestCrashDuringApproval(t *testing.T) {
 	}
 	first.waitForStop(t, true)
 	var recovered []*pb.RecordEnvelope
+	var recoveredDigest [sha256.Size]byte
 	for restart := 1; restart <= 2; restart++ {
 		daemon := p.launch(t, binary, build.Version)
 		if daemon.machineID != first.machineID || readReleaseLocalToken(t, p.data) != token {
 			t.Fatal("restart changed profile identity")
 		}
+		p.verifyStaleAnswer(t, binary, id, approval.GetRequestId())
 		var run pb.GetRunResponse
 		p.readJSON(t, binary, &run, "status", id)
 		if run.GetState() != pb.RunState_RUN_STATE_UNKNOWN_RECONCILING || run.GetFailure().GetCode() != pb.FailureCode_FAILURE_CODE_RESUME_UNSAFE {
@@ -125,9 +138,38 @@ func TestCrashDuringApproval(t *testing.T) {
 			recovered = records
 		} else {
 			compareTranscript(t, recovered, records)
+			// Exercise StartRun followed by a live stream from the same CLI
+			// invocation, including the candidate's default named pipe.
+			fresh := p.createRun(t, binary)
+			verifyNewRun(t, p.candidateRecords(t, binary, fresh))
 		}
 		daemon.stop(t)
-		p.walDigest(t, records)
+		digest := p.walDigest(t, records)
+		if restart == 1 {
+			recoveredDigest = digest
+		} else if digest != recoveredDigest {
+			t.Fatal("second restart rewrote the recovered WAL")
+		}
 	}
-	t.Logf("candidate %s @ %s: killed while waiting, two restarts, %d original records plus one terminal, context 1337/4096, no actionable approval", build.Version, build.Commit, len(before))
+	t.Logf("candidate %s @ %s: killed while waiting, two restarts, %d original records plus one terminal, context 1337/4096, stale answers rejected, fresh run streamed", build.Version, build.Commit, len(before))
+}
+
+func (p releaseProfile) verifyStaleAnswer(t *testing.T, binary, runID, requestID string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	// The CLI generates a new command ID on each restart. Require a typed
+	// rejection so a broken transport cannot masquerade as a stale approval.
+	data, err := p.call(ctx, binary, "--json", "answer", runID, requestID, "--deny")
+	if err == nil {
+		t.Fatal("daemon accepted an answer for an interrupted approval")
+	}
+	var result pb.CommandResult
+	if decodeErr := protojson.Unmarshal(data, &result); decodeErr != nil {
+		t.Fatalf("missing rejection receipt: %v (%v)", decodeErr, err)
+	}
+	if result.GetRunId() != runID || result.GetCommandId() == "" || result.GetAccepted() ||
+		result.GetDeliveryStatus() != pb.DeliveryStatus_DELIVERY_STATUS_REJECTED_NO_ACTIVE_TURN {
+		t.Fatalf("unexpected stale answer receipt: %v", &result)
+	}
 }

@@ -174,6 +174,12 @@ With cached Go modules and local Git tags, run `make test-upgrade-local` to buil
 
 Run the [Release workflow](https://github.com/ccsert/agentd/actions/workflows/release.yml) manually on the candidate branch to rehearse without publishing. It checks the Protobuf contract against the previous published stable release and verifies both archives against their checksums before testing each of the five platform targets. Each worker starts an isolated, authenticated Profile, runs a local ACP fixture with the old binary, checks exact record replay, cursor resumption, and Vault rotation after upgrade, then restores the complete pre-upgrade Profile and checks that the old binary can read the original credential. Publishing a tag also requires the candidate vulnerability scan to pass.
 
+### Rechecking release artifacts
+
+Candidate archives embed the full commit ID and use fixed permissions and the commit timestamp. The preparation job checks five archives and their five SPDX documents, verifies the archive digest recorded in each SPDX document, then records the SHA-256 of the checksum manifest. Subsequent jobs download the same artifact ID and check that digest independently. Go build metadata must match the commit, target and a clean working copy. Previous releases may report a short commit ID.
+
+The upgrade matrix requires rollback and crash recovery on authenticated TCP and the default local transport. Each Windows fixture uses its own Profile name for named pipes. Both tag publication and manual rehearsals rebuild from the same commit. The SBOM step compares each archive byte for byte before copying its original SPDX document. If a comparison fails, check the Git commit and tags, Go patch version and build flags. Manual rehearsals do not publish releases.
+
 For a local rehearsal, supply the two archives for your own platform and their respective `checksums.txt` files.
 
 ```bash

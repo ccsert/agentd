@@ -22,6 +22,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Preserve the original polling destination and lease when a command is delivered again. Reclaim expired run history without losing pending command receipts.
 - End an ACP handshake promptly when the launcher exits but a descendant keeps the output pipe open. Allow a final response to drain before cleanup.
 
+- Bind the five release archives to the tested commit and checksum manifest. Require exact archive matches and reuse the reviewed SPDX files on publication.
+- Exercise the default local transport as well as authenticated TCP during crash recovery. Check descendant exit on Windows and require all release tests to run.
+
 ### Upgrade notes
 - Upgrade the controller first. Repository credentials require an explicit remote, permitted operations and expiry. Reissue legacy grants before dispatching authenticated work.
 - Back up the stopped Profile before applying migrations `0010_command_ack_outbox` and `0011_command_delivery`. See [upgrade and rollback](docs/en/operations.md#pre-10-upgrades-and-releases) for archive checks and local rehearsals.

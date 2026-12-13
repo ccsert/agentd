@@ -8,7 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -169,26 +169,12 @@ func assertProcessExited(t *testing.T, marker string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if runtime.GOOS == "windows" {
-		return
-	} // Unix process-state inspection, including zombie children.
-	deadline := time.Now().Add(3 * time.Second)
-	for {
-		status, err := exec.Command("ps", "-o", "stat=", "-p", string(data)).Output()
-		if err != nil {
-			var exitErr *exec.ExitError
-			if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
-				return
-			}
-			t.Fatal(err)
-		}
-		if strings.HasPrefix(strings.TrimSpace(string(status)), "Z") {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("process %s is still active: %s", data, status)
-		}
-		time.Sleep(25 * time.Millisecond)
+	pid, err := strconv.ParseUint(string(data), 10, 32)
+	if err != nil || pid == 0 {
+		t.Fatalf("invalid hook descendant PID %q", data)
+	}
+	if err := waitHookProcessExit(uint32(pid), 3*time.Second); err != nil {
+		t.Fatalf("wait for hook descendant %d: %v", pid, err)
 	}
 }
 

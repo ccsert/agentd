@@ -29,7 +29,7 @@ func TestReleaseUpgrade(t *testing.T) {
 	}
 	baseline := resolveBinary(t, *baselineBinary)
 	candidate := resolveBinary(t, *candidateBinary)
-	profile := newReleaseProfile(t)
+	profile := newReleaseProfile(t, archiveListenAddr(t))
 	oldVersion, newVersion := profile.verifyBuilds(t, baseline, candidate)
 
 	const (

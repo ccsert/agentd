@@ -28,8 +28,10 @@ builds:
     ignore:
       - goos: windows
         goarch: arm64
+    flags: [-trimpath, -buildvcs=true]
+    mod_timestamp: '{{ .CommitTimestamp }}'
     ldflags:
-      - -s -w -X agentd.dev/agentd/internal/version.Version={{.Version}} -X agentd.dev/agentd/internal/version.Commit={{.ShortCommit}}
+      - -s -w -X agentd.dev/agentd/internal/version.Version={{.Version}} -X agentd.dev/agentd/internal/version.Commit={{.Commit}}
 
 archives:
   - id: default
@@ -37,11 +39,23 @@ archives:
     format_overrides:
       - goos: windows
         formats: [zip]
+    builds_info:
+      owner: root
+      group: root
+      mtime: '{{ .CommitDate }}'
     files:
-      - LICENSE
-      - NOTICE
-      - README.md
-      - VERSION
+      - src: LICENSE
+        info: &doc_info
+          owner: root
+          group: root
+          mode: 0644
+          mtime: '{{ .CommitDate }}'
+      - src: NOTICE
+        info: *doc_info
+      - src: README.md
+        info: *doc_info
+      - src: VERSION
+        info: *doc_info
 
 checksum:
   name_template: checksums.txt
@@ -49,6 +63,16 @@ checksum:
 
 sboms:
   - artifacts: archive
+    # GoReleaser runs this command inside dist, after archiving and before publishing.
+    cmd: bash
+    # The SBOM subprocess receives its own environment. Explicitly export
+    # only the three inputs needed for candidate matching.
+    env:
+      - SYFT_FILE_METADATA_CATALOGER_ENABLED=true
+      - 'AGENTD_RELEASE_PHASE={{ if or (index .Env "GITHUB_ACTIONS") (index .Env "AGENTD_RELEASE_PHASE") }}{{ index .Env "AGENTD_RELEASE_PHASE" }}{{ else }}candidate{{ end }}'
+      - 'AGENTD_VERIFIED_DIR={{ index .Env "AGENTD_VERIFIED_DIR" }}'
+      - 'AGENTD_MANIFEST_SHA256={{ index .Env "AGENTD_MANIFEST_SHA256" }}'
+    args: [../scripts/release-sbom.sh, "$artifact", "$document"]
 
 homebrew_casks:
   - name: agentd

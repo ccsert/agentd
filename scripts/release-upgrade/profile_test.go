@@ -19,15 +19,40 @@ import (
 	"agentd.dev/agentd/internal/localnet"
 	"agentd.dev/agentd/internal/procgroup"
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
+	"golang.org/x/mod/semver"
 	"google.golang.org/protobuf/encoding/protojson"
 )
 
 type releaseProfile struct {
 	home, data, config, workspace string
+	listenAddr                    string
 	env                           []string
 }
 
-func newReleaseProfile(t *testing.T) releaseProfile {
+func archiveListenAddr(t *testing.T) string {
+	t.Helper()
+	if runtime.GOOS != "windows" {
+		return "auto"
+	}
+	// The v0.18.2 CLI can lose its streaming request on a named pipe
+	// after StartRun. Keep the archive path on authenticated loopback.
+	return loopbackAddr(t)
+}
+
+func loopbackAddr(t *testing.T) string {
+	t.Helper()
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := listener.Addr().String()
+	if err := listener.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return addr
+}
+
+func newReleaseProfile(t *testing.T, listenAddr string) releaseProfile {
 	t.Helper()
 	// Keep the path short enough for the macOS Unix socket address limit.
 	home, err := os.MkdirTemp("", "agd-")
@@ -42,6 +67,7 @@ func newReleaseProfile(t *testing.T) releaseProfile {
 	p := releaseProfile{
 		home: home, data: filepath.Join(home, "state"),
 		config: filepath.Join(home, "config.yaml"), workspace: filepath.Join(home, "work"),
+		listenAddr: listenAddr,
 	}
 	runtimes := filepath.Join(home, "runtimes")
 	for _, dir := range []string{p.data, p.workspace, runtimes} {
@@ -52,19 +78,6 @@ func newReleaseProfile(t *testing.T) releaseProfile {
 	executable, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
-	}
-	listenAddr := "auto"
-	if runtime.GOOS == "windows" {
-		// The v0.18.2 CLI can lose its streaming request on a named pipe
-		// after StartRun. Use authenticated loopback for the archive rehearsal.
-		listener, err := net.Listen("tcp4", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		listenAddr = listener.Addr().String()
-		if err := listener.Close(); err != nil {
-			t.Fatal(err)
-		}
 	}
 	// JSON is accepted by the daemon's YAML loader and quotes Windows paths safely.
 	writeJSONFile(t, p.config, map[string]any{
@@ -105,7 +118,8 @@ func writeJSONFile(t *testing.T, path string, value any) {
 }
 
 func (p releaseProfile) command(ctx context.Context, binary string, args ...string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, binary, append([]string{"--config", p.config}, args...)...)
+	// On Windows the pipe name derives from --profile, not the data directory.
+	cmd := exec.CommandContext(ctx, binary, append([]string{"--profile", filepath.Base(p.home), "--config", p.config}, args...)...)
 	cmd.Dir, cmd.Env = p.home, p.env
 	procgroup.Configure(cmd)
 	return cmd
@@ -120,7 +134,8 @@ func (p releaseProfile) callWithInput(ctx context.Context, binary, input string,
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("agentd %v: %w: %s", args, err, stderr.String())
+		// Rejected commands return a non-zero exit code and a JSON receipt.
+		return out, fmt.Errorf("agentd %v: %w: %s", args, err, stderr.String())
 	}
 	return out, nil
 }
@@ -178,17 +193,17 @@ func (p releaseProfile) launch(t *testing.T, binary, version string) *releaseDae
 		}
 	}()
 	t.Cleanup(func() { d.stop(t) })
+	var status pb.GetStatusResponse
 	if err := retry(t.Context(), 20*time.Second, func(ctx context.Context) error {
 		data, err := p.call(ctx, binary, "--json", "status")
 		if err != nil {
 			return err
 		}
-		var status pb.GetStatusResponse
 		if err := protojson.Unmarshal(data, &status); err != nil {
 			return err
 		}
 		machine := status.GetMachine()
-		if machine.GetAgentdVersion() != version || machine.GetMachineId() == "" || status.GetConnectedToControlPlane() {
+		if machine.GetAgentdVersion() != version || machine.GetMachineId() == "" || machine.GetProfileName() != filepath.Base(p.home) || status.GetConnectedToControlPlane() {
 			return fmt.Errorf("unexpected daemon status: %v", &status)
 		}
 		d.machineID = machine.GetMachineId()
@@ -197,7 +212,30 @@ func (p releaseProfile) launch(t *testing.T, binary, version string) *releaseDae
 		data, _ := os.ReadFile(log.Name())
 		t.Fatalf("daemon %s did not become ready: %v\n%s", version, err, data)
 	}
+	// GetStatus started reporting the bound endpoint and auth in v0.19.
+	if semver.Compare("v"+version, "v0.19.0") >= 0 {
+		p.verifyTransport(t, &status)
+	}
 	return d
+}
+
+func (p releaseProfile) verifyTransport(t *testing.T, status *pb.GetStatusResponse) {
+	t.Helper()
+	got, err := localnet.ParseEndpoint(status.GetListenEndpoint())
+	if err != nil {
+		t.Fatalf("invalid daemon listen endpoint: %v", err)
+	}
+	network, address := "tcp", p.listenAddr
+	if p.listenAddr == "auto" {
+		network, address = "unix", filepath.Join(p.data, "agentd.sock")
+		if runtime.GOOS == "windows" {
+			network, address = "npipe", `\\.\pipe\agentd-`+filepath.Base(p.home)
+		}
+	}
+	if !status.GetLocalAuthEnabled() || got.Network != network || got.Address != address {
+		t.Fatalf("daemon reported %s at %q, auth=%t, want authenticated %s at %q", got.Network, got.Address, status.GetLocalAuthEnabled(), network, address)
+	}
+	t.Logf("daemon %s: authenticated transport=%s", status.GetMachine().GetAgentdVersion(), network)
 }
 
 func (d *releaseDaemon) stop(t *testing.T) {
