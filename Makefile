@@ -1,4 +1,4 @@
-.PHONY: help lint-proto check-breaking generate generate-proto generate-sqlc check-drift version-check release-tag-check version-sync version-bump version-set test test-go test-ts test-java test-direct-clients test-native-loopback test-probe-matrix test-upgrade-local vet verify build docs-build cross-build
+.PHONY: help lint-proto check-breaking generate generate-proto generate-sqlc check-drift version-check release-tag-check version-sync version-bump version-set test test-go test-ts test-java test-direct-clients test-native-loopback test-probe-matrix test-upgrade-local test-daemon-soak vet verify build docs-build cross-build
 
 DOCS_OUT ?= bin/docs-site
 
@@ -22,6 +22,7 @@ help:
 	@echo "  make test-direct-clients - 通过回环端口验证 TS Connect 和 Java gRPC 示例"
 	@echo "  make test-native-loopback - 通过已安装的 Codex、Claude 与 Pi 运行隔离回环测试"
 	@echo "  make test-probe-matrix - 五种本机 CLI 的隔离心跳探测（显式启用）"
+	@echo "  make test-daemon-soak - 隔离守护进程多任务并发、断连、审批及取消回归（macOS / Linux）"
 	@echo "  make test-upgrade-local - 从本地标签演练升级与回滚（默认 v0.18.2、v0.19.0，可指定 BASELINE=v0.19.0）"
 	@echo "  make vet           - 对所有 Go 包执行静态检查"
 	@echo "  make verify        - 全量门禁（lint-proto + version-check + check-drift + vet + test）"
@@ -102,6 +103,9 @@ test-native-loopback:
 
 test-probe-matrix:
 	bash scripts/check-probe-matrix.sh
+
+test-daemon-soak: build
+	AGENTD_TEST_SOAK_BINARY="$(CURDIR)/bin/agentd" bash scripts/run-required-tests.sh TestDaemonTaskSoak -race ./internal/chaos
 
 test-upgrade-local:
 	bash scripts/check-local-upgrade.sh $${BASELINE:+"$$BASELINE"}

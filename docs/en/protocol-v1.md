@@ -50,6 +50,8 @@ Remote Runs have `lease_epoch > 0`. Control-plane event and terminal writes carr
 
 Local Runs have `lease_epoch = 0`. `SyncLocalRun` reports eligible metadata and `PushLocalEvents` carries WAL frames for `FULL_REDACTED` Runs. `OFF` disables upload, and `METADATA_USAGE` limits it to metadata, status, usage, and a terminal summary. Delayed acknowledgements advance only the revision or cursor acknowledged. A local Run starts `LOCAL_ONLY` and accepts remote collaboration only when explicitly `SHARED` with full redacted sync and policy approval. The actor of an input is carried as an opaque `ActorRef`.
 
+The daemon can send snapshots for different local runs concurrently, with at most one `SyncLocalRun` request in flight per run. Rejected snapshots and transport errors leave the revision pending. Each revision retains its own retry deadline across reconnects. A late rejection cannot delay a newer revision.
+
 Local WAL upload starts after the control plane first accepts `SyncLocalRun`. That first acknowledgement can resume streams with a recorded `not_found` reason. A new capability bundle that permits shared collaboration and full redacted sync can resume active streams with a recorded `permission_denied` reason.
 
 SQLite migration `0009_local_stream_rejection_recovery.sql` adds a rejection reason. Existing rejection flags and cursors retain their meaning, and the reason remains empty for legacy rejections. Metadata acknowledgements and general capability updates preserve those flags. Unacknowledged events in these full-redacted local streams remain available for local replay and are protected from GC. Uploading them again requires explicit authorization for the stream.

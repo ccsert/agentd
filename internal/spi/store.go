@@ -93,6 +93,8 @@ type RunListFilter struct {
 }
 
 type PendingLocalRunSync struct {
+	RetryAt      time.Time
+	Failures     int64
 	Run          *agentdv1.RunSummary
 	FinalSummary string
 	SyncRevision int64
@@ -177,6 +179,9 @@ type HybridSyncStore interface {
 	UpdateRunCollaboration(ctx context.Context, runID string, mode agentdv1.CollaborationMode) error
 	// MarkLocalRunSyncAcked acknowledges the revision read before sending the snapshot.
 	MarkLocalRunSyncAcked(ctx context.Context, runID string, revision int64) error
+	// DeferLocalRunSync only affects the still-pending snapshot at revision.
+	DeferLocalRunSync(ctx context.Context, runID string, revision int64, retryAt time.Time) error
+	// ListPendingLocalRunSyncs includes deferred snapshots in scheduling order.
 	ListPendingLocalRunSyncs(ctx context.Context, limit int64) ([]PendingLocalRunSync, error)
 	ListUnackedLocalEventStreams(ctx context.Context, limit int64) ([]LocalUnackedStream, error)
 	RejectLocalEventStream(ctx context.Context, streamID, reason string) (bool, error)

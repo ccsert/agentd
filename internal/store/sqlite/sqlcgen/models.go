@@ -128,6 +128,8 @@ type RunHybridMetum struct {
 	WorkspaceGroup        string `json:"workspace_group"`
 	AgentVisibility       string `json:"agent_visibility"`
 	RunExtrasProto        []byte `json:"run_extras_proto"`
+	SyncRetryAt           string `json:"sync_retry_at"`
+	SyncFailures          int64  `json:"sync_failures"`
 }
 
 type TerminalOutbox struct {

@@ -12,17 +12,13 @@ import (
 
 	"agentd.dev/agentd/internal/config"
 	"agentd.dev/agentd/internal/credentials"
-	"github.com/zalando/go-keyring"
+	"agentd.dev/agentd/internal/testkit"
 )
 
 const testPEM = "-----BEGIN PRIVATE KEY-----\nprivate fixture bytes  \n-----END PRIVATE KEY-----\n\n"
 
 func TestMain(m *testing.M) {
-	if err := os.Unsetenv("AGENTD_MASTER_KEY"); err != nil {
-		panic(err)
-	}
-	keyring.MockInitWithError(errors.New("test keyring unavailable"))
-	os.Exit(m.Run())
+	os.Exit(testkit.RunWithIsolatedKeyring(m))
 }
 
 func testConfig(t *testing.T) config.Config {

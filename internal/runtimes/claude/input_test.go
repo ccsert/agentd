@@ -33,10 +33,13 @@ func TestClaudeStructuredInput(t *testing.T) {
 			if err != nil || res.GetDeliveryStatus() != pb.DeliveryStatus_DELIVERY_STATUS_STARTED {
 				t.Fatalf("follow-up delivery: %v, %v", res, err)
 			}
-			until(t, s, func(r *pb.RecordEnvelope) bool {
+			echo := until(t, s, func(r *pb.RecordEnvelope) bool {
 				return r.GetSemanticEvent().GetKind() == pb.SemanticEventKind_SEMANTIC_EVENT_KIND_USER_INPUT &&
 					r.GetSemanticEvent().GetText() == tc.summary
 			})
+			if got := echo.GetSemanticEvent().GetAttributes()["input_id"]; got != "follow-up" {
+				t.Fatalf("follow-up input ID = %q", got)
+			}
 			waitControl(t, s, pb.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED)
 			assertClosed(t, s, false, pb.RunState_RUN_STATE_SUCCEEDED, pb.FailureCode_FAILURE_CODE_UNSPECIFIED)
 		})

@@ -13,6 +13,7 @@ import (
 	"agentd.dev/agentd/internal/core"
 	"agentd.dev/agentd/internal/hooks"
 	"agentd.dev/agentd/internal/spi"
+	"agentd.dev/agentd/internal/testkit"
 	"agentd.dev/agentd/internal/workspaces/gitworktree"
 	v1 "agentd.dev/agentd/sdk/go/agentd/v1"
 	goplugin "github.com/hashicorp/go-plugin"
@@ -63,7 +64,7 @@ func TestMain(m *testing.M) {
 		})
 		return
 	}
-	os.Exit(m.Run())
+	os.Exit(testkit.RunWithIsolatedKeyring(m))
 }
 
 func TestChaos9HookProcessKilledMidRPC(t *testing.T) {

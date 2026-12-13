@@ -13,6 +13,7 @@ ON CONFLICT(run_id) DO UPDATE SET
     metadata_json = excluded.metadata_json,
     final_summary = excluded.final_summary,
     sync_revision = run_hybrid_meta.sync_revision + 1,
+    sync_retry_at = '', sync_failures = 0,
     updated_at = excluded.updated_at,
     workspace_group = excluded.workspace_group,
     agent_visibility = excluded.agent_visibility,
@@ -23,18 +24,29 @@ SELECT * FROM run_hybrid_meta WHERE run_id = ?;
 
 -- name: UpdateRunCollaboration :execrows
 UPDATE run_hybrid_meta
-SET collaboration_mode = ?, sync_revision = sync_revision + 1, updated_at = ?
+SET collaboration_mode = ?, sync_revision = sync_revision + 1, updated_at = ?,
+    sync_retry_at = '', sync_failures = 0
 WHERE run_id = ?;
 
 -- name: BumpRunHybridSyncRevision :exec
 UPDATE run_hybrid_meta
-SET sync_revision = sync_revision + 1, updated_at = ?
+SET sync_revision = sync_revision + 1, updated_at = ?,
+    sync_retry_at = '', sync_failures = 0
 WHERE run_id = ?;
 
 -- name: MarkLocalRunSyncAcked :execrows
 UPDATE run_hybrid_meta
-SET acked_sync_revision = MAX(acked_sync_revision, MIN(CAST(sqlc.arg(revision) AS INTEGER), sync_revision))
+SET acked_sync_revision = MAX(acked_sync_revision, MIN(CAST(sqlc.arg(revision) AS INTEGER), sync_revision)),
+    sync_retry_at = CASE WHEN sqlc.arg(revision) >= sync_revision THEN '' ELSE sync_retry_at END,
+    sync_failures = CASE WHEN sqlc.arg(revision) >= sync_revision THEN 0 ELSE sync_failures END
 WHERE run_id = sqlc.arg(run_id);
+
+-- name: DeferLocalRunSync :exec
+UPDATE run_hybrid_meta
+SET sync_retry_at = sqlc.arg(retry_at), sync_failures = sync_failures + 1
+WHERE run_id = sqlc.arg(run_id) AND sync_revision = sqlc.arg(revision)
+  AND origin = 'local' AND local_sync_mode != 'off'
+  AND sync_revision > acked_sync_revision;
 
 -- name: ListPendingLocalRunSyncs :many
 SELECT sqlc.embed(r), sqlc.embed(h), CAST(COALESCE(es.latest_seq, 0) AS INTEGER) AS latest_seq
@@ -43,7 +55,7 @@ JOIN runs r ON r.run_id = h.run_id
 LEFT JOIN event_streams es ON es.stream_id = r.stream_id
 WHERE h.origin = 'local' AND h.local_sync_mode != 'off'
   AND h.sync_revision > h.acked_sync_revision
-ORDER BY h.updated_at ASC, h.run_id ASC
+ORDER BY rtrim(CASE WHEN h.sync_retry_at = '' THEN h.updated_at ELSE h.sync_retry_at END, 'Z'), h.run_id
 LIMIT ?;
 
 -- name: ListUnackedLocalEventStreams :many

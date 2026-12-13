@@ -110,6 +110,7 @@ func (s *session) Events() <-chan *agentdv1.RecordEnvelope {
 type recordLocation struct {
 	threadID, turnID, spanID string
 	path                     []string
+	pathReported             bool
 }
 
 func (s *session) emitLocked(location recordLocation, payload proto.Message) {

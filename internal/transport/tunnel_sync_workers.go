@@ -87,18 +87,10 @@ func (t *TunnelClient) startSyncWorkers(group *errgroup.Group, ctx context.Conte
 	start(func(ctx context.Context) error { return t.resumeCommandAcks(ctx, reg) })
 	start(func(ctx context.Context) error { return t.uploadWAL(ctx, reg, interval, wake) })
 	start(func(ctx context.Context) error { return t.uploadLocalWAL(ctx, reg, interval, wake.localWAL) })
+	start(func(ctx context.Context) error { return t.runTerminals(ctx, reg, interval, wake.terminal) })
 	start(func(ctx context.Context) error {
-		return t.runSyncBatches(ctx, interval, syncInterval, wake.terminal, func(ctx context.Context) (syncBatch, error) {
-			return t.flushTerminals(ctx, reg)
-		})
-	})
-	start(func(ctx context.Context) error {
-		return t.runSyncBatches(ctx, interval, syncInterval, wake.localRun, func(ctx context.Context) (syncBatch, error) {
-			batch, err := t.syncLocalRuns(ctx, reg)
-			if batch.progress {
-				signalSync(wake.localWAL)
-			}
-			return batch, err
+		return t.runSyncUploads(ctx, interval, wake.localRun, wake.localWAL, func(ctx context.Context, limit int64) ([]syncUploadJob, error) {
+			return t.localSnapshotJobs(ctx, reg, limit)
 		})
 	})
 	start(func(ctx context.Context) error { return t.runLeaseRenewals(ctx, reg) })

@@ -32,15 +32,19 @@ func TestACPStructuredInput(t *testing.T) {
 		t.Fatalf("follow-up prompt: %v", ev)
 	}
 	const userInput = pb.SemanticEventKind_SEMANTIC_EVENT_KIND_USER_INPUT
-	var summaries []string
+	var summaries, ids []string
 	for _, r := range records.log {
 		if event := r.GetSemanticEvent(); event.GetKind() == userInput {
 			summaries = append(summaries, event.GetText())
+			ids = append(ids, event.GetAttributes()["input_id"])
 		}
 	}
 	want := "Inspect this\n[image] Screenshot\n[image] Link\n[file: src/example.go:2-5] Example"
 	if len(summaries) != 2 || summaries[0] != "Initial\n"+want || summaries[1] != want {
 		t.Fatalf("user input summaries: %q", summaries)
+	}
+	if ids[0] != "initial" || ids[1] != "follow" {
+		t.Fatalf("user input IDs: %q", ids)
 	}
 	assertClose(t, s, records)
 }

@@ -2,6 +2,7 @@ package codex
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -195,7 +196,16 @@ func (s *session) locationLocked(n notification) recordLocation {
 	if len(path) == 0 {
 		path = s.pathLocked(threadID)
 	}
-	return recordLocation{threadID: threadID, turnID: turnID, spanID: n.itemID(), path: path}
+	return recordLocation{threadID: threadID, turnID: turnID, spanID: n.itemID(), path: path, pathReported: len(n.AgentPath) > 0}
+}
+
+// The server may reuse an ID after a turn ends. Older resolutions omit
+// location fields, so only reject a conflict when both frames identify it.
+func (at recordLocation) conflictsWith(other recordLocation) bool {
+	return at.threadID != "" && other.threadID != "" && at.threadID != other.threadID ||
+		at.turnID != "" && other.turnID != "" && at.turnID != other.turnID ||
+		at.spanID != "" && other.spanID != "" && at.spanID != other.spanID ||
+		at.pathReported && other.pathReported && !slices.Equal(at.path, other.path)
 }
 
 func (s *session) emitChildLocked(location recordLocation, span, child string) {
@@ -244,7 +254,9 @@ func (s *session) projectLocked(method string, n notification, at recordLocation
 			Kind: agentdv1.SemanticEventKind_SEMANTIC_EVENT_KIND_TOOL_CALL_DELTA, ToolCallId: at.spanID, Text: boundedText(text),
 		})
 	case "serverRequest/resolved":
-		s.resolveInteractionLocked(s.interactions[string(n.RequestID)])
+		if pending := s.interactions[string(n.RequestID)]; pending != nil && !pending.at.conflictsWith(at) {
+			s.resolveInteractionLocked(pending)
+		}
 	case "warning", "guardianWarning", "deprecationNotice", "configWarning":
 		message := n.Message
 		if message == "" {
@@ -293,6 +305,13 @@ func (s *session) projectTurnLocked(method string, info turnInfo, at recordLocat
 	}
 
 	event.Kind = agentdv1.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED
+	// An interrupted turn can end before (or without) serverRequest/resolved.
+	// Retire only this turn's requests before a replacement turn can start.
+	for _, pending := range s.interactions {
+		if pending.at.threadID == at.threadID && pending.at.turnID == at.turnID {
+			s.resolveInteractionLocked(pending)
+		}
+	}
 	key := turnKey{at.threadID, at.turnID}
 	prior := s.turnFailures[key]
 	delete(s.turnFailures, key)

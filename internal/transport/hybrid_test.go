@@ -527,9 +527,22 @@ func hybridHTTPServer(t *testing.T, plane agentdv1connect.ControlPlaneServiceHan
 	return server
 }
 
+func syncLocalSnapshotsOnce(ctx context.Context, tunnel *TunnelClient, reg *registration) error {
+	jobs, err := tunnel.localSnapshotJobs(ctx, reg, walScanLimit)
+	if err != nil {
+		return err
+	}
+	for _, job := range jobs {
+		if _, err := job.upload(ctx); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // The protocol outcome tests exercise exactly one RPC per pending stream.
 func uploadLocalWALOnce(ctx context.Context, tunnel *TunnelClient, reg *registration) error {
-	jobs, err := tunnel.localWALJobs(ctx, reg)
+	jobs, err := tunnel.localWALJobs(ctx, reg, walScanLimit)
 	if err != nil {
 		return err
 	}
@@ -569,7 +582,7 @@ func TestTunnelHybridSyncWorkers(t *testing.T) {
 	if err != nil || hb.GetCapabilityBundleVersion() != "advertised" {
 		t.Fatalf("cached bundle version missing from heartbeat: %v, %v", hb, err)
 	}
-	if _, err := tunnel.syncLocalRuns(ctx, reg); err != nil {
+	if err := syncLocalSnapshotsOnce(ctx, tunnel, reg); err != nil {
 		t.Fatal(err)
 	}
 	if len(plane.snapshots) != 2 {
@@ -896,7 +909,7 @@ func TestOfflineTerminalLocalRunRegistersBeforeUploadingEvents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Even if uploadLocalWAL runs before syncLocalRuns, it must wait for initial registration
+	// Even if uploadLocalWAL runs before metadata sync, it must wait for initial registration
 	// instead of hitting NotFound and permanently disabling the terminal stream.
 	if err := uploadLocalWALOnce(ctx, tunnel, reg); err != nil || len(plane.pushes) != 0 {
 		t.Fatalf("events pushed before initial run sync: pushes=%d err=%v", len(plane.pushes), err)
@@ -905,7 +918,7 @@ func TestOfflineTerminalLocalRunRegistersBeforeUploadingEvents(t *testing.T) {
 	if changed, err := store.RejectLocalEventStream(ctx, offline.StreamID, spi.LocalUploadRejectNotFound); err != nil || !changed {
 		t.Fatalf("seed rejected terminal stream: changed=%v err=%v", changed, err)
 	}
-	if _, err := tunnel.syncLocalRuns(ctx, reg); err != nil {
+	if err := syncLocalSnapshotsOnce(ctx, tunnel, reg); err != nil {
 		t.Fatal(err)
 	}
 	if len(plane.snapshots) != 1 || plane.snapshots[0].GetRun().GetRunId() != offline.RunID {

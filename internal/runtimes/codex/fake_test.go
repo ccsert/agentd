@@ -144,6 +144,10 @@ func (s *fakeServer) handle(msg rpcMessage) {
 		if json.Unmarshal(msg.Params, &p) != nil || p.ThreadID != "root" || s.active == "" || p.TurnID != s.active {
 			s.t.Fatalf("bad interrupt parameters: %s", msg.Params)
 		}
+		if s.scenario == "interrupt-rejected" {
+			s.send(rpcMessage{ID: msg.ID, Error: &rpcError{Code: -32000, Message: "interrupt rejected"}})
+			return
+		}
 		s.reply(msg.ID, struct{}{})
 		if s.scenario != "interrupt-timeout" {
 			s.finish("interrupted")
@@ -351,6 +355,22 @@ func (s *fakeServer) start(msg rpcMessage) {
 		s.nested()
 	case "host", "unattended":
 		s.interact()
+	case "approval-interrupt":
+		id := json.RawMessage(fmt.Sprintf(`"approval-%d"`, s.turns))
+		s.request(id, "item/commandExecution/requestApproval", map[string]string{
+			"threadId": "root", "turnId": s.active, "itemId": "fixture",
+		})
+		if s.turns == 1 {
+			// Return to the request loop so the client can interrupt the pending turn.
+			return
+		}
+		s.notify("serverRequest/resolved", map[string]string{"threadId": "root", "requestId": "approval-1"})
+		answer := s.expect("")
+		var result struct{ Decision string }
+		if string(answer.ID) != string(id) || json.Unmarshal(answer.Result, &result) != nil || result.Decision != "decline" {
+			s.t.Fatalf("unexpected approval reply on replacement turn: %+v", answer)
+		}
+		s.finish("completed")
 	case "oversized":
 		s.delta("item/reasoning/textDelta", "root", s.active, "large", strings.Repeat("x", maxNativeBytes+17))
 		s.delta("item/agentMessage/delta", "root", s.active, "big", strings.Repeat("x", maxWireBytes+17))

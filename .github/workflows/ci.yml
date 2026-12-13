@@ -85,6 +85,9 @@ jobs:
           make cross-build
           make build
 
+      - name: Exercise concurrent daemon tasks, reconnects and cancellation
+        run: make test-daemon-soak
+
   native-os-test:
     name: Native tests (${{ matrix.os }})
     runs-on: ${{ matrix.os }}

@@ -17,8 +17,9 @@ type interactionReply struct {
 }
 
 type pendingInteraction struct {
-	resolve func(*agentdv1.AnswerInteractionCommand) (interactionReply, error)
-	reply   chan interactionReply
+	resolve               func(*agentdv1.AnswerInteractionCommand) (interactionReply, error)
+	reply                 chan interactionReply
+	requestDone, turnDone <-chan struct{}
 }
 
 func (s *acpSession) RequestPermission(ctx context.Context, params acpsdk.RequestPermissionRequest) (acpsdk.RequestPermissionResponse, error) {
@@ -142,7 +143,10 @@ func (s *acpSession) ask(ctx context.Context, nativeID acpsdk.SessionId, tags se
 		return interactionReply{}, false
 	}
 	req.RequestId = uuid.NewString()
-	pending := &pendingInteraction{resolve: resolve, reply: make(chan interactionReply, 1)}
+	pending := &pendingInteraction{
+		resolve: resolve, reply: make(chan interactionReply, 1),
+		requestDone: ctx.Done(), turnDone: turnDone,
+	}
 	s.interactions[req.RequestId] = pending
 	s.lifecycle.Add(1)
 	defer s.lifecycle.Done()
@@ -158,8 +162,8 @@ func (s *acpSession) ask(ctx context.Context, nativeID acpsdk.SessionId, tags se
 	select {
 	case reply = <-pending.reply:
 		answered = true
-	case <-ctx.Done():
-	case <-turnDone:
+	case <-pending.requestDone:
+	case <-pending.turnDone:
 	case <-s.stopping:
 	}
 
@@ -205,16 +209,18 @@ func (s *acpSession) AnswerInteraction(ctx context.Context, cmd *agentdv1.Answer
 	if cmd.GetRequestId() == "" {
 		return errors.New("ACP interaction request ID is required")
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.closing {
 		return errSessionClosed
 	}
 	pending := s.interactions[cmd.GetRequestId()]
-	if pending == nil {
+	// The waiting callback may not have reacquired mu to unregister yet.
+	// Check its original turn, even if another turn has already started.
+	if pending == nil || disconnected(pending.requestDone) || disconnected(pending.turnDone) {
 		return fmt.Errorf("ACP interaction %q is not pending", cmd.GetRequestId())
 	}
 	reply, err := pending.resolve(cmd)

@@ -226,7 +226,12 @@ func (s *session) handleFrame(line []byte, tooLarge bool) error {
 	case "control_request":
 		return s.handleInteraction(f)
 	case "control_cancel_request":
-		s.resolveInteraction(f.RequestID, "Claude cancelled the interaction")
+		// Old frames may omit the parent. An explicit mismatch is a late
+		// cancellation for a different child that used the same request ID.
+		pending := s.interactions[f.RequestID]
+		if f.Parent == "" || pending.parent == "" || f.Parent == pending.parent {
+			s.resolveInteraction(f.RequestID, "Claude cancelled the interaction")
+		}
 	case "control_response":
 		switch {
 		case f.Response.RequestID == initializeID && f.Response.Subtype == "success":
@@ -306,6 +311,13 @@ func (s *session) handleResult(f frame) error {
 		}
 	}
 	if f.Parent != "" {
+		// A child may finish without a control_cancel_request. Retire its
+		// questions before publishing the child result, leaving siblings live.
+		for _, id := range s.interactionIDs() {
+			if s.interactions[id].parent == f.Parent {
+				s.resolveInteraction(id, "Claude child turn ended")
+			}
+		}
 		s.control(f.Parent, ended)
 		return nil
 	}

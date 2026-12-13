@@ -83,7 +83,7 @@ func TestDaemonProfileLoad(t *testing.T) {
 	t.Logf("profiles=%d concurrent=%d requests=%d", len(profiles), workers*len(profiles), waves*workers*requests*len(profiles))
 }
 
-func startLoadedDaemon(t *testing.T, ctx context.Context, bin, root, name, policy string, level pb.ProbeLevel) *loadedDaemon {
+func startLoadedDaemon(t *testing.T, ctx context.Context, bin, root, name, policy string, level pb.ProbeLevel, extraEnv ...string) *loadedDaemon {
 	t.Helper()
 	data := filepath.Join(root, name)
 	if err := os.Mkdir(data, 0700); err != nil {
@@ -97,6 +97,7 @@ func startLoadedDaemon(t *testing.T, ctx context.Context, bin, root, name, polic
 	t.Cleanup(terminate)
 	cmd := exec.CommandContext(processCtx, bin, "--config", path, "--profile", name, "daemon", "run", "--local")
 	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + root, "TMPDIR=" + root}
+	cmd.Env = append(cmd.Env, extraEnv...)
 	cmd.Dir = data
 	procgroup.Configure(cmd)
 	if err := cmd.Start(); err != nil {

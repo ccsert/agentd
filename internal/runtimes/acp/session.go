@@ -158,11 +158,7 @@ func (s *acpSession) runPrompts(ctx context.Context) {
 
 func (s *acpSession) userInputLocked(input promptInput) {
 	s.recordLocked(&agentdv1.RecordEnvelope{
-		Payload: &agentdv1.RecordEnvelope_SemanticEvent{SemanticEvent: &agentdv1.SemanticEvent{
-			Kind:   agentdv1.SemanticEventKind_SEMANTIC_EVENT_KIND_USER_INPUT,
-			Text:   input.text,
-			Sender: input.sender,
-		}},
+		Payload: &agentdv1.RecordEnvelope_SemanticEvent{SemanticEvent: runtimes.UserInputEvent(input.id, input.sender, input.text)},
 	})
 }
 

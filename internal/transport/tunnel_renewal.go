@@ -26,6 +26,7 @@ func (t *TunnelClient) runLeaseRenewals(ctx context.Context, reg *registration) 
 	done := make(chan string, leaseRenewalConcurrency)
 	scheduled := make(map[string]bool)
 	wake := make(chan struct{}, 1)
+	defer t.runLocks.detach(wake)
 	var pending, blocked []spi.LeasedRun
 	inFlight := 0
 	scan := func() {

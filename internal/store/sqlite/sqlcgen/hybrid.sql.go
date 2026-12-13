@@ -11,7 +11,8 @@ import (
 
 const bumpRunHybridSyncRevision = `-- name: BumpRunHybridSyncRevision :exec
 UPDATE run_hybrid_meta
-SET sync_revision = sync_revision + 1, updated_at = ?
+SET sync_revision = sync_revision + 1, updated_at = ?,
+    sync_retry_at = '', sync_failures = 0
 WHERE run_id = ?
 `
 
@@ -22,6 +23,25 @@ type BumpRunHybridSyncRevisionParams struct {
 
 func (q *Queries) BumpRunHybridSyncRevision(ctx context.Context, arg BumpRunHybridSyncRevisionParams) error {
 	_, err := q.db.ExecContext(ctx, bumpRunHybridSyncRevision, arg.UpdatedAt, arg.RunID)
+	return err
+}
+
+const deferLocalRunSync = `-- name: DeferLocalRunSync :exec
+UPDATE run_hybrid_meta
+SET sync_retry_at = ?1, sync_failures = sync_failures + 1
+WHERE run_id = ?2 AND sync_revision = ?3
+  AND origin = 'local' AND local_sync_mode != 'off'
+  AND sync_revision > acked_sync_revision
+`
+
+type DeferLocalRunSyncParams struct {
+	RetryAt  string `json:"retry_at"`
+	RunID    string `json:"run_id"`
+	Revision int64  `json:"revision"`
+}
+
+func (q *Queries) DeferLocalRunSync(ctx context.Context, arg DeferLocalRunSyncParams) error {
+	_, err := q.db.ExecContext(ctx, deferLocalRunSync, arg.RetryAt, arg.RunID, arg.Revision)
 	return err
 }
 
@@ -42,7 +62,7 @@ func (q *Queries) GetCapabilityBundle(ctx context.Context, profileName string) (
 }
 
 const getRunHybridMeta = `-- name: GetRunHybridMeta :one
-SELECT run_id, origin, collaboration_mode, local_sync_mode, model, workspace_summary_proto, correlation_ref_json, metadata_json, final_summary, sync_revision, acked_sync_revision, updated_at, workspace_group, agent_visibility, run_extras_proto FROM run_hybrid_meta WHERE run_id = ?
+SELECT run_id, origin, collaboration_mode, local_sync_mode, model, workspace_summary_proto, correlation_ref_json, metadata_json, final_summary, sync_revision, acked_sync_revision, updated_at, workspace_group, agent_visibility, run_extras_proto, sync_retry_at, sync_failures FROM run_hybrid_meta WHERE run_id = ?
 `
 
 func (q *Queries) GetRunHybridMeta(ctx context.Context, runID string) (RunHybridMetum, error) {
@@ -64,18 +84,20 @@ func (q *Queries) GetRunHybridMeta(ctx context.Context, runID string) (RunHybrid
 		&i.WorkspaceGroup,
 		&i.AgentVisibility,
 		&i.RunExtrasProto,
+		&i.SyncRetryAt,
+		&i.SyncFailures,
 	)
 	return i, err
 }
 
 const listPendingLocalRunSyncs = `-- name: ListPendingLocalRunSyncs :many
-SELECT r.run_id, r.session_id, r.runtime_id, r.stream_id, r.lease_epoch, r.state, r.cleanup_state, r.native_session_handle, r.workdir, r.started_at, r.updated_at, r.completed_at, r.interaction_policy_proto, h.run_id, h.origin, h.collaboration_mode, h.local_sync_mode, h.model, h.workspace_summary_proto, h.correlation_ref_json, h.metadata_json, h.final_summary, h.sync_revision, h.acked_sync_revision, h.updated_at, h.workspace_group, h.agent_visibility, h.run_extras_proto, CAST(COALESCE(es.latest_seq, 0) AS INTEGER) AS latest_seq
+SELECT r.run_id, r.session_id, r.runtime_id, r.stream_id, r.lease_epoch, r.state, r.cleanup_state, r.native_session_handle, r.workdir, r.started_at, r.updated_at, r.completed_at, r.interaction_policy_proto, h.run_id, h.origin, h.collaboration_mode, h.local_sync_mode, h.model, h.workspace_summary_proto, h.correlation_ref_json, h.metadata_json, h.final_summary, h.sync_revision, h.acked_sync_revision, h.updated_at, h.workspace_group, h.agent_visibility, h.run_extras_proto, h.sync_retry_at, h.sync_failures, CAST(COALESCE(es.latest_seq, 0) AS INTEGER) AS latest_seq
 FROM run_hybrid_meta h
 JOIN runs r ON r.run_id = h.run_id
 LEFT JOIN event_streams es ON es.stream_id = r.stream_id
 WHERE h.origin = 'local' AND h.local_sync_mode != 'off'
   AND h.sync_revision > h.acked_sync_revision
-ORDER BY h.updated_at ASC, h.run_id ASC
+ORDER BY rtrim(CASE WHEN h.sync_retry_at = '' THEN h.updated_at ELSE h.sync_retry_at END, 'Z'), h.run_id
 LIMIT ?
 `
 
@@ -123,6 +145,8 @@ func (q *Queries) ListPendingLocalRunSyncs(ctx context.Context, limit int64) ([]
 			&i.RunHybridMetum.WorkspaceGroup,
 			&i.RunHybridMetum.AgentVisibility,
 			&i.RunHybridMetum.RunExtrasProto,
+			&i.RunHybridMetum.SyncRetryAt,
+			&i.RunHybridMetum.SyncFailures,
 			&i.LatestSeq,
 		); err != nil {
 			return nil, err
@@ -139,7 +163,7 @@ func (q *Queries) ListPendingLocalRunSyncs(ctx context.Context, limit int64) ([]
 }
 
 const listRunsByWorkspaceGroup = `-- name: ListRunsByWorkspaceGroup :many
-SELECT r.run_id, r.session_id, r.runtime_id, r.stream_id, r.lease_epoch, r.state, r.cleanup_state, r.native_session_handle, r.workdir, r.started_at, r.updated_at, r.completed_at, r.interaction_policy_proto, h.run_id, h.origin, h.collaboration_mode, h.local_sync_mode, h.model, h.workspace_summary_proto, h.correlation_ref_json, h.metadata_json, h.final_summary, h.sync_revision, h.acked_sync_revision, h.updated_at, h.workspace_group, h.agent_visibility, h.run_extras_proto
+SELECT r.run_id, r.session_id, r.runtime_id, r.stream_id, r.lease_epoch, r.state, r.cleanup_state, r.native_session_handle, r.workdir, r.started_at, r.updated_at, r.completed_at, r.interaction_policy_proto, h.run_id, h.origin, h.collaboration_mode, h.local_sync_mode, h.model, h.workspace_summary_proto, h.correlation_ref_json, h.metadata_json, h.final_summary, h.sync_revision, h.acked_sync_revision, h.updated_at, h.workspace_group, h.agent_visibility, h.run_extras_proto, h.sync_retry_at, h.sync_failures
 FROM run_hybrid_meta h JOIN runs r ON r.run_id = h.run_id
 WHERE h.workspace_group != '' AND h.workspace_group = ?1
   AND h.run_id != ?2
@@ -206,6 +230,8 @@ func (q *Queries) ListRunsByWorkspaceGroup(ctx context.Context, arg ListRunsByWo
 			&i.RunHybridMetum.WorkspaceGroup,
 			&i.RunHybridMetum.AgentVisibility,
 			&i.RunHybridMetum.RunExtrasProto,
+			&i.RunHybridMetum.SyncRetryAt,
+			&i.RunHybridMetum.SyncFailures,
 		); err != nil {
 			return nil, err
 		}
@@ -384,7 +410,9 @@ func (q *Queries) ListUnackedLocalEventStreams(ctx context.Context, limit int64)
 
 const markLocalRunSyncAcked = `-- name: MarkLocalRunSyncAcked :execrows
 UPDATE run_hybrid_meta
-SET acked_sync_revision = MAX(acked_sync_revision, MIN(CAST(?1 AS INTEGER), sync_revision))
+SET acked_sync_revision = MAX(acked_sync_revision, MIN(CAST(?1 AS INTEGER), sync_revision)),
+    sync_retry_at = CASE WHEN ?1 >= sync_revision THEN '' ELSE sync_retry_at END,
+    sync_failures = CASE WHEN ?1 >= sync_revision THEN 0 ELSE sync_failures END
 WHERE run_id = ?2
 `
 
@@ -459,7 +487,8 @@ func (q *Queries) RetryRejectedLocalEventStreamsForRun(ctx context.Context, runI
 
 const updateRunCollaboration = `-- name: UpdateRunCollaboration :execrows
 UPDATE run_hybrid_meta
-SET collaboration_mode = ?, sync_revision = sync_revision + 1, updated_at = ?
+SET collaboration_mode = ?, sync_revision = sync_revision + 1, updated_at = ?,
+    sync_retry_at = '', sync_failures = 0
 WHERE run_id = ?
 `
 
@@ -518,6 +547,7 @@ ON CONFLICT(run_id) DO UPDATE SET
     metadata_json = excluded.metadata_json,
     final_summary = excluded.final_summary,
     sync_revision = run_hybrid_meta.sync_revision + 1,
+    sync_retry_at = '', sync_failures = 0,
     updated_at = excluded.updated_at,
     workspace_group = excluded.workspace_group,
     agent_visibility = excluded.agent_visibility,

@@ -15,24 +15,22 @@ import (
 )
 
 func (t *TunnelClient) uploadWAL(ctx context.Context, reg *registration, interval time.Duration, wake *syncWakeups) error {
-	return t.runWALUploads(ctx, interval, wake.wal, wake.terminal, func(ctx context.Context) ([]walJob, error) {
-		streams, err := t.store.ListUnackedEventStreams(ctx, walScanLimit)
+	return t.runSyncUploads(ctx, interval, wake.wal, wake.terminal, func(ctx context.Context, limit int64) ([]syncUploadJob, error) {
+		streams, err := t.store.ListUnackedEventStreams(ctx, limit)
 		if err != nil {
 			return nil, err
 		}
-		jobs := make([]walJob, 0, len(streams))
+		jobs := make([]syncUploadJob, 0, len(streams))
 		for _, stream := range streams {
-			jobs = append(jobs, walJob{runID: stream.RunID, streamID: stream.StreamID, upload: func(ctx context.Context) (bool, error) {
-				return t.uploadStream(ctx, reg, stream)
+			jobs = append(jobs, syncUploadJob{runID: stream.RunID, retryKey: stream.StreamID, withRunLock: true, upload: func(ctx context.Context) (bool, error) {
+				return t.uploadStreamLocked(ctx, reg, stream)
 			}})
 		}
 		return jobs, nil
 	})
 }
 
-func (t *TunnelClient) uploadStream(ctx context.Context, reg *registration, stream spi.UnackedStream) (bool, error) {
-	unlock := t.lockRun(stream.RunID, true)
-	defer unlock()
+func (t *TunnelClient) uploadStreamLocked(ctx context.Context, reg *registration, stream spi.UnackedStream) (bool, error) {
 	run, err := t.store.GetRun(ctx, stream.RunID)
 	if err != nil || run.LeaseEpoch != stream.LeaseEpoch {
 		return false, err
@@ -74,32 +72,51 @@ func (t *TunnelClient) uploadStream(ctx context.Context, reg *registration, stre
 	return next > acked && err == nil, err
 }
 
-func (t *TunnelClient) flushTerminals(ctx context.Context, reg *registration) (syncBatch, error) {
-	attempts, err := t.store.ListReadyTerminalAttempts(ctx, 32)
+func (t *TunnelClient) runTerminals(ctx context.Context, reg *registration, interval time.Duration, wake chan struct{}) error {
+	defer t.runLocks.detach(wake)
+	return t.runSyncBatches(ctx, interval, syncInterval, wake, func(ctx context.Context) (syncBatch, error) {
+		return t.flushTerminals(ctx, reg, wake)
+	})
+}
+
+func (t *TunnelClient) flushTerminals(ctx context.Context, reg *registration, wake chan<- struct{}) (syncBatch, error) {
+	// terminal_outbox has one row per run. Look past a full prefix of busy
+	// runs, while keeping the number of RPCs in a single batch bounded.
+	const batchSize = 32
+	attempts, err := t.store.ListReadyTerminalAttempts(ctx, int64(batchSize+t.runLocks.count()))
 	if err != nil {
 		return syncBatch{}, err
 	}
 	var batch syncBatch
 	var batchErr error
+	remaining := batchSize
 	for _, attempt := range attempts {
 		if ctx.Err() != nil {
 			return batch, ctx.Err()
 		}
-		result, err := t.completeRun(ctx, reg, attempt)
+		runID := attempt.Request.GetRunId()
+		unlock := t.acquireRunLock(ctx, runID, false, wake)
+		if unlock == nil {
+			continue
+		}
+		result, err := t.completeRunLocked(ctx, reg, attempt)
+		unlock()
 		batch.progress = batch.progress || result.progress
 		batch.retryAt = earlierRetry(batch.retryAt, result.retryAt)
 		if err != nil {
-			batchErr = errors.Join(batchErr, fmt.Errorf("complete run %s: %w", attempt.Request.GetRunId(), err))
+			batchErr = errors.Join(batchErr, fmt.Errorf("complete run %s: %w", runID, err))
+		}
+		remaining--
+		if remaining == 0 {
+			break
 		}
 	}
 	return batch, batchErr
 }
 
-func (t *TunnelClient) completeRun(ctx context.Context, reg *registration, attempt spi.TerminalAttempt) (syncBatch, error) {
+func (t *TunnelClient) completeRunLocked(ctx context.Context, reg *registration, attempt spi.TerminalAttempt) (syncBatch, error) {
 	req := attempt.Request
 	runID := req.GetRunId()
-	unlock := t.lockRun(runID, true)
-	defer unlock()
 	run, err := t.store.GetRun(ctx, runID)
 	if err != nil && !errors.Is(err, spi.ErrRunNotFound) {
 		return syncBatch{}, err

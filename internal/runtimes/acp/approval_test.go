@@ -1,13 +1,57 @@
 package acp
 
 import (
+	"context"
 	"testing"
+	"time"
 
 	"agentd.dev/agentd/internal/spi"
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
 
 	acpsdk "github.com/coder/acp-go-sdk"
 )
+
+func TestACPLateApprovalAfterCancellation(t *testing.T) {
+	for _, mode := range []string{"turn", "request"} {
+		t.Run(mode, func(t *testing.T) {
+			s, records := openFake(t, "host", false, &pb.RunSpec{ApprovalMode: "ask", Prompt: "hold"}, nil)
+			records.text("prompt:hold")
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			done := make(chan acpsdk.RequestPermissionResponse, 1)
+			go func() {
+				outcome, _ := s.RequestPermission(ctx, acpsdk.RequestPermissionRequest{
+					SessionId: "root", ToolCall: acpsdk.ToolCallUpdate{ToolCallId: "fixture"},
+					Options: []acpsdk.PermissionOption{{OptionId: "once", Kind: acpsdk.PermissionOptionKindAllowOnce}},
+				})
+				done <- outcome
+			}()
+			request := records.control(pb.ControlEventKind_CONTROL_EVENT_KIND_INTERACTION_REQUESTED).GetInteraction()
+			if mode == "turn" {
+				if err := s.Abort(t.Context(), "cancel turn"); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				cancel()
+			}
+			if err := s.AnswerInteraction(t.Context(), &pb.AnswerInteractionCommand{RequestId: request.GetRequestId(), Approved: true}); err == nil {
+				t.Error("accepted approval after cancellation")
+			}
+			select {
+			case result := <-done:
+				if result.Outcome.Cancelled == nil {
+					t.Errorf("expected cancellation, got %+v", result.Outcome)
+				}
+			case <-time.After(3 * time.Second):
+				t.Fatal("permission callback did not return")
+			}
+			event := records.control(pb.ControlEventKind_CONTROL_EVENT_KIND_INTERACTION_RESOLVED)
+			if event.GetInteraction().GetRequestId() != request.GetRequestId() || event.GetMessage() != "cancelled" {
+				t.Fatalf("unexpected approval resolution: %v", event)
+			}
+		})
+	}
+}
 
 func TestAutomaticPermissions(t *testing.T) {
 	options := []acpsdk.PermissionOption{

@@ -76,6 +76,8 @@ RecordEnvelope {
 | `PushLocalEvents` | `agentd` → 平台 | 仅在 `LOCAL_SYNC_MODE_FULL_REDACTED` 下按 `(stream_id, seq)` 批量续传脱敏 WAL 记录并推进独立观测游标 |
 | `SyncCapabilityBundle` | `agentd` → 平台 | 按 `current_version` 增量拉取平台下发的 `CapabilityBundle` 与 `PolicyGuardrails`；`HeartbeatResponse` / `AttachResponse` 携带最新 `capability_bundle_version` 触发及时刷新 |
 
+不同本地 Run 的 `SyncLocalRun` 可以并发，同一 Run 同一时间只发送一份快照。拒绝或传输错误保留未确认修订并单独退避。迟到的拒绝不会延迟新修订，重连后继续处理积压任务。
+
 本地 WAL 从控制面首次接受 `SyncLocalRun` 后开始上传。首次确认可恢复已明确记录为 `not_found` 的流。控制面下发允许共享及全量脱敏同步的新能力包时，仍活跃且明确记录为 `permission_denied` 的流可从已确认游标恢复。
 
 SQLite 迁移 `0009_local_stream_rejection_recovery.sql` 增加拒绝原因列。历史拒绝的原因保留为空，原拒绝标记与游标继续有效。元数据确认和通用能力包刷新都保留这类拒绝标记。原因未知且仍有未确认事件的本地全量同步流可从本机回放，受 GC 保护。重新上传此类历史流需要对该流的明确授权。

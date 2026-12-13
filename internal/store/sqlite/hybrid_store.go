@@ -154,6 +154,12 @@ func hybridWriteResult(changed int64, err error) error {
 	return err
 }
 
+func (s *Store) DeferLocalRunSync(ctx context.Context, runID string, revision int64, retryAt time.Time) error {
+	return s.writeQueries.DeferLocalRunSync(ctx, sqlcgen.DeferLocalRunSyncParams{
+		RunID: runID, Revision: revision, RetryAt: retryAt.UTC().Format(time.RFC3339Nano),
+	})
+}
+
 func (s *Store) ListPendingLocalRunSyncs(ctx context.Context, limit int64) ([]spi.PendingLocalRunSync, error) {
 	if limit <= 0 {
 		limit = 64
@@ -168,7 +174,15 @@ func (s *Store) ListPendingLocalRunSyncs(ctx context.Context, limit int64) ([]sp
 		if err != nil {
 			return nil, err
 		}
+		var retryAt time.Time
+		if row.RunHybridMetum.SyncRetryAt != "" {
+			retryAt, err = time.Parse(time.RFC3339Nano, row.RunHybridMetum.SyncRetryAt)
+			if err != nil {
+				return nil, fmt.Errorf("parse sync retry time: %w", err)
+			}
+		}
 		out = append(out, spi.PendingLocalRunSync{
+			RetryAt: retryAt, Failures: row.RunHybridMetum.SyncFailures,
 			Run:          summarizeRun(toRunRecord(row.Run), meta, uint64(row.LatestSeq)),
 			FinalSummary: meta.FinalSummary,
 			SyncRevision: meta.SyncRevision,

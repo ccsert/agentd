@@ -50,6 +50,13 @@ type RuntimeSession interface {
 	Close(ctx context.Context, force bool) agentdv1.CleanupState
 }
 
+// QueueReportingSession is implemented by sessions whose Abort also drops
+// queued turns. The count excludes the active turn and includes turns already
+// removed even if interrupting the active turn subsequently fails.
+type QueueReportingSession interface {
+	AbortWithQueueReport(ctx context.Context, reason string) (dropped int, err error)
+}
+
 // CompactingSession is optionally implemented by RuntimeSessions that support
 // native conversation compaction.
 type CompactingSession interface {

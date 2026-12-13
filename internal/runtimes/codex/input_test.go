@@ -17,11 +17,13 @@ func TestCodexStructuredInput(t *testing.T) {
 		{Kind: "image", Path: "images/example.png"},
 		{Kind: "file_ref", Path: "src/example.go", StartLine: 2, EndLine: 5, Label: "Example"},
 	}
-	s := openFake(t, fakeDriver(t, "multimodal"), &pb.RunSpec{InputParts: parts}, nil)
+	s := openFake(t, fakeDriver(t, "multimodal"), &pb.RunSpec{InputId: "first", InputParts: parts}, nil)
 	r := &eventReader{t: t, ch: s.Events()}
 	const userInput = pb.SemanticEventKind_SEMANTIC_EVENT_KIND_USER_INPUT
 	const summary = "Inspect this\n[image] Screenshot\n[image]\n[image]\n[file_ref] src/example.go (lines 2-5) Example"
-	r.semantic(userInput, summary)
+	if got := r.semantic(userInput, summary).GetSemanticEvent().GetAttributes()["input_id"]; got != "first" {
+		t.Fatalf("initial input ID = %q", got)
+	}
 	res, err := s.Deliver(t.Context(), "steer", &pb.ActorRef{ActorId: "sender"}, &pb.DeliverInputCommand{
 		InputId: "steer", Content: "Follow-up", Parts: parts, Mode: pb.DeliveryMode_DELIVERY_MODE_NOW,
 	})
@@ -29,7 +31,8 @@ func TestCodexStructuredInput(t *testing.T) {
 		t.Fatalf("multimodal steer: %v, %v", res, err)
 	}
 	event := r.semantic(userInput, "Follow-up\n"+summary)
-	if event.GetTurnId() != "turn-1" || event.GetSemanticEvent().GetSender().GetActorId() != "sender" {
+	if event.GetTurnId() != "turn-1" || event.GetSemanticEvent().GetSender().GetActorId() != "sender" ||
+		event.GetSemanticEvent().GetAttributes()["input_id"] != "steer" {
 		t.Fatalf("steer user input: %v", event)
 	}
 }

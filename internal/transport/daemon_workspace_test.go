@@ -167,13 +167,24 @@ func TestScopedRunBearerAuthorization(t *testing.T) {
 	if _, err := client.GetRun(ctx, bearerRequest(&pb.GetRunRequest{RunId: "peer"}, "operator")); err != nil {
 		t.Fatal(err)
 	}
+	// A successful delivery now wakes the WAL pump immediately. Verify the
+	// authorized record before ending the caller, then require revocation on
+	// the very next read without any further traffic from the peer.
+	if !stream.Receive() {
+		t.Fatalf("missing authorized input: %v", stream.Err())
+	}
+	event := stream.Msg().GetRecord().GetSemanticEvent()
+	if event.GetKind() != pb.SemanticEventKind_SEMANTIC_EVENT_KIND_USER_INPUT || event.GetText() != "hi" ||
+		event.GetSender().GetKind() != "agent" || event.GetSender().GetActorId() != "writer" {
+		t.Fatalf("unexpected scoped input: %v", event)
+	}
 	caller.succeed()
 	if stream.Receive() {
 		t.Fatal("scoped subscription survived token revocation")
 	}
 	requireCode(stream.Err(), connect.CodePermissionDenied)
 	_ = stream.Close()
-	peer.emitText("flush attributed input")
+	peer.emitText("after revocation")
 	eventually(t, "scoped input with server-assigned sender", func() bool {
 		records, err := st.ListRecordsAfter(ctx, "peer-stream", 0, 16)
 		if err != nil {

@@ -240,7 +240,8 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 			lastRecord:     started, changed: make(chan struct{}, 1), resolved: make(chan struct{}, 1),
 		},
 		snapshotBeforeCleanup: snapshot, closeAfterTurn: spec.GetCloseAfterTurn(),
-		runID: record.RunID, sessionID: record.SessionID, runtimeID: record.RuntimeID,
+		commandGate: make(chan struct{}, 1),
+		runID:       record.RunID, sessionID: record.SessionID, runtimeID: record.RuntimeID,
 		streamID: streamID, leaseEpoch: leaseEpoch, origin: meta.Origin, record: record,
 		session: sess, workspace: provider, prepared: prepared, workspaceLease: lease,
 		hookContext: runHookContext(spec, meta.Origin), redactor: redactor, stop: make(chan struct{}), done: make(chan struct{}),
@@ -250,7 +251,9 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 	if duration := spec.GetMaxDurationSeconds(); duration > 0 {
 		ar.deadline = started.Add(time.Duration(duration) * time.Second)
 	}
-	if input := inputWALRecord(spec.GetInputId(), spec.GetSender(), spec.GetPrompt(), spec.GetInputParts()); input != nil {
+	input := inputWALRecord(spec.GetInputId(), spec.GetSender(), spec.GetPrompt(), spec.GetInputParts())
+	hasInitialInput := input != nil
+	if hasInitialInput {
 		ar.inputs.expect(input, spec.GetPrompt() == "").accepted = true
 	}
 
@@ -278,7 +281,7 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 
 	ownsWorkspace = false
 	ownsScope = false
-	k.wg.Go(func() { k.consumeSession(ar) })
+	k.wg.Go(func() { k.consumeSession(ar, hasInitialInput) })
 
 	return &agentdv1.StartRunResponse{
 		RunId:     spec.GetRunId(),

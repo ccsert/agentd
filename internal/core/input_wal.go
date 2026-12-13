@@ -16,6 +16,7 @@ type inputQueue struct {
 	mu      sync.Mutex
 	pending []*pendingInput
 	flushed []inputIdentity
+	written map[[sha256.Size]byte]struct{}
 }
 
 type pendingInput struct {
@@ -148,37 +149,85 @@ func (q *inputQueue) resolve(pending *pendingInput, accepted bool) {
 	}
 }
 
-// consumeEcho drops inputs already in WAL. Parts-only inputs use the kernel's
-// summary even if the driver emits its own text for the same input ID.
-// Legacy driver events may carry only text and actor. Match such echoes in FIFO
-// order, with earlier synthesized inputs preceding newer pending ones.
+// A logical input can be echoed before its receipt, after a synthesized
+// record, or both. Keep only its digest for the lifetime of this stream.
+// Interaction IDs may be reused by a later turn and have separate matching.
+func (q *inputQueue) firstInput(key inputIdentity) bool {
+	if key.interaction || key.id == "" {
+		return true
+	}
+	id := sha256.Sum256([]byte(key.id))
+	if _, seen := q.written[id]; seen {
+		return false
+	}
+	if q.written == nil {
+		q.written = make(map[[sha256.Size]byte]struct{})
+	}
+	q.written[id] = struct{}{}
+	return true
+}
+
+// Prefer a matching input ID over a legacy echo with the same text. For
+// anonymous inputs retain FIFO matching by exact text and compatible actor.
 func (q *inputQueue) consumeEcho(record *agentdv1.RecordEnvelope) *agentdv1.RecordEnvelope {
 	key := inputKey(record)
+	if !key.interaction && len(record.GetAgentPath()) > 0 {
+		return record
+	}
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	for i, previous := range q.flushed {
-		if previous.matches(key) {
-			q.flushed = slices.Delete(q.flushed, i, i+1)
-			return nil
-		}
+	// A repeated keyed echo must never consume a newer anonymous input
+	// that happens to have the same body.
+	if !q.firstInput(key) {
+		q.flushed = slices.DeleteFunc(q.flushed, func(p inputIdentity) bool {
+			return !p.interaction && p.id == key.id
+		})
+		return nil
 	}
-	for i, pending := range q.pending {
-		if pending.key.matches(key) {
-			q.pending = slices.Delete(q.pending, i, i+1)
-			if pending.useSummary {
-				record = proto.CloneOf(record)
-				record.Payload = pending.record.Payload
-				record.Redacted = record.GetRedacted() || pending.record.GetRedacted()
-			} else if key.interaction {
-				// An immediate driver echo can beat the command return. Keep the
-				// driver location and message, but use the host's command identity.
-				record = proto.CloneOf(record)
-				host := pending.record.GetControlEvent()
-				echo := record.GetControlEvent()
-				echo.CommandId = host.GetCommandId()
-				echo.Sender = proto.CloneOf(host.GetSender())
+	index := -1
+	if !key.interaction && key.id != "" {
+		index = slices.IndexFunc(q.pending, func(p *pendingInput) bool {
+			return !p.key.interaction && p.key.id == key.id
+		})
+	}
+	if index < 0 {
+		for i, previous := range q.flushed {
+			if previous.matches(key) {
+				q.flushed = slices.Delete(q.flushed, i, i+1)
+				return nil
 			}
-			break
+		}
+		index = slices.IndexFunc(q.pending, func(p *pendingInput) bool { return p.key.matches(key) })
+	}
+	if index >= 0 {
+		pending := q.pending[index]
+		q.pending = slices.Delete(q.pending, index, index+1)
+		if pending.useSummary {
+			record = proto.CloneOf(record)
+			record.Payload = pending.record.Payload
+			record.Redacted = record.GetRedacted() || pending.record.GetRedacted()
+		} else if key.interaction {
+			// An immediate driver echo can beat the command return. Keep the
+			// driver location and message, but use the host's command identity.
+			record = proto.CloneOf(record)
+			host := pending.record.GetControlEvent()
+			echo := record.GetControlEvent()
+			echo.CommandId = host.GetCommandId()
+			echo.Sender = proto.CloneOf(host.GetSender())
+		}
+		if key.id == "" {
+			key.id = pending.key.id
+			if !q.firstInput(key) {
+				return nil
+			}
+		}
+		if !key.interaction && key.id != "" && record.GetSemanticEvent().GetAttributes()["input_id"] == "" {
+			record = proto.CloneOf(record)
+			event := record.GetSemanticEvent()
+			if event.Attributes == nil {
+				event.Attributes = make(map[string]string)
+			}
+			event.Attributes["input_id"] = key.id
 		}
 	}
 	return record
@@ -192,8 +241,10 @@ func (q *inputQueue) takeAccepted() []*agentdv1.RecordEnvelope {
 		if !p.accepted {
 			return false
 		}
-		records = append(records, p.record)
-		q.flushed = append(q.flushed, p.key)
+		if q.firstInput(p.key) {
+			records = append(records, p.record)
+			q.flushed = append(q.flushed, p.key)
+		}
 		return true
 	})
 	return records

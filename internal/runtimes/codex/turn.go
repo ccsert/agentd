@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"agentd.dev/agentd/internal/runtimes"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -63,9 +64,7 @@ func (s *session) startTurn(ctx context.Context, turn *turnState, input delivery
 	}
 	if err == nil {
 		s.setTurnIDLocked(turn, result.Turn.ID)
-		s.emitLocked(recordLocation{turnID: turn.id}, &agentdv1.SemanticEvent{
-			Kind: agentdv1.SemanticEventKind_SEMANTIC_EVENT_KIND_USER_INPUT, Text: input.content, Sender: input.sender,
-		})
+		s.emitLocked(recordLocation{turnID: turn.id}, runtimes.UserInputEvent(input.inputID, input.sender, input.content))
 	} else {
 		var rejected *rpcError
 		var unsent *unsentError
@@ -186,9 +185,7 @@ func (s *session) steer(ctx context.Context, turnID string, input delivery) (str
 		return turnID, agentdv1.DeliveryStatus_DELIVERY_STATUS_FAILED, errors.New("codex steer response did not confirm the expected turn")
 	}
 	s.mu.Lock()
-	s.emitLocked(recordLocation{turnID: turnID}, &agentdv1.SemanticEvent{
-		Kind: agentdv1.SemanticEventKind_SEMANTIC_EVENT_KIND_USER_INPUT, Text: input.content, Sender: input.sender,
-	})
+	s.emitLocked(recordLocation{turnID: turnID}, runtimes.UserInputEvent(input.inputID, input.sender, input.content))
 	s.mu.Unlock()
 	return turnID, agentdv1.DeliveryStatus_DELIVERY_STATUS_INJECTED, nil
 }
@@ -288,20 +285,27 @@ func (s *session) interrupt(ctx context.Context, target *turnState) error {
 	return err
 }
 
-func (s *session) Abort(ctx context.Context, _ string) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
+func (s *session) Abort(ctx context.Context, reason string) error {
+	_, err := s.AbortWithQueueReport(ctx, reason)
+	return err
+}
+
+func (s *session) AbortWithQueueReport(ctx context.Context, _ string) (int, error) {
 	s.mu.Lock()
+	if err := ctx.Err(); err != nil {
+		s.mu.Unlock()
+		return 0, err
+	}
+	dropped := len(s.queue)
 	s.queue = nil
 	target := s.currentTurnLocked()
 	s.mu.Unlock()
 	if target == nil {
-		return nil
+		return dropped, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, interruptTimeout)
 	defer cancel()
-	return s.interrupt(ctx, target)
+	return dropped, s.interrupt(ctx, target)
 }
 
 func (s *session) ack(input delivery, turnID string, status agentdv1.DeliveryStatus, err error) *agentdv1.CommandResult {

@@ -209,6 +209,10 @@ func TestKernelMicrokernelDispatchHooksBusAndGracefulShutdown(t *testing.T) {
 	}
 
 	// Verify mandatory kernel redactor + extra hook + EventBus all executed.
+	// Delivery wakes the asynchronous writer even if the driver is silent.
+	waitWaveRecord(t, kernel, started, func(record *agentdv1.RecordEnvelope) bool {
+		return record.GetSemanticEvent().GetAttributes()["input_id"] == "inp-1"
+	})
 	var records []*agentdv1.RecordEnvelope
 	if err := kernel.Subscribe(ctx, started.GetStreamId(), 0, false, func(rec *agentdv1.RecordEnvelope) error {
 		records = append(records, rec)
@@ -216,7 +220,7 @@ func TestKernelMicrokernelDispatchHooksBusAndGracefulShutdown(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("subscribe replay: %v", err)
 	}
-	if len(records) != 2 || records[0].GetSemanticEvent().GetKind() != agentdv1.SemanticEventKind_SEMANTIC_EVENT_KIND_USER_INPUT ||
+	if len(records) != 3 || records[0].GetSemanticEvent().GetKind() != agentdv1.SemanticEventKind_SEMANTIC_EVENT_KIND_USER_INPUT ||
 		records[0].GetSemanticEvent().GetText() != "hi [REDACTED]" || !records[0].GetRedacted() || !records[1].GetRedacted() {
 		t.Fatalf("expected redacted prompt before assistant output, got %+v", records)
 	}
@@ -224,8 +228,13 @@ func TestKernelMicrokernelDispatchHooksBusAndGracefulShutdown(t *testing.T) {
 	if strings.Contains(text, "leaked_token_12345") || strings.Contains(text, "host-registered-secret-8888") {
 		t.Fatalf("secret leaked past kernel redactor: %s", text)
 	}
-	if hook.count.Load() != 2 {
-		t.Fatalf("expected extra RecordHook to see prompt and assistant output, got %d", hook.count.Load())
+	steer := records[2].GetSemanticEvent()
+	if steer.GetKind() != agentdv1.SemanticEventKind_SEMANTIC_EVENT_KIND_USER_INPUT || steer.GetText() != "steer from colleague B" ||
+		steer.GetSender().GetActorId() != "member-B" || steer.GetAttributes()["input_id"] != "inp-1" {
+		t.Fatalf("unexpected steering input: %v", steer)
+	}
+	if hook.count.Load() != 3 {
+		t.Fatalf("expected extra RecordHook to see prompt, assistant output and one steering input, got %d", hook.count.Load())
 	}
 
 	// Phased Shutdown drains WaitGroup cleanly.

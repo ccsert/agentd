@@ -3,6 +3,8 @@ package cli
 import (
 	"os"
 	"testing"
+
+	"agentd.dev/agentd/internal/testkit"
 )
 
 func TestMain(m *testing.M) {
@@ -12,5 +14,5 @@ func TestMain(m *testing.M) {
 		}
 	}
 	_ = os.Unsetenv("CLICOLOR_FORCE")
-	os.Exit(m.Run())
+	os.Exit(testkit.RunWithIsolatedKeyring(m))
 }

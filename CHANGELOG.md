@@ -17,6 +17,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Keep the model display name for configured DSH defaults. Exercise installed drivers through isolated loopback fixtures.
 
 ### Fixed
+- Isolate credential tests from the system keyring and inherited master keys to prevent macOS Keychain prompts during test runs.
+- Keep local snapshots, event uploads and terminal reports moving when unrelated runs stall. Persist per-revision retry deadlines across restarts.
+- Interrupt blocked input and approval calls on cancellation. Discard expired queued commands and close pending approvals when their native turn ends.
 - Isolate lifecycle locks by run ID and deduplication locks by command ID. Waiting to start a run or process a duplicate command respects cancellation.
 - Reconstruct interrupted runs from the entire WAL, including observed usage, outstanding decisions and tool identities. Preserve unknown usage when the driver provided no sample.
 - Preserve the original polling destination and lease when a command is delivered again. Reclaim expired run history without losing pending command receipts.

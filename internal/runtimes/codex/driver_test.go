@@ -261,7 +261,8 @@ func TestCodexDeliveryModes(t *testing.T) {
 				e.GetDeliveryStatus() == status && e.GetSender().GetActorId() == "sender"
 		})
 	}
-	if r.semantic(v1.SemanticEventKind_SEMANTIC_EVENT_KIND_USER_INPUT, "next").GetTurnId() != "turn-2" {
+	queued := r.semantic(v1.SemanticEventKind_SEMANTIC_EVENT_KIND_USER_INPUT, "next")
+	if queued.GetTurnId() != "turn-2" || queued.GetSemanticEvent().GetAttributes()["input_id"] != "next" {
 		t.Fatal("queue input was not delivered to the next turn")
 	}
 	deliver(t, s, v1.DeliveryMode_DELIVERY_MODE_INTERRUPT, "replacement", v1.DeliveryStatus_DELIVERY_STATUS_INTERRUPTED_AND_STARTED)
@@ -279,6 +280,36 @@ func TestCodexDeliveryModes(t *testing.T) {
 		t.Fatal("abort retained queued input")
 	}
 	deliver(t, s, v1.DeliveryMode_DELIVERY_MODE_WHEN_IDLE, "new-turn", v1.DeliveryStatus_DELIVERY_STATUS_STARTED)
+}
+
+func TestCodexAbortReportsDroppedQueue(t *testing.T) {
+	for _, scenario := range []string{"delivery", "interrupt-rejected"} {
+		t.Run(scenario, func(t *testing.T) {
+			s := openFake(t, fakeDriver(t, scenario), &v1.RunSpec{Prompt: "initial"}, nil)
+			reporter, ok := s.(spi.QueueReportingSession)
+			if !ok {
+				t.Fatal("Codex does not report queued inputs dropped by abort")
+			}
+			for _, id := range []string{"next", "drop", "last"} {
+				deliver(t, s, v1.DeliveryMode_DELIVERY_MODE_AFTER_TURN, id, v1.DeliveryStatus_DELIVERY_STATUS_QUEUED_LOCAL_WAL)
+			}
+			cancelled, cancel := context.WithCancel(t.Context())
+			cancel()
+			if n, err := reporter.AbortWithQueueReport(cancelled, "expired"); n != 0 || err != context.Canceled {
+				t.Fatalf("cancelled request dropped %d: %v", n, err)
+			}
+			if err := s.Withdraw(t.Context(), "drop"); err != nil {
+				t.Fatal(err)
+			}
+			n, err := reporter.AbortWithQueueReport(t.Context(), "interrupt")
+			if n != 2 || (err != nil) != (scenario == "interrupt-rejected") {
+				t.Fatalf("abort dropped %d: %v", n, err)
+			}
+			if s.Withdraw(t.Context(), "next") == nil || s.Withdraw(t.Context(), "last") == nil {
+				t.Fatal("aborted inputs still queued")
+			}
+		})
+	}
 }
 
 func TestCodexInterruptRequiresCompletion(t *testing.T) {

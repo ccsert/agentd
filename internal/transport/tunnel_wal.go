@@ -14,22 +14,24 @@ const (
 	walRecordLimit       = 100
 )
 
-type walJob struct {
-	runID, streamID string
+type syncUploadJob struct {
+	runID, retryKey string
+	withRunLock     bool
+	retryAt         time.Time
 	upload          func(context.Context) (bool, error)
 }
 
-type walResult struct {
-	job      walJob
+type syncUploadResult struct {
+	job      syncUploadJob
 	progress bool
 	err      error
 }
 
-// runWALUploads keeps scanning on new work even while individual streams have
+// runSyncUploads keeps scanning on new work even while individual streams have
 // RPCs in flight. A completed slot can immediately serve an unrelated run.
-func (t *TunnelClient) runWALUploads(
-	ctx context.Context, interval time.Duration, wake <-chan struct{}, terminalWake chan<- struct{},
-	list func(context.Context) ([]walJob, error),
+func (t *TunnelClient) runSyncUploads(
+	ctx context.Context, interval time.Duration, wake <-chan struct{}, nextWake chan<- struct{},
+	list func(context.Context, int64) ([]syncUploadJob, error),
 ) error {
 	ctx, cancel := context.WithCancel(ctx)
 	var workers sync.WaitGroup
@@ -37,9 +39,11 @@ func (t *TunnelClient) runWALUploads(
 		cancel()
 		workers.Wait()
 	}()
-	results := make(chan walResult, walUploadConcurrency)
+	results := make(chan syncUploadResult, walUploadConcurrency)
 	inFlight := make(map[string]struct{}, walUploadConcurrency)
 	deferred := make(map[string]struct{})
+	unblocked := make(chan struct{}, 1)
+	defer t.runLocks.detach(unblocked)
 	patrol := time.NewTicker(interval)
 	defer patrol.Stop()
 	retry := tunnelBackoff(syncInterval, 2*time.Second)
@@ -54,66 +58,97 @@ func (t *TunnelClient) runWALUploads(
 		}
 	}
 
-	scan := true
-	for ctx.Err() == nil {
-		if scan && len(inFlight) < walUploadConcurrency {
-			scan = false
-			jobs, err := list(ctx)
+	// Snapshot deadlines survive process restarts. Respect them even on a
+	// fresh connection or when unrelated events wake the scheduler.
+	due := time.NewTimer(time.Hour)
+	due.Stop()
+	defer due.Stop()
+	var deadline time.Time
+	dispatch := func() {
+		// Look beyond busy and cooling streams. A run can have more than
+		// one stream, so a saturated prefix may require a larger scan.
+		limit := int64(walScanLimit + len(deferred) + t.runLocks.count())
+		for ctx.Err() == nil {
+			jobs, err := list(ctx, limit)
 			if err != nil {
-				if ctx.Err() != nil {
-					return ctx.Err()
+				if ctx.Err() == nil {
+					t.logger.Warn("could not list pending uploads", "err", err)
+					startRetry()
 				}
-				t.logger.Warn("could not list streams for WAL upload", "err", err)
-				startRetry()
+				return
 			}
 			for _, job := range jobs {
+				if ctx.Err() != nil || len(inFlight) == walUploadConcurrency {
+					return
+				}
 				if _, busy := inFlight[job.runID]; busy {
 					continue
 				}
-				if _, coolingDown := deferred[job.streamID]; coolingDown {
+				if !job.retryAt.IsZero() && job.retryAt.After(time.Now()) {
+					if deadline.IsZero() || job.retryAt.Before(deadline) {
+						deadline = job.retryAt
+						due.Reset(time.Until(deadline))
+					}
 					continue
 				}
-				if len(inFlight) == walUploadConcurrency {
-					scan = true
-					break
+				if _, coolingDown := deferred[job.retryKey]; coolingDown {
+					continue
+				}
+				var unlock func()
+				if job.withRunLock {
+					unlock = t.acquireRunLock(ctx, job.runID, false, unblocked)
+					if unlock == nil {
+						continue
+					}
 				}
 				inFlight[job.runID] = struct{}{}
 				workers.Go(func() {
 					progress, err := job.upload(ctx)
-					results <- walResult{job: job, progress: progress, err: err}
+					if unlock != nil {
+						unlock()
+					}
+					results <- syncUploadResult{job: job, progress: progress, err: err}
 				})
 			}
+			if int64(len(jobs)) < limit || len(inFlight) == walUploadConcurrency {
+				return
+			}
+			limit *= 2
+		}
+	}
+	for ctx.Err() == nil {
+		if len(inFlight) < walUploadConcurrency {
+			dispatch()
 		}
 
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
+		case <-due.C:
+			deadline = time.Time{}
 		case <-patrol.C:
-			scan = true
 		case <-wake:
-			scan = true
+		case <-unblocked:
 		case <-retryC:
 			retryC = nil
 			clear(deferred)
-			scan = true
 		case result := <-results:
 			delete(inFlight, result.job.runID)
 			if errors.Is(result.err, errHybridRPCUnsupported) {
 				return nil
 			}
 			if result.err != nil && ctx.Err() == nil {
-				t.logger.Warn("control-plane sync deferred", "err", fmt.Errorf("push stream %s: %w", result.job.streamID, result.err))
+				t.logger.Warn("control-plane sync deferred", "err", fmt.Errorf("upload %s: %w", result.job.retryKey, result.err))
 			}
 			if result.progress {
 				retry.Reset()
-				signalSync(terminalWake)
+				signalSync(nextWake)
 			} else {
 				// No progress includes a valid reply that repeats the old cursor.
 				// Rotate/retry without busy-looping on that stream.
-				deferred[result.job.streamID] = struct{}{}
+				deferred[result.job.retryKey] = struct{}{}
 				startRetry()
 			}
-			scan = true
 		}
 	}
 	return ctx.Err()

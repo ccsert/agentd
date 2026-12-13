@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"agentd.dev/agentd/internal/runtimes"
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -210,8 +211,7 @@ func (s *session) sendInput(ctx context.Context, in input) error {
 }
 
 func (s *session) recordInput(in input) {
-	s.semantic("", &pb.SemanticEvent{Kind: pb.SemanticEventKind_SEMANTIC_EVENT_KIND_USER_INPUT,
-		Text: in.content, Sender: in.sender})
+	s.semantic("", runtimes.UserInputEvent(in.id, in.sender, in.content))
 }
 
 func (s *session) deliveryAck(in input, status pb.DeliveryStatus) {

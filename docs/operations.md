@@ -216,12 +216,16 @@ agentd --profile personal daemon uninstall
 
 ### 可重复的隔离验收
 
+只设置临时 `HOME` 无法隔离 macOS 系统钥匙串。可访问凭据存储的测试包在 `TestMain` 中使用 `testkit.RunWithIsolatedKeyring`，在测试进程内清除继承的主密钥并安装模拟后端。独立启动的测试程序若需要写入加密数据，应在临时 Profile 内使用专用测试密钥。运行测试无需重置系统钥匙串。
+
 在仓库根目录运行 `make build` 后，可用以下命令复验。双控制面场景使用本机控制面夹具和真实隧道。进程负载测试适用于 macOS 和 Linux，使用临时目录和本地 API，每轮结束后关闭客户端，分阶段记录空闲文件描述符数量。
 
 ```bash
 go test -race -count=10 -timeout 10m -run '^TestChaosDualControlPlaneRecovery$' ./internal/chaos
 AGENTD_TEST_PROFILE_BINARY="$PWD/bin/agentd" go test -race -count=1 -v -run '^TestDaemonProfileLoad$' ./internal/chaos
 ```
+
+运行 `make test-daemon-soak` 可在 macOS 或 Linux 上复验并发任务。该命令构建当前二进制文件并在临时 Profile 中启动独立进程，使用本机模拟 ACP 端点连续执行 30 轮，每轮同时发起四个任务。测试断开后续读审批、重复提交同一决定、人工拒绝、强制取消和自动放行，逐轮核对事件顺序、唯一终态、剩余审批与活跃任务数。输出中的 `wave_p95` 为整轮耗时的第 95 百分位，包含本地进程启动和回放。该测试无需模型账号。
 
 macOS 实机服务验收需要非 root 用户和图形登录会话。仅在允许创建临时用户服务的机器上显式设置 `AGENTD_TEST_LAUNCHD_BINARY="$PWD/bin/agentd"` 后运行 `go test -race -count=1 -v -run '^TestLaunchdProfileRecovery$' ./internal/service`。服务库生成两份随机命名的 LaunchAgent 定义后，测试立即将其移出登录项目录，在当前会话加载，强制结束其中一个测试进程，并核对自动恢复、另一端连续性和卸载结果。未设置测试变量时两个实机用例均跳过。
 

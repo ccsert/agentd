@@ -49,9 +49,9 @@ type activeRun struct {
 	closeAfterTurn bool
 	turnIdle       bool
 	pendingTurns   int
-	delivering     int
+	delivering     bool
 
-	commandMu     sync.Mutex
+	commandGate   chan struct{}
 	stopMu        sync.Mutex
 	cancelCommand context.CancelFunc
 	intent        runStop
@@ -127,15 +127,32 @@ func (ar *activeRun) stopReason() runStop {
 	return ar.intent
 }
 
+func (ar *activeRun) retireQueuedTurns(count int) {
+	if count <= 0 {
+		return
+	}
+	ar.stopMu.Lock()
+	defer ar.stopMu.Unlock()
+	ar.pendingTurns -= min(count, ar.pendingTurns)
+	ar.closeIfIdleLocked()
+}
+
+func (ar *activeRun) closeIfIdleLocked() {
+	if ar.closeAfterTurn && ar.turnIdle && !ar.delivering && ar.pendingTurns == 0 {
+		ar.requestStopLocked(runStop{reason: "turn completed"})
+	}
+}
+
 func (ar *activeRun) hasWarmTurn() bool {
 	ar.stopMu.Lock()
 	defer ar.stopMu.Unlock()
-	return ar.warmTurn && ar.turnIdle
+	return ar.warmTurn && ar.turnIdle && ar.pendingTurns == 0
 }
 
 func (ar *activeRun) closeSession() {
-	ar.commandMu.Lock()
-	defer ar.commandMu.Unlock()
+	// An interrupted command still owns the driver until it returns.
+	ar.commandGate <- struct{}{}
+	defer func() { <-ar.commandGate }()
 	intent := ar.stopReason()
 	if ar.warm != nil {
 		if ar.warm.bridge != nil {

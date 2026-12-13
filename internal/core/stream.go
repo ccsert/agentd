@@ -18,7 +18,7 @@ const (
 	recordBatchWindow = 10 * time.Millisecond
 )
 
-func (k *Kernel) consumeSession(ar *activeRun) {
+func (k *Kernel) consumeSession(ar *activeRun, openingTurn bool) {
 	defer func() {
 		k.mu.Lock()
 		delete(k.pumps, ar)
@@ -70,7 +70,6 @@ func (k *Kernel) consumeSession(ar *activeRun) {
 		clear(batch)
 		batch = batch[:0]
 	}
-	rootTurnsSeen := 0
 	persist := func(rec *agentdv1.RecordEnvelope) {
 		batchable := batchStore != nil && isBatchableOutput(rec)
 		if !batchable {
@@ -129,20 +128,21 @@ func (k *Kernel) consumeSession(ar *activeRun) {
 		if len(rec.GetAgentPath()) == 0 {
 			switch rec.GetControlEvent().GetKind() {
 			case agentdv1.ControlEventKind_CONTROL_EVENT_KIND_TURN_STARTED:
-				rootTurnsSeen++
 				ar.stopMu.Lock()
 				ar.turnIdle = false
-				if rootTurnsSeen > 1 && ar.pendingTurns > 0 {
+				// Only a prompt supplied at startup is outside the command
+				// queue. An empty session can start with DeliverInput.
+				if !openingTurn && ar.pendingTurns > 0 {
 					ar.pendingTurns--
 				}
 				ar.stopMu.Unlock()
+				openingTurn = false
 			case agentdv1.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED:
+				openingTurn = false
 				ar.stopMu.Lock()
 				ar.turnIdle = true
 				ar.warmTurn = rec.GetControlEvent().GetRunState() == agentdv1.RunState_RUN_STATE_SUCCEEDED
-				if ar.closeAfterTurn && ar.delivering == 0 && ar.pendingTurns == 0 {
-					ar.requestStopLocked(runStop{reason: "turn completed"})
-				}
+				ar.closeIfIdleLocked()
 				ar.stopMu.Unlock()
 			case agentdv1.ControlEventKind_CONTROL_EVENT_KIND_RUNTIME_ENDED:
 				if runtimeTerminalState(rec.GetControlEvent().GetRunState()) {
@@ -198,7 +198,15 @@ drain:
 			}
 			flush()
 		case <-ar.watchdog.resolved:
+			// The driver may have queued an echo with a native turn ID
+			// before returning its receipt. This is the only reader. Consume
+			// the buffered prefix before synthesizing any missing inputs.
+			// Bound the drain to the snapshot so a busy stream cannot starve it.
+			for range len(events) {
+				consume(<-events)
+			}
 			flushInputs()
+			flush()
 		case <-closed:
 			if ar.parked {
 				for rec := range events {

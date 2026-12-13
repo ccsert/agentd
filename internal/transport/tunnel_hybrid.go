@@ -43,75 +43,73 @@ func (t *TunnelClient) syncCapabilities(ctx context.Context, reg *registration) 
 	return nil
 }
 
-func (t *TunnelClient) syncLocalRuns(ctx context.Context, reg *registration) (syncBatch, error) {
-	items, err := t.store.ListPendingLocalRunSyncs(ctx, 32)
+func (t *TunnelClient) localSnapshotJobs(ctx context.Context, reg *registration, limit int64) ([]syncUploadJob, error) {
+	// Each row contains a full snapshot. Only decode a small window per slot.
+	items, err := t.store.ListPendingLocalRunSyncs(ctx, min(limit, 2*walUploadConcurrency))
 	if err != nil {
-		return syncBatch{}, err
+		return nil, err
 	}
-	var batch syncBatch
-	var batchErr error
+	jobs := make([]syncUploadJob, 0, len(items))
 	for _, item := range items {
-		if ctx.Err() != nil {
-			return batch, ctx.Err()
-		}
 		switch item.Run.GetLocalSyncMode() {
 		case agentdv1.LocalSyncMode_LOCAL_SYNC_MODE_METADATA_USAGE, agentdv1.LocalSyncMode_LOCAL_SYNC_MODE_FULL_REDACTED:
 		default:
 			continue
 		}
-		run := item.Run
-		if summary, summaryErr := t.kernel.GetRunSummary(ctx, run.GetRunId()); summaryErr == nil && summary != nil {
-			// Populate terminal usage and failure from WAL while keeping item.SyncRevision
-			// as the acknowledgement watermark so concurrent updates are never skipped.
-			run.Usage = summary.GetUsage()
-			run.Failure = summary.GetFailure()
-		}
-		rpcCtx, cancel := context.WithTimeout(ctx, rpcTimeout)
-		resp, err := reg.client.SyncLocalRun(rpcCtx, connect.NewRequest(&agentdv1.SyncLocalRunRequest{
-			MachineId: reg.machineID, Run: run, FinalSummary: item.FinalSummary,
-		}))
-		cancel()
-		if err != nil {
-			err = hybridRPCFailure(err)
-			if errors.Is(err, errHybridRPCUnsupported) {
-				return batch, err
-			}
-		} else if resp.Msg.GetAccepted() {
-			err = t.store.MarkLocalRunSyncAcked(ctx, item.Run.GetRunId(), item.SyncRevision)
-			batch.progress = batch.progress || err == nil
-		} else {
-			batch.retryAt = earlierRetry(batch.retryAt, time.Now().Add(syncInterval))
-		}
-		if err != nil {
-			batchErr = errors.Join(batchErr, fmt.Errorf("sync local run %s: %w", item.Run.GetRunId(), err))
-		}
-	}
-	return batch, batchErr
-}
-
-func (t *TunnelClient) uploadLocalWAL(ctx context.Context, reg *registration, interval time.Duration, wake <-chan struct{}) error {
-	return t.runWALUploads(ctx, interval, wake, nil, func(ctx context.Context) ([]walJob, error) {
-		return t.localWALJobs(ctx, reg)
-	})
-}
-
-func (t *TunnelClient) localWALJobs(ctx context.Context, reg *registration) ([]walJob, error) {
-	streams, err := t.store.ListUnackedLocalEventStreams(ctx, walScanLimit)
-	if err != nil {
-		return nil, err
-	}
-	jobs := make([]walJob, 0, len(streams))
-	for _, stream := range streams {
-		jobs = append(jobs, walJob{runID: stream.RunID, streamID: stream.StreamID, upload: func(ctx context.Context) (bool, error) {
-			return t.uploadLocalStream(ctx, reg, stream)
+		id := item.Run.GetRunId()
+		jobs = append(jobs, syncUploadJob{runID: id, retryKey: fmt.Sprintf("%s:%d", id, item.SyncRevision), retryAt: item.RetryAt, upload: func(ctx context.Context) (bool, error) {
+			return t.syncLocalSnapshot(ctx, reg, item)
 		}})
 	}
 	return jobs, nil
 }
 
-func (t *TunnelClient) uploadLocalStream(ctx context.Context, reg *registration, stream spi.LocalUnackedStream) (bool, error) {
-	unlock := t.lockRun(stream.RunID, true)
-	defer unlock()
+func (t *TunnelClient) syncLocalSnapshot(ctx context.Context, reg *registration, item spi.PendingLocalRunSync) (bool, error) {
+	run := item.Run
+	// Only the revision captured by the listing can be acknowledged.
+	if summary, err := t.kernel.GetRunSummary(ctx, run.GetRunId()); err == nil && summary != nil {
+		run.Usage = summary.GetUsage()
+		run.Failure = summary.GetFailure()
+	}
+	rpcCtx, cancel := context.WithTimeout(ctx, rpcTimeout)
+	resp, err := reg.client.SyncLocalRun(rpcCtx, connect.NewRequest(&agentdv1.SyncLocalRunRequest{
+		MachineId: reg.machineID, Run: run, FinalSummary: item.FinalSummary,
+	}))
+	cancel()
+	if err != nil {
+		err = hybridRPCFailure(err)
+		if errors.Is(err, errHybridRPCUnsupported) || ctx.Err() != nil {
+			return false, err
+		}
+	} else if resp.Msg.GetAccepted() {
+		err = t.store.MarkLocalRunSyncAcked(ctx, run.GetRunId(), item.SyncRevision)
+		return err == nil, err
+	}
+	delay := min(syncInterval<<min(max(item.Failures, 0), 8), 30*time.Second)
+	return false, errors.Join(err, t.store.DeferLocalRunSync(ctx, run.GetRunId(), item.SyncRevision, time.Now().Add(delay)))
+}
+
+func (t *TunnelClient) uploadLocalWAL(ctx context.Context, reg *registration, interval time.Duration, wake <-chan struct{}) error {
+	return t.runSyncUploads(ctx, interval, wake, nil, func(ctx context.Context, limit int64) ([]syncUploadJob, error) {
+		return t.localWALJobs(ctx, reg, limit)
+	})
+}
+
+func (t *TunnelClient) localWALJobs(ctx context.Context, reg *registration, limit int64) ([]syncUploadJob, error) {
+	streams, err := t.store.ListUnackedLocalEventStreams(ctx, limit)
+	if err != nil {
+		return nil, err
+	}
+	jobs := make([]syncUploadJob, 0, len(streams))
+	for _, stream := range streams {
+		jobs = append(jobs, syncUploadJob{runID: stream.RunID, retryKey: stream.StreamID, withRunLock: true, upload: func(ctx context.Context) (bool, error) {
+			return t.uploadLocalStreamLocked(ctx, reg, stream)
+		}})
+	}
+	return jobs, nil
+}
+
+func (t *TunnelClient) uploadLocalStreamLocked(ctx context.Context, reg *registration, stream spi.LocalUnackedStream) (bool, error) {
 	latest, acked, err := t.store.GetStreamCursor(ctx, stream.StreamID)
 	if err != nil || latest <= acked {
 		return false, err

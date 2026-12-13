@@ -6,6 +6,7 @@ agentd v0.19.0 provides five built-in protocol families and thirteen built-in Ru
 
 - `Probe` reports local installation and version, capabilities, and optional account and model discovery at `LOCAL`, `ACCOUNT`, or `MODELS` depth.
 - `OpenSession` creates or resumes an isolated session and returns its native handle, effective capabilities, and stream identity. Unsupported options and incompatible resume requirements fail explicitly before executing the request.
+- A Go session that also discards queued turns on abort implements the optional `spi.QueueReportingSession`. Its `AbortWithQueueReport(ctx, reason)` returns the number of queued turns actually removed, even if interruption of the active turn later fails. The kernel releases only those reservations. Codex discards queued inputs on abort. ACP and Claude keep them queued.
 - `Deliver` implements `NOW`, `AFTER_TURN`, `WHEN_IDLE`, and `INTERRUPT` with explicit receipts. `Abort` stops the active turn. `Withdraw` operates on queued input. `AnswerInteraction` handles questions and authorization requests.
 - `Events` projects control and semantic events while retaining native frames in one lossless stream. Closing a session reports process cleanup separately from turn completion.
 - Native compaction, session discovery, and forking are capability-gated. A driver reports only the attribution tier supported by native evidence.
