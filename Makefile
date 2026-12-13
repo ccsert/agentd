@@ -1,4 +1,4 @@
-.PHONY: help lint-proto check-breaking generate generate-proto generate-sqlc check-drift version-check release-tag-check version-sync version-bump version-set test test-go test-ts test-java test-probe-matrix verify build docs-build cross-build
+.PHONY: help lint-proto check-breaking generate generate-proto generate-sqlc check-drift version-check release-tag-check version-sync version-bump version-set test test-go test-ts test-java test-direct-clients test-probe-matrix verify build docs-build cross-build
 
 DOCS_OUT ?= bin/docs-site
 
@@ -18,7 +18,8 @@ help:
 	@echo "  make version-sync  - 从 VERSION 同步全部版本声明文件"
 	@echo "  make version-bump PART=patch|minor|dev|release - 自动升级 pre-1.0 版本号"
 	@echo "  make version-set TO=0.x.y - 设置指定 pre-1.0 版本号并同步清单"
-	@echo "  make test          - 运行 Go (-race) 单测、TS SDK typecheck 与 Java SDK 编译测试"
+	@echo "  make test          - 运行 Go (-race)、TS 与 Java SDK 测试及直连示例联调"
+	@echo "  make test-direct-clients - 通过回环端口验证 TS Connect 和 Java gRPC 示例"
 	@echo "  make test-probe-matrix - 五种本机 CLI 的隔离心跳探测（显式启用）"
 	@echo "  make verify        - 全量门禁（lint-proto + version-check + check-drift + test）"
 	@echo "  make build         - 编译 agentd、Secret Vault Hook 与示例最小控制面"
@@ -85,6 +86,13 @@ test-java:
 	mvn -f sdk/java/pom.xml -B test
 
 test: test-go test-ts test-java
+	$(MAKE) test-direct-clients
+
+test-direct-clients:
+	pnpm --dir sdk/ts build
+	sdk/ts/node_modules/.bin/tsc -p examples/ts-direct-client/tsconfig.json --noEmit
+	mvn -B -f examples/java-reactor.xml -pl :agentd-java-direct-client -am compile org.apache.maven.plugins:maven-dependency-plugin:3.8.1:build-classpath -DincludeScope=runtime -Dmdep.outputFile=target/classpath
+	AGENTD_TEST_DIRECT_CLIENTS=1 go test -v -race -count=1 -timeout=3m -run '^TestDirectClients$$' ./internal/chaos
 
 test-probe-matrix:
 	bash scripts/check-probe-matrix.sh

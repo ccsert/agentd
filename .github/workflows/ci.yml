@@ -74,6 +74,9 @@ jobs:
       - name: Java 17 gRPC SDK Compile & Wire Conformance
         run: make test-java
 
+      - name: Exercise TypeScript Connect and Java gRPC examples on loopback
+        run: make test-direct-clients
+
       - name: Cross-Platform Static Binary Check (CGO_ENABLED=0)
         run: |
           make cross-build

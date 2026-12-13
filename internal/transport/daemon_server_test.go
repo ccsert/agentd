@@ -143,10 +143,12 @@ func assertDaemonStreamRoundTrip(t *testing.T, ctx context.Context, client agent
 		t.Fatalf("first streamed record: %v, %v", stream.Msg(), stream.Err())
 	}
 	session.succeed()
-	if !stream.Receive() || stream.Msg().GetRecord().GetControlEvent().GetRunState() != agentdv1.RunState_RUN_STATE_SUCCEEDED {
+	if !stream.Receive() || stream.Msg().GetRecord().GetControlEvent().GetKind() != agentdv1.ControlEventKind_CONTROL_EVENT_KIND_RUNTIME_ENDED ||
+		stream.Msg().GetRecord().GetControlEvent().GetRunState() != agentdv1.RunState_RUN_STATE_SUCCEEDED {
 		t.Fatalf("runtime terminal record: %v, %v", stream.Msg(), stream.Err())
 	}
-	if !stream.Receive() || stream.Msg().GetRecord().GetControlEvent().GetCleanupState() != agentdv1.CleanupState_CLEANUP_STATE_CONFIRMED {
+	if !stream.Receive() || stream.Msg().GetRecord().GetControlEvent().GetKind() != agentdv1.ControlEventKind_CONTROL_EVENT_KIND_RUN_TERMINAL ||
+		stream.Msg().GetRecord().GetControlEvent().GetCleanupState() != agentdv1.CleanupState_CLEANUP_STATE_CONFIRMED {
 		t.Fatalf("persisted terminal record: %v, %v", stream.Msg(), stream.Err())
 	}
 	if stream.Receive() || stream.Err() != nil {
@@ -258,5 +260,56 @@ func TestNonLoopbackDaemonHandlerFailsClosedWithoutToken(t *testing.T) {
 	_, err := client.GetStatus(t.Context(), connect.NewRequest(&agentdv1.GetStatusRequest{}))
 	if connect.CodeOf(err) != connect.CodeFailedPrecondition {
 		t.Fatalf("public unauthenticated handler: %v", err)
+	}
+}
+
+// A stale Run ID paired with a newer stream must fail even at the end cursor,
+// where checking only the returned records would miss the mismatch.
+func TestDaemonSubscriptionPair(t *testing.T) {
+	_, kernel, _, driver := tunnelFixture(t, "")
+	srv := httptest.NewServer(transport.NewDaemonServer(config.Config{}, "machine", kernel).Handler())
+	t.Cleanup(srv.Close)
+	client := agentdv1connect.NewDaemonServiceClient(srv.Client(), srv.URL)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	for _, id := range []string{"first", "second"} {
+		assertDaemonStreamRoundTrip(t, ctx, client, driver, "", id)
+	}
+	for _, tc := range []struct {
+		name, run, stream string
+		after             uint64
+		count             int
+		code              connect.Code
+	}{
+		{"run", "first", "", 1, 2, 0},
+		{"stream", "", "second-stream", 2, 1, 0},
+		{"pair", "second", "second-stream", 0, 3, 0},
+		{"empty", "first", "first-stream", 3, 0, 0},
+		{"mismatch", "first", "second-stream", 0, 0, connect.CodeNotFound},
+		{"mismatch-at-end", "first", "second-stream", 3, 0, connect.CodeNotFound},
+		{"missing", "first", "unknown", 0, 0, connect.CodeNotFound},
+		{"neither", "", "", 0, 0, connect.CodeInvalidArgument},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stream, err := client.SubscribeEvents(ctx, connect.NewRequest(&agentdv1.SubscribeEventsRequest{
+				RunId: tc.run, StreamId: tc.stream, AfterSeq: tc.after,
+			}))
+			count := 0
+			if err == nil {
+				defer stream.Close()
+				for stream.Receive() {
+					count++
+					record := stream.Msg().GetRecord()
+					if record.GetSeq() != tc.after+uint64(count) || tc.run != "" && record.GetRunId() != tc.run ||
+						tc.stream != "" && record.GetStreamId() != tc.stream {
+						t.Errorf("unexpected record %s/%s at %d", record.GetRunId(), record.GetStreamId(), record.GetSeq())
+					}
+				}
+				err = stream.Err()
+			}
+			if count != tc.count || tc.code == 0 && err != nil || tc.code != 0 && connect.CodeOf(err) != tc.code {
+				t.Fatalf("records=%d, err=%v, want %d records and status %v", count, err, tc.count, tc.code)
+			}
+		})
 	}
 }

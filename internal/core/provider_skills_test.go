@@ -305,8 +305,11 @@ func TestLockedModelProviderEphemeralKey(t *testing.T) {
 		}
 		var terminal *pb.ControlEvent
 		if err := k.Subscribe(t.Context(), run.GetStreamId(), 0, true, func(rec *pb.RecordEnvelope) error {
-			if event := rec.GetControlEvent(); event.GetKind() == pb.ControlEventKind_CONTROL_EVENT_KIND_RUN_TERMINAL {
-				terminal = event
+			if event := rec.GetControlEvent(); event.GetKind() == pb.ControlEventKind_CONTROL_EVENT_KIND_RUN_TERMINAL ||
+				event.GetKind() == pb.ControlEventKind_CONTROL_EVENT_KIND_RUNTIME_ENDED {
+				if event.GetKind() == pb.ControlEventKind_CONTROL_EVENT_KIND_RUN_TERMINAL {
+					terminal = event
+				}
 				if strings.Contains(event.String(), key) {
 					t.Error("ephemeral key leaked in a terminal record")
 				}

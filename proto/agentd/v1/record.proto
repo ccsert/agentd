@@ -23,6 +23,8 @@ enum ControlEventKind {
   CONTROL_EVENT_KIND_INTERACTION_RESOLVED = 9;
   CONTROL_EVENT_KIND_RUN_TERMINAL = 10;
   CONTROL_EVENT_KIND_WARNING = 11;
+  // Runtime exit is provisional. Keep consuming until the kernel commits RUN_TERMINAL.
+  CONTROL_EVENT_KIND_RUNTIME_ENDED = 12;
 }
 
 enum SemanticEventKind {

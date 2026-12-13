@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 
+	"agentd.dev/agentd/internal/spi"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 	"google.golang.org/protobuf/proto"
 )
@@ -12,6 +13,27 @@ const streamSubscriberBuffer = 128
 type streamSubscriber struct {
 	records  chan *agentdv1.RecordEnvelope
 	overflow chan struct{}
+}
+
+// ResolveSubscriptionStream binds a direct subscription to its Run before
+// replay, even if the cursor is past the last record. Explicit streams are
+// checked against their persisted owner, so older streams remain replayable.
+func (k *Kernel) ResolveSubscriptionStream(ctx context.Context, runID, streamID string) (string, error) {
+	if runID == "" {
+		return streamID, nil
+	}
+	if streamID == "" {
+		run, err := k.store.GetRun(ctx, runID)
+		return run.StreamID, err
+	}
+	owner, err := k.store.GetStreamRunID(ctx, streamID)
+	if err != nil {
+		return "", err
+	}
+	if owner != runID {
+		return "", spi.ErrStreamNotFound
+	}
+	return streamID, nil
 }
 
 // Subscribe replays persisted WAL records after afterSeq and optionally follows
@@ -91,17 +113,34 @@ func (k *Kernel) subscribe(ctx context.Context, streamID string, afterSeq uint64
 		return nil
 	}
 	replay := func() error {
+		const pageSize = 200
 		for {
-			batch, err := k.store.ListRecordsAfter(ctx, streamID, lastSent, 200)
+			batch, err := k.store.ListRecordsAfter(ctx, streamID, lastSent, pageSize)
 			if err != nil {
 				return err
 			}
-			for _, rec := range batch {
+			for i, rec := range batch {
+				// Legacy streams may contain a driver RUN_TERMINAL before the
+				// kernel's final record. Preserve sequence numbers and stored bytes.
+				if rec.GetControlEvent().GetKind() == agentdv1.ControlEventKind_CONTROL_EVENT_KIND_RUN_TERMINAL {
+					hasLater := i+1 < len(batch)
+					if !hasLater && len(batch) == pageSize {
+						latest, _, err := k.store.GetStreamCursor(ctx, streamID)
+						if err != nil {
+							return err
+						}
+						hasLater = latest > rec.GetSeq()
+					}
+					if hasLater {
+						rec = proto.CloneOf(rec)
+						rec.GetControlEvent().Kind = agentdv1.ControlEventKind_CONTROL_EVENT_KIND_RUNTIME_ENDED
+					}
+				}
 				if err := emitNext(rec); err != nil {
 					return err
 				}
 			}
-			if len(batch) < 200 {
+			if len(batch) < pageSize {
 				return nil
 			}
 		}

@@ -107,7 +107,7 @@ func TestStreamMicrobatchCommitsBeforeControlAndTerminal(t *testing.T) {
 			case requested:
 				close(beforeRequest)
 				<-releaseRequest
-			case pb.ControlEventKind_CONTROL_EVENT_KIND_RUN_TERMINAL:
+			case pb.ControlEventKind_CONTROL_EVENT_KIND_RUNTIME_ENDED:
 				close(afterWrite)
 				<-releaseWrite
 			}
@@ -172,6 +172,8 @@ func TestStreamMicrobatchCommitsBeforeControlAndTerminal(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(received) != 4 || received[2].GetSeq() != 38 || received[3].GetSeq() != 39 ||
+		received[2].GetControlEvent().GetKind() != pb.ControlEventKind_CONTROL_EVENT_KIND_RUNTIME_ENDED ||
+		received[3].GetControlEvent().GetKind() != pb.ControlEventKind_CONTROL_EVENT_KIND_RUN_TERMINAL ||
 		received[3].GetControlEvent().GetRunState() != pb.RunState_RUN_STATE_SUCCEEDED {
 		t.Fatalf("durable tail = %v", received)
 	}

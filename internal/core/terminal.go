@@ -26,16 +26,18 @@ type runOutcome struct {
 
 func (o *runOutcome) observe(rec *agentdv1.RecordEnvelope) {
 	if event := rec.GetControlEvent(); event != nil {
-		switch event.GetKind() {
-		case agentdv1.ControlEventKind_CONTROL_EVENT_KIND_RUN_TERMINAL:
-			o.terminal = event
-		case agentdv1.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED:
-			o.lastTurn = event
-		case agentdv1.ControlEventKind_CONTROL_EVENT_KIND_TURN_STARTED:
-			if strings.TrimSpace(o.summary) != "" {
-				o.previousSummary = o.summary
+		if len(rec.GetAgentPath()) == 0 {
+			switch event.GetKind() {
+			case agentdv1.ControlEventKind_CONTROL_EVENT_KIND_RUNTIME_ENDED, agentdv1.ControlEventKind_CONTROL_EVENT_KIND_RUN_TERMINAL:
+				o.terminal = event
+			case agentdv1.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED:
+				o.lastTurn = event
+			case agentdv1.ControlEventKind_CONTROL_EVENT_KIND_TURN_STARTED:
+				if strings.TrimSpace(o.summary) != "" {
+					o.previousSummary = o.summary
+				}
+				o.summary = ""
 			}
-			o.summary = ""
 		}
 		if event.GetUsage() != nil {
 			o.usage = mergeUsage(o.usage, event.GetUsage())

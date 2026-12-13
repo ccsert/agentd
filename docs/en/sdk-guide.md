@@ -151,6 +151,17 @@ class WatchRun {
 
 See the [runnable Java example](../../examples/java-direct-client/README.md) for Maven commands and Run control.
 
+### Commands shared by both examples
+
+| Command | Behavior |
+| --- | --- |
+| `enroll` | Call `ControlPlaneService.EnrollMachine` at `AGENTD_CONTROL_PLANE_URL` with a single-use test token from `AGENTD_ENROLL_TOKEN`. The example prints the assigned machine ID and discards the machine credential. Use `agentd connect` to persist a Profile. Each flow needs its own token. |
+| `models` | Probe the local model catalog. An empty `default_model` means the driver did not report a default. |
+| `once <runtime> <prompt>` | Set `close_after_turn=true` and request a fresh `WORKSPACE_MODE_EPHEMERAL` directory. Set `AGENTD_MODEL` to select a model. After cleanup the WAL remains available for replay. |
+| `events <run-id> <stream-id> <after-seq>` | Read existing events after the last processed decimal sequence and exit. Start at `0` for a full replay. Store the Run ID, stream ID and sequence together. |
+
+With Go, Node 24, pnpm, Java 17 and Maven installed, run `pnpm --dir sdk/ts install --frozen-lockfile` and `make test-direct-clients` from the repository root. The suite builds both SDKs from this checkout. It uses loopback, temporary SQLite storage, a fixture control plane and an isolated runtime driver. The clients replay each other's streams. Additional cases cover reconnects, duplicate records and sequence numbers beyond the JavaScript safe integer range. No live enrollment token or model account is needed.
+
 ### Runtime context and token limits for orchestrators
 
 Use `ProbeRuntimes(PROBE_LEVEL_MODELS)` locally for `RuntimeDescriptor.default_model`, `models[].context_window`, and `quota_windows`. Remote control planes receive these fields in `HeartbeatRequest.runtimes` from nodes configured with `heartbeat_probe_level: models`.

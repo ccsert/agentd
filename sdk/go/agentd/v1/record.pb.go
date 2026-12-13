@@ -37,6 +37,8 @@ const (
 	ControlEventKind_CONTROL_EVENT_KIND_INTERACTION_RESOLVED  ControlEventKind = 9
 	ControlEventKind_CONTROL_EVENT_KIND_RUN_TERMINAL          ControlEventKind = 10
 	ControlEventKind_CONTROL_EVENT_KIND_WARNING               ControlEventKind = 11
+	// Runtime exit is provisional. Keep consuming until the kernel commits RUN_TERMINAL.
+	ControlEventKind_CONTROL_EVENT_KIND_RUNTIME_ENDED ControlEventKind = 12
 )
 
 // Enum value maps for ControlEventKind.
@@ -54,6 +56,7 @@ var (
 		9:  "CONTROL_EVENT_KIND_INTERACTION_RESOLVED",
 		10: "CONTROL_EVENT_KIND_RUN_TERMINAL",
 		11: "CONTROL_EVENT_KIND_WARNING",
+		12: "CONTROL_EVENT_KIND_RUNTIME_ENDED",
 	}
 	ControlEventKind_value = map[string]int32{
 		"CONTROL_EVENT_KIND_UNSPECIFIED":           0,
@@ -68,6 +71,7 @@ var (
 		"CONTROL_EVENT_KIND_INTERACTION_RESOLVED":  9,
 		"CONTROL_EVENT_KIND_RUN_TERMINAL":          10,
 		"CONTROL_EVENT_KIND_WARNING":               11,
+		"CONTROL_EVENT_KIND_RUNTIME_ENDED":         12,
 	}
 )
 
@@ -920,7 +924,7 @@ const file_agentd_v1_record_proto_rawDesc = "" +
 	"\rcontrol_event\x18\x14 \x01(\v2\x17.agentd.v1.ControlEventH\x00R\fcontrolEvent\x12A\n" +
 	"\x0esemantic_event\x18\x15 \x01(\v2\x18.agentd.v1.SemanticEventH\x00R\rsemanticEvent\x12;\n" +
 	"\fnative_frame\x18\x16 \x01(\v2\x16.agentd.v1.NativeFrameH\x00R\vnativeFrameB\t\n" +
-	"\apayload*\xe5\x03\n" +
+	"\apayload*\x8b\x04\n" +
 	"\x10ControlEventKind\x12\"\n" +
 	"\x1eCONTROL_EVENT_KIND_UNSPECIFIED\x10\x00\x12%\n" +
 	"!CONTROL_EVENT_KIND_SESSION_OPENED\x10\x01\x12%\n" +
@@ -934,7 +938,8 @@ const file_agentd_v1_record_proto_rawDesc = "" +
 	"'CONTROL_EVENT_KIND_INTERACTION_RESOLVED\x10\t\x12#\n" +
 	"\x1fCONTROL_EVENT_KIND_RUN_TERMINAL\x10\n" +
 	"\x12\x1e\n" +
-	"\x1aCONTROL_EVENT_KIND_WARNING\x10\v*\x87\x03\n" +
+	"\x1aCONTROL_EVENT_KIND_WARNING\x10\v\x12$\n" +
+	" CONTROL_EVENT_KIND_RUNTIME_ENDED\x10\f*\x87\x03\n" +
 	"\x11SemanticEventKind\x12#\n" +
 	"\x1fSEMANTIC_EVENT_KIND_UNSPECIFIED\x10\x00\x12\"\n" +
 	"\x1eSEMANTIC_EVENT_KIND_USER_INPUT\x10\x01\x12,\n" +

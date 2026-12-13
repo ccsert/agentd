@@ -95,6 +95,11 @@ func (k *Kernel) consumeSession(ar *activeRun) {
 			ar.watchdog.resolveInteraction(requestID)
 		}
 		k.redactRecord(bg, ar.redactor, rec)
+		// Drivers report their own outcome. Only FinishRun commits the Run's
+		// terminal event, after buffered output and cleanup have been drained.
+		if event := rec.GetControlEvent(); event.GetKind() == agentdv1.ControlEventKind_CONTROL_EVENT_KIND_RUN_TERMINAL {
+			event.Kind = agentdv1.ControlEventKind_CONTROL_EVENT_KIND_RUNTIME_ENDED
+		}
 		outcome.observe(rec)
 		truncateRecordPayload(rec, k.maxRecordPayloadBytes)
 		if outcome.writeErr == nil && batchable && isBatchableOutput(rec) {
@@ -139,11 +144,11 @@ func (k *Kernel) consumeSession(ar *activeRun) {
 					ar.requestStopLocked(runStop{reason: "turn completed"})
 				}
 				ar.stopMu.Unlock()
+			case agentdv1.ControlEventKind_CONTROL_EVENT_KIND_RUNTIME_ENDED:
+				if runtimeTerminalState(rec.GetControlEvent().GetRunState()) {
+					ar.requestStop(runStop{})
+				}
 			}
-		}
-		if runtimeTerminalState(rec.GetControlEvent().GetRunState()) &&
-			rec.GetControlEvent().GetKind() == agentdv1.ControlEventKind_CONTROL_EVENT_KIND_RUN_TERMINAL {
-			ar.requestStop(runStop{})
 		}
 	}
 	flushInputs := func() {

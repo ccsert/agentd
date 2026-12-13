@@ -122,16 +122,29 @@ func TestChaos10PluginReloadDrainsLiveGeneration(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer stream.Close()
+		var exited, completed bool
 		for stream.Receive() {
 			event := stream.Msg().GetRecord().GetControlEvent()
-			if event.GetKind() == pb.ControlEventKind_CONTROL_EVENT_KIND_RUN_TERMINAL {
-				if event.GetRunState() != pb.RunState_RUN_STATE_SUCCEEDED || event.GetMessage() != version {
+			if completed {
+				t.Fatalf("trailing event after Run %s completed", run.GetRunId())
+			}
+			switch event.GetKind() {
+			case pb.ControlEventKind_CONTROL_EVENT_KIND_RUNTIME_ENDED:
+				if exited || event.GetRunState() != pb.RunState_RUN_STATE_SUCCEEDED || event.GetMessage() != version {
+					t.Fatalf("unexpected plugin exit for %s: %v", run.GetRunId(), event)
+				}
+				exited = true
+			case pb.ControlEventKind_CONTROL_EVENT_KIND_RUN_TERMINAL:
+				if !exited || event.GetRunState() != pb.RunState_RUN_STATE_SUCCEEDED ||
+					event.GetCleanupState() != pb.CleanupState_CLEANUP_STATE_CONFIRMED {
 					t.Fatalf("unexpected terminal for %s: %v", run.GetRunId(), event)
 				}
-				return
+				completed = true
 			}
 		}
-		t.Fatalf("missing terminal for %s: %v", run.GetRunId(), stream.Err())
+		if !completed || stream.Err() != nil {
+			t.Fatalf("incomplete subscription for %s: %v", run.GetRunId(), stream.Err())
+		}
 	}
 	list := func() []*pb.PluginRuntimeStatus {
 		t.Helper()

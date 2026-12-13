@@ -54,6 +54,9 @@ RecordEnvelope {
 4. **归因诚实性**：Runtime 无法可靠区分父子代理时，能力快照声明 `ATTRIBUTION_TIER_OPAQUE`，绝不靠正则猜文本伪造 `agent_path`。
 5. **流式载荷限长**：在写入 WAL 和发布订阅前，内核先完整脱敏，再对超限的 `NativeFrame.raw_json` 和 `SemanticEvent.{arguments_json,result_json,text}` 按字段生成有界预览。JSON 预览是包含 `truncated`、`original_bytes` 和 `preview` 的有效对象，长度以脱敏后的字节数计。原生帧发生截断时 `NativeFrame.truncated` 为 `true`。控制事件和结构化终态摘要保持原有处理规则。
 
+6. **续读位置**：`SubscribeEvents` 的 `after_seq` 表示该流最后一条已处理的记录，只返回严格大于它的序号。直连请求仅传 `run_id` 时使用该任务的当前流，仅传 `stream_id` 时按流回放。同时提供两者时须先核对流的归属，组合不存在则在发送任何记录前返回 `NOT_FOUND`。带 Run 作用域的调用继续按其协作授权和令牌有效期校验。
+7. **唯一任务终态**：驱动通过 SPI 上报的 `RUN_TERMINAL` 在写入 WAL 前归类为 `RUNTIME_ENDED`（枚举值 12）。该事件保留驱动报告的状态、用量和错误。子智能体结束不终止根任务。内核在排空事件、核对清理结果后，随任务最终状态原子提交唯一的 `RUN_TERMINAL`。订阅遇到旧 WAL 中位于流末尾之前的 `RUN_TERMINAL` 时，将其作为 `RUNTIME_ENDED` 返回，保留原始序号和存量数据。
+
 ---
 
 ## 2.5 混合直连同步、能力双轨注入与跨端协同扩展（`v0.5.0` 增量契约）

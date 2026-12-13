@@ -170,11 +170,9 @@ func (s *acpSession) watchProcess(cmd *exec.Cmd, input, output *os.File, exited 
 	}
 
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if err := os.RemoveAll(configDir); err != nil && cleanup == agentdv1.CleanupState_CLEANUP_STATE_CONFIRMED {
 		cleanup = agentdv1.CleanupState_CLEANUP_STATE_UNKNOWN
 	}
-	s.cleanup = cleanup
 	if failed {
 		s.runState = agentdv1.RunState_RUN_STATE_FAILED
 		message := "ACP process exited unexpectedly"
@@ -204,7 +202,18 @@ func (s *acpSession) watchProcess(cmd *exec.Cmd, input, output *os.File, exited 
 		Kind:         agentdv1.ControlEventKind_CONTROL_EVENT_KIND_SESSION_CLOSED,
 		CleanupState: cleanup,
 	})
-	s.records.finish()
+	records := s.records
+	records.finish()
+	s.mu.Unlock()
+
+	// The kernel stops waiting for new events as soon as Close returns.
+	// finish prevents new forwarders from starting, so it is now safe to
+	// join the current one without holding the session lock.
+	records.wg.Wait()
+	if records.truncated {
+		cleanup = agentdv1.CleanupState_CLEANUP_STATE_TIMEOUT
+	}
+	s.cleanup = cleanup
 }
 
 func (s *acpSession) stopLocked() {
@@ -220,6 +229,7 @@ func (s *acpSession) Close(ctx context.Context, force bool) agentdv1.CleanupStat
 		s.force = force
 		s.stopLocked()
 	}
+	records := s.records
 	s.mu.Unlock()
 	select {
 	case <-s.finished:
@@ -227,11 +237,19 @@ func (s *acpSession) Close(ctx context.Context, force bool) agentdv1.CleanupStat
 		return s.cleanup
 	default:
 	}
+	// The kernel normally supplies a five-second close budget. Keep a
+	// deadline-free caller bounded too if it stopped consuming Events.
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+	}
 	select {
 	case <-s.finished:
 		s.process.Wait()
 		return s.cleanup
 	case <-ctx.Done():
+		records.stopBlockedDrain()
 		return agentdv1.CleanupState_CLEANUP_STATE_TIMEOUT
 	}
 }

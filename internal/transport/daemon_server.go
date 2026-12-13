@@ -291,12 +291,12 @@ func (s *DaemonServer) SubscribeEvents(ctx context.Context, req *connect.Request
 		}
 		return nil
 	}
-	if streamID == "" && req.Msg.GetRunId() != "" {
-		runInfo, err := s.kernel.GetRun(ctx, req.Msg.GetRunId())
-		if err != nil {
-			return connect.NewError(connect.CodeNotFound, err)
-		}
-		streamID = runInfo.GetStreamId()
+	streamID, err := s.kernel.ResolveSubscriptionStream(ctx, req.Msg.GetRunId(), streamID)
+	if errors.Is(err, spi.ErrRunNotFound) || errors.Is(err, spi.ErrStreamNotFound) {
+		return connect.NewError(connect.CodeNotFound, spi.ErrStreamNotFound)
+	}
+	if err != nil {
+		return connect.NewError(connect.CodeInternal, err)
 	}
 	if streamID == "" {
 		return connect.NewError(connect.CodeInvalidArgument, errors.New("stream_id or run_id is required"))

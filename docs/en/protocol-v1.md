@@ -40,6 +40,10 @@ After redaction, the daemon bounds oversized streamed `NativeFrame.raw_json` and
 
 The daemon records initial prompts, accepted subsequent input, and resolved interactions in the WAL, with idempotent handling for logical input and interaction IDs. `SubscribeEvents` replays after a cursor and can follow live events. Consumers acknowledge only the highest contiguous sequence they have persisted. Native resume can preserve context without replaying any historical records. A reopened process has a new stream tied to its predecessor by `parent_stream_id`.
 
+For direct subscriptions, `after_seq` is the last processed sequence on the specified stream. Only later records are delivered. A Run ID alone selects its current stream. A stream ID alone selects that stream. When both are supplied, the daemon verifies stream ownership before delivering any record and returns `NOT_FOUND` for a nonexistent pair. Run-scoped tokens retain their collaboration and lifetime checks.
+
+The kernel records a driver's terminal signal as `RUNTIME_ENDED` (12) with its reported state, usage and failure. A child runtime ending does not stop the root Run. After draining records and checking cleanup, the kernel atomically commits the final Run state and a single `RUN_TERMINAL`. Subscribers reading older WALs receive earlier terminal signals as `RUNTIME_ENDED` at their original sequence numbers. The stored records are unchanged.
+
 ## Lease fencing and hybrid sync
 
 Remote Runs have `lease_epoch > 0`. Control-plane event and terminal writes carry the Run's lease reference. Reject a stale epoch and reconcile held claims on reconnect using `held_run_ids` and `release_run_ids`. Maintain idempotent command identity and event keys. The terminal outbox retries final state. It carries explicit process cleanup evidence, which is separate from a completed turn.

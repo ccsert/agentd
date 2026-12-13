@@ -1,11 +1,12 @@
 package dev.agentd.example;
 
+import com.google.protobuf.TextFormat;
 import dev.agentd.sdk.AgentdClients;
+import dev.agentd.sdk.ResumableEventStream;
 import dev.agentd.v1.AbortRunRequest;
 import dev.agentd.v1.CheckMergeWorkspacesRequest;
 import dev.agentd.v1.CompactRunRequest;
 import dev.agentd.v1.ControlEventKind;
-import dev.agentd.v1.RunState;
 import dev.agentd.v1.DaemonServiceGrpc.DaemonServiceBlockingStub;
 import dev.agentd.v1.DeliverInputCommand;
 import dev.agentd.v1.DeliverInputRequest;
@@ -20,14 +21,14 @@ import dev.agentd.v1.ListSiblingRunsRequest;
 import dev.agentd.v1.ProbeLevel;
 import dev.agentd.v1.ProbeRuntimesRequest;
 import dev.agentd.v1.RunSpec;
+import dev.agentd.v1.RunState;
+import dev.agentd.v1.RuntimeDescriptor;
 import dev.agentd.v1.StartRunRequest;
 import dev.agentd.v1.SubscribeEventsRequest;
 import dev.agentd.v1.WorkspaceMode;
 import dev.agentd.v1.WorkspaceSpec;
 import io.grpc.ManagedChannel;
-import io.grpc.Metadata;
 import io.grpc.netty.shaded.io.grpc.netty.NettyChannelBuilder;
-import io.grpc.stub.MetadataUtils;
 import java.net.URI;
 import java.util.Arrays;
 import java.util.List;
@@ -46,16 +47,26 @@ public final class DirectClientExample {
     String action = args.length == 0 ? "" : args[0];
     String id = args.length < 2 ? "" : args[1];
     String content = args.length < 3 ? "" : String.join(" ", Arrays.copyOfRange(args, 2, args.length));
-    if (!List.of("status", "capabilities", "runs", "sessions", "probe", "run", "fork", "steer", "abort", "compact", "diff", "merge-check", "siblings")
+    if (!List.of("status", "capabilities", "runs", "sessions", "probe", "models", "enroll", "run",
+            "once", "events", "fork", "steer", "abort", "compact", "diff", "merge-check", "siblings")
         .contains(action)
-        || (List.of("sessions", "run", "fork", "steer", "abort", "compact", "diff", "merge-check").contains(action) && id.isBlank())
-        || (List.of("run", "steer").contains(action) && content.isBlank())) {
+        || (List.of("sessions", "run", "once", "events", "fork", "steer", "abort", "compact",
+            "diff", "merge-check").contains(action) && id.isBlank())
+        || (List.of("run", "once", "steer").contains(action) && content.isBlank())
+        || (List.of("enroll", "models").contains(action) && args.length != 1)
+        || (action.equals("events") && (args.length != 4 || args[2].isBlank()))) {
       throw new IllegalArgumentException(
-          "usage: status | capabilities | runs [cursor] | sessions <runtime> [cursor] | probe"
+          "usage: status | capabilities | runs [cursor] | sessions <runtime> [cursor] | probe | models | enroll"
+              + " | once <runtime> <prompt> | events <run-id> <stream-id> <after-seq>"
               + " | run <runtime> <prompt> | fork <source-run-id> [prompt]"
               + " | steer <run-id> <message> | abort <run-id> [reason] | compact <run-id> [instructions]"
               + " | diff <run-id> | merge-check <run-id>... | siblings [run-id] [group]");
     }
+    if (action.equals("enroll")) {
+      Enrollment.run();
+      return;
+    }
+    long afterSeq = action.equals("events") ? parseCursor(args[3]) : 0;
 
     String addr = envOr("AGENTD_ADDR", envOr("AGENTD_ENDPOINT", "127.0.0.1:17420"));
     URI uri = URI.create(addr.contains("://") ? addr : "http://" + addr);
@@ -66,13 +77,9 @@ public final class DirectClientExample {
         .usePlaintext()
         .build();
     try {
-      DaemonServiceBlockingStub daemon = AgentdClients.blockingDaemon(channel);
       String token = envOr("AGENTD_LOCAL_TOKEN", System.getenv("AGENTD_RUN_TOKEN"));
-      if (token != null && !token.isBlank()) {
-        Metadata headers = new Metadata();
-        headers.put(Metadata.Key.of("authorization", Metadata.ASCII_STRING_MARSHALLER), "Bearer " + token.trim());
-        daemon = daemon.withInterceptors(MetadataUtils.newAttachHeadersInterceptor(headers));
-      }
+      DaemonServiceBlockingStub daemon = token == null || token.isBlank()
+          ? AgentdClients.blockingDaemon(channel) : AgentdClients.blockingDaemon(channel, token.strip());
       DaemonServiceBlockingStub unary = daemon.withDeadlineAfter(10, TimeUnit.SECONDS);
       switch (action) {
         case "status" -> System.out.println(unary.getStatus(GetStatusRequest.getDefaultInstance()));
@@ -98,7 +105,9 @@ public final class DirectClientExample {
         case "probe" -> System.out.println(unary.probeRuntimes(ProbeRuntimesRequest.newBuilder()
             .setLevel(ProbeLevel.PROBE_LEVEL_LOCAL)
             .build()));
-        case "run" -> runAndFollow(daemon, unary, id, content);
+        case "models" -> showModels(daemon);
+        case "run", "once" -> runAndFollow(daemon, unary, id, content, action.equals("once"));
+        case "events" -> readEvents(daemon, id, args[2], afterSeq, false);
         case "fork" -> {
           var request = ForkRunRequest.newBuilder().setSourceRunId(id);
           if (!content.isBlank()) {
@@ -149,34 +158,68 @@ public final class DirectClientExample {
     }
   }
 
-  private static void runAndFollow(
-      DaemonServiceBlockingStub daemon, DaemonServiceBlockingStub unary, String runtime, String prompt) {
+  private static void showModels(DaemonServiceBlockingStub daemon) {
+    var result = daemon.withDeadlineAfter(60, TimeUnit.SECONDS).probeRuntimes(
+        ProbeRuntimesRequest.newBuilder().setLevel(ProbeLevel.PROBE_LEVEL_MODELS).build());
+    for (var runtime : result.getRuntimesList()) {
+      var summary = RuntimeDescriptor.newBuilder()
+          .setRuntimeId(runtime.getRuntimeId())
+          .addAllModels(runtime.getModelsList())
+          .setDefaultModel(runtime.getDefaultModel())
+          .setModelCatalogStateValue(runtime.getModelCatalogStateValue())
+          .setModelCatalogIssueValue(runtime.getModelCatalogIssueValue())
+          .build();
+      // Proto text omits empty strings. Keep an unknown default explicit.
+      System.out.println(TextFormat.printer().emittingSingleLine(true).printToString(summary)
+          + (summary.getDefaultModel().isEmpty() ? " default_model: \"\"" : ""));
+    }
+  }
+
+  private static void runAndFollow(DaemonServiceBlockingStub daemon, DaemonServiceBlockingStub unary,
+      String runtime, String prompt, boolean once) {
     RunSpec.Builder spec = RunSpec.newBuilder()
         .setRuntimeId(runtime)
         .setInputId(newId())
         .setPrompt(prompt);
     String workdir = System.getenv("AGENTD_WORKDIR");
-    if (workdir != null && !workdir.isBlank()) {
+    if (once) {
+      spec.setCloseAfterTurn(true)
+          .setModel(envOr("AGENTD_MODEL", "").strip())
+          .setWorkspace(WorkspaceSpec.newBuilder().setMode(WorkspaceMode.WORKSPACE_MODE_EPHEMERAL));
+    } else if (workdir != null && !workdir.isBlank()) {
       spec.setWorkspace(WorkspaceSpec.newBuilder()
           .setMode(WorkspaceMode.WORKSPACE_MODE_LOCAL_DIR)
           .setLocalPath(workdir));
     }
     var started = unary.startRun(StartRunRequest.newBuilder().setSpec(spec).build());
     System.out.println(started);
-    daemon.subscribeEvents(SubscribeEventsRequest.newBuilder()
-        .setRunId(started.getRunId())
-        .setStreamId(started.getStreamId())
-        .setFollow(true)
-        .build()).forEachRemaining(event -> {
-          var record = event.getRecord();
-          System.out.println(record);
-          var control = record.getControlEvent();
-          if (control.getKind() == ControlEventKind.CONTROL_EVENT_KIND_RUN_TERMINAL
-              && (control.getRunState() == RunState.RUN_STATE_FAILED
-                  || control.getRunState() == RunState.RUN_STATE_CANCELLED)) {
-            throw new IllegalStateException("run ended in " + control.getRunState());
-          }
-        });
+    readEvents(daemon, started.getRunId(), started.getStreamId(), 0, true);
+  }
+
+  private static long parseCursor(String value) {
+    if (!value.matches("[0-9]+")) throw new IllegalArgumentException("expected unsigned decimal after-seq");
+    return Long.parseUnsignedLong(value);
+  }
+
+  private static void readEvents(DaemonServiceBlockingStub daemon, String runId, String streamId,
+      long afterSeq, boolean follow) {
+    var request = SubscribeEventsRequest.newBuilder().setRunId(runId).setStreamId(streamId)
+        .setAfterSeq(afterSeq).setFollow(follow).build();
+    try (var records = new ResumableEventStream(daemon, request)) {
+      while (records.hasNext()) {
+        var record = records.next();
+        if (!runId.equals(record.getRunId()) || !streamId.equals(record.getStreamId())) {
+          throw new IllegalStateException("unexpected run or stream identity");
+        }
+        System.out.println(record);
+        var control = record.getControlEvent();
+        if (control.getKind() == ControlEventKind.CONTROL_EVENT_KIND_RUN_TERMINAL
+            && (control.getRunState() == RunState.RUN_STATE_FAILED
+                || control.getRunState() == RunState.RUN_STATE_CANCELLED)) {
+          throw new IllegalStateException("run ended in " + control.getRunState());
+        }
+      }
+    }
   }
 
   private static String newId() {

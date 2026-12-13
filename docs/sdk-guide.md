@@ -110,7 +110,7 @@ for await (const record of client.subscribeEventsWithResume({
 
 `createBearerAuthInterceptor` 也支持每次 RPC 取值的同步或异步函数，并保留调用方显式设置的 `Authorization`。原有 `createDaemonClient` 可以直接传给导出的 `subscribeEventsWithResume(client, request, options)`。订阅遇到暂时性传输错误时从最后交付的序号恢复，过滤重复记录，在收到 Run 终态或服务端正常结束时退出。可通过 `AbortSignal` 取消订阅。
 
-完整示例（含 `run`、`watch`、`steer`、`compact`、`fork`、`sessions`、`diff`、`merge-check`、`siblings`）见 [`examples/ts-direct-client/README.md`](../examples/ts-direct-client/README.md)。
+完整示例（含 `run`、`events`、`steer`、`compact`、`fork`、`sessions`、`diff`、`merge-check`、`siblings`）见 [`examples/ts-direct-client/README.md`](../examples/ts-direct-client/README.md)。
 
 ### 2.3 Java 17+ (`sdk/java` · `dev.agentd:agentd-sdk-java`)
 
@@ -166,6 +166,17 @@ class WatchRun {
 完整 Java 17 示例见 [`examples/java-direct-client/README.md`](../examples/java-direct-client/README.md)。
 
 ---
+
+### 2.4 直连示例的共同命令
+
+| 命令 | 行为 |
+| --- | --- |
+| `enroll` | 向 `AGENTD_CONTROL_PLANE_URL` 调用一次 `ControlPlaneService.EnrollMachine`。使用环境变量 `AGENTD_ENROLL_TOKEN` 中的一次性测试令牌。示例仅输出控制面分配的机器编号，退出时丢弃机器凭据。持久绑定 Profile 请直接使用 `agentd connect`，两个流程各自需要独立的入网令牌。 |
+| `models` | 通过本机 `ProbeRuntimes` 读取模型目录及 `default_model`。默认模型为空表示驱动未报告。 |
+| `once <runtime> <prompt>` | 使用 `close_after_turn=true` 和独立的 `WORKSPACE_MODE_EPHEMERAL` 目录。要指定模型时设置 `AGENTD_MODEL`。任务结束后清理目录，事件仍可从 WAL 续读。 |
+| `events <run-id> <stream-id> <after-seq>` | 从该流最后已处理的十进制序号之后读取现有事件，读完即退出。从头回放传 `0`。保存任务编号、流编号和序号三者，切换事件流时重新定位。 |
+
+运行 `make test-direct-clients` 可在本地验收两个客户端。先安装 Go、Node 24、pnpm、Java 17 和 Maven，并在仓库根目录运行 `pnpm --dir sdk/ts install --frozen-lockfile`。测试使用当前源码构建的 SDK、回环端口和临时 SQLite 数据库，控制面与模型驱动使用固定测试数据。两个客户端会交叉续读对方创建的事件流，另行检查中断重连、重复记录和超过 JavaScript 安全整数范围的序号。无需真实入网令牌或模型账号。
 
 ### 编排方的上下文与 Token 上限
 
