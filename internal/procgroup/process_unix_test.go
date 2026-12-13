@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
@@ -47,13 +48,41 @@ func TestConfirmAfterWaitRequiresEmptyGroup(t *testing.T) {
 	if err := syscall.Kill(tree.grandchildPID, syscall.SIGKILL); err != nil {
 		t.Fatal(err)
 	}
+	// Sending a signal does not synchronously reap the orphan. Establish
+	// the empty-group precondition independently of the production deadline.
+	deadline := time.Now().Add(3 * time.Second)
+	for !errors.Is(syscall.Kill(tree.grandchildPID, 0), syscall.ESRCH) && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	assertProcessGone(t, tree.grandchildPID)
 	if got := ConfirmAfterWait(tree.leader, unknown); got != confirmed {
 		t.Fatalf("group gone after initial unknown result: %v", got)
 	}
-	assertProcessGone(t, tree.grandchildPID)
 	if got := ConfirmAfterWait(tree.leader, timeout); got != confirmed {
 		t.Fatalf("group gone after timeout: %v", got)
 	}
+}
+
+func TestGroupExitNeedsExplicitAbsence(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		unknown := agentdv1.CleanupState_CLEANUP_STATE_UNKNOWN
+		observations := []error{syscall.EPERM, syscall.EINTR, nil, syscall.ESRCH}
+		got := confirmGroupExit(unknown, func() error {
+			err := observations[0]
+			observations = observations[1:]
+			return err
+		})
+		if got != agentdv1.CleanupState_CLEANUP_STATE_CONFIRMED || len(observations) != 0 {
+			t.Fatalf("expected confirmation only on ESRCH, got %v", got)
+		}
+		for _, prior := range []agentdv1.CleanupState{unknown, agentdv1.CleanupState_CLEANUP_STATE_TIMEOUT} {
+			start := time.Now()
+			got := confirmGroupExit(prior, func() error { return syscall.EPERM })
+			if got != prior || time.Since(start) != 150*time.Millisecond {
+				t.Fatalf("persistent EPERM: got %v after %v, want %v at deadline", got, time.Since(start), prior)
+			}
+		}
+	})
 }
 
 func TestConfirmAfterWaitRejectsUnverifiedGroup(t *testing.T) {

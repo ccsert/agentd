@@ -29,7 +29,9 @@ func openTestDaemonWriter(t *testing.T, path string, limit int64) *rotatingLogWr
 
 func assertDaemonLogClosed(t *testing.T, f *os.File) {
 	t.Helper()
-	if _, err := f.Stat(); !errors.Is(err, os.ErrClosed) {
+	// Stat can return ERROR_INVALID_HANDLE on Windows. A second Close
+	// checks the Go file's closed state without relying on a platform error.
+	if err := f.Close(); !errors.Is(err, os.ErrClosed) {
 		t.Fatalf("expected closed log handle for %q, got %v", f.Name(), err)
 	}
 }

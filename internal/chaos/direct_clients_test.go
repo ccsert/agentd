@@ -135,7 +135,9 @@ func TestDirectClients(t *testing.T) {
 
 	type openedRun struct{ id, dir string }
 	opened := make(chan openedRun, 2)
-	scratch := t.TempDir()
+	// Let the provider create its private root. TempDir's mode depends on
+	// the runner's umask and may include group and other permissions.
+	scratch := filepath.Join(t.TempDir(), "scratch")
 	driver := directDriver{isolationDriver{id: "fixture", open: func(_ context.Context, req spi.OpenRequest) (spi.RuntimeSession, error) {
 		spec := req.Spec
 		if spec.GetWorkspace().GetMode() != pb.WorkspaceMode_WORKSPACE_MODE_EPHEMERAL ||

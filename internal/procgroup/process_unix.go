@@ -88,13 +88,19 @@ func ConfirmAfterWait(cmd *exec.Cmd, cleanup agentdv1.CleanupState) agentdv1.Cle
 	if !isolatedLeader(cmd) || cmd.ProcessState == nil || cmd.ProcessState.Pid() != cmd.Process.Pid {
 		return cleanup
 	}
+	return confirmGroupExit(cleanup, func() error { return syscall.Kill(-cmd.Process.Pid, 0) })
+}
+
+func confirmGroupExit(cleanup agentdv1.CleanupState, probe func() error) agentdv1.CleanupState {
 	deadline := time.Now().Add(150 * time.Millisecond)
 	for {
-		err := syscall.Kill(-cmd.Process.Pid, 0)
+		err := probe()
 		if errors.Is(err, syscall.ESRCH) {
 			return agentdv1.CleanupState_CLEANUP_STATE_CONFIRMED
 		}
-		if err != nil && !errors.Is(err, syscall.EINTR) {
+		// A probe made during the last member's exit can be inconclusive.
+		// A permission error alone is never proof of cleanup.
+		if err != nil && !errors.Is(err, syscall.EINTR) && !errors.Is(err, syscall.EPERM) {
 			return cleanup
 		}
 		remaining := time.Until(deadline)
