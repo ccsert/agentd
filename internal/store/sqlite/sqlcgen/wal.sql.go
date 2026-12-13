@@ -157,9 +157,16 @@ FROM command_dedup
 WHERE command_id = ?
 `
 
-func (q *Queries) GetCommandDedup(ctx context.Context, commandID string) (CommandDedup, error) {
+type GetCommandDedupRow struct {
+	CommandID   string `json:"command_id"`
+	RunID       string `json:"run_id"`
+	ResultProto []byte `json:"result_proto"`
+	ProcessedAt string `json:"processed_at"`
+}
+
+func (q *Queries) GetCommandDedup(ctx context.Context, commandID string) (GetCommandDedupRow, error) {
 	row := q.db.QueryRowContext(ctx, getCommandDedup, commandID)
-	var i CommandDedup
+	var i GetCommandDedupRow
 	err := row.Scan(
 		&i.CommandID,
 		&i.RunID,

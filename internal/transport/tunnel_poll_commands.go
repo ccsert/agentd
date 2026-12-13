@@ -134,6 +134,12 @@ func (t *TunnelClient) processPolledRun(ctx context.Context, reg *registration, 
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		// A stale cancellation must not interrupt a newer claim.
+		if replayed, err := t.replayPolledCommand(ctx, reg, cmd); err != nil {
+			return err
+		} else if replayed {
+			continue
+		}
 		result, wait, epoch := reg.claims.pendingCommandWithEpoch(cmd, true)
 		if wait != nil {
 			// Retry this command and its successors in order after startup.
@@ -142,12 +148,7 @@ func (t *TunnelClient) processPolledRun(ctx context.Context, reg *registration, 
 		if result != nil {
 			// Startup cancellation is provisional. Deduplicating it here could
 			// suppress the actual cancellation if the driver finishes opening.
-			rpcCtx, cancel := context.WithTimeout(ctx, rpcTimeout)
-			_, err := reg.client.AckCommand(rpcCtx, connect.NewRequest(&agentdv1.AckCommandRequest{
-				MachineId: reg.machineID, Result: t.kernel.RedactedCommandResult(result), LeaseEpoch: epoch,
-			}))
-			cancel()
-			if err != nil {
+			if err := t.sendTransientAck(ctx, reg, t.kernel.RedactedCommandResult(result), epoch); err != nil {
 				return err
 			}
 			continue

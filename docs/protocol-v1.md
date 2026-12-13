@@ -246,6 +246,10 @@ SQLite 迁移 `0009_local_stream_rejection_recovery.sql` 增加拒绝原因列�
 
 ---
 
+### 崩溃恢复时的用量
+
+重启对账保留 WAL 中已观测的用量及其来源。按正常运行的增量和累计口径聚合，未观测时不创建用量对象。只有最近一次有效用量明确标注完整、后续没有新根轮次且记录完整时，才保留完整标识。无法确认副作用的任务仍进入 `UNKNOWN_RECONCILING`，不得据此自动重跑。恢复过程分页读取至原游标末尾，未结束的工具按标识配对，未解决的交互仅作为历史事实保留。记录断档或未决标识超过跟踪上限时采用保守判定。
+
 ## 2.14 控制面机器入网（`EnrollMachine`）
 
 `ControlPlaneService.EnrollMachine` 是新增的一元 RPC。客户端提交一次性 `enrollment_token`、`machine` 描述、`requested_machine_id` 和可选的 `display_name`。控制面校验并原子消费短时入网令牌，在响应中返回 `machine_id` 和非空的机器级 `control_plane_token`。后续控制面调用使用该机器令牌作为 Bearer 凭据。已有机器令牌的客户端可沿用 `RegisterMachine`。
@@ -340,6 +344,7 @@ Go、Java、TypeScript 三套生成 SDK 均纳入同一仓库与 CI 门禁：
 - `auto_safe` 仅在结构化回调能证明属于锁定 MCP 且符合工具限制时允许本次审批。其余请求在 `user_questions_mode` 留空或为 `host` 时走宿主，显式为 `unattended` 时自动拒绝并记录 warning 和 `INTERACTION_RESOLVED`，无需等待人工。
 - `InteractionRequest.kind=secret` 表示仅限人工处理的保密输入。宿主按请求 ID 区分同组各题，不得交给其他模型或自动应答。内核跳过该题的 `EvaluateInteraction`，保留时限和超时策略。人工答案只用于回复发起请求的运行时，`INTERACTION_RESOLVED` 保留 `secret` 标识，不携带答案文本或所选值。旧节点可能将保密输入标为 `question`，宿主不能仅凭该值或 `allow_free_text` 判定可自动应答。
 - SQLite 迁移 `0010_command_ack_outbox.sql` 新增轮询回执待发送索引。将已脱敏的去重结果与待发送引用原子保存。`AckCommand` 携带原租约代次，本地共享任务使用 0。未确认时延迟补发，断开、重连或进程重启后仍可继续。补发与后续命令执行独立，不依赖任务仍处于运行中。`Attach` 的流式命令响应保持原协议。
+- 迁移 `0011_command_delivery.sql` 为轮询去重结果保留目标摘要、原租约代次与回收标志。仅为现有在途记录回填绑定。内部 `CommandAckStore.GetCommandAck` 按摘要键读取已绑定结果，独立于重试期限和当前任务租约。运行结束后重复派发相同命令仍沿用原绑定，禁止向其他目标重放。已确认的结果在任务过期时正常删除。尚未确认时，回收只延迟删除这条脱敏结果及其投递引用，结算后在同一事务中清除。
 - `AnswerInteraction` 的命令回执按 `command_id` 幂等。已受理的交互解决事件应保留命令 ID 和发送者，不能随驱动回显到达顺序丢失。已到期的请求拒绝迟到的人工或钩子答案，只有该次请求的超时处理可发送默认拒绝。详见[交互验收与重连](host-interactions.md)。
 - WAL 按当前流的请求 ID 投影交互。有未决请求时 Run 为 `WAITING_INTERACTION`，最后一个请求解决后恢复 `RUNNING`。重复请求、无对应请求的解决事件和历史流事件不会清除其他请求，终态优先。超时走自动拒绝，无法递送或指定 `abort_run` 时以 `INTERACTION_TIMEOUT` 终止并在 `failure.details.request_id` 中携带请求 ID。
 - `RuntimeCapabilities` 追加 `supported_approval_modes`、`supports_mcp_allowed_tools` 与 `supports_user_config_exclude`。旧节点可能没有这些声明。`GetRun` 追加最多 128 个当前未决交互的 ID、类型和时限，附带截断标记及已应用的逐 Run 审批和用户配置模式，供本机诊断。

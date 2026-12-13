@@ -88,7 +88,7 @@ func (k *Kernel) reconcileInterruptedRun(ctx context.Context, runID string) (*sp
 	if err != nil {
 		return nil, fmt.Errorf("read interrupted run metadata: %w", err)
 	}
-	handoff, details, err := k.recoveryHandoff(ctx, rec, meta, seq)
+	report, err := k.recoveryReport(ctx, rec, meta, seq)
 	if err != nil {
 		return nil, err
 	}
@@ -100,17 +100,6 @@ func (k *Kernel) reconcileInterruptedRun(ctx context.Context, runID string) (*sp
 		}
 	}
 
-	report := &agentdv1.CompleteRunRequest{
-		TerminalState:       agentdv1.RunState_RUN_STATE_UNKNOWN_RECONCILING,
-		CleanupState:        agentdv1.CleanupState_CLEANUP_STATE_UNKNOWN,
-		NativeSessionHandle: rec.NativeSessionHandle,
-		Failure: &agentdv1.FailureDetail{
-			Code:    agentdv1.FailureCode_FAILURE_CODE_RESUME_UNSAFE,
-			Message: "daemon process crashed while run was active",
-			Details: details,
-		},
-		CompletedAt: timestamppb.Now(), RecoveryHandoff: handoff, AppliedSkills: meta.AppliedSkills,
-	}
 	terminal, err := k.persistTerminal(ctx, rec, report, seq, false)
 	if err != nil {
 		return nil, fmt.Errorf("persist reconciliation terminal: %w", err)
@@ -124,20 +113,21 @@ func (k *Kernel) reconcileInterruptedRun(ctx context.Context, runID string) (*sp
 	}, nil
 }
 
-func (k *Kernel) recoveryHandoff(ctx context.Context, rec spi.RunRecord, meta spi.RunHybridMeta, seq uint64) (*agentdv1.RecoveryHandoff, map[string]string, error) {
+func (k *Kernel) recoveryReport(ctx context.Context, rec spi.RunRecord, meta spi.RunHybridMeta, seq uint64) (*agentdv1.CompleteRunRequest, error) {
 	handoff := &agentdv1.RecoveryHandoff{
 		PreviousState: rec.State, HasNativeSessionHandle: rec.NativeSessionHandle != "", LastSeq: seq,
 	}
-	openTools, incomplete, err := k.scanRecoveryRecords(ctx, rec.StreamID, handoff)
+	scan, err := k.scanRecoveryRecords(ctx, rec.StreamID, handoff)
 	if err != nil {
-		return nil, nil, fmt.Errorf("scan interrupted run WAL: %w", err)
+		return nil, fmt.Errorf("scan interrupted run WAL: %w", err)
 	}
 	diffFailed := k.inspectRecoveryWorkspace(ctx, rec.Workdir, meta.WorkspaceSummary, handoff)
 	switch {
 	case handoff.WorkspaceDirty || handoff.FilesChanged > 0:
 		handoff.Classification = agentdv1.RecoveryClassification_RECOVERY_CLASSIFICATION_DIRTY_WORKSPACE
 		handoff.Recommendation = "inspect_diff_before_retry"
-	case handoff.ToolCallsStarted > handoff.ToolCallsCompleted || (rec.Workdir != "" && !handoff.WorkspaceExists) || diffFailed || incomplete:
+	case scan.incomplete || scan.tools.count() > 0 || handoff.PendingInteraction ||
+		handoff.ToolCallsStarted > handoff.ToolCallsCompleted || (rec.Workdir != "" && !handoff.WorkspaceExists) || diffFailed:
 		handoff.Classification = agentdv1.RecoveryClassification_RECOVERY_CLASSIFICATION_SIDE_EFFECTS_UNKNOWN
 		handoff.Recommendation = "reconcile_external_side_effects"
 	case handoff.HasNativeSessionHandle:
@@ -150,47 +140,117 @@ func (k *Kernel) recoveryHandoff(ctx context.Context, rec spi.RunRecord, meta sp
 		handoff.Classification = agentdv1.RecoveryClassification_RECOVERY_CLASSIFICATION_SIDE_EFFECTS_UNKNOWN
 		handoff.Recommendation = "reconcile_external_side_effects"
 	}
-	return handoff, map[string]string{
+	details := map[string]string{
 		"recovery_classification": handoff.Classification.String(), "recommendation": handoff.Recommendation,
-		"workspace_dirty": strconv.FormatBool(handoff.WorkspaceDirty), "open_tool_calls": strconv.Itoa(openTools),
+		"workspace_dirty":           strconv.FormatBool(handoff.WorkspaceDirty),
 		"has_native_session_handle": strconv.FormatBool(handoff.HasNativeSessionHandle),
+	}
+	if !scan.incomplete {
+		details["open_tool_calls"] = strconv.Itoa(scan.tools.count())
+	}
+	return &agentdv1.CompleteRunRequest{
+		TerminalState:       agentdv1.RunState_RUN_STATE_UNKNOWN_RECONCILING,
+		CleanupState:        agentdv1.CleanupState_CLEANUP_STATE_UNKNOWN,
+		NativeSessionHandle: rec.NativeSessionHandle,
+		Failure: &agentdv1.FailureDetail{
+			Code:    agentdv1.FailureCode_FAILURE_CODE_RESUME_UNSAFE,
+			Message: "daemon process crashed while run was active",
+			Details: details,
+		},
+		CompletedAt: timestamppb.Now(), RecoveryHandoff: handoff, AppliedSkills: meta.AppliedSkills, Usage: scan.outcome.usage,
 	}, nil
 }
 
-func (k *Kernel) scanRecoveryRecords(ctx context.Context, streamID string, handoff *agentdv1.RecoveryHandoff) (int, bool, error) {
-	const pageSize, scanLimit = 200, 10000
-	pending := make(map[string]struct{})
-	var tools openToolCalls
-	var outcome runOutcome
+// Recovery uses the kernel's normal usage aggregation, but retains only
+// outstanding identities. A bounded identity set must never bound the WAL
+// cursor: newer pages can contain the last answer, usage or resolution.
+type recoveryScan struct {
+	outcome             runOutcome
+	tools               openToolCalls
+	pending             map[string]struct{}
+	incomplete          bool
+	unknownInteractions bool
+	usageComplete       bool
+}
+
+const recoveryIDLimit = 10000
+
+func (s *recoveryScan) observe(record *agentdv1.RecordEnvelope) {
+	s.outcome.observe(record)
+	event := record.GetSemanticEvent()
+	toolID := event.GetToolCallId()
+	if event.GetKind() == agentdv1.SemanticEventKind_SEMANTIC_EVENT_KIND_TOOL_CALL_STARTED &&
+		toolID != "" && len(s.tools.ids)+len(s.pending) >= recoveryIDLimit {
+		if _, known := s.tools.ids[toolID]; !known {
+			s.incomplete = true
+		}
+	} else {
+		s.tools.observe(event.GetKind(), toolID)
+	}
+
+	control := record.GetControlEvent()
+	if usage := control.GetUsage(); usage != nil {
+		s.usageComplete = usage.GetComplete()
+	}
+	if control.GetKind() == agentdv1.ControlEventKind_CONTROL_EVENT_KIND_TURN_STARTED && len(record.GetAgentPath()) == 0 {
+		s.usageComplete = false
+	}
+	if id := control.GetInteraction().GetRequestId(); id != "" {
+		switch control.GetKind() {
+		case agentdv1.ControlEventKind_CONTROL_EVENT_KIND_INTERACTION_REQUESTED:
+			if len(s.tools.ids)+len(s.pending) >= recoveryIDLimit {
+				if _, known := s.pending[id]; !known {
+					s.incomplete = true
+					s.unknownInteractions = true
+				}
+			} else {
+				s.pending[id] = struct{}{}
+			}
+		case agentdv1.ControlEventKind_CONTROL_EVENT_KIND_INTERACTION_RESOLVED:
+			delete(s.pending, id)
+		}
+	}
+}
+
+func (k *Kernel) scanRecoveryRecords(ctx context.Context, streamID string, handoff *agentdv1.RecoveryHandoff) (*recoveryScan, error) {
+	const pageSize = 200
+	scan := &recoveryScan{pending: make(map[string]struct{})}
 	var after uint64
-	for scanned := 0; scanned < scanLimit && after < handoff.LastSeq; {
-		records, err := k.store.ListRecordsAfter(ctx, streamID, after, int64(min(pageSize, scanLimit-scanned)))
+scanPages:
+	for after < handoff.LastSeq {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		records, err := k.store.ListRecordsAfter(ctx, streamID, after, pageSize)
 		if err != nil {
-			return 0, false, err
+			return nil, err
 		}
 		if len(records) == 0 {
+			scan.incomplete = true
 			break
 		}
 		for _, record := range records {
-			event := record.GetSemanticEvent()
-			outcome.observe(record)
-			tools.observe(event.GetKind(), event.GetToolCallId())
-			control := record.GetControlEvent()
-			if id := control.GetInteraction().GetRequestId(); id != "" {
-				switch control.GetKind() {
-				case agentdv1.ControlEventKind_CONTROL_EVENT_KIND_INTERACTION_REQUESTED:
-					pending[id] = struct{}{}
-				case agentdv1.ControlEventKind_CONTROL_EVENT_KIND_INTERACTION_RESOLVED:
-					delete(pending, id)
-				}
+			seq := record.GetSeq()
+			if seq <= after || seq > handoff.LastSeq {
+				scan.incomplete = true
+				break scanPages
 			}
+			if seq != after+1 {
+				scan.incomplete = true
+			}
+			scan.observe(record)
+			after = seq
 		}
-		scanned += len(records)
-		after = records[len(records)-1].GetSeq()
 	}
-	outcome.fillHandoffText(handoff, k.newRedactor())
-	handoff.PendingInteraction = len(pending) > 0
-	return tools.count(), after < handoff.LastSeq, nil
+	r := k.newRedactor()
+	scan.outcome.fillHandoffText(handoff, r)
+	handoff.PendingInteraction = len(scan.pending) > 0 || scan.unknownInteractions
+	if usage := scan.outcome.usage; usage != nil {
+		usage.Complete = scan.usageComplete && !scan.incomplete
+		usage.ModelId = scrub(r, usage.ModelId)
+		usage.ProviderId = scrub(r, usage.ProviderId)
+	}
+	return scan, nil
 }
 
 func (k *Kernel) inspectRecoveryWorkspace(ctx context.Context, workdir string, summary *agentdv1.WorkspaceSummary, handoff *agentdv1.RecoveryHandoff) (failed bool) {

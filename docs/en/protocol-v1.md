@@ -103,6 +103,8 @@ When a new capability bundle permits full local synchronization and shared colla
 
 `UsageMetrics` identify source and whether samples are cumulative or delta. Completeness, model, provider, and caching semantics matter when aggregating. A gateway-authoritative value and a runtime report can describe the same operation. Keep the original source and avoid double counting.
 
+Reconciliation follows the saved WAL cursor across all pages, matching tool and interaction IDs. Unknown usage stays absent. A later root turn or an incomplete scan invalidates a prior completeness claim. Open approvals survive as historical evidence in the handoff and cannot be answered after termination. Missing records and exhausted tracking limits require reconciliation before retry.
+
 ## Wire compatibility
 
 The optional `GetStatusResponse.heartbeat_probe_level` field reports the policy loaded by the running process. A present `PROBE_LEVEL_UNSPECIFIED` means heartbeat probes are disabled. Older daemons omit this field. Requesting `skip_runtime_probe` still returns this policy.

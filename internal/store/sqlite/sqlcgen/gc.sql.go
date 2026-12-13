@@ -20,6 +20,18 @@ func (q *Queries) CountRunWAL(ctx context.Context, runID string) (int64, error) 
 	return count, err
 }
 
+const deferPendingCommandReceipts = `-- name: DeferPendingCommandReceipts :exec
+UPDATE command_dedup SET gc_pending = 1
+WHERE run_id = ? AND EXISTS (
+    SELECT 1 FROM command_ack_outbox o WHERE o.command_id = command_dedup.command_id
+)
+`
+
+func (q *Queries) DeferPendingCommandReceipts(ctx context.Context, runID string) error {
+	_, err := q.db.ExecContext(ctx, deferPendingCommandReceipts, runID)
+	return err
+}
+
 const deleteExpiredRun = `-- name: DeleteExpiredRun :exec
 DELETE FROM runs WHERE run_id = ?
 `
@@ -30,7 +42,7 @@ func (q *Queries) DeleteExpiredRun(ctx context.Context, runID string) error {
 }
 
 const deleteRunCommandReceipts = `-- name: DeleteRunCommandReceipts :exec
-DELETE FROM command_dedup WHERE run_id = ?
+DELETE FROM command_dedup WHERE run_id = ? AND gc_pending = 0
 `
 
 func (q *Queries) DeleteRunCommandReceipts(ctx context.Context, runID string) error {

@@ -48,4 +48,4 @@ extract_verified_binary() {
 baseline=$(extract_verified_binary "$1" "$2" "$work/baseline")
 candidate=$(extract_verified_binary "$3" "$4" "$work/candidate")
 cd "$root"
-go test ./scripts/release-upgrade -count=1 -timeout 3m -run '^TestReleaseUpgrade$' -v -args -baseline "$baseline" -candidate "$candidate"
+go test ./scripts/release-upgrade -count=1 -timeout 3m -run '^Test(ReleaseUpgrade|CrashDuringApproval)$' -v -args -baseline "$baseline" -candidate "$candidate"

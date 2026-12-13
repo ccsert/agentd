@@ -45,9 +45,10 @@ func (s *Store) SaveCommandResultForAck(ctx context.Context, result *pb.CommandR
 	if err != nil {
 		return fmt.Errorf("marshal command result: %w", err)
 	}
-	if err := q.SaveCommandDedup(ctx, sqlcgen.SaveCommandDedupParams{
+	if err := q.SavePolledCommand(ctx, sqlcgen.SavePolledCommandParams{
 		CommandID: key, RunID: result.GetRunId(), ResultProto: raw,
 		ProcessedAt: time.Now().UTC().Format(time.RFC3339Nano),
+		AckTarget:   target, AckLeaseEpoch: epoch,
 	}); err != nil {
 		return err
 	}
@@ -57,6 +58,32 @@ func (s *Store) SaveCommandResultForAck(ctx context.Context, result *pb.CommandR
 		return err
 	}
 	return tx.Commit()
+}
+
+func decodeCommandAck(key, runID string, epoch, failures int64, data []byte) (spi.CommandAck, error) {
+	result := &pb.CommandResult{}
+	if err := proto.Unmarshal(data, result); err != nil {
+		return spi.CommandAck{}, fmt.Errorf("unmarshal command acknowledgment: %w", err)
+	}
+	if result.GetRunId() == "" || result.GetRunId() != runID || result.GetCommandId() == "" {
+		return spi.CommandAck{}, errors.New("invalid stored command acknowledgment identity")
+	}
+	return spi.CommandAck{Key: key, Result: result, LeaseEpoch: epoch, Failures: failures}, nil
+}
+
+func (s *Store) GetCommandAck(ctx context.Context, key string) (string, spi.CommandAck, bool, error) {
+	row, err := s.readQueries.GetCommandAck(ctx, key)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", spi.CommandAck{}, false, nil
+	}
+	if err != nil {
+		return "", spi.CommandAck{}, false, err
+	}
+	ack, err := decodeCommandAck(key, row.RunID, row.AckLeaseEpoch, row.Failures, row.ResultProto)
+	if err != nil {
+		return "", spi.CommandAck{}, false, err
+	}
+	return row.AckTarget, ack, true, nil
 }
 
 func (s *Store) ListCommandAcks(ctx context.Context, target string, now time.Time, limit int64) ([]spi.CommandAck, error) {
@@ -71,16 +98,11 @@ func (s *Store) ListCommandAcks(ctx context.Context, target string, now time.Tim
 	}
 	acks := make([]spi.CommandAck, 0, len(rows))
 	for _, row := range rows {
-		result := &pb.CommandResult{}
-		if err := proto.Unmarshal(row.ResultProto, result); err != nil {
-			return nil, fmt.Errorf("unmarshal command acknowledgment: %w", err)
+		ack, err := decodeCommandAck(row.CommandID, row.RunID, row.LeaseEpoch, row.Failures, row.ResultProto)
+		if err != nil {
+			return nil, err
 		}
-		if result.GetRunId() == "" || result.GetRunId() != row.RunID || result.GetCommandId() == "" {
-			return nil, errors.New("invalid stored command acknowledgment identity")
-		}
-		acks = append(acks, spi.CommandAck{
-			Key: row.CommandID, Result: result, LeaseEpoch: row.LeaseEpoch, Failures: row.Failures,
-		})
+		acks = append(acks, ack)
 	}
 	return acks, nil
 }
@@ -94,7 +116,24 @@ func (s *Store) RetryCommandAck(ctx context.Context, target, key string, epoch i
 }
 
 func (s *Store) RemoveCommandAck(ctx context.Context, target, key string, epoch int64) error {
-	return s.writeQueries.RemoveCommandAck(ctx, sqlcgen.RemoveCommandAckParams{
+	tx, err := s.writeDB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	q := s.writeQueries.WithTx(tx)
+	removed, err := q.RemoveCommandAck(ctx, sqlcgen.RemoveCommandAckParams{
 		Target: target, CommandID: key, LeaseEpoch: epoch,
 	})
+	if err != nil {
+		return err
+	}
+	// The receipt can outlive its run. Only the matching delivery may release
+	// that last copy. Normal deduplication stays until run history expires.
+	if removed != 0 {
+		if err := q.DeleteDeferredReceipt(ctx, key); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }

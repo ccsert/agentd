@@ -6,7 +6,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"hash/maphash"
 	"strings"
 	"sync"
 	"time"
@@ -48,9 +47,8 @@ type Kernel struct {
 	pruning      bool
 	stopping     bool
 	wg           sync.WaitGroup
-	lockSeed     maphash.Seed
-	runLocks     [64]sync.Mutex
-	cmdLocks     [64]sync.Mutex
+	runLocks     identityLocks
+	cmdLocks     identityLocks
 	hybrid       hybridConfiguration
 	changes      workspaceChanges
 	storage      kernelStorage
@@ -115,7 +113,6 @@ func NewKernel(
 	}
 	k := &Kernel{
 		maxRecordPayloadBytes: defaultMaxRecordPayloadBytes,
-		lockSeed:              maphash.MakeSeed(),
 		runtimes:              runtimes,
 		workspaces:            workspaces,
 		store:                 st,
@@ -279,7 +276,9 @@ func (k *Kernel) startRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoc
 
 	lock := k.runLock(spec.GetRunId())
 	tryStart := func() (*agentdv1.StartRunResponse, func() error, error) {
-		lock.Lock()
+		if err := lock.lockContext(ctx); err != nil {
+			return nil, nil, err
+		}
 		defer lock.Unlock()
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
@@ -363,7 +362,7 @@ func (k *Kernel) startRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoc
 		if wait == nil {
 			return response, err
 		}
-		// The active writer may need this same lock shard to finish and release.
+		// Let the current run finish before retrying admission.
 		if err := wait(); err != nil {
 			return nil, err
 		}

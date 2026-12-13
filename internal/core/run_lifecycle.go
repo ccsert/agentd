@@ -3,7 +3,6 @@ package core
 import (
 	"context"
 	"errors"
-	"hash/maphash"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -162,10 +161,6 @@ func (k *Kernel) activeRun(runID string) *activeRun {
 	k.mu.RLock()
 	defer k.mu.RUnlock()
 	return k.activeRuns[runID]
-}
-
-func (k *Kernel) runLock(runID string) *sync.Mutex {
-	return &k.runLocks[maphash.String(k.lockSeed, runID)%uint64(len(k.runLocks))]
 }
 
 // FenceRun retires this daemon's lease. RPCs tied to a known epoch pass it to

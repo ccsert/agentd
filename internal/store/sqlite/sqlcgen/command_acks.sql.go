@@ -9,6 +9,15 @@ import (
 	"context"
 )
 
+const deleteDeferredReceipt = `-- name: DeleteDeferredReceipt :exec
+DELETE FROM command_dedup WHERE command_id = ? AND gc_pending = 1
+`
+
+func (q *Queries) DeleteDeferredReceipt(ctx context.Context, commandID string) error {
+	_, err := q.db.ExecContext(ctx, deleteDeferredReceipt, commandID)
+	return err
+}
+
 const enqueueCommandAck = `-- name: EnqueueCommandAck :exec
 INSERT INTO command_ack_outbox (command_id, target, lease_epoch, next_attempt_ms)
 VALUES (?, ?, ?, ?)
@@ -30,6 +39,35 @@ func (q *Queries) EnqueueCommandAck(ctx context.Context, arg EnqueueCommandAckPa
 		arg.NextAttemptMs,
 	)
 	return err
+}
+
+const getCommandAck = `-- name: GetCommandAck :one
+SELECT c.ack_target, c.ack_lease_epoch, c.run_id, c.result_proto,
+       CAST(COALESCE(o.failures, 0) AS INTEGER) AS failures
+FROM command_dedup c
+LEFT JOIN command_ack_outbox o ON o.command_id = c.command_id
+WHERE c.command_id = ? AND c.ack_target <> ''
+`
+
+type GetCommandAckRow struct {
+	AckTarget     string `json:"ack_target"`
+	AckLeaseEpoch int64  `json:"ack_lease_epoch"`
+	RunID         string `json:"run_id"`
+	ResultProto   []byte `json:"result_proto"`
+	Failures      int64  `json:"failures"`
+}
+
+func (q *Queries) GetCommandAck(ctx context.Context, commandID string) (GetCommandAckRow, error) {
+	row := q.db.QueryRowContext(ctx, getCommandAck, commandID)
+	var i GetCommandAckRow
+	err := row.Scan(
+		&i.AckTarget,
+		&i.AckLeaseEpoch,
+		&i.RunID,
+		&i.ResultProto,
+		&i.Failures,
+	)
+	return i, err
 }
 
 const listCommandAcks = `-- name: ListCommandAcks :many
@@ -84,7 +122,7 @@ func (q *Queries) ListCommandAcks(ctx context.Context, arg ListCommandAcksParams
 	return items, nil
 }
 
-const removeCommandAck = `-- name: RemoveCommandAck :exec
+const removeCommandAck = `-- name: RemoveCommandAck :execrows
 DELETE FROM command_ack_outbox
 WHERE target = ? AND command_id = ? AND lease_epoch = ?
 `
@@ -95,9 +133,12 @@ type RemoveCommandAckParams struct {
 	LeaseEpoch int64  `json:"lease_epoch"`
 }
 
-func (q *Queries) RemoveCommandAck(ctx context.Context, arg RemoveCommandAckParams) error {
-	_, err := q.db.ExecContext(ctx, removeCommandAck, arg.Target, arg.CommandID, arg.LeaseEpoch)
-	return err
+func (q *Queries) RemoveCommandAck(ctx context.Context, arg RemoveCommandAckParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, removeCommandAck, arg.Target, arg.CommandID, arg.LeaseEpoch)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const retryCommandAck = `-- name: RetryCommandAck :exec
@@ -118,6 +159,32 @@ func (q *Queries) RetryCommandAck(ctx context.Context, arg RetryCommandAckParams
 		arg.Target,
 		arg.CommandID,
 		arg.LeaseEpoch,
+	)
+	return err
+}
+
+const savePolledCommand = `-- name: SavePolledCommand :exec
+INSERT INTO command_dedup (command_id, run_id, result_proto, processed_at, ack_target, ack_lease_epoch)
+VALUES (?, ?, ?, ?, ?, ?)
+`
+
+type SavePolledCommandParams struct {
+	CommandID     string `json:"command_id"`
+	RunID         string `json:"run_id"`
+	ResultProto   []byte `json:"result_proto"`
+	ProcessedAt   string `json:"processed_at"`
+	AckTarget     string `json:"ack_target"`
+	AckLeaseEpoch int64  `json:"ack_lease_epoch"`
+}
+
+func (q *Queries) SavePolledCommand(ctx context.Context, arg SavePolledCommandParams) error {
+	_, err := q.db.ExecContext(ctx, savePolledCommand,
+		arg.CommandID,
+		arg.RunID,
+		arg.ResultProto,
+		arg.ProcessedAt,
+		arg.AckTarget,
+		arg.AckLeaseEpoch,
 	)
 	return err
 }

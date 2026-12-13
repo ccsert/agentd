@@ -202,6 +202,11 @@ func (p releaseProfile) launch(t *testing.T, binary, version string) *releaseDae
 
 func (d *releaseDaemon) stop(t *testing.T) {
 	t.Helper()
+	d.waitForStop(t, false)
+}
+
+func (d *releaseDaemon) waitForStop(t *testing.T, crashed bool) {
+	t.Helper()
 	if d.stopped {
 		return
 	}
@@ -220,7 +225,11 @@ func (d *releaseDaemon) stop(t *testing.T) {
 	// Windows can require job termination on a worker without a console.
 	// The stopped DB and any remaining WAL are backed up together.
 	var exitErr *exec.ExitError
-	if state != pb.CleanupState_CLEANUP_STATE_CONFIRMED || (err != nil && !(runtime.GOOS == "windows" && errors.As(err, &exitErr))) {
+	expectedExit := err == nil || (runtime.GOOS == "windows" && errors.As(err, &exitErr))
+	if crashed {
+		expectedExit = errors.As(err, &exitErr)
+	}
+	if state != pb.CleanupState_CLEANUP_STATE_CONFIRMED || !expectedExit {
 		data, _ := os.ReadFile(d.log.Name())
 		t.Fatalf("stop daemon: cleanup=%s, exit=%v\n%s", state, err, data)
 	}

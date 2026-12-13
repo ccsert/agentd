@@ -33,6 +33,7 @@ type attachReceiptPlane struct {
 	agentdv1connect.UnimplementedControlPlaneServiceHandler
 	runtimeID string
 	heartbeat chan *pb.HeartbeatRequest
+	rejected  chan *pb.CommandResult
 	receipt   chan *pb.AckCommandRequest
 	attempts  atomic.Int32
 }
@@ -52,10 +53,25 @@ func (p *attachReceiptPlane) Attach(ctx context.Context, stream *connect.BidiStr
 	if err := stream.Send(&pb.AttachResponse{Message: &pb.AttachResponse_AssignRun{AssignRun: claim}}); err != nil {
 		return err
 	}
+	// A reconnected peer reuses a cancellation ID bound to an older machine.
+	// The denial belongs on this stream, not in the previous machine's outbox.
+	stale := &pb.CommandEnvelope{RunId: "preparing", CommandId: "other-target",
+		Command: &pb.CommandEnvelope_CancelRun{CancelRun: &pb.CancelRunCommand{}}}
+	if err := stream.Send(&pb.AttachResponse{Message: &pb.AttachResponse_Command{Command: stale}}); err != nil {
+		return err
+	}
 	for {
 		frame, err := stream.Receive()
 		if err != nil {
 			return err
+		}
+		if result := frame.GetCommandResult(); result != nil {
+			select {
+			case p.rejected <- result:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+			continue
 		}
 		select {
 		case p.heartbeat <- frame.GetHeartbeat():
@@ -82,7 +98,8 @@ func TestAttachConfirmsPreparingClaimAndResumesPollingAck(t *testing.T) {
 	driver := &attachPreparingDriver{}
 	kernel.Runtimes().MustRegister(driver)
 	plane := &attachReceiptPlane{
-		runtimeID: driver.ID(), heartbeat: make(chan *pb.HeartbeatRequest, 1), receipt: make(chan *pb.AckCommandRequest, 2),
+		runtimeID: driver.ID(), heartbeat: make(chan *pb.HeartbeatRequest, 1),
+		receipt: make(chan *pb.AckCommandRequest, 2), rejected: make(chan *pb.CommandResult, 1),
 	}
 	_, handler := agentdv1connect.NewControlPlaneServiceHandler(plane)
 	server := httptest.NewUnstartedServer(handler)
@@ -103,6 +120,11 @@ func TestAttachConfirmsPreparingClaimAndResumesPollingAck(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	other := tunnel.commandTarget(&registration{machineID: "retired"})
+	stale := &pb.CommandResult{CommandId: "other-target", RunId: "preparing", Accepted: true}
+	if err := store.SaveCommandResultForAck(t.Context(), stale, stale.CommandId, other, 1, time.Now()); err != nil {
+		t.Fatal(err)
+	}
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	done := make(chan error, 1)
 	go func() { _, err := tunnel.serveAttach(ctx, reg); done <- err }()
@@ -137,6 +159,14 @@ func TestAttachConfirmsPreparingClaimAndResumesPollingAck(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("no claim receipt before the periodic heartbeat")
 	}
+	select {
+	case denied := <-plane.rejected:
+		if denied.GetAccepted() || denied.GetCommandId() != stale.CommandId || denied.GetFailure().GetCode() != pb.FailureCode_FAILURE_CODE_FENCING_REJECTED {
+			t.Fatalf("unexpected result for old machine: %v", denied)
+		}
+	case <-ctx.Done():
+		t.Fatal("old cancellation blocked the Attach session")
+	}
 	for range 2 {
 		select {
 		case ack := <-plane.receipt:
@@ -151,4 +181,8 @@ func TestAttachConfirmsPreparingClaimAndResumesPollingAck(t *testing.T) {
 		rows, err := store.ListCommandAcks(ctx, target, time.Now().Add(time.Hour), 10)
 		return err == nil && len(rows) == 0 && driver.calls.Load() == 1 && kernel.ActiveRunCount() == 1
 	})
+	rows, err := store.ListCommandAcks(ctx, other, time.Now().Add(time.Hour), 10)
+	if err != nil || len(rows) != 1 || rows[0].Failures != 0 || !proto.Equal(rows[0].Result, stale) {
+		t.Fatal("old machine's polling receipt was retargeted or removed")
+	}
 }

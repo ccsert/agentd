@@ -16,9 +16,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Distinguish driver exit (`RUNTIME_ENDED`) from the single final `RUN_TERMINAL` in live streams and legacy replay. Historical payloads and sequence numbers remain intact.
 - Keep the model display name for configured DSH defaults. Exercise installed drivers through isolated loopback fixtures.
 
+### Fixed
+- Isolate lifecycle locks by run ID and deduplication locks by command ID. Waiting to start a run or process a duplicate command respects cancellation.
+- Reconstruct interrupted runs from the entire WAL, including observed usage, outstanding decisions and tool identities. Preserve unknown usage when the driver provided no sample.
+- Preserve the original polling destination and lease when a command is delivered again. Reclaim expired run history without losing pending command receipts.
+- End an ACP handshake promptly when the launcher exits but a descendant keeps the output pipe open. Allow a final response to drain before cleanup.
+
 ### Upgrade notes
 - Upgrade the controller first. Repository credentials require an explicit remote, permitted operations and expiry. Reissue legacy grants before dispatching authenticated work.
-- Back up the stopped Profile before applying migration `0010_command_ack_outbox`. See [upgrade and rollback](docs/en/operations.md#pre-10-upgrades-and-releases) for archive checks and local rehearsals.
+- Back up the stopped Profile before applying migrations `0010_command_ack_outbox` and `0011_command_delivery`. See [upgrade and rollback](docs/en/operations.md#pre-10-upgrades-and-releases) for archive checks and local rehearsals.
 
 ## [0.19.0] - 2026-12-11
 

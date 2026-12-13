@@ -12,12 +12,79 @@ import (
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
 	"connectrpc.com/connect"
 	"golang.org/x/sync/errgroup"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // A profile may be rebound to another machine or server between restarts.
 // Don't replay an earlier server's receipts on the replacement connection.
 func (t *TunnelClient) commandTarget(reg *registration) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(t.cfg.ControlPlaneEndpoint+"\x00"+reg.machineID)))
+}
+
+var errReceiptBinding = errors.New("command belongs to another delivery binding")
+
+// A repeated command is identified by its original, unredacted ID. The
+// redacted result can only be returned to its original machine and Run.
+func (t *TunnelClient) pollingReceipt(ctx context.Context, reg *registration, cmd *pb.CommandEnvelope) (*spi.CommandAck, error) {
+	target, ack, found, err := t.store.GetCommandAck(ctx, spi.CommandReceiptKey(cmd.GetCommandId()))
+	if err != nil || !found {
+		return nil, err
+	}
+	if target != t.commandTarget(reg) || ack.Result.GetRunId() != cmd.GetRunId() {
+		return nil, errReceiptBinding
+	}
+	return &ack, nil
+}
+
+// An accepted replacement claim can be ahead of the persisted Run while
+// the new workspace and driver are opening. Inspect it without interrupting it.
+func (t *TunnelClient) commandLease(ctx context.Context, reg *registration, cmd *pb.CommandEnvelope) (int64, error) {
+	if reg.claims != nil {
+		if _, waiting, epoch := reg.claims.pendingCommandWithEpoch(cmd, false); waiting != nil {
+			return epoch, nil
+		}
+	}
+	run, err := t.store.GetRun(ctx, cmd.GetRunId())
+	return run.LeaseEpoch, err
+}
+
+func (t *TunnelClient) rejectReceipt(cmd *pb.CommandEnvelope) *pb.CommandResult {
+	return t.kernel.RedactedCommandResult(&pb.CommandResult{
+		CommandId: cmd.GetCommandId(), RunId: cmd.GetRunId(), ProcessedAt: timestamppb.Now(),
+		DeliveryStatus: pb.DeliveryStatus_DELIVERY_STATUS_FAILED,
+		Failure:        &pb.FailureDetail{Code: pb.FailureCode_FAILURE_CODE_FENCING_REJECTED, Message: errReceiptBinding.Error()},
+	})
+}
+
+// Provisional startup decisions and binding rejections are not new durable
+// results. Never let their replies settle another command's pending delivery.
+func (t *TunnelClient) sendTransientAck(ctx context.Context, reg *registration, res *pb.CommandResult, epoch int64) error {
+	call, cancel := context.WithTimeout(ctx, rpcTimeout)
+	defer cancel()
+	_, err := reg.client.AckCommand(call, connect.NewRequest(&pb.AckCommandRequest{
+		MachineId: reg.machineID, Result: res, LeaseEpoch: epoch,
+	}))
+	return err
+}
+
+func (t *TunnelClient) replayPolledCommand(ctx context.Context, reg *registration, cmd *pb.CommandEnvelope) (bool, error) {
+	ack, err := t.pollingReceipt(ctx, reg, cmd)
+	if errors.Is(err, errReceiptBinding) {
+		// A collision must neither cross the binding nor interrupt delivery of
+		// the next valid command for this Run if the peer rejects this notice.
+		epoch, lookupErr := t.commandLease(ctx, reg, cmd)
+		if lookupErr != nil && !errors.Is(lookupErr, spi.ErrRunNotFound) {
+			return true, lookupErr
+		}
+		if err := t.sendTransientAck(ctx, reg, t.rejectReceipt(cmd), epoch); err != nil && ctx.Err() == nil && t.logger != nil {
+			t.logger.Warn("command binding rejection not acknowledged", "code", connect.CodeOf(err).String())
+		}
+		return true, ctx.Err()
+	}
+	if err != nil || ack == nil {
+		return false, err
+	}
+	return true, t.sendCommandAck(ctx, reg, t.commandTarget(reg), *ack)
 }
 
 func (t *TunnelClient) deliverPolledCommand(ctx context.Context, reg *registration, cmd *pb.CommandEnvelope) error {
@@ -34,6 +101,13 @@ func (t *TunnelClient) deliverPolledCommand(ctx context.Context, reg *registrati
 	})
 	cancel()
 	if err != nil {
+		// Per-Run batching serializes ordinary retries. If two different Runs
+		// raced on the same ID, the kernel's command lock picked a winner.
+		if ctx.Err() == nil {
+			if replayed, replayErr := t.replayPolledCommand(ctx, reg, cmd); replayed || replayErr != nil {
+				return replayErr
+			}
+		}
 		return err
 	}
 	ack.Result = result

@@ -24,10 +24,13 @@ type CommandAckOutbox struct {
 }
 
 type CommandDedup struct {
-	CommandID   string `json:"command_id"`
-	RunID       string `json:"run_id"`
-	ResultProto []byte `json:"result_proto"`
-	ProcessedAt string `json:"processed_at"`
+	CommandID     string `json:"command_id"`
+	RunID         string `json:"run_id"`
+	ResultProto   []byte `json:"result_proto"`
+	ProcessedAt   string `json:"processed_at"`
+	AckTarget     string `json:"ack_target"`
+	AckLeaseEpoch int64  `json:"ack_lease_epoch"`
+	GcPending     int64  `json:"gc_pending"`
 }
 
 type EventStream struct {

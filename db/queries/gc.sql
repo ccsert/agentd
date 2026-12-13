@@ -36,8 +36,14 @@ DELETE FROM event_streams WHERE run_id = ?;
 -- name: DeleteRunTerminalOutbox :exec
 DELETE FROM terminal_outbox WHERE run_id = ?;
 
+-- name: DeferPendingCommandReceipts :exec
+UPDATE command_dedup SET gc_pending = 1
+WHERE run_id = ? AND EXISTS (
+    SELECT 1 FROM command_ack_outbox o WHERE o.command_id = command_dedup.command_id
+);
+
 -- name: DeleteRunCommandReceipts :exec
-DELETE FROM command_dedup WHERE run_id = ?;
+DELETE FROM command_dedup WHERE run_id = ? AND gc_pending = 0;
 
 -- name: DeleteRunHybridMetadata :exec
 DELETE FROM run_hybrid_meta WHERE run_id = ?;

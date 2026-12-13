@@ -31,7 +31,8 @@ func (s *Store) PruneExpiredTerminalRuns(ctx context.Context, cutoff time.Time, 
 	}
 	remove := []func(context.Context, string) error{
 		q.DeleteRunWAL, q.DeleteRunStreams, q.DeleteRunTerminalOutbox,
-		q.DeleteRunCommandReceipts, q.DeleteRunHybridMetadata, q.DeleteRunCreationKey, q.DeleteExpiredRun,
+		q.DeferPendingCommandReceipts, q.DeleteRunCommandReceipts,
+		q.DeleteRunHybridMetadata, q.DeleteRunCreationKey, q.DeleteExpiredRun,
 	}
 	var records int64
 	for _, id := range ids {

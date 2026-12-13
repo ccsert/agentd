@@ -1,11 +1,13 @@
 package acp
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -16,6 +18,7 @@ import (
 	"time"
 
 	"agentd.dev/agentd/internal/config"
+	"agentd.dev/agentd/internal/filelock"
 	"agentd.dev/agentd/internal/spi"
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
 )
@@ -96,6 +99,17 @@ func TestMain(m *testing.M) {
 
 func runProbeAgent(pidFile string) int {
 	switch {
+	case slices.Equal(os.Args[1:], []string{"--hold-probe-output"}):
+		release, err := filelock.Acquire(pidFile + ".lock")
+		if err != nil {
+			return 2
+		}
+		defer release()
+		if os.WriteFile(pidFile+".ready", nil, 0600) != nil {
+			return 2
+		}
+		time.Sleep(10 * time.Second)
+		return 0
 	case slices.Equal(os.Args[1:], []string{"--probe-version"}):
 		fmt.Println("1.2.3 fixture")
 		return 0
@@ -124,7 +138,27 @@ func runProbeAgent(pidFile string) int {
 	if os.WriteFile(pidFile, []byte(strconv.Itoa(os.Getpid())), 0600) != nil {
 		return 2
 	}
-	switch os.Getenv("AGENTD_TEST_ACP_PROBE_SCENARIO") {
+	switch scenario := os.Getenv("AGENTD_TEST_ACP_PROBE_SCENARIO"); scenario {
+	case "orphan-output", "orphan-response":
+		// A launcher exits during initialize, but a worker inherits its
+		// stdout. The worker belongs to the launcher's process group.
+		worker := exec.Command(os.Args[0], "--hold-probe-output")
+		worker.Stdout = os.Stdout
+		if worker.Start() != nil {
+			return 2
+		}
+		defer worker.Process.Release()
+		for until := time.Now().Add(3 * time.Second); time.Now().Before(until); {
+			if _, err := os.Stat(pidFile + ".ready"); err == nil {
+				if scenario == "orphan-response" {
+					fmt.Println(`{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"authenticated":true}}`)
+					return 0
+				}
+				return 3
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		return 2
 	case "finish-index":
 		if os.Getenv("GEMINI_CLI_NO_RELAUNCH") != "1" {
 			return 2
@@ -153,6 +187,50 @@ func runProbeAgent(pidFile string) int {
 	}
 	time.Sleep(30 * time.Second)
 	return 0
+}
+
+func TestProbeReapsWorkerHoldingOutputAfterLauncherExit(t *testing.T) {
+	for _, mode := range []string{"orphan-output", "orphan-response"} {
+		t.Run(mode, func(t *testing.T) { testProbeLauncherExit(t, mode) })
+	}
+}
+
+func testProbeLauncherExit(t *testing.T, mode string) {
+	dir := t.TempDir()
+	pidFile := filepath.Join(dir, "probe.pid")
+	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir)
+	t.Setenv(probeFixtureEnv, pidFile)
+	t.Setenv("AGENTD_TEST_ACP_PROBE_SCENARIO", mode)
+	t.Setenv("GORACE", "atexit_sleep_ms=0")
+	d := New(Spec{ID: "probe", Args: []string{"--probe-stdio"},
+		EnvAllowlist: []string{probeFixtureEnv, "AGENTD_TEST_ACP_PROBE_SCENARIO", "GORACE"}})
+	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+	defer cancel()
+	start := time.Now()
+	desc := &pb.RuntimeDescriptor{Capabilities: d.capabilities()}
+	d.probeInitialize(ctx, os.Args[0], pb.ProbeLevel_PROBE_LEVEL_MODELS, desc)
+	if _, err := os.Stat(pidFile + ".ready"); err != nil {
+		t.Fatal("fixture did not start its worker", err)
+	}
+	assertProbeReaped(t, pidFile)
+	// A killed worker releases its lock even in containers where init
+	// does not immediately reap orphaned processes.
+	release, err := filelock.Acquire(pidFile + ".lock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
+	if elapsed := time.Since(start); elapsed >= 3*time.Second {
+		t.Fatalf("probe waited %v after launcher exit, issue=%s", elapsed, desc.GetModelCatalogIssue())
+	}
+	if mode == "orphan-response" {
+		if !desc.GetAuthenticated() {
+			t.Fatal("lost the launcher's final initialize reply")
+		}
+	} else if desc.GetModelCatalogIssue() != pb.ModelCatalogIssue_MODEL_CATALOG_ISSUE_HANDSHAKE_FAILED {
+		t.Fatalf("launcher exited without a reply: issue=%s", desc.GetModelCatalogIssue())
+	}
 }
 
 func TestProbeLevels(t *testing.T) {

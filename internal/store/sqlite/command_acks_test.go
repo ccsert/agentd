@@ -235,6 +235,20 @@ func TestCommandAckDueOrderAndRunGC(t *testing.T) {
 	if count, _, err := s.PruneExpiredTerminalRuns(ctx, now, false, 10); err != nil || count != 2 {
 		t.Fatalf("pruned %d, %v", count, err)
 	}
+	// The expired runs and their WAL can be removed before the receipts
+	// settle. The queue must still drain in its original order.
+	pending := commandAcksAt(t, s, "target", now, 10)
+	if len(pending) != 2 || pending[0].Result.GetCommandId() != "earlier" || pending[1].Result.GetCommandId() != "later" {
+		t.Fatalf("pending after GC: %+v", pending)
+	}
+	for _, ack := range pending {
+		if err := s.RemoveCommandAck(ctx, "target", ack.Key, ack.LeaseEpoch); err != nil {
+			t.Fatal(err)
+		}
+		if _, found, err := s.GetCommandResult(ctx, ack.Result.GetCommandId()); err != nil || found {
+			t.Fatalf("settled receipt retained: %v", err)
+		}
+	}
 	var remaining int
 	if err := s.readDB.QueryRowContext(ctx, "SELECT COUNT(*) FROM command_ack_outbox").Scan(&remaining); err != nil || remaining != 0 {
 		t.Fatalf("orphan acknowledgments = %d, %v", remaining, err)

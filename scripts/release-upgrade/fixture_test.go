@@ -17,7 +17,7 @@ type releaseACPAgent struct {
 }
 
 func TestReleaseACPFixture(t *testing.T) {
-	if os.Getenv(fixtureEnv) != "1" {
+	if mode := os.Getenv(fixtureEnv); mode != "1" && mode != crashMode {
 		t.Skip("stdio fixture for the release upgrade test")
 	}
 	agent := &releaseACPAgent{ready: make(chan struct{})}
@@ -43,5 +43,8 @@ func (a *releaseACPAgent) Prompt(ctx context.Context, req acp.PromptRequest) (ac
 		SessionId: req.SessionId,
 		Update:    acp.UpdateAgentMessageText(message),
 	})
+	if err == nil && os.Getenv(fixtureEnv) == crashMode {
+		err = a.requestApproval(ctx, req.SessionId)
+	}
 	return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, err
 }

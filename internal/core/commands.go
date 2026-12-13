@@ -3,8 +3,6 @@ package core
 import (
 	"context"
 	"errors"
-
-	"hash/maphash"
 	"time"
 
 	"agentd.dev/agentd/internal/spi"
@@ -201,8 +199,10 @@ func (k *Kernel) executeTracked(ctx context.Context, runID, commandID string, re
 		r = ar.redactor
 	}
 	if commandID != "" {
-		lock := &k.cmdLocks[maphash.String(k.lockSeed, commandID)%uint64(len(k.cmdLocks))]
-		lock.Lock()
+		lock := identityLock{table: &k.cmdLocks, id: commandID}
+		if err := lock.lockContext(ctx); err != nil {
+			return nil, err
+		}
 		defer lock.Unlock()
 		prev, found, err := k.store.GetCommandResult(ctx, commandID)
 		if err != nil {

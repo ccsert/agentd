@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"agentd.dev/agentd/internal/spi"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 	"connectrpc.com/connect"
 	"golang.org/x/sync/errgroup"
@@ -21,9 +22,8 @@ const (
 )
 
 type attachCommand struct {
-	cmd    *agentdv1.CommandEnvelope
-	done   <-chan struct{}
-	result *agentdv1.CommandResult
+	cmd              *agentdv1.CommandEnvelope
+	interruptStartup bool
 }
 
 type attachCommands struct {
@@ -63,7 +63,7 @@ func (t *TunnelClient) serveAttach(ctx context.Context, reg *registration) (bool
 		}
 	}
 	runCommand := func(command attachCommand) error {
-		return t.runAttachCommand(streamCtx, command, sendResult)
+		return t.runAttachCommand(streamCtx, reg, command, sendResult)
 	}
 	group.Go(func() error { return t.sendAttach(streamCtx, reg, stream, results, ackWake) })
 	group.Go(func() error {
@@ -90,7 +90,7 @@ func (t *TunnelClient) serveAttach(ctx context.Context, reg *registration) (bool
 				default:
 				}
 			case *agentdv1.AttachResponse_Command:
-				if err := commands.enqueue(group, reg.claims, msg.Command, runCommand, sendResult); err != nil {
+				if err := commands.enqueue(group, msg.Command, runCommand, sendResult); err != nil {
 					return err
 				}
 			case *agentdv1.AttachResponse_Heartbeat:
@@ -114,7 +114,7 @@ func (t *TunnelClient) serveAttach(ctx context.Context, reg *registration) (bool
 }
 
 func (q *attachCommands) enqueue(
-	group *errgroup.Group, claims *claimPool, cmd *agentdv1.CommandEnvelope,
+	group *errgroup.Group, cmd *agentdv1.CommandEnvelope,
 	run func(attachCommand) error, sendResult func(*agentdv1.CommandResult) error,
 ) error {
 	id := cmd.GetRunId()
@@ -133,8 +133,7 @@ func (q *attachCommands) enqueue(
 	}
 	// Only the first command may interrupt a pending claim. Later commands
 	// must wait in order, including cancellation of the same run.
-	result, done := claims.pendingCommand(cmd, !running)
-	q.runs[id] = append(queue, attachCommand{cmd: cmd, done: done, result: result})
+	q.runs[id] = append(queue, attachCommand{cmd: cmd, interruptStartup: !running})
 	q.pending++
 	q.mu.Unlock()
 	if !running {
@@ -161,10 +160,33 @@ func (q *attachCommands) drain(id string, run func(attachCommand) error) error {
 	return nil
 }
 
-func (t *TunnelClient) runAttachCommand(ctx context.Context, command attachCommand, sendResult func(*agentdv1.CommandResult) error) error {
-	if command.done != nil {
+func (t *TunnelClient) runAttachCommand(ctx context.Context, reg *registration, command attachCommand, sendResult func(*agentdv1.CommandResult) error) error {
+	// Look up any polling binding on this Run's worker, outside the receive
+	// loop and before a cancellation can affect a preparing lease.
+	cmd := command.cmd
+	ack, err := t.pollingReceipt(ctx, reg, cmd)
+	if errors.Is(err, errReceiptBinding) {
+		return sendResult(t.rejectReceipt(cmd))
+	}
+	if err != nil {
+		return err
+	}
+	if ack != nil {
+		// Attach carries no epoch. An older receipt may only be replayed by
+		// the unary delivery worker with its original epoch.
+		epoch, err := t.commandLease(ctx, reg, cmd)
+		if errors.Is(err, spi.ErrRunNotFound) || err == nil && epoch != ack.LeaseEpoch {
+			return sendResult(t.rejectReceipt(cmd))
+		}
+		if err != nil {
+			return err
+		}
+		return sendResult(ack.Result)
+	}
+	result, done := reg.claims.pendingCommand(cmd, command.interruptStartup)
+	if done != nil {
 		select {
-		case <-command.done:
+		case <-done:
 		case <-ctx.Done():
 			return ctx.Err()
 		}
@@ -172,10 +194,8 @@ func (t *TunnelClient) runAttachCommand(ctx context.Context, command attachComma
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	result := command.result
 	if result == nil {
-		var err error
-		result, err = t.executeCommand(ctx, command.cmd)
+		result, err = t.executeCommand(ctx, cmd)
 		if err != nil {
 			return err
 		}

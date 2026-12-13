@@ -23,6 +23,10 @@ func CommandReceiptKey(id string) string {
 }
 
 type CommandAckStore interface {
+	// GetCommandAck looks up the original polling binding by CommandReceiptKey,
+	// independent of its retry deadline. Settled results keep the same binding
+	// until normal history retention removes the underlying receipt.
+	GetCommandAck(ctx context.Context, key string) (target string, ack CommandAck, found bool, err error)
 	SaveCommandResultForAck(ctx context.Context, result *pb.CommandResult, commandID, target string, epoch int64, due time.Time) error
 	ListCommandAcks(ctx context.Context, target string, now time.Time, limit int64) ([]CommandAck, error)
 	RemoveCommandAck(ctx context.Context, target, key string, epoch int64) error

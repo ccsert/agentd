@@ -79,8 +79,10 @@ func (d *Driver) probeHandshake(ctx context.Context, path string) (handshake, er
 		input.Close()
 		output.Close()
 	})
+	var observer sync.WaitGroup
 	defer func() {
 		terminate()
+		observer.Wait()
 		_ = cmd.Wait()
 	}()
 	if err := procgroup.Assign(cmd); err != nil {
@@ -88,6 +90,22 @@ func (d *Driver) probeHandshake(ctx context.Context, path string) (handshake, er
 	}
 	stop := context.AfterFunc(ctx, terminate)
 	defer stop()
+
+	// A launcher can exit while a worker still holds stdout. Let the SDK
+	// consume any final reply, then close inherited pipes without waiting
+	// for the whole probe budget. Keep the PID reserved until cleanup.
+	observer.Go(func() {
+		if procgroup.ObserveExit(cmd) != nil {
+			return
+		}
+		timer := time.NewTimer(250 * time.Millisecond)
+		defer timer.Stop()
+		select {
+		case <-conn.Done():
+		case <-timer.C:
+			terminate()
+		}
+	})
 
 	init, err := (sessionConn{conn}).Initialize(ctx, "probe", nil)
 	if err == nil {
@@ -99,7 +117,7 @@ func (d *Driver) probeHandshake(ctx context.Context, path string) (handshake, er
 		// Parent cancellation still terminates the entire group immediately.
 		_ = input.Close()
 		timer := time.AfterFunc(400*time.Millisecond, terminate)
-		_ = procgroup.ObserveExit(cmd)
+		observer.Wait()
 		timer.Stop()
 	}
 	return init, err
