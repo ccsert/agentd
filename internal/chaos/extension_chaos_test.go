@@ -211,8 +211,21 @@ func TestChaos9ShadowApplyRollsBackWhenGitIsKilled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
-	defer cancel()
+	// These are independent caller operations. Keep the same deadline for
+	// each one so setup and the injected failure cannot exhaust the retry.
+	phase := func(name string) (context.Context, func()) {
+		ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+		t.Cleanup(cancel)
+		started := time.Now()
+		return ctx, func() {
+			t.Helper()
+			t.Logf("%s took %s", name, time.Since(started))
+			if err := ctx.Err(); err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			cancel()
+		}
+	}
 	dir := t.TempDir()
 	source := filepath.Join(dir, "source")
 	if err := os.Mkdir(source, 0700); err != nil {
@@ -227,15 +240,19 @@ func TestChaos9ShadowApplyRollsBackWhenGitIsKilled(t *testing.T) {
 	original := filepath.Join(source, "document")
 	write(original, "original\n", 0644)
 	provider := gitworktree.New(filepath.Join(dir, "cache"), filepath.Join(dir, "worktrees"))
+	ctx, complete := phase("prepare")
 	workspace, err := provider.Prepare(ctx, "gate9-shadow", &v1.WorkspaceSpec{
 		LocalPath: source, AllowShadowGit: true, ShadowBaseId: "gate9",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
+	complete()
 	write(filepath.Join(workspace.Path, "document"), "edited\n", 0644)
 	workdirs := []string{workspace.Path}
+	ctx, complete = phase("preview")
 	preview, err := provider.CheckMerge(ctx, workdirs, "", false)
+	complete()
 	if err != nil || !preview.GetClean() || preview.GetMergedTreeSha() == "" {
 		t.Fatalf("preview: %v, %v", preview, err)
 	}
@@ -261,10 +278,12 @@ exec "$AGENTD_CHAOS9_GIT" "$@"
 	t.Setenv("AGENTD_CHAOS9_MARKER", marker)
 	t.Setenv("AGENTD_CHAOS9_SOURCE", original)
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	ctx, complete = phase("interrupted apply and rollback")
 	applied, err := provider.CheckMerge(ctx, workdirs, "", true)
 	if err == nil || applied.GetApplied() || ctx.Err() != nil {
 		t.Fatalf("interrupted apply: %v, %v (context %v)", applied, err, ctx.Err())
 	}
+	complete()
 	if data, err := os.ReadFile(marker); err != nil || string(data) != "edited\n" {
 		t.Fatalf("fault did not occur after installation: %q, %v", data, err)
 	}
@@ -276,7 +295,9 @@ exec "$AGENTD_CHAOS9_GIT" "$@"
 		t.Fatalf("rollback left staging artifacts: %v, %v", entries, err)
 	}
 	t.Setenv("AGENTD_CHAOS9_MARKER", "")
+	ctx, complete = phase("retry")
 	retry, err := provider.CheckMerge(ctx, workdirs, "", true)
+	complete()
 	if err != nil || !retry.GetApplied() || retry.GetMergedTreeSha() != preview.GetMergedTreeSha() {
 		t.Fatalf("retry did not apply the original preview: %v, %v", retry, err)
 	}

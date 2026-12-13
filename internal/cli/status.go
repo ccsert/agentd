@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"agentd.dev/agentd/internal/config"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 	"connectrpc.com/connect"
 	"github.com/spf13/cobra"
@@ -52,6 +53,9 @@ func newStatusCmd(flags *globalFlags) *cobra.Command {
 			t.field(ui.text("Profile", "配置档"), textCell(machine.GetProfileName()))
 			t.field(ui.text("Version", "版本"), textCell(machine.GetAgentdVersion()))
 			t.field(ui.text("Control plane", "控制面"), connection)
+			if level := liveHeartbeatProbeLevel(resp.Msg); level != "" {
+				t.field(ui.text("Heartbeat probe level", "心跳探测级别"), level)
+			}
 			t.field(ui.text("Active runs", "活跃任务"), fmt.Sprintf("%d", resp.Msg.GetActiveRunCount()))
 			var installed bool
 			for _, rt := range machine.GetRuntimes() {
@@ -65,6 +69,25 @@ func newStatusCmd(flags *globalFlags) *cobra.Command {
 			}
 			return t.writeTo(cmd.OutOrStdout())
 		},
+	}
+}
+
+// Only an explicitly present zero means heartbeat probing is disabled.
+func liveHeartbeatProbeLevel(status *agentdv1.GetStatusResponse) string {
+	if status.HeartbeatProbeLevel == nil {
+		return ""
+	}
+	switch status.GetHeartbeatProbeLevel() {
+	case agentdv1.ProbeLevel_PROBE_LEVEL_UNSPECIFIED:
+		return config.HeartbeatProbeLevelNone
+	case agentdv1.ProbeLevel_PROBE_LEVEL_LOCAL:
+		return config.HeartbeatProbeLevelLocal
+	case agentdv1.ProbeLevel_PROBE_LEVEL_ACCOUNT:
+		return config.HeartbeatProbeLevelAccount
+	case agentdv1.ProbeLevel_PROBE_LEVEL_MODELS:
+		return config.HeartbeatProbeLevelModels
+	default:
+		return ""
 	}
 }
 

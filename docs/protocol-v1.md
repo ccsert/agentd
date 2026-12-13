@@ -249,6 +249,8 @@ SQLite 迁移 `0009_local_stream_rejection_recovery.sql` 增加拒绝原因列�
 
 响应可建议 `recommended_local_sync_mode` 和 `recommended_remote_dispatch_mode`，显式 CLI 选项优先。带版本号的初始 `capability_bundle` 可在入网时缓存。`heartbeat_interval_seconds`、`lease_ttl_seconds` 与 `server_capabilities` 由协议保留供服务端传达，当前 CLI 入网流程不应用这三个字段。参见[接入模式与一键入网](integration-modes.md)。
 
+<a id="215-托管工作树终态补丁预览"></a>
+
 ## 2.15 托管工作树终态补丁预览
 
 远程调用方在本次 `RunSpec` 显式设置 `bool include_workspace_patch = 35` 后，执行节点可在清理前采集一次补丁。默认关闭，后续 Run、分叉和崩溃恢复均不继承授权。仅允许实际由节点托管的 Git 工作树（`managed_worktree = true`）。原地目录、从普通目录复制的影子工作树、外部自管工作树、临时目录及本地 Run 均不采集预览。
@@ -260,6 +262,8 @@ SQLite 迁移 `0009_local_stream_rejection_recovery.sql` 增加拒绝原因列�
 ---
 
 ## 3. 诚实能力声明与 `Deliver` 投递原语
+
+<a id="31-分层探测probelevel"></a>
 
 ### 3.1 分层探测（`ProbeLevel`）
 
@@ -317,7 +321,7 @@ SQLite 迁移 `0009_local_stream_rejection_recovery.sql` 增加拒绝原因列�
 Go、Java、TypeScript 三套生成 SDK 均纳入同一仓库与 CI 门禁：
 1. **零漂移门禁**：`make check-drift` 执行 `buf lint` + `buf generate`，要求生成目录无未提交差异。
 2. **向后兼容门禁**：版本演进启用 `buf breaking --against '.git#branch=main'`，禁止破坏已发布字段号与类型。
-3. **跨语言编译与 Fixture 校验**：Go、TypeScript 与 Java 共享 [36 组黄金 Wire 夹具](../testdata/wire)，包括 `EnrollMachine` 请求和响应。
+3. **跨语言编译与 Fixture 校验**：Go、TypeScript 与 Java 共享 [37 组黄金 Wire 夹具](../testdata/wire)，包括 `EnrollMachine` 请求和响应及显式禁用心跳探测的状态响应。
    - Go：`go test -race ./...`
    - TypeScript：`pnpm --dir sdk/ts typecheck`
    - Java：`mvn -f sdk/java/pom.xml test-compile`
@@ -340,5 +344,6 @@ Go、Java、TypeScript 三套生成 SDK 均纳入同一仓库与 CI 门禁：
 热池最多保留 4 个进程，按最早停放顺序驱逐。仅支持可持续使用的 `LOCAL_DIR` 和支持热复用的驱动。逐 Run 工作区、分叉、进程环境凭据、模型临时凭据以及无法桥接的 MCP 配置继续走冷启。下一轮使用新 `run_id`，复用 `session_id`，携带前一轮返回的 `native_session_handle`。启动参数或技能内容变化触发冷启。热停放的终态使用 `CLEANUP_STATE_DEFERRED`，并照常释放租约。空闲超时、淘汰、排空和停机会关闭保留的进程与临时投影。
 
 锁定的工具型 HTTP MCP 可以经过每会话回环桥。子进程只收到回环 URL 与随机本地令牌。桥在切轮时建立新的上游会话，绑定当轮端点和 Bearer Token。终态前撤销凭据并取消在途调用。收到不同工具目录时退回冷启。工具型桥支持工具发现与调用。
+- `GetStatusResponse.heartbeat_probe_level`（字段 8，可选 `ProbeLevel`）报告守护进程启动时加载的心跳探测配置。存在且为 `PROBE_LEVEL_UNSPECIFIED` 表示显式关闭（`none`），字段缺失表示旧节点未报告。无论是否跳过运行时探测都返回本字段，不能由当前连接状态或缓存内容反推。`connect` 比较新配置与进程生效值，发生差异时保留配置并提示重启。旧节点只能按此次配置变化作保守提示。
 - `GetStatus` 追加实际侦听端点与本机鉴权状态。旧节点响应中可缺省。诊断器可在 `GetStatusRequest` 设置 `skip_runtime_probe`，并通过 `ProbeRuntimes` 单独探测指定运行时。
 - `CompleteRunRequest.no_event_stream` 表示远程启动失败发生在创建事件流之前。此类终态可在没有 WAL 终态帧时交付。

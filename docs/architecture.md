@@ -34,7 +34,7 @@
 | 多语言外置插件 | **`github.com/hashicorp/go-plugin`**（gRPC 模式） | MPL-2.0 | 跨进程插件握手、健康检查、崩溃隔离，支持 Go/TS/Python/Rust 插件 |
 | 本地 WAL / 状态 | **`modernc.org/sqlite`**（WAL）+ **`sqlc`** | BSD / MIT | 事件缓冲、游标 ACK、终态重报队列、幂等 `command_id` 去重 |
 | CLI 与配置 | **`github.com/spf13/cobra`** + **`github.com/knadh/koanf/v2`** | Apache-2.0 / MIT | 命令行树与多源级联配置（YAML/TOML + Env + Flag） |
-| OS 守护自启 | **`github.com/kardianos/service`** | zlib | 统一抽象 `launchd` / `systemd` / Windows Service |
+| OS 守护服务自启和故障恢复 | **`github.com/kardianos/service`** | zlib | 用户级 `launchd` 与 `systemd` 对各 Profile 独立托管，Windows 由服务控制管理器启动并处理退出与恢复 |
 | 本机凭据 | **`github.com/zalando/go-keyring`** | MIT | macOS Keychain / Windows Credential Manager / Linux Secret Service（headless 降级 `0600` 文件） |
 | 观测与退避 | `log/slog` + **`cenkalti/backoff/v4`** + **OpenTelemetry** + **GoReleaser** | BSD / MIT / Apache-2.0 | 结构化日志、抖动退避重连、OTel 导出与多端静态发版 |
 
@@ -157,6 +157,8 @@ flowchart LR
 - `run_id`：单次执行尝试 ID，绑定单调递增的 **`lease_epoch`**（每次认领/续租或重分配严格递增）。
 - `stream_id` + `seq`：每次原生 Runtime 进程打开产生独立 `stream_id`，流内事件序号 `seq` 从 `1` 单调递增；原生 `resume` 重开进程产生新的 `stream_id` 并通过 `parent_stream_id` 串联，避免游标混淆。
 - `command_id` / `input_id`：`command_id` 用于控制面指令幂等去重；`input_id` 代表一条逻辑用户输入，支持多次投递尝试的归因关联。
+
+<a id="52-lease-fencing-与认领丢响应恢复"></a>
 
 ### 5.2 Lease Fencing 与认领丢响应恢复
 1. **认领对账（`held_run_ids`）**：每次调用 `ClaimRuns` 或重连 `Attach` 时，`agentd` 上报本机当前真实持有的 `held_run_ids`（来自 SQLite `runs` 表）。若上一次认领在服务端已提交但网络丢响应，控制面可依据 `held_run_ids` 差异决定重派或立即释放。

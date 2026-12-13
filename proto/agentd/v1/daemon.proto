@@ -23,6 +23,9 @@ message GetStatusResponse {
   google.protobuf.Timestamp started_at = 5;
   string listen_endpoint = 6;
   optional bool local_auth_enabled = 7;
+  // Effective heartbeat policy loaded by this process. Present UNSPECIFIED
+  // means disabled. Absence means the daemon did not report the policy.
+  optional ProbeLevel heartbeat_probe_level = 8;
 }
 
 message ProbeRuntimesRequest {

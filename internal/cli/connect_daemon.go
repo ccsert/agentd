@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -17,15 +18,23 @@ import (
 
 type connectReport struct {
 	app.ConnectResult
-	DaemonRunning         bool   `json:"daemon_running"`
-	DaemonEndpoint        string `json:"daemon_endpoint"`
-	DaemonRestartRequired bool   `json:"daemon_restart_required"`
-	ServiceAction         string `json:"os_service_action,omitempty"`
-	DaemonStartCommand    string `json:"daemon_start_command,omitempty"`
+	HeartbeatProbeLevel       string `json:"heartbeat_probe_level,omitempty"`
+	DaemonHeartbeatProbeLevel string `json:"daemon_heartbeat_probe_level,omitempty"`
+	DaemonRunning             bool   `json:"daemon_running"`
+	DaemonEndpoint            string `json:"daemon_endpoint"`
+	DaemonRestartRequired     bool   `json:"daemon_restart_required"`
+	ServiceAction             string `json:"os_service_action,omitempty"`
+	DaemonStartCommand        string `json:"daemon_start_command,omitempty"`
 }
 
 func inspectConnectedDaemon(ctx context.Context, flags *globalFlags, cfg config.Config, res app.ConnectResult) connectReport {
 	report := connectReport{ConnectResult: res}
+	// Read the published binding with the same environment precedence as a
+	// new daemon. Enrollment defaults can differ from the original profile.
+	if saved, err := config.Load(flags.profile, res.ConfigPath); err == nil {
+		report.HeartbeatProbeLevel = saved.EffectiveHeartbeatProbeLevel()
+		cfg.ListenAddr = saved.ListenAddr
+	}
 	localFlags := *flags
 	localFlags.addr = strings.TrimSpace(cfg.ListenAddr)
 	if localFlags.addr == "auto" {
@@ -47,9 +56,13 @@ func inspectConnectedDaemon(ctx context.Context, flags *globalFlags, cfg config.
 			report.DaemonRunning = true
 			if status.statusRead {
 				report.DaemonEndpoint = status.ControlPlaneEndpoint
+				report.DaemonHeartbeatProbeLevel = status.HeartbeatProbeLevel
 			}
+			// Older daemons omit the live level. Only the change made by this
+			// invocation is observable in that case.
+			previous := cmp.Or(report.DaemonHeartbeatProbeLevel, cfg.EffectiveHeartbeatProbeLevel())
 			report.DaemonRestartRequired = !status.statusRead || report.DaemonEndpoint != res.Endpoint ||
-				status.MachineID != res.MachineID || res.CredentialsChanged
+				status.MachineID != res.MachineID || res.CredentialsChanged || previous != report.HeartbeatProbeLevel
 		}
 	}
 	if !report.DaemonRunning || report.DaemonRestartRequired {

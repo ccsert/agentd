@@ -68,6 +68,8 @@ func newConnectCmd(flags *globalFlags) *cobra.Command {
 				report.ServiceAction = action
 				if action == "restarted" {
 					report.DaemonRestartRequired = false
+					// The observed probe level belonged to the previous process.
+					report.DaemonHeartbeatProbeLevel = ""
 				}
 				if action == "restarted" || action == "installed" || action == "started" {
 					report.DaemonStartCommand = ""
@@ -90,6 +92,12 @@ func newConnectCmd(flags *globalFlags) *cobra.Command {
 			t.field(ui.text("config:", "配置文件"), textCell(res.ConfigPath))
 			t.field(ui.text("local_sync_mode:", "本地同步模式"), textCell(res.LocalSyncMode))
 			t.field(ui.text("remote_dispatch_mode:", "远程派发模式"), textCell(res.RemoteDispatchMode))
+			if report.HeartbeatProbeLevel != "" {
+				t.field(ui.text("Profile heartbeat probe", "配置档心跳探测级别"), report.HeartbeatProbeLevel)
+			}
+			if report.DaemonHeartbeatProbeLevel != "" {
+				t.field(ui.text("Running heartbeat probe", "当前守护进程心跳探测级别"), report.DaemonHeartbeatProbeLevel)
+			}
 			if res.BundleVersion != "" {
 				t.field(ui.text("capability_bundle:", "能力包版本"), textCell(res.BundleVersion))
 			}

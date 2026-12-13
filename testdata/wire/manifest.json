@@ -66,6 +66,12 @@
     "json": "list_runtime_sessions_response.json"
   },
   {
+    "name": "daemon_heartbeat_disabled",
+    "message": "agentd.v1.GetStatusResponse",
+    "binary": "daemon_heartbeat_disabled.binpb",
+    "json": "daemon_heartbeat_disabled.json"
+  },
+  {
     "name": "probe_runtimes_response",
     "message": "agentd.v1.ProbeRuntimesResponse",
     "binary": "probe_runtimes_response.binpb",

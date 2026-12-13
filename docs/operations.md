@@ -197,6 +197,24 @@ agentd --profile personal daemon uninstall
 
 服务定义至少保存 Profile 名称。把需要持续生效的配置写入 Profile 默认配置文件，避免依赖安装终端的环境变量或命令行覆盖。Windows 服务账户的用户目录可能与安装者不同，按实际登录账户配置数据目录、凭据与文件权限。升级或调整服务配置后，用同一账户和 Profile 读回 `status`。将 systemd 日志纳入 journald 保留配额。对输出到文件的服务，为日志设置容量上限、归档与保留期，并在轮转后确认服务已重新打开日志文件。卸载后按保留策略单独处理配置、数据库和凭据。
 
+### 多个 Profile 并行运行
+
+- 建议每个控制面使用单独的 Profile。首次 `init` 会持久化 `listen_addr: auto`。直接 `connect` 创建无配置、无历史节点数据的新命名 Profile 时同样使用独立端点。已有配置、已有节点和默认 Profile 保留原来的监听策略，显式环境配置仍然优先。旧配置若同时使用 17420，需为每个 Profile 指定独立端点后重启。不要给两个节点指定相同的数据目录、日志路径或端点。
+- `agentd --profile personal daemon status --json` 中的 `heartbeat_probe_level` 是进程实际加载的策略。`connect --json` 会同时报告期望值 `heartbeat_probe_level`、实际值 `daemon_heartbeat_probe_level` 和重启标志 `daemon_restart_required`。旧版节点无法提供实际级别时省略对应字段，按本次配置变更提示。普通绑定不会自行重启服务。
+- 新安装的 macOS LaunchAgent 设置 RunAtLoad 和 KeepAlive。Windows 服务使用自动启动与失败重启策略，服务控制管理器请求停止时先取消本地监听和隧道，再排空运行。Linux 使用 systemd 时，安装过程将用户服务加入 `default.target`。已安装的服务定义需要重新安装才能采用新的选项。
+- 每个 Profile 的默认日志路径是其数据目录下的 `logs/agentd.log`。单文件上限 10 MiB，保留两份轮转备份。外部截断或替换后，下次写入会重新检查当前文件。前台输出关闭时仍可继续记录到文件。
+
+### 可重复的隔离验收
+
+在仓库根目录运行 `make build` 后，可用以下命令复验。双控制面场景使用本机控制面夹具和真实隧道。进程负载测试适用于 macOS 和 Linux，使用临时目录和本地 API，每轮结束后关闭客户端，分阶段记录空闲文件描述符数量。
+
+```bash
+go test -race -count=10 -timeout 10m -run '^TestChaosDualControlPlaneRecovery$' ./internal/chaos
+AGENTD_TEST_PROFILE_BINARY="$PWD/bin/agentd" go test -race -count=1 -v -run '^TestDaemonProfileLoad$' ./internal/chaos
+```
+
+macOS 实机服务验收需要非 root 用户和图形登录会话。仅在允许创建临时用户服务的机器上显式设置 `AGENTD_TEST_LAUNCHD_BINARY="$PWD/bin/agentd"` 后运行 `go test -race -count=1 -v -run '^TestLaunchdProfileRecovery$' ./internal/service`。服务库生成两份随机命名的 LaunchAgent 定义后，测试立即将其移出登录项目录，在当前会话加载，强制结束其中一个测试进程，并核对自动恢复、另一端连续性和卸载结果。未设置测试变量时两个实机用例均跳过。
+
 ## 7. 磁盘回收与 SQLite 备份
 
 以下命令需要包含 v0.11.0 运维 CLI 的构建。先预演，保存输出并核对待删除的终态 Run、记录、孤立 Worktree 计数和警告。应用相同的保留条件前，检查是否还有待同步或审计需要保留的记录，并完成备份。

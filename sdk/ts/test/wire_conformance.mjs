@@ -19,6 +19,7 @@ import {
   PluginOptionType,
   ModelCatalogIssue,
   ModelCatalogState,
+  ProbeLevel,
   ProtocolFamily,
   RecoveryClassification,
   RunOrigin,
@@ -45,6 +46,7 @@ import {
   CompactRunRequestSchema,
   DaemonEventKind,
   DaemonEventSchema,
+  GetStatusResponseSchema,
   ForkRunRequestSchema,
   GetRunDiffResponseSchema,
   ApplyWorkspaceMergeRequestSchema,
@@ -270,6 +272,13 @@ const fixtures = {
       ]);
       assertTimestamp(response.sessions[0].updatedAt, 1735787047n, 654321000);
       assertTimestamp(response.sessions[1].updatedAt, 1735787045n, 123456789);
+    },
+  },
+  daemon_heartbeat_disabled: {
+    schema: GetStatusResponseSchema,
+    check(status) {
+      assert.equal(status.heartbeatProbeLevel, ProbeLevel.UNSPECIFIED);
+      assert.equal(fromBinary(GetStatusResponseSchema, new Uint8Array()).heartbeatProbeLevel, undefined);
     },
   },
   probe_runtimes_response: {

@@ -32,7 +32,7 @@ type runtimeProbeCache struct {
 	consecutiveEmptyMod map[string]int
 }
 
-func newRuntimeProbeCache(cfg config.Config, registry *spi.RuntimeRegistry) *runtimeProbeCache {
+func heartbeatProbeLevel(cfg config.Config) agentdv1.ProbeLevel {
 	var level agentdv1.ProbeLevel
 	switch cfg.EffectiveHeartbeatProbeLevel() {
 	case config.HeartbeatProbeLevelLocal:
@@ -42,9 +42,13 @@ func newRuntimeProbeCache(cfg config.Config, registry *spi.RuntimeRegistry) *run
 	case config.HeartbeatProbeLevelModels:
 		level = agentdv1.ProbeLevel_PROBE_LEVEL_MODELS
 	}
+	return level
+}
+
+func newRuntimeProbeCache(cfg config.Config, registry *spi.RuntimeRegistry) *runtimeProbeCache {
 	return &runtimeProbeCache{
 		registry:            registry,
-		desired:             level,
+		desired:             heartbeatProbeLevel(cfg),
 		interval:            cfg.EffectiveHeartbeatProbeInterval(),
 		consecutiveFailures: make(map[string]int),
 		consecutiveEmptyMod: make(map[string]int),

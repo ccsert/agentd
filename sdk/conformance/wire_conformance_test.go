@@ -433,6 +433,9 @@ func wireFixtures() []wireFixture {
 			},
 			NextCursor: "next-page:fixture-2",
 		}},
+		{"daemon_heartbeat_disabled", &pb.GetStatusResponse{
+			HeartbeatProbeLevel: pb.ProbeLevel_PROBE_LEVEL_UNSPECIFIED.Enum(),
+		}},
 		{"probe_runtimes_response", &pb.ProbeRuntimesResponse{
 			Runtimes: []*pb.RuntimeDescriptor{
 				{

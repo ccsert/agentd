@@ -22,6 +22,9 @@ type ControlPlaneBinding struct {
 	RemoteDispatchMode   string
 	HeartbeatProbeLevel  string
 	Labels               map[string]string
+	// AutoListenOnCreate is set by connect only for a new node. Check file
+	// existence on each preparation, including the post-enrollment rewrite.
+	AutoListenOnCreate bool
 }
 
 // NormalizeControlPlaneEndpoint validates a base URL for control-plane RPCs.
@@ -59,7 +62,7 @@ func PrepareControlPlaneBinding(profile, configPath string, binding ControlPlane
 	if strings.TrimSpace(configPath) == "" {
 		return nil, errors.New("config path is required")
 	}
-	if err := binding.validate(); err != nil {
+	if err := binding.Validate(); err != nil {
 		return nil, err
 	}
 	path, raw, original, err := readConfigForUpdate(configPath)
@@ -76,6 +79,10 @@ func PrepareControlPlaneBinding(profile, configPath string, binding ControlPlane
 		}
 	}
 	binding.apply(doc)
+	if original == nil && binding.AutoListenOnCreate && binding.ControlPlaneEndpoint != "" &&
+		strings.TrimSpace(profile) != "" && profile != "default" {
+		doc["listen_addr"] = "auto"
+	}
 	encoded, err := yaml.Marshal(doc)
 	if err != nil {
 		return nil, fmt.Errorf("encode config yaml: %w", err)
@@ -108,7 +115,8 @@ func PrepareControlPlaneBinding(profile, configPath string, binding ControlPlane
 	return update, nil
 }
 
-func (b *ControlPlaneBinding) validate() error {
+// Validate normalizes and checks non-secret binding fields before staging.
+func (b *ControlPlaneBinding) Validate() error {
 	if b.ControlPlaneEndpoint != "" {
 		endpoint, err := NormalizeControlPlaneEndpoint(b.ControlPlaneEndpoint)
 		if err != nil {

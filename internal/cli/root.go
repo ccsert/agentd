@@ -120,7 +120,9 @@ func newDaemonCmd(flags *globalFlags) *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
-			return runDaemon(ctx, flags, localOnly, listen, localAuth, cmd.OutOrStdout())
+			return service.Run(ctx, flags.profile, flags.configPath, func(daemonCtx context.Context) error {
+				return runDaemon(daemonCtx, flags, localOnly, listen, localAuth, cmd.OutOrStdout())
+			})
 		},
 	}
 	runCmd.Flags().BoolVar(&localOnly, "local", false, "disable outbound control-plane tunnel and serve local API only")

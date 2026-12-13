@@ -39,6 +39,12 @@ class WireConformanceTest {
             Map.entry("fork_run_request", new Fixture<>(ForkRunRequest.parser(), WireConformanceTest::assertFork)),
             Map.entry("list_runtime_sessions_response",
                     new Fixture<>(ListRuntimeSessionsResponse.parser(), WireConformanceTest::assertRuntimeSessions)),
+            Map.entry("daemon_heartbeat_disabled",
+                    new Fixture<>(GetStatusResponse.parser(), status -> {
+                        assertTrue(status.hasHeartbeatProbeLevel());
+                        assertEquals(ProbeLevel.PROBE_LEVEL_UNSPECIFIED, status.getHeartbeatProbeLevel());
+                        assertFalse(GetStatusResponse.getDefaultInstance().hasHeartbeatProbeLevel());
+                    })),
             Map.entry("probe_runtimes_response",
                     new Fixture<>(ProbeRuntimesResponse.parser(), WireConformanceTest::assertRuntimes)),
             Map.entry("workspace_plugin_spec",

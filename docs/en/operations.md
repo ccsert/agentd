@@ -4,6 +4,10 @@ Use `agentd version` to record the daemon build before changing a deployment. Ke
 
 ## Multi-Profile isolation
 
+For a new named Profile with no previous configuration or node state, `connect` saves `listen_addr: auto` to keep local endpoints separate. Existing and default Profiles keep their prior listener behavior. In `connect --json`, compare the requested `heartbeat_probe_level` with the running process's `daemon_heartbeat_probe_level`. A difference sets `daemon_restart_required`. Older processes omit the live level, so only a change made during this invocation can be detected.
+
+The default rotating log is `logs/agentd.log` in the Profile data directory, with a 10 MiB limit per file and two backups. Use separate logs, endpoints and data directories for different Profiles.
+
 Run each instance under a distinct `--profile <name>`. In `~/.agentd/profiles/personal/config.yaml`, for example:
 
 ```yaml

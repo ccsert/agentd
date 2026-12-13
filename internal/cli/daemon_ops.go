@@ -30,6 +30,7 @@ type rotatingLogWriter struct {
 	path         string
 	maxBytes     int64
 	file         *os.File
+	identity     os.FileInfo
 	size         int64
 	closed       bool
 	renameActive func(string, string) error
@@ -58,7 +59,24 @@ func composeDaemonLogOutput(out io.Writer, log *rotatingLogWriter) io.Writer {
 			return log
 		}
 	}
-	return io.MultiWriter(out, log)
+	return daemonLogMirror{out: out, log: log}
+}
+
+type daemonLogMirror struct {
+	out io.Writer
+	log *rotatingLogWriter
+}
+
+// A closed foreground stream must not suppress the private daemon log.
+// Likewise, keep the original output usable when a rotation fails.
+func (m daemonLogMirror) Write(p []byte) (int, error) {
+	logged, logErr := m.log.Write(p)
+	sent, outErr := m.out.Write(p)
+	n := min(logged, sent)
+	if n < len(p) && logErr == nil && outErr == nil {
+		return n, io.ErrShortWrite
+	}
+	return n, errors.Join(logErr, outErr)
 }
 
 func (w *rotatingLogWriter) open() error {
@@ -82,8 +100,33 @@ func (w *rotatingLogWriter) open() error {
 		f.Close()
 		return err
 	}
-	w.file, w.size = f, info.Size()
+	w.file, w.identity, w.size = f, info, info.Size()
 	return nil
+}
+
+func (w *rotatingLogWriter) releaseFile() error {
+	if w.file == nil {
+		return nil
+	}
+	err := w.file.Close()
+	w.file, w.identity = nil, nil
+	return err
+}
+
+// Other writers and external rotation can change the size or replace the
+// file. Refresh once per record and never append to a moved log.
+func (w *rotatingLogWriter) refresh() error {
+	if w.file != nil {
+		current, err := os.Lstat(w.path)
+		if err == nil && os.SameFile(w.identity, current) {
+			w.size = current.Size()
+			return nil
+		}
+		if err := w.releaseFile(); err != nil {
+			return err
+		}
+	}
+	return w.open()
 }
 
 func (w *rotatingLogWriter) rotate() (err error) {
@@ -93,10 +136,8 @@ func (w *rotatingLogWriter) rotate() (err error) {
 			err = errors.Join(err, openErr)
 		}
 	}()
-	closeErr := w.file.Close()
-	w.file = nil
-	if closeErr != nil {
-		return closeErr
+	if err := w.releaseFile(); err != nil {
+		return err
 	}
 	if err := os.Rename(w.path+".1", w.path+".2"); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -157,10 +198,8 @@ func (w *rotatingLogWriter) Write(p []byte) (int, error) {
 	if w.closed {
 		return 0, os.ErrClosed
 	}
-	if w.file == nil {
-		if err := w.open(); err != nil {
-			return 0, err
-		}
+	if err := w.refresh(); err != nil {
+		return 0, err
 	}
 	written := 0
 	for len(p) > 0 {
@@ -185,12 +224,7 @@ func (w *rotatingLogWriter) Close() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.closed = true
-	if w.file == nil {
-		return nil
-	}
-	err := w.file.Close()
-	w.file = nil
-	return err
+	return w.releaseFile()
 }
 
 type daemonStatusReport struct {
@@ -205,6 +239,7 @@ type daemonStatusReport struct {
 	StartedAt               string `json:"started_at"`
 	ConnectedToControlPlane bool   `json:"connected_to_control_plane"`
 	ControlPlaneEndpoint    string `json:"control_plane_endpoint"`
+	HeartbeatProbeLevel     string `json:"heartbeat_probe_level,omitempty"`
 	ActiveRunCount          int32  `json:"active_run_count"`
 	Error                   string `json:"error"`
 	statusRead              bool
@@ -237,6 +272,9 @@ func newDaemonStatusCmd(flags *globalFlags) *cobra.Command {
 				t.field(ui.text("Started at", "启动时间"), ui.paint(dim, textCell(report.StartedAt)))
 				t.field(ui.text("Connected to control plane", "已连接控制面"), ui.connection(report.ConnectedToControlPlane))
 				t.field(ui.text("Control plane endpoint", "控制面地址"), textCell(report.ControlPlaneEndpoint))
+				if report.HeartbeatProbeLevel != "" {
+					t.field(ui.text("Heartbeat probe level", "心跳探测级别"), report.HeartbeatProbeLevel)
+				}
 				t.field(ui.text("Active runs", "活跃任务"), fmt.Sprintf("%d", report.ActiveRunCount))
 			}
 			if report.Error != "" {
@@ -280,7 +318,7 @@ func probeDaemonStatus(ctx context.Context, flags *globalFlags, cfg config.Confi
 	report.Endpoint = endpoint
 	if probeErr == nil {
 		probeCtx, cancel := context.WithTimeout(ctx, timeout)
-		resp, err := client.GetStatus(probeCtx, connect.NewRequest(&agentdv1.GetStatusRequest{}))
+		resp, err := client.GetStatus(probeCtx, connect.NewRequest(&agentdv1.GetStatusRequest{SkipRuntimeProbe: true}))
 		cancel()
 		probeErr = err
 		if err == nil {
@@ -291,6 +329,7 @@ func probeDaemonStatus(ctx context.Context, flags *globalFlags, cfg config.Confi
 			report.ActiveRunCount = resp.Msg.GetActiveRunCount()
 			report.ConnectedToControlPlane = resp.Msg.GetConnectedToControlPlane()
 			report.ControlPlaneEndpoint = resp.Msg.GetControlPlaneEndpoint()
+			report.HeartbeatProbeLevel = liveHeartbeatProbeLevel(resp.Msg)
 			if started := resp.Msg.GetStartedAt(); started != nil {
 				report.StartedAt = started.AsTime().Format(time.RFC3339Nano)
 			}

@@ -164,6 +164,7 @@ func (s *DaemonServer) GetStatus(ctx context.Context, req *connect.Request[agent
 		StartedAt:               timestamppb.New(s.startedAt),
 		ListenEndpoint:          s.listenEndpoint,
 		LocalAuthEnabled:        new(s.localAuthToken != ""),
+		HeartbeatProbeLevel:     heartbeatProbeLevel(s.cfg).Enum(),
 	}), nil
 }
 

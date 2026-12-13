@@ -97,6 +97,20 @@ func ConnectProfile(ctx context.Context, cfg config.Config, opts ConnectOptions)
 		RemoteDispatchMode:   cmp.Or(dispatch, cfg.EffectiveRemoteDispatchMode()),
 		Labels:               labels,
 	}
+	// Reject invalid options before opening a possibly new profile database.
+	if err := binding.Validate(); err != nil {
+		return ConnectResult{}, fmt.Errorf("prepare profile config: %w", err)
+	}
+	st, err := sqlite.Open(ctx, cfg.StateDBPath())
+	if err != nil {
+		return ConnectResult{}, fmt.Errorf("open profile state: %w", err)
+	}
+	defer st.Close()
+	machineID, known, err := profileMachineID(ctx, st, cfg.Profile)
+	if err != nil {
+		return ConnectResult{}, err
+	}
+	binding.AutoListenOnCreate = !known && newProfileListener(cfg)
 	update, err := config.PrepareControlPlaneBinding(profile, configPath, binding)
 	if err != nil {
 		return ConnectResult{}, fmt.Errorf("prepare profile config: %w", err)
@@ -105,15 +119,6 @@ func ConnectProfile(ctx context.Context, cfg config.Config, opts ConnectOptions)
 
 	credStore := credentials.NewStore(cfg.Profile, cfg.DataDir)
 	previousToken, restoreToken, err := snapshotControlPlaneToken(credStore)
-	if err != nil {
-		return ConnectResult{}, err
-	}
-	st, err := sqlite.Open(ctx, cfg.StateDBPath())
-	if err != nil {
-		return ConnectResult{}, fmt.Errorf("open profile state: %w", err)
-	}
-	defer st.Close()
-	machineID, err := profileMachineID(ctx, st, cfg.Profile)
 	if err != nil {
 		return ConnectResult{}, err
 	}
@@ -220,18 +225,34 @@ func enrollmentRuntimes(ctx context.Context, registry *spi.RuntimeRegistry, conf
 	return descriptors
 }
 
-func profileMachineID(ctx context.Context, st *sqlite.Store, profile string) (string, error) {
+// A failed enrollment can leave an empty database behind. Only a previously
+// persisted machine row is evidence of an existing identity.
+func profileMachineID(ctx context.Context, st *sqlite.Store, profile string) (string, bool, error) {
 	machineID, ok, err := st.GetMachineID(ctx, profile)
 	if err != nil {
-		return "", fmt.Errorf("read machine identity: %w", err)
+		return "", false, fmt.Errorf("read machine identity: %w", err)
 	}
 	if ok && strings.TrimSpace(machineID) != "" {
-		return machineID, nil
+		return machineID, true, nil
 	}
 	if id, err := uuid.NewV7(); err == nil {
-		return id.String(), nil
+		return id.String(), ok, nil
 	}
-	return uuid.NewString(), nil
+	return uuid.NewString(), ok, nil
+}
+
+func newProfileListener(cfg config.Config) bool {
+	if cfg.Profile == "" || cfg.Profile == "default" {
+		return false
+	}
+	// Keep a daemon's existing endpoint even during startup or if its DB
+	// was removed. The profile lock is created before the machine row.
+	for _, marker := range []string{filepath.Join(cfg.DataDir, "daemon.lock"), cfg.LocalTokenPath(), cfg.SocketPath()} {
+		if _, err := os.Lstat(marker); !errors.Is(err, os.ErrNotExist) {
+			return false
+		}
+	}
+	return true
 }
 
 func machineDescriptor(cfg config.Config, binding config.ControlPlaneBinding, machineID string) *agentdv1.MachineDescriptor {
