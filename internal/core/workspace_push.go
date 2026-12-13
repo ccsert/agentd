@@ -40,7 +40,7 @@ func (k *Kernel) PushRunWorkspace(ctx context.Context, req *pb.PushRunWorkspaceR
 	}
 	summary := meta.WorkspaceSummary
 	pusher, canPush := provider.(spi.WorkspacePusher)
-	keyer, canLock := provider.(spi.WorkspaceWriteKeyer)
+	_, canLock := provider.(spi.WorkspaceWriteKeyer)
 	if !canPush || !canLock {
 		return nil, unsupportedSessionOption("workspace provider cannot publish a commit")
 	}
@@ -48,19 +48,16 @@ func (k *Kernel) PushRunWorkspace(ctx context.Context, req *pb.PushRunWorkspaceR
 		!summary.GetManagedWorktree() || summary.GetShadowGit() || summary.GetHeadSha() != req.GetExpectedHeadSha() {
 		return nil, spi.ErrRepoPushSource
 	}
-	key, err := keyer.WriteConflictKey(ctx, &pb.WorkspaceSpec{Mode: provider.Mode(), WorktreePath: run.Workdir, ReuseExistingWorktree: true})
-	if err != nil || key == "" {
+	lease, err := k.lockManagedWorkspace(ctx, provider, run)
+	if errors.Is(err, ErrWorkspacePrecondition) {
 		return nil, spi.ErrRepoPushSource
 	}
-	lease := &workspaceLease{kernel: k, owner: mustUUIDv7()}
-	if lease.tryAcquire(key) != nil {
-		return nil, workspaceBusyError(key)
+	if err != nil {
+		return nil, err
 	}
 	defer lease.release()
 	record, err := k.store.GetManagedArtifact(ctx, pathArtifactID(artifactWorktree, run.Workdir))
-	if err != nil || !record.Managed || record.Kind != artifactWorktree || record.Status != artifactRetained ||
-		record.RunID != id || record.SessionID != run.SessionID || record.Driver != provider.Name() ||
-		record.Path != run.Workdir || record.Metadata[repositoryBindingKey] == "" {
+	if err != nil || !ownsWorktree(record, run, provider.Name()) || record.Status != artifactRetained || record.Metadata[repositoryBindingKey] == "" {
 		return nil, spi.ErrRepoPushSource
 	}
 	remote, err := pusher.PushWorkspace(ctx, spi.WorkspacePush{

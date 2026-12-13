@@ -253,7 +253,7 @@ drain:
 			defer closeWarmBridge(ar.warm.bridge)
 		}
 	}
-	if workspace, ok := ar.workspace.(spi.RunWorkspaceProvider); ok {
+	if workspace, ok := ar.workspace.(spi.RunWorkspaceProvider); ok && !ar.prepared.ManagedWT {
 		ctx, cancel := context.WithTimeout(bg, 10*time.Second)
 		if err := workspace.Cleanup(ctx, ar.sessionID, ar.prepared); err != nil {
 			report.CleanupState = agentdv1.CleanupState_CLEANUP_STATE_UNKNOWN

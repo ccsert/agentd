@@ -65,6 +65,9 @@ jobs:
           git branch --force -- "$BASE_REF" "$BASE_SHA"
           make check-breaking "BREAKING_AGAINST=.git#branch=$BASE_REF"
 
+      - name: Go static checks
+        run: make vet
+
       - name: Go Tests (-race, including Micro-Kernel AST Guardrails)
         run: go test -race -count=1 ./...
 

@@ -177,7 +177,7 @@ func TestDSHProbePreservesNativeRouteIDs(t *testing.T) {
 	if len(desc.GetModels()) != 2 || desc.GetDefaultModel() != `["deepseek-official","deepseek-v4-flash"]` ||
 		desc.GetModelCatalogState() != pb.ModelCatalogState_MODEL_CATALOG_STATE_PARTIAL ||
 		desc.GetAuthState() != pb.RuntimeAuthState_RUNTIME_AUTH_STATE_UNKNOWN ||
-		desc.GetAuthenticated() || !desc.Models[1].GetIsDefault() || strings.Contains(desc.String(), "fixture-secret") {
+		desc.GetAuthenticated() || !desc.Models[1].GetIsDefault() || desc.Models[1].GetDisplayName() != "deepseek-v4-flash" || strings.Contains(desc.String(), "fixture-secret") {
 		t.Fatalf("unexpected DSH discovery: %v", desc)
 	}
 	custom := desc.GetModels()[0]

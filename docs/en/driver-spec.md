@@ -123,3 +123,9 @@ Claude honors a writable absolute temporary path from the child environment. If 
 ## Repository access and publication
 
 A repository resolver receives a normalized remote, a purpose and, for writes, the full destination branch. The workspace provider independently validates the returned grant and checks its expiration for every network operation. Run credentials are consumed during preparation. The runtime gets neither the repository entry nor its reference. A managed cache is bound to its original normalized remote through an opaque digest in the daemon's inventory. See [configuration](configuration.md) for the grant format and [CLI reference](cli-reference.md) for operator actions.
+
+### Managed directory ownership
+
+A provider can return the write key at the end of preparation. The kernel acquires that lease before taking ownership. If another Run holds it, the failed startup must leave the managed directory intact. Cleanup and publication check the inventory owner, session, provider and path under the workspace lease. An older Run cannot remove a directory that has been handed to another Run.
+
+Transfer the session directory only after runtime startup and metadata persistence. A failed reuse keeps the previous owner and files. Record an unowned directory for later collection even when cancellation follows creation immediately.

@@ -1,4 +1,4 @@
-.PHONY: help lint-proto check-breaking generate generate-proto generate-sqlc check-drift version-check release-tag-check version-sync version-bump version-set test test-go test-ts test-java test-direct-clients test-probe-matrix verify build docs-build cross-build
+.PHONY: help lint-proto check-breaking generate generate-proto generate-sqlc check-drift version-check release-tag-check version-sync version-bump version-set test test-go test-ts test-java test-direct-clients test-native-loopback test-probe-matrix test-upgrade-local vet verify build docs-build cross-build
 
 DOCS_OUT ?= bin/docs-site
 
@@ -20,8 +20,11 @@ help:
 	@echo "  make version-set TO=0.x.y - 设置指定 pre-1.0 版本号并同步清单"
 	@echo "  make test          - 运行 Go (-race)、TS 与 Java SDK 测试及直连示例联调"
 	@echo "  make test-direct-clients - 通过回环端口验证 TS Connect 和 Java gRPC 示例"
+	@echo "  make test-native-loopback - 通过已安装的 Codex、Claude 与 Pi 运行隔离回环测试"
 	@echo "  make test-probe-matrix - 五种本机 CLI 的隔离心跳探测（显式启用）"
-	@echo "  make verify        - 全量门禁（lint-proto + version-check + check-drift + test）"
+	@echo "  make test-upgrade-local - 从本地标签演练升级与回滚（默认 v0.18.2、v0.19.0，可指定 BASELINE=v0.19.0）"
+	@echo "  make vet           - 对所有 Go 包执行静态检查"
+	@echo "  make verify        - 全量门禁（lint-proto + version-check + check-drift + vet + test）"
 	@echo "  make build         - 编译 agentd、Secret Vault Hook 与示例最小控制面"
 	@echo "  make docs-build    - 安装锁定依赖并构建双语文档站（DOCS_OUT 可指定空目录）"
 	@echo "  make cross-build   - 在 bin/cross-build/ 生成五个平台的 agentd 二进制"
@@ -94,10 +97,19 @@ test-direct-clients:
 	mvn -B -f examples/java-reactor.xml -pl :agentd-java-direct-client -am compile org.apache.maven.plugins:maven-dependency-plugin:3.8.1:build-classpath -DincludeScope=runtime -Dmdep.outputFile=target/classpath
 	AGENTD_TEST_DIRECT_CLIENTS=1 go test -v -race -count=1 -timeout=3m -run '^TestDirectClients$$' ./internal/chaos
 
+test-native-loopback:
+	bash scripts/check-native-loopback.sh
+
 test-probe-matrix:
 	bash scripts/check-probe-matrix.sh
 
-verify: lint-proto version-check check-drift test
+test-upgrade-local:
+	bash scripts/check-local-upgrade.sh $${BASELINE:+"$$BASELINE"}
+
+vet:
+	go vet ./...
+
+verify: lint-proto version-check check-drift vet test
 
 build:
 	CGO_ENABLED=0 go build -ldflags "$(LDFLAGS)" -o bin/agentd ./cmd/agentd

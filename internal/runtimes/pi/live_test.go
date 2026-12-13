@@ -8,7 +8,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -222,6 +224,16 @@ func TestPiLiveAuth(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "")
 	dir := filepath.Join(home, ".pi", "agent")
 	t.Setenv("PI_CODING_AGENT_DIR", dir)
+	t.Setenv("PI_OFFLINE", "1")
+	// Compare to the executable under test, independent of the driver's own probe.
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	raw, err := exec.CommandContext(ctx, executable, "--version").Output()
+	version := strings.TrimSpace(string(raw))
+	if err != nil || !regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.+-]+)?$`).MatchString(version) {
+		t.Fatalf("invalid Pi --version response: %v", err)
+	}
+	t.Logf("checking Pi %s with isolated account fixtures", version)
 	d := New(executable)
 	auth := filepath.Join(dir, "auth.json")
 	for _, tc := range []struct {
@@ -239,8 +251,9 @@ func TestPiLiveAuth(t *testing.T) {
 		writeFixture(t, auth, saved)
 		writeFixture(t, filepath.Join(dir, "settings.json"), fmt.Sprintf(`{"defaultProvider":%q}`, tc.provider))
 		desc, err := d.Probe(t.Context(), pb.ProbeLevel_PROBE_LEVEL_ACCOUNT)
-		if err != nil || desc.GetAuthState() != tc.want || desc.GetAccountLabel() != "" || desc.GetVersion() != "1.9.0" {
-			t.Fatalf("auth check for %s returned %v, %v", tc.provider, desc, err)
+		if err != nil || desc.GetAuthState() != tc.want || desc.GetAccountLabel() != "" || desc.GetVersion() != version ||
+			desc.GetAuthenticated() != (tc.want == pb.RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED) {
+			t.Fatalf("provider %s: state=%s, want %s, authenticated=%v, version=%q, err=%v", tc.provider, desc.GetAuthState(), tc.want, desc.GetAuthenticated(), desc.GetVersion(), err)
 		}
 		if bytes, err := os.ReadFile(auth); err != nil || string(bytes) != saved {
 			t.Fatalf("auth check changed file: %v", err)

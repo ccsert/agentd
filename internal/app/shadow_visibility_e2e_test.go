@@ -204,7 +204,8 @@ func TestComposeShadowWorktreeBrokerAndMergeE2E(t *testing.T) {
 		t.Fatalf("unmarshal diff: %v", err)
 	}
 	if !diff.GetShadowGit() || !diff.GetDirty() || !strings.Contains(diff.GetPatch(), "updated-by-a") {
-		t.Fatalf("unexpected sibling diff for run-a: %v", diff)
+		t.Fatalf("unexpected sibling diff for run-a: shadow=%t, dirty=%t, patch bytes=%d",
+			diff.GetShadowGit(), diff.GetDirty(), len(diff.GetPatch()))
 	}
 
 	// Perform 3-way merge of both shadow worktrees and apply cleanly back to original non-Git directory.

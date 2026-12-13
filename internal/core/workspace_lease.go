@@ -22,16 +22,51 @@ func workspaceBusyError(_ string) *PolicyError {
 	}
 }
 
-func workspaceWriteKey(ctx context.Context, provider spi.WorkspaceProvider, spec *pb.WorkspaceSpec, r *Redactor) (string, error) {
-	keyer, ok := provider.(spi.WorkspaceWriteKeyer)
-	if !ok {
-		return "", nil
+func workspaceWriteKey(ctx context.Context, provider spi.WorkspaceProvider, sessionID string, spec *pb.WorkspaceSpec, r *Redactor) (string, error) {
+	var key string
+	var err error
+	if scoped, ok := provider.(spi.WorkspaceSessionWriteKeyer); ok && spec.GetReuseExistingWorktree() {
+		key, err = scoped.SessionWriteConflictKey(ctx, sessionID, spec)
+		if err == nil && key == "" {
+			return "", fmt.Errorf("%w: missing session workspace write key", ErrWorkspacePrecondition)
+		}
+	} else if ordinary, ok := provider.(spi.WorkspaceWriteKeyer); ok {
+		key, err = ordinary.WriteConflictKey(ctx, spec)
 	}
-	key, err := keyer.WriteConflictKey(ctx, spec)
 	if err != nil {
 		return "", fmt.Errorf("%w: resolve workspace write key: %w", ErrWorkspacePrecondition, scrubAgentOpenError(r, err))
 	}
 	return key, nil
+}
+
+// Cleanup, GC and push share the same write keys as startup. A Run lock by
+// itself cannot serialize two different Runs that use the same directory.
+func (k *Kernel) lockManagedWorkspace(ctx context.Context, provider spi.WorkspaceProvider, run spi.RunRecord) (*workspaceLease, error) {
+	lease := &workspaceLease{kernel: k, owner: mustUUIDv7()}
+	ws := &pb.WorkspaceSpec{Mode: provider.Mode(), ReuseExistingWorktree: true}
+	var key string
+	var err error
+	switch keyer := provider.(type) {
+	case spi.WorkspaceSessionWriteKeyer:
+		key, err = keyer.SessionWriteConflictKey(ctx, run.SessionID, ws)
+	case spi.WorkspaceWriteKeyer:
+		ws.WorktreePath = run.Workdir
+		key, err = keyer.WriteConflictKey(ctx, ws)
+	default:
+		return lease, nil
+	}
+	if err != nil || key == "" {
+		return nil, fmt.Errorf("%w: cannot confirm managed workspace", ErrWorkspacePrecondition)
+	}
+	if lease.tryAcquire(key) != nil {
+		return nil, workspaceBusyError(key)
+	}
+	return lease, nil
+}
+
+func ownsWorktree(current spi.ManagedArtifactRecord, run spi.RunRecord, driver string) bool {
+	return current.Managed && current.Kind == artifactWorktree && current.RunID == run.RunID &&
+		current.SessionID == run.SessionID && current.Driver == driver && current.Path == run.Workdir
 }
 
 // tryAcquire returns a notification to retry on contention. It never waits.

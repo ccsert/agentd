@@ -168,6 +168,8 @@ SQLite 迁移 `0009_local_stream_rejection_recovery.sql` 增加拒绝原因列�
 - **默认安全监听与最小权限闭环**：
   - Profile 默认启用 `local_auth = true`；无鉴权状态下严格拒绝非回环 TCP 监听，且签发 Scoped Run Token 前强制确认主鉴权已启用；
   - `remote_dispatch_mode` 空值统一收敛至 `isolated_only`。未选择仓库、宿主目录或其他工作区后端的远程 Run 在 `scratch/ephemeral/<run_id>` 使用逐 Run 私有空目录（`WORKSPACE_MODE_EPHEMERAL`），退出时回收；显式宿主目录仍受隔离策略约束。
+  - 只有显式选择 `WORKSPACE_MODE_EPHEMERAL` 并开启 `reuse_existing_worktree` 时才允许同会话复用目录。需要非空会话标识。保留目录与逐次空目录隔离，默认 KEEP，ON_SUCCESS 仅在成功后清理，ALWAYS 在终态清理。写租约、等待上限、手动清理及托管回收均须保护其他在用的或已交给后续运行的目录。复用只涉及工作目录，不改变运行身份、审批、会话进程复用或工具权限。
+
   - 本地事件流遇到永久拒绝，或 Run 已终态且服务端找不到目标时，将拒绝写入本地 SQLite，保留 WAL 与已确认游标。
   - Run 进入终态前立即吊销 Scoped Run Token 并终止关联订阅，且在目标锁内复验令牌有效性。
 - **合并写盘分离与幂等重放契约**：

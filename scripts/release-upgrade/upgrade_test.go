@@ -4,12 +4,10 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 	"testing"
 	"time"
 
@@ -32,11 +30,7 @@ func TestReleaseUpgrade(t *testing.T) {
 	baseline := resolveBinary(t, *baselineBinary)
 	candidate := resolveBinary(t, *candidateBinary)
 	profile := newReleaseProfile(t)
-	oldVersion := profile.version(t, baseline)
-	newVersion := profile.version(t, candidate)
-	if newVersion == oldVersion {
-		t.Fatalf("baseline and candidate both report %s", oldVersion)
-	}
+	oldVersion, newVersion := profile.verifyBuilds(t, baseline, candidate)
 
 	const (
 		secretName     = "release-secret"
@@ -46,13 +40,13 @@ func TestReleaseUpgrade(t *testing.T) {
 
 	oldDaemon := profile.launch(t, baseline, oldVersion)
 	original := profile.createRun(t, baseline)
-	records := profile.replay(t, baseline, original)
-	verifyTranscript(t, records, original)
+	records := profile.baselineRecords(t, baseline, original)
 	profile.mustCallInput(t, baseline, originalSecret, "secret", "set", secretName, "--value-stdin")
 	if got := string(profile.mustCall(t, baseline, "secret", "reveal", "--raw", secretName)); got != originalSecret {
-		t.Fatalf("baseline reveal = %q, want %q", got, originalSecret)
+		t.Fatal("baseline reveal mismatch")
 	}
 	oldDaemon.stop(t)
+	originalWAL := profile.walDigest(t, records)
 	originalToken := readReleaseLocalToken(t, profile.data)
 	backup := filepath.Join(profile.home, "pre-upgrade")
 	copyProfileData(t, profile.data, backup)
@@ -65,13 +59,17 @@ func TestReleaseUpgrade(t *testing.T) {
 	if newDaemon.machineID != oldDaemon.machineID {
 		t.Fatal("upgrade changed the profile's machine identity")
 	}
-	profile.verifyRun(t, candidate, original)
-	compareTranscript(t, records, profile.replay(t, baseline, original))
-	compareTranscript(t, records, profile.replay(t, candidate, original))
-	resumed := profile.replay(t, candidate, "--stream", records[0].GetStreamId(), "--after-seq", strconv.FormatUint(records[0].GetSeq(), 10))
-	compareTranscript(t, records[1:], resumed)
+	if readReleaseLocalToken(t, profile.data) != originalToken {
+		t.Fatal("upgrade changed the local daemon token")
+	}
+	expected := projectedRecords(records)
+	compareTranscript(t, expected, profile.replay(t, baseline, original))
+	compareTranscript(t, expected, profile.candidateRecords(t, candidate, original))
+	for _, after := range []int{1, len(records) - 3, len(records) - 2, len(records)} {
+		compareTranscript(t, expected[after:], profile.resume(t, candidate, records[0].GetStreamId(), uint64(after)))
+	}
 	if got := string(profile.mustCall(t, candidate, "secret", "reveal", "--raw", secretName)); got != originalSecret {
-		t.Fatalf("candidate reveal before rotate = %q, want %q", got, originalSecret)
+		t.Fatal("candidate reveal before rotate mismatch")
 	}
 	profile.mustCallInput(t, candidate, rotatedSecret, "secret", "rotate", secretName, "--value-stdin")
 	envelope, err := os.ReadFile(filepath.Join(profile.data, "credentials", "vault", secretName+".secret"))
@@ -82,12 +80,31 @@ func TestReleaseUpgrade(t *testing.T) {
 		t.Fatal("candidate did not persist the rotated credential as an encrypted envelope")
 	}
 	if got := string(profile.mustCall(t, candidate, "secret", "reveal", "--raw", secretName)); got != rotatedSecret {
-		t.Fatalf("candidate reveal after rotate = %q, want %q", got, rotatedSecret)
+		t.Fatal("candidate reveal after rotate mismatch")
 	}
 	postUpgrade := profile.createRun(t, candidate)
-	verifyTranscript(t, profile.replay(t, candidate, postUpgrade), postUpgrade)
+	newRecords := profile.candidateRecords(t, candidate, postUpgrade)
+	verifyNewRun(t, newRecords)
 	newDaemon.stop(t)
-	t.Logf("candidate %s: both CLIs replayed identical records, cursor resume worked, vault rotation succeeded, and a new run succeeded", newVersion)
+	if profile.walDigest(t, records) != originalWAL {
+		t.Fatal("upgrade rewrote the original WAL")
+	}
+	newWAL := profile.walDigest(t, newRecords)
+
+	restarted := profile.launch(t, candidate, newVersion)
+	if restarted.machineID != oldDaemon.machineID || readReleaseLocalToken(t, profile.data) != originalToken {
+		t.Fatal("restart changed profile identity or token")
+	}
+	compareTranscript(t, expected, profile.candidateRecords(t, candidate, original))
+	compareTranscript(t, newRecords, profile.candidateRecords(t, candidate, postUpgrade))
+	if string(profile.mustCall(t, candidate, "secret", "reveal", "--raw", secretName)) != rotatedSecret {
+		t.Fatal("rotation did not survive restart")
+	}
+	restarted.stop(t)
+	if profile.walDigest(t, records) != originalWAL || profile.walDigest(t, newRecords) != newWAL {
+		t.Fatal("restart rewrote WAL payloads")
+	}
+	t.Logf("candidate %s: both CLIs replayed all %d records, verified cursors, vault rotation, new run and restart with unchanged WAL", newVersion, len(records))
 
 	if err := os.Rename(profile.data, filepath.Join(profile.home, "post-upgrade")); err != nil {
 		t.Fatal(err)
@@ -100,10 +117,9 @@ func TestReleaseUpgrade(t *testing.T) {
 	if rollbackDaemon.machineID != oldDaemon.machineID {
 		t.Fatal("rollback changed the profile's machine identity")
 	}
-	profile.verifyRun(t, baseline, original)
-	compareTranscript(t, records, profile.replay(t, baseline, original))
+	compareTranscript(t, records, profile.baselineRecords(t, baseline, original))
 	if got := string(profile.mustCall(t, baseline, "secret", "reveal", "--raw", secretName)); got != originalSecret {
-		t.Fatalf("rollback reveal = %q, want %q", got, originalSecret)
+		t.Fatal("rollback reveal mismatch")
 	}
 	var listing pb.ListRunsResponse
 	profile.readJSON(t, baseline, &listing, "runs")
@@ -111,6 +127,9 @@ func TestReleaseUpgrade(t *testing.T) {
 		t.Fatalf("restored DB should only contain run %s, got %v", original, &listing)
 	}
 	rollbackDaemon.stop(t)
+	if profile.walDigest(t, records) != originalWAL || readReleaseLocalToken(t, profile.data) != originalToken {
+		t.Fatal("rollback changed the WAL or token")
+	}
 	t.Logf("rollback %s: restored the pre-upgrade profile, exact event history, and original vault secret", oldVersion)
 }
 
@@ -124,18 +143,6 @@ func resolveBinary(t *testing.T, path string) string {
 		t.Fatal(err)
 	}
 	return abs
-}
-
-func (p releaseProfile) version(t *testing.T, binary string) string {
-	t.Helper()
-	data := p.mustCall(t, binary, "--json", "version")
-	var result struct {
-		Version string `json:"version"`
-	}
-	if err := json.Unmarshal(data, &result); err != nil || result.Version == "" {
-		t.Fatalf("invalid binary version %s: %v", data, err)
-	}
-	return result.Version
 }
 
 func (p releaseProfile) createRun(t *testing.T, binary string) string {
@@ -165,13 +172,14 @@ func (p releaseProfile) createRun(t *testing.T, binary string) string {
 	return id
 }
 
-func (p releaseProfile) verifyRun(t *testing.T, binary, id string) {
+func (p releaseProfile) verifyRun(t *testing.T, binary, id string) *pb.GetRunResponse {
 	t.Helper()
 	var run pb.GetRunResponse
 	p.readJSON(t, binary, &run, "status", id)
 	if run.GetRunId() != id || run.GetState() != pb.RunState_RUN_STATE_SUCCEEDED {
 		t.Fatalf("unexpected persisted run: %v", &run)
 	}
+	return &run
 }
 
 func (p releaseProfile) readJSON(t *testing.T, binary string, msg proto.Message, args ...string) {

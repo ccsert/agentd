@@ -170,26 +170,7 @@ func permanentRejection(err error, status int) bool {
 	}
 }
 
-func (t *TunnelClient) renewLeases(ctx context.Context, reg *registration) error {
-	runs, err := t.store.ListLeasedRuns(ctx, 256)
-	if err != nil {
-		return err
-	}
-	var renewErr error
-	for _, run := range runs {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		if err := t.renewLease(ctx, reg, run); err != nil {
-			renewErr = errors.Join(renewErr, fmt.Errorf("renew lease for %s: %w", run.RunID, err))
-		}
-	}
-	return renewErr
-}
-
-func (t *TunnelClient) renewLease(ctx context.Context, reg *registration, lease spi.LeasedRun) error {
-	unlock := t.lockRun(lease.RunID, true)
-	defer unlock()
+func (t *TunnelClient) renewLeaseLocked(ctx context.Context, reg *registration, lease spi.LeasedRun) error {
 	run, err := t.store.GetRun(ctx, lease.RunID)
 	if err != nil || run.CompletedAt != nil || run.LeaseEpoch != lease.LeaseEpoch {
 		return err

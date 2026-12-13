@@ -43,6 +43,13 @@ type WorkspaceWriteKeyer interface {
 	WriteConflictKey(ctx context.Context, spec *agentdv1.WorkspaceSpec) (string, error)
 }
 
+// WorkspaceSessionWriteKeyer lets a provider coordinate explicit session
+// reuse before Prepare touches the directory. The key must match the one in
+// PreparedWorkspace and be computable without creating the workspace.
+type WorkspaceSessionWriteKeyer interface {
+	SessionWriteConflictKey(ctx context.Context, sessionID string, spec *agentdv1.WorkspaceSpec) (string, error)
+}
+
 // WorkspaceProvider is the pluggable workspace/sandbox SPI (local_dir, git_worktree,
 // and future docker / devcontainer / microvm providers) registered at startup.
 type WorkspaceProvider interface {

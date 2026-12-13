@@ -23,5 +23,8 @@ func (k *Kernel) selectRemoteWorkspace(spec *pb.RunSpec, origin pb.RunOrigin) {
 		ws = &pb.WorkspaceSpec{}
 		spec.Workspace = ws
 	}
+	// Falling back to an isolated run directory never opts into sharing
+	// files between turns, even if a different mode requested reuse.
+	ws.ReuseExistingWorktree = false
 	ws.Mode = pb.WorkspaceMode_WORKSPACE_MODE_EPHEMERAL
 }

@@ -142,19 +142,48 @@ func NewKernel(
 func (k *Kernel) Runtimes() *spi.RuntimeRegistry     { return k.runtimes }
 func (k *Kernel) Workspaces() *spi.WorkspaceRegistry { return k.workspaces }
 
+// ActiveRunCount includes runs that have reserved a slot but are still
+// preparing their workspace or opening a runtime session.
 func (k *Kernel) ActiveRunCount() int {
+	return k.ActiveRunCountIncluding(nil)
+}
+
+// ActiveRunCountIncluding counts additional distinct run IDs only if the
+// kernel has not already reserved their slots. Read both maps under one lock
+// so a run moving from opening to active always occupies exactly one slot.
+func (k *Kernel) ActiveRunCountIncluding(ids map[string]struct{}) int {
 	k.mu.RLock()
 	defer k.mu.RUnlock()
-	return len(k.activeRuns)
+	count := len(k.activeRuns) + len(k.openingRuns)
+	for id := range ids {
+		if _, opening := k.openingRuns[id]; !opening && k.activeRuns[id] == nil {
+			count++
+		}
+	}
+	return count
 }
 
 func (k *Kernel) HeldRunIDs(ctx context.Context) ([]string, error) {
-	runs, err := k.store.ListLeasedRuns(ctx, 256)
+	policy, _ := k.hybridSnapshot()
+	capacity := policy.MaxRemoteConcurrentRuns
+	if capacity <= 0 {
+		capacity = policy.MaxConcurrentRuns
+	}
+	return k.HeldRunIDsForCapacity(ctx, capacity)
+}
+
+// HeldRunIDsForCapacity preserves the historical reconciliation window on
+// small nodes and covers all possible remote slots on larger ones.
+func (k *Kernel) HeldRunIDsForCapacity(ctx context.Context, capacity int) ([]string, error) {
+	runs, err := k.store.ListLeasedRuns(ctx, int64(max(256, capacity)))
+	if err != nil {
+		return nil, err
+	}
 	ids := make([]string, 0, len(runs))
 	for _, run := range runs {
 		ids = append(ids, run.RunID)
 	}
-	return ids, err
+	return ids, nil
 }
 
 // StartRun dispatches workspace preparation and session startup purely via spi
@@ -309,7 +338,7 @@ func (k *Kernel) startRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoc
 			if resolveErr != nil {
 				return nil, nil, resolveErr
 			}
-			writeKey, resolveErr = workspaceWriteKey(ctx, provider, ws, redactor)
+			writeKey, resolveErr = workspaceWriteKey(ctx, provider, spec.GetSessionId(), ws, redactor)
 			if resolveErr != nil {
 				return nil, nil, resolveErr
 			}

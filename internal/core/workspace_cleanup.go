@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"time"
@@ -113,6 +114,33 @@ func (k *Kernel) CleanupRunWorkspace(ctx context.Context, req *pb.CleanupRunWork
 	cleaner, hasCleaner := provider.(spi.WorkspaceCleaner)
 	if !hasRunCleaner && !hasCleaner {
 		return nil, unsupportedSessionOption("workspace provider does not support cleanup")
+	}
+	lease, lockErr := k.lockManagedWorkspace(ctx, provider, rec)
+	if lockErr == nil {
+		defer lease.release()
+	} else if !errors.Is(lockErr, ErrWorkspacePrecondition) {
+		return nil, lockErr
+	}
+	current, lookupErr := k.store.GetManagedArtifact(ctx, pathArtifactID(artifactWorktree, rec.Workdir))
+	owned := lookupErr == nil && ownsWorktree(current, rec, provider.Name())
+	if owned && current.Status == artifactCleaned {
+		// A path-based provider may no longer resolve the deleted directory.
+		// Do not clean it again, even if something now exists at that path.
+		return &pb.CleanupRunWorkspaceResponse{Message: "workspace already cleaned"}, nil
+	}
+	if lockErr != nil {
+		return nil, lockErr
+	}
+	// Older unkeyed providers can have terminal runs predating the inventory.
+	if !owned && !(len(lease.keys) == 0 && errors.Is(lookupErr, spi.ErrManagedArtifactNotFound)) {
+		return nil, fmt.Errorf("%w: run does not own the current workspace", ErrWorkspacePrecondition)
+	}
+	active, _, truncated, err := k.activeArtifactPaths(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if truncated || overlapsAnyPath(artifactPathKey(rec.Workdir), active) {
+		return nil, workspaceBusyError(rec.Workdir)
 	}
 	prepared := spi.PreparedWorkspace{
 		Driver: summary.GetDriver(), Path: rec.Workdir, Branch: summary.GetCheckoutBranch(),

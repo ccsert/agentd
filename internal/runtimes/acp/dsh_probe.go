@@ -36,6 +36,7 @@ func discoverDSH(probe nativeProbe, models bool) discovery {
 		return discovery{issue: invalidCatalog}
 	}
 	result := discovery{fromConfig: true}
+	var defaultModelDisplay string
 	seen := make(map[string]bool)
 	for _, entry := range entries {
 		if dshPluginDisabled(entry.Disabled) {
@@ -49,6 +50,7 @@ func discoverDSH(probe nativeProbe, models bool) discovery {
 			}
 			if entry.Config.Decode(&config) == nil && config.Provider != "" && config.Model != "" {
 				result.defaultModel = dshModelID(config.Provider, config.Model)
+				defaultModelDisplay = config.Model
 			}
 		case "@deepseek-ai/dsh-llm-pi-ai":
 			var config struct {
@@ -81,7 +83,9 @@ func discoverDSH(probe nativeProbe, models bool) discovery {
 		}
 	}
 	if result.defaultModel != "" {
-		result.models = appendNativeModel(result.models, seen, &pb.ModelDescriptor{Id: result.defaultModel})
+		result.models = appendNativeModel(result.models, seen, &pb.ModelDescriptor{
+			Id: result.defaultModel, DisplayName: defaultModelDisplay,
+		})
 	}
 	return result
 }

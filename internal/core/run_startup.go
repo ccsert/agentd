@@ -33,6 +33,23 @@ func (k *Kernel) launchRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpo
 	return k.openRun(ctx, spec, leaseEpoch, previous.StreamID, policy, guard, redactor, provider, lease, schema)
 }
 
+// A failed launch must leave the previous turn's inventory and files intact.
+// The write lease excludes other writers during startup. An untracked path
+// (including one left by an interrupted prepare) stays discoverable by GC.
+func (k *Kernel) stageSessionWorkspace(ctx context.Context, sessionID string, prepared spi.PreparedWorkspace, snapshot snapshotCleanupConfig) error {
+	current, err := k.store.GetManagedArtifact(ctx, pathArtifactID(artifactWorktree, prepared.Path))
+	switch {
+	case errors.Is(err, spi.ErrManagedArtifactNotFound), err == nil && current.Status == artifactCleaned:
+		return k.trackWorktree(ctx, "", sessionID, prepared, artifactOrphan, snapshot)
+	case err != nil:
+		return err
+	case !current.Managed || current.Kind != artifactWorktree || current.Path != prepared.Path ||
+		current.SessionID != sessionID || current.Driver != prepared.Driver:
+		return fmt.Errorf("%w: session workspace belongs to another owner", ErrWorkspacePrecondition)
+	}
+	return nil
+}
+
 func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch int64, previousStream string, policy HybridPolicy, guard *agentdv1.PolicyGuardrails, redactor *Redactor, provider spi.WorkspaceProvider, lease *workspaceLease, schema *outputSchema) (*agentdv1.StartRunResponse, error) {
 	drv, ok := k.runtimes.Get(spec.GetRuntimeId())
 	if !ok {
@@ -40,7 +57,7 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 	}
 	includeWorkspacePatch := spec.GetIncludeWorkspacePatch()
 	var prepared spi.PreparedWorkspace
-	ownsWorkspace := false
+	var ownsWorkspace, pendingSession bool
 	snapshot := workspaceSnapshotPolicy(spec, guard)
 	if provider != nil {
 		var err error
@@ -48,7 +65,9 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 		if err != nil {
 			return nil, err
 		}
-		ownsWorkspace = true
+		_, sessionKeyed := provider.(spi.WorkspaceSessionWriteKeyer)
+		pendingSession = sessionKeyed && prepared.ManagedWT && spec.GetWorkspace().GetReuseExistingWorktree()
+		ownsWorkspace = !pendingSession
 		defer func() {
 			if ownsWorkspace {
 				record := spi.RunRecord{RunID: spec.GetRunId(), SessionID: spec.GetSessionId(), Workdir: prepared.Path}
@@ -56,9 +75,25 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 			}
 		}()
 		if lease.tryAcquire(prepared.WriteConflictKey) != nil {
+			// An automatically selected path can resolve to an existing
+			// managed worktree. Only its holder may apply a cleanup policy.
+			// Other providers still need to release per-run resources.
+			ownsWorkspace = !prepared.ManagedWT
 			return nil, workspaceBusyError(prepared.WriteConflictKey)
 		}
-		if err := k.trackWorktree(ctx, spec.GetRunId(), spec.GetSessionId(), prepared, artifactActive, snapshot); err != nil {
+		if pendingSession {
+			// A directory already exists. Finish recording it even when the
+			// request is cancelled between Prepare and this handoff.
+			inventoryCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			err = k.stageSessionWorkspace(inventoryCtx, spec.GetSessionId(), prepared, snapshot)
+			cancel()
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+		} else {
+			err = k.trackWorktree(ctx, spec.GetRunId(), spec.GetSessionId(), prepared, artifactActive, snapshot)
+		}
+		if err != nil {
 			return nil, fmt.Errorf("record managed workspace: %w", err)
 		}
 		if err := k.afterWorkspacePrepare(ctx, spec, prepared, originForEpoch(leaseEpoch), redactor); err != nil {
@@ -172,19 +207,25 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 	if provider != nil {
 		meta.WorkspaceSummary = workspaceSummary(spec.GetWorkspace(), prepared, redactor)
 	}
-	if err := k.store.UpsertRunHybridMeta(ctx, meta); err != nil {
+	stage := "run hybrid metadata"
+	err = k.store.UpsertRunHybridMeta(ctx, meta)
+	if err == nil && pendingSession {
+		stage = "session workspace ownership"
+		err = k.trackWorktree(ctx, record.RunID, record.SessionID, prepared, artifactActive, snapshot)
+	}
+	if err != nil {
 		cleanup := sess.Close(context.WithoutCancel(ctx), true)
 		report := &agentdv1.CompleteRunRequest{
 			TerminalState: agentdv1.RunState_RUN_STATE_FAILED, CleanupState: cleanup,
 			NativeSessionHandle: record.NativeSessionHandle, CompletedAt: timestamppb.Now(),
 			Failure: &agentdv1.FailureDetail{
-				Code: agentdv1.FailureCode_FAILURE_CODE_INTERNAL, Message: "failed to persist run hybrid metadata",
+				Code: agentdv1.FailureCode_FAILURE_CODE_INTERNAL, Message: "failed to persist " + stage,
 			},
 		}
 		persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
 		_, finishErr := k.persistTerminal(persistCtx, record, report, 0, false)
-		return nil, errors.Join(fmt.Errorf("persist run hybrid metadata: %w", err), finishErr)
+		return nil, errors.Join(fmt.Errorf("persist %s: %w", stage, err), finishErr)
 	}
 
 	ar := &activeRun{

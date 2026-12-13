@@ -66,6 +66,8 @@ ACP 执行使用同一套会话、多轮输入、取消及 MCP 投影。排队�
 | Pi | `get_available_models` 可提供 `contextWindow` 与 `maxTokens`。 | 消息用量的显式字段，或 `get_session_stats.contextUsage`。 |
 | ACP | 仅使用原生目录或握手中实际提供的窗口。 | 上游发送 `usage_update` 时使用 `used` 与 `size`。 |
 
+2026-12-13 在 macOS arm64 复验了 Codex 0.177.1 的会话、分页、恢复、分叉与审批路由，Claude 2.1.332 的工具约束与宿主交互，以及 Pi 1.9.1 的托管执行、MCP、分叉和离线账号识别。以上组合使用本机 CLI、独立临时目录和回环模拟服务，未调用线上模型。Pi 的账号测试直接核对该可执行文件报告的版本。
+
 [Codex 实机测试](../internal/runtimes/codex/native_test.go) · [Claude 实机测试](../internal/runtimes/claude/native_test.go) · [Pi 实机测试](../internal/runtimes/pi/live_test.go)
 
 ## 模型代供与治理
@@ -92,3 +94,7 @@ ACP 执行使用同一套会话、多轮输入、取消及 MCP 投影。排队�
 外置驱动按其能力声明处理。Tier-1 为 Codex、Claude、Pi、OpenCode，其余 ACP 预设和 Cursor 为 Tier-2。层级表示维护优先级。扩展实机验收时记录 CLI 版本、探测、真实推理和回放、工作区与进程树清理，并按适用配置覆盖代供与失败分类。
 
 [Runtime Driver 与扩展规范](driver-spec.md) · [运维与隔离验证手册](operations.md) · [演进路线图与 Non-Goals](ROADMAP.md)
+
+### 本机 CLI 回环复验
+
+在装有 Codex、Claude 和 Pi 的开发机上运行 `make test-native-loopback`。可用 `AGENTD_TEST_NATIVE_CODEX`、`AGENTD_TEST_NATIVE_CLAUDE`、`AGENTD_TEST_PI_EXECUTABLE` 指定可执行文件绝对路径。测试使用隔离目录、本地模拟模型响应与 MCP 服务。缺少可执行文件、跳过指定用例或测试失败都会返回非零退出码。该入口单独运行，常规 `make verify` 仍可在没有这些 CLI 的机器上执行。

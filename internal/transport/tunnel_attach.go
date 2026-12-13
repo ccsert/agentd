@@ -52,6 +52,7 @@ func (t *TunnelClient) serveAttach(ctx context.Context, reg *registration) (bool
 	var attached atomic.Bool
 	ready := make(chan struct{})
 	results := make(chan *agentdv1.CommandResult, 32)
+	ackWake := make(chan struct{}, 1)
 	commands := attachCommands{runs: make(map[string][]attachCommand)}
 	sendResult := func(result *agentdv1.CommandResult) error {
 		select {
@@ -64,7 +65,7 @@ func (t *TunnelClient) serveAttach(ctx context.Context, reg *registration) (bool
 	runCommand := func(command attachCommand) error {
 		return t.runAttachCommand(streamCtx, command, sendResult)
 	}
-	group.Go(func() error { return t.sendAttach(streamCtx, reg, stream, results) })
+	group.Go(func() error { return t.sendAttach(streamCtx, reg, stream, results, ackWake) })
 	group.Go(func() error {
 		defer func() { _ = stream.CloseResponse() }()
 		for {
@@ -81,6 +82,12 @@ func (t *TunnelClient) serveAttach(ctx context.Context, reg *registration) (bool
 			case *agentdv1.AttachResponse_AssignRun:
 				if err := t.enqueueClaim(streamCtx, reg, reg.claims, msg.AssignRun); err != nil {
 					return err
+				}
+				// Confirm newly claimed runs promptly via heartbeat so the control
+				// plane does not replay the assignment while workspace/runtime startup runs.
+				select {
+				case ackWake <- struct{}{}:
+				default:
 				}
 			case *agentdv1.AttachResponse_Command:
 				if err := commands.enqueue(group, reg.claims, msg.Command, runCommand, sendResult); err != nil {
@@ -180,6 +187,7 @@ func (t *TunnelClient) sendAttach(
 	ctx context.Context, reg *registration,
 	stream *connect.BidiStreamForClient[agentdv1.AttachRequest, agentdv1.AttachResponse],
 	results <-chan *agentdv1.CommandResult,
+	ackWake <-chan struct{},
 ) error {
 	defer func() { _ = stream.CloseRequest() }()
 	sendHeartbeat := func() error {
@@ -199,6 +207,8 @@ func (t *TunnelClient) sendAttach(
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-ticker.C:
+			err = sendHeartbeat()
+		case <-ackWake:
 			err = sendHeartbeat()
 		case result := <-results:
 			err = stream.Send(&agentdv1.AttachRequest{

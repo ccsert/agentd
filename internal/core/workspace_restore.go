@@ -70,7 +70,7 @@ func (s *snapshotManager) restoreWorkspace(ctx context.Context, req *pb.RestoreW
 	destination := proto.CloneOf(spec)
 	destination.Mode, destination.WorktreePath, destination.ReuseExistingWorktree = provider.Mode(), dst, false
 	destination.LocalPath, destination.RepoUrl = "", ""
-	key, err := workspaceWriteKey(ctx, provider, destination, r)
+	key, err := workspaceWriteKey(ctx, provider, "", destination, r)
 	if err != nil {
 		return prepared, nil, rec, err
 	}
@@ -171,6 +171,11 @@ func (k *Kernel) resolveRunStartWorkspace(ctx context.Context, ws *pb.WorkspaceS
 	if err != nil {
 		return nil, fmt.Errorf("%w: resolve workspace provider: %w", ErrWorkspacePrecondition, scrubAgentOpenError(r, err))
 	}
+	// An implicit default or a driver name alone cannot select a reusable
+	// per-session directory. Ordinary worktree providers retain their rules.
+	if _, scoped := provider.(spi.WorkspaceSessionWriteKeyer); scoped && ws.GetMode() == pb.WorkspaceMode_WORKSPACE_MODE_UNSPECIFIED {
+		ws.ReuseExistingWorktree = false
+	}
 	ws.Mode = provider.Mode()
 	return provider, checkWorkspacePolicy(ws, origin, policy, guard, true)
 }
@@ -214,7 +219,8 @@ func (k *Kernel) prepareRunWorkspace(ctx context.Context, spec *pb.RunSpec, prov
 	}
 	var prepared spi.PreparedWorkspace
 	var err error
-	if runWorkspace, ok := provider.(spi.RunWorkspaceProvider); ok {
+	_, scoped := provider.(spi.WorkspaceSessionWriteKeyer)
+	if runWorkspace, ok := provider.(spi.RunWorkspaceProvider); ok && !(scoped && ws.GetReuseExistingWorktree()) {
 		prepared, err = runWorkspace.PrepareRun(prepCtx, spec.GetRunId(), ws)
 	} else {
 		prepared, err = provider.Prepare(prepCtx, spec.GetSessionId(), ws)

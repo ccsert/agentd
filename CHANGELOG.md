@@ -8,6 +8,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [Unreleased] · 0.20.0-dev
+
+### Changed
+- Count workspace preparation and runtime startup against node capacity. Renew leases independently of slow uploads on other runs. Preserve ordered command acknowledgements across polling and Attach reconnects.
+- Reuse ephemeral workspaces only on explicit session opt-in. Keep the previous owner's files if startup fails, and verify current ownership before cleanup and push.
+- Distinguish driver exit (`RUNTIME_ENDED`) from the single final `RUN_TERMINAL` in live streams and legacy replay. Historical payloads and sequence numbers remain intact.
+- Keep the model display name for configured DSH defaults. Exercise installed drivers through isolated loopback fixtures.
+
+### Upgrade notes
+- Upgrade the controller first. Repository credentials require an explicit remote, permitted operations and expiry. Reissue legacy grants before dispatching authenticated work.
+- Back up the stopped Profile before applying migration `0010_command_ack_outbox`. See [upgrade and rollback](docs/en/operations.md#pre-10-upgrades-and-releases) for archive checks and local rehearsals.
+
 ## [0.19.0] - 2026-12-11
 
 ### Added

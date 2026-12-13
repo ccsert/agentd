@@ -101,12 +101,7 @@ func (t *TunnelClient) startSyncWorkers(group *errgroup.Group, ctx context.Conte
 			return batch, err
 		})
 	})
-	start(func(ctx context.Context) error {
-		interval := min(reg.leaseTTL/3, 5*time.Second)
-		return t.runSyncBatches(ctx, interval, interval, nil, func(ctx context.Context) (syncBatch, error) {
-			return syncBatch{}, t.renewLeases(ctx, reg)
-		})
-	})
+	start(func(ctx context.Context) error { return t.runLeaseRenewals(ctx, reg) })
 	start(func(ctx context.Context) error {
 		return t.runSyncBatches(ctx, 30*time.Second, 30*time.Second, reg.capRefresh, func(ctx context.Context) (syncBatch, error) {
 			return syncBatch{}, t.syncCapabilities(ctx, reg)

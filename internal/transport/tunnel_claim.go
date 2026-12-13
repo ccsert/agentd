@@ -161,41 +161,27 @@ func (p *claimPool) startingIDs() []string {
 }
 
 func (t *TunnelClient) runOccupancy(ctx context.Context, p *claimPool, remoteLimit int) ([]string, int, int, error) {
+	if remoteLimit <= 0 {
+		remoteLimit = t.cfg.EffectiveMaxRemoteConcurrentRuns()
+	}
 	starting := p.startingIDs()
-	held, err := t.kernel.HeldRunIDs(ctx)
+	held, err := t.kernel.HeldRunIDsForCapacity(ctx, remoteLimit)
 	if err != nil {
 		return nil, 0, 0, err
 	}
-	leased := held
-	if len(held) == 256 && remoteLimit > len(held) {
-		runs, err := t.store.ListLeasedRuns(ctx, int64(remoteLimit))
-		if err != nil {
-			return nil, 0, 0, err
-		}
-		leased = make([]string, 0, len(runs))
-		for _, run := range runs {
-			leased = append(leased, run.RunID)
-		}
-	}
-	active := t.kernel.ActiveRunCount()
-	remote := len(leased)
-	if len(starting) == 0 {
-		return held, active, remote, nil
-	}
-	leasedIDs := make(map[string]struct{}, remote)
-	for _, id := range leased {
-		leasedIDs[id] = struct{}{}
+	// Keep durable leases in storage order, then append unpersisted starts.
+	remote := make(map[string]struct{}, len(held)+len(starting))
+	for _, id := range held {
+		remote[id] = struct{}{}
 	}
 	for _, id := range starting {
-		if _, exists := leasedIDs[id]; !exists {
-			remote++
-			active++
-		}
-		if !slices.Contains(held, id) {
+		if _, exists := remote[id]; !exists {
 			held = append(held, id)
+			remote[id] = struct{}{}
 		}
 	}
-	return held, active, remote, nil
+	// A lease may be persisted before startup has handed off to the active run.
+	return held, t.kernel.ActiveRunCountIncluding(remote), len(remote), nil
 }
 
 func (t *TunnelClient) startClaim(ctx context.Context, reg *registration, p *claimPool, job *claimStart) {
@@ -259,15 +245,21 @@ func (t *TunnelClient) startClaim(ctx context.Context, reg *registration, p *cla
 	if superseded {
 		failure = startupFailure(pb.FailureCode_FAILURE_CODE_FENCING_REJECTED)
 	}
-	// Diagnostic values must not include any text returned by the subprocess.
+	// Diagnostic values must not include any text returned by the subprocess;
+	// attach a safe classified hint when available for workspace/startup triage.
 	redactor := core.NewRedactor(t.token)
 	for _, secret := range job.spec.GetRunCredentials() {
 		redactor.RegisterSecret(secret)
 	}
+	if !superseded && failure.GetEvidence() == "" {
+		if hint := classifyStartupHint(err); hint != "" {
+			failure.Evidence = hint
+		}
+	}
 	runID, _ := redactor.Scrub(id)
 	runtimeID, _ := redactor.Scrub(job.spec.GetRuntimeId())
 	t.logger.Warn("assigned run could not start", "run_id", runID, "runtime_id", runtimeID,
-		"epoch", job.epoch, "code", failure.GetCode().String(), "reason", failure.GetMessage())
+		"epoch", job.epoch, "code", failure.GetCode().String(), "reason", failure.GetMessage(), "hint", failure.GetEvidence())
 	if !superseded && time.Now().Before(job.expires) && ctx.Err() == nil {
 		t.reportClaimFailure(ctx, reg, p, job, failure)
 	}

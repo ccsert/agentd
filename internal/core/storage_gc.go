@@ -93,7 +93,10 @@ func (k *Kernel) pruneTrackedWorktree(ctx context.Context, rec spi.ManagedArtifa
 	lock.Lock()
 	defer lock.Unlock()
 	latest, err := k.store.GetManagedArtifact(ctx, rec.ArtifactID)
-	if err != nil || latest.Status != rec.Status || !latest.UpdatedAt.Equal(rec.UpdatedAt) || k.activeRun(rec.RunID) != nil {
+	// Reuse can replace a path's owner within the same timestamp tick.
+	run := spi.RunRecord{RunID: rec.RunID, SessionID: rec.SessionID, Workdir: rec.Path}
+	if err != nil || !ownsWorktree(latest, run, rec.Driver) || latest.Status != rec.Status ||
+		!latest.UpdatedAt.Equal(rec.UpdatedAt) || k.activeRun(rec.RunID) != nil {
 		return nil
 	}
 	exists, bytes, err := diskArtifactSize(ctx, path)
@@ -121,6 +124,14 @@ func (k *Kernel) pruneTrackedWorktree(ctx context.Context, rec spi.ManagedArtifa
 		result.Warnings = append(result.Warnings, "managed worktree provider does not support pruning")
 		return nil
 	}
+	lease, err := k.lockManagedWorkspace(ctx, provider, run)
+	if err != nil {
+		if !errors.Is(err, spi.ErrWorkspaceBusy) {
+			result.Warnings = append(result.Warnings, "could not confirm managed worktree for pruning")
+		}
+		return nil
+	}
+	defer lease.release()
 	if !dry {
 		if protection.enabled {
 			if err := k.ensureWorktreeSnapshot(ctx, provider, latest, path, protection, guard); err != nil {

@@ -17,6 +17,9 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       baseline: ${{ steps.baseline.outputs.tag }}
+      baseline_sha: ${{ steps.baseline.outputs.baseline_sha }}
+      candidate_version: ${{ steps.baseline.outputs.candidate_version }}
+      candidate_sha: ${{ steps.baseline.outputs.candidate_sha }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -50,7 +53,12 @@ jobs:
             echo "No published stable release before $candidate" >&2
             exit 1
           fi
-          git rev-parse --verify "refs/tags/$baseline^{commit}"
+          baseline_sha=$(git rev-parse --verify "refs/tags/$baseline^{commit}")
+          candidate_sha=$(git rev-parse --verify HEAD)
+          printf 'baseline_sha=%s\ncandidate_sha=%s\n' "$baseline_sha" "$candidate_sha" >> "$GITHUB_OUTPUT"
+          if [[ $GITHUB_REF_TYPE == tag ]]; then
+            printf 'candidate_version=%s\n' "${candidate#v}" >> "$GITHUB_OUTPUT"
+          fi
           printf 'tag=%s\ncandidate=%s\n' "$baseline" "$candidate" >> "$GITHUB_OUTPUT"
 
       - name: Check compatibility with the published Protobuf contract
@@ -132,6 +140,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           BASELINE: ${{ needs.prepare.outputs.baseline }}
+          AGENTD_BASELINE_COMMIT: ${{ needs.prepare.outputs.baseline_sha }}
+          AGENTD_CANDIDATE_COMMIT: ${{ needs.prepare.outputs.candidate_sha }}
+          AGENTD_CANDIDATE_VERSION: ${{ needs.prepare.outputs.candidate_version }}
           PLATFORM: ${{ matrix.platform }}
           EXTENSION: ${{ matrix.extension }}
         run: |
@@ -144,6 +155,7 @@ jobs:
             echo "Expected one candidate archive for $PLATFORM, got ${#candidates[@]}" >&2
             exit 1
           fi
+          export AGENTD_BASELINE_VERSION="${BASELINE#v}"
           bash scripts/check-release-upgrade.sh \
             "baseline/$old_archive" baseline/checksums.txt "${candidates[0]}" candidate/checksums.txt
 
