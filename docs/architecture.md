@@ -174,6 +174,7 @@ flowchart LR
    - 事件写入流程：`Driver 产出 RecordEnvelope` → **双端脱敏** → 原子写入 SQLite `event_wal` → 异步按 `(stream_id, seq)` 批量上报 → 收到控制面返回的 `acked_seq` 后推进 `event_streams.acked_seq`。
    - 终态可靠队列：`terminal_outbox` 表持久化 Run 终态（含 `exit_classification`、`cleanup_confirmed` 与 `final_summary`），守护进程重启后自动继续重报，直到控制面确认或收到明确永久拒绝（409/410）后转入 `quarantined` 态。
    - **区分「Turn 结束」与「进程树回收完成」**：终态记录明确包含 `process_cleanup_state`（`CLEANUP_CONFIRMED` / `CLEANUP_TIMEOUT` / `CLEANUP_UNKNOWN`）。
+   - Unix 子进程完成 Wait 后，若先前进程组回收超时或结果未知，允许在 150 毫秒内以信号 0 复查本次隔离进程组。仅在系统明确返回 ESRCH 时确认组已消失，不再发送终止信号。未等待完毕、组归属不明、权限不足或仍有成员时保留原状态，命令失败和取消仍按原错误返回。
 4. **混合同步与离线能力缓存（`db/migrations/0002_hybrid_sync_and_capabilities.sql`）**：
    - `run_hybrid_meta` 保存可同步的 Run 元数据。调用方在更新同步快照时推进 `sync_revision`。收到响应后确认发出快照时读取的修订号。ACK 单调推进且受当前修订号限制，迟到响应无法覆盖更新。
    - 迁移 `0012_local_sync_retry.sql` 为 `run_hybrid_meta` 增加 `sync_retry_at` 和 `sync_failures`。传输失败或平台未接受时，`HybridSyncStore.DeferLocalRunSync` 只更新仍未确认的同一修订。重试时间按 200 ms 起步指数退避，上限 30 秒。列表按重试时间或原更新时间、运行编号排序，重启后沿用。新修订和当前修订的确认清除退避，调度本身保持业务时间戳和确认游标不变。

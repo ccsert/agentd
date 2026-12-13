@@ -119,6 +119,7 @@ func executeGitWithOptions(ctx context.Context, path string, env, options []stri
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
+	cleanupState = procgroup.ConfirmAfterWait(cmd, cleanupState)
 	if cleanupState != agentdv1.CleanupState_CLEANUP_STATE_CONFIRMED {
 		err = errors.Join(err, fmt.Errorf("git process cleanup state: %s", cleanupState))
 	}

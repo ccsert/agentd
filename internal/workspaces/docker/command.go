@@ -56,6 +56,7 @@ func runCommand(ctx context.Context, cmd *exec.Cmd) (string, string, error) {
 	if assignErr != nil {
 		err = errors.Join(err, assignErr)
 	}
+	cleanupState = procgroup.ConfirmAfterWait(cmd, cleanupState)
 	if cleanupState != agentdv1.CleanupState_CLEANUP_STATE_CONFIRMED {
 		return "", "", errors.Join(err, fmt.Errorf("subprocess cleanup state: %s", cleanupState))
 	}

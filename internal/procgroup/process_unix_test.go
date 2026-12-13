@@ -28,6 +28,46 @@ func TestTerminateReapedLeaderConfirmsCleanup(t *testing.T) {
 	}
 }
 
+func TestConfirmAfterWaitRequiresEmptyGroup(t *testing.T) {
+	enableSubreaper(t)
+	tree := startProcessTree(t, true)
+	reapOrphan(t, tree)
+	if err := tree.wait(t); err != nil {
+		t.Fatal(err)
+	}
+	unknown := agentdv1.CleanupState_CLEANUP_STATE_UNKNOWN
+	timeout := agentdv1.CleanupState_CLEANUP_STATE_TIMEOUT
+	confirmed := agentdv1.CleanupState_CLEANUP_STATE_CONFIRMED
+	for _, prior := range []agentdv1.CleanupState{unknown, timeout} {
+		if got := ConfirmAfterWait(tree.leader, prior); got != prior {
+			t.Fatalf("surviving descendant: got %v, want %v", got, prior)
+		}
+		assertProcessAlive(t, tree.grandchildPID)
+	}
+	if err := syscall.Kill(tree.grandchildPID, syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	if got := ConfirmAfterWait(tree.leader, unknown); got != confirmed {
+		t.Fatalf("group gone after initial unknown result: %v", got)
+	}
+	assertProcessGone(t, tree.grandchildPID)
+	if got := ConfirmAfterWait(tree.leader, timeout); got != confirmed {
+		t.Fatalf("group gone after timeout: %v", got)
+	}
+}
+
+func TestConfirmAfterWaitRejectsUnverifiedGroup(t *testing.T) {
+	cmd := exec.Command(os.Args[0], "-test.run=^TestProcgroupHelperExit$")
+	cmd.Env = append(os.Environ(), "AGENTD_PROCGROUP_HELPER=1", "GORACE=atexit_sleep_ms=0")
+	if err := cmd.Run(); err != nil {
+		t.Fatal(err)
+	}
+	timeout := agentdv1.CleanupState_CLEANUP_STATE_TIMEOUT
+	if got := ConfirmAfterWait(cmd, timeout); got != timeout {
+		t.Fatalf("ordinary process without an isolated group: %v", got)
+	}
+}
+
 func TestTerminateReapsSurvivingGrandchild(t *testing.T) {
 	enableSubreaper(t)
 	tree := startProcessTree(t, false)

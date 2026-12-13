@@ -178,7 +178,7 @@ func (s *chaosTreeSession) Close(ctx context.Context, force bool) pb.CleanupStat
 	s.closedWithForce <- force
 	select {
 	case <-s.done:
-		return state
+		return procgroup.ConfirmAfterWait(s.cmd, state)
 	case <-ctx.Done():
 		return pb.CleanupState_CLEANUP_STATE_TIMEOUT
 	}

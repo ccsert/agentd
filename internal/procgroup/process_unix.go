@@ -36,7 +36,7 @@ func TerminateOnExit(cmd *exec.Cmd, grace time.Duration, exited <-chan struct{})
 	if cmd == nil || cmd.Process == nil {
 		return agentdv1.CleanupState_CLEANUP_STATE_CONFIRMED
 	}
-	if cmd.SysProcAttr == nil || !cmd.SysProcAttr.Setpgid || cmd.SysProcAttr.Pgid != 0 {
+	if !isolatedLeader(cmd) {
 		return agentdv1.CleanupState_CLEANUP_STATE_UNKNOWN
 	}
 	pgid := cmd.Process.Pid
@@ -73,12 +73,34 @@ func openExecutable(path string) (*os.File, error) {
 	return os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 }
 
-// ConfirmAfterWait checks whether reaping the leader removed the remaining
-// group entry. Signal zero only probes existence, even if the ID was reused.
+func isolatedLeader(cmd *exec.Cmd) bool {
+	return cmd != nil && cmd.Process != nil && cmd.Process.Pid > 0 &&
+		cmd.SysProcAttr != nil && cmd.SysProcAttr.Setpgid && cmd.SysProcAttr.Pgid == 0
+}
+
+// ConfirmAfterWait runs only after cmd.Wait returns. The group can outlive
+// its leader briefly while the system reaps orphaned descendants. Never send
+// a terminating signal here: the group ID may have been reused.
 func ConfirmAfterWait(cmd *exec.Cmd, cleanup agentdv1.CleanupState) agentdv1.CleanupState {
-	if cleanup == agentdv1.CleanupState_CLEANUP_STATE_TIMEOUT &&
-		errors.Is(syscall.Kill(-cmd.Process.Pid, 0), syscall.ESRCH) {
-		return agentdv1.CleanupState_CLEANUP_STATE_CONFIRMED
+	if cleanup != agentdv1.CleanupState_CLEANUP_STATE_TIMEOUT && cleanup != agentdv1.CleanupState_CLEANUP_STATE_UNKNOWN {
+		return cleanup
 	}
-	return cleanup
+	if !isolatedLeader(cmd) || cmd.ProcessState == nil || cmd.ProcessState.Pid() != cmd.Process.Pid {
+		return cleanup
+	}
+	deadline := time.Now().Add(150 * time.Millisecond)
+	for {
+		err := syscall.Kill(-cmd.Process.Pid, 0)
+		if errors.Is(err, syscall.ESRCH) {
+			return agentdv1.CleanupState_CLEANUP_STATE_CONFIRMED
+		}
+		if err != nil && !errors.Is(err, syscall.EINTR) {
+			return cleanup
+		}
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return cleanup
+		}
+		time.Sleep(min(10*time.Millisecond, remaining))
+	}
 }
