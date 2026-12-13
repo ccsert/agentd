@@ -16,6 +16,12 @@ type handshake struct {
 	sessionHints acpsdk.Meta
 }
 
+type unsupportedVersion acpsdk.ProtocolVersion
+
+func (version unsupportedVersion) Error() string {
+	return fmt.Sprintf("unsupported ACP protocol version %d", version)
+}
+
 func (c sessionConn) Initialize(ctx context.Context, version string, caps *acpsdk.ClientCapabilities) (handshake, error) {
 	// Preserve the explicit empty capabilities object for agents expecting it.
 	capabilities := json.RawMessage(`{}`)
@@ -51,7 +57,7 @@ func parseHandshake(raw json.RawMessage) (handshake, error) {
 		return handshake{}, errors.New("invalid ACP initialize response")
 	}
 	if init.ProtocolVersion != acpsdk.ProtocolVersionNumber {
-		return handshake{}, fmt.Errorf("unsupported ACP protocol version %d", init.ProtocolVersion)
+		return handshake{}, unsupportedVersion(init.ProtocolVersion)
 	}
 	// A malformed vendor account/catalog extension must not block session setup.
 	_ = json.Unmarshal(raw, &init.extra)

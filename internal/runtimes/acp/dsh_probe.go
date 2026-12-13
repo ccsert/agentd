@@ -28,10 +28,14 @@ func discoverDSH(probe nativeProbe, models bool) discovery {
 		Disabled yaml.Node `yaml:"disabled"`
 		Config   yaml.Node `yaml:"config"`
 	}
-	if yaml.Unmarshal(probe("--profile", "acp", "--dump-config"), &entries) != nil {
-		return discovery{}
+	reply := probe("--profile", "acp", "--dump-config")
+	if reply.issue != 0 {
+		return discovery{issue: reply.issue}
 	}
-	var result discovery
+	if yaml.Unmarshal(reply.raw, &entries) != nil || entries == nil {
+		return discovery{issue: invalidCatalog}
+	}
+	result := discovery{fromConfig: true}
 	seen := make(map[string]bool)
 	for _, entry := range entries {
 		if dshPluginDisabled(entry.Disabled) {

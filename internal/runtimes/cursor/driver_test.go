@@ -88,6 +88,10 @@ func TestProbe(t *testing.T) {
 	for _, driver := range []*Driver{d, missing} {
 		for _, level := range []pb.ProbeLevel{pb.ProbeLevel_PROBE_LEVEL_LOCAL, pb.ProbeLevel_PROBE_LEVEL_ACCOUNT, pb.ProbeLevel_PROBE_LEVEL_MODELS} {
 			desc, err := driver.Probe(t.Context(), level)
+			wantUnsupported := driver == d && level == pb.ProbeLevel_PROBE_LEVEL_MODELS
+			if (desc.GetModelCatalogState() == pb.ModelCatalogState_MODEL_CATALOG_STATE_UNSUPPORTED) != wantUnsupported {
+				t.Fatalf("catalog at %v: %v", level, desc)
+			}
 			if err != nil || desc.GetAuthState() != pb.RuntimeAuthState_RUNTIME_AUTH_STATE_NOT_PROBED ||
 				!desc.GetProbedAt().IsValid() || desc.GetAuthenticated() || desc.GetProbeError() != "" {
 				t.Fatalf("probe at %v: %v, %v", level, desc, err)

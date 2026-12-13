@@ -1,0 +1,221 @@
+package acp
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	pb "agentd.dev/agentd/sdk/go/agentd/v1"
+)
+
+func TestACPModelCatalogEvidence(t *testing.T) {
+	setupDiscoveryHome(t)
+	const (
+		available = pb.ModelCatalogState_MODEL_CATALOG_STATE_AVAILABLE
+		empty     = pb.ModelCatalogState_MODEL_CATALOG_STATE_EMPTY
+		unknown   = pb.ModelCatalogState_MODEL_CATALOG_STATE_UNKNOWN
+		failed    = pb.ModelCatalogState_MODEL_CATALOG_STATE_FAILED
+		partial   = pb.ModelCatalogState_MODEL_CATALOG_STATE_PARTIAL
+		missing   = pb.ModelCatalogIssue_MODEL_CATALOG_ISSUE_NOT_REPORTED
+		invalid   = pb.ModelCatalogIssue_MODEL_CATALOG_ISSUE_INVALID_RESPONSE
+		request   = pb.ModelCatalogIssue_MODEL_CATALOG_ISSUE_REQUEST_FAILED
+	)
+	for _, tc := range []struct {
+		name, handshake string
+		native          nativeDiscovery
+		reply           map[string]string
+		state           pb.ModelCatalogState
+		issue           pb.ModelCatalogIssue
+		ids             []string
+	}{
+		{"unreported", `{"authMethods":[{"id":"device"}],"currentModelId":"selected"}`, nil, nil, unknown, missing, nil},
+		{"malformed auth", `{"authenticated":"invalid","account":{"authenticated":"invalid"},"models":[]}`, nil, nil, empty, 0, nil},
+		{"empty", `{"models":[]}`, nil, nil, empty, 0, nil},
+		{"nested empty", `{"_meta":{"modelState":{"availableModels":[]}}}`, nil, nil, empty, 0, nil},
+		{"missing list", `{"models":{"currentModelId":"one"}}`, nil, nil, unknown, missing, nil},
+		{"invalid", `{"models":"raw-secret"}`, nil, nil, failed, invalid, nil},
+		{"invalid entries", `{"models":[{},null]}`, nil, nil, failed, invalid, nil},
+		{"partial", `{"models":[{"id":"one"},{"id":42}]}`, nil, nil, partial, invalid, []string{"one"}},
+		{"extensions", `{"models":[{"id":"one"}],"agentCapabilities":{"models":{"availableModels":[{"modelId":"two"}]}}}`,
+			nil, nil, available, 0, []string{"one", "two"}},
+		{"native and handshake", `{"models":[{"id":"p/a","contextWindow":4096},{"id":"p/b"}]}`, discoverOpenCode,
+			map[string]string{"--standalone models": "p/a\np/c\n", "debug config": `{"model":"p/a"}`}, available, 0, []string{"p/a", "p/c", "p/b"}},
+		{"native fails", `{"models":[{"id":"p/a"}]}`, discoverOpenCode, nil, partial, request, []string{"p/a"}},
+		{"native invalid", `{}`, discoverOpenCode, map[string]string{"--standalone models": "raw-secret"}, failed, invalid, nil},
+		{"native fallback", `{}`, discoverOpenCode, map[string]string{"models --pure": "p/a"}, available, 0, []string{"p/a"}},
+		{"unsupported command", `{}`, discoverGemini, map[string]string{"--help": "Usage: agent [prompt]"}, unknown, missing, nil},
+		{"gemini empty", `{}`, discoverGemini, map[string]string{"--help": "--list-models", "--list-models -o json": "[]"}, empty, 0, nil},
+		{"gemini broken", `{}`, discoverGemini, map[string]string{"--help": "--list-models", "--list-models -o json": "null"}, failed, invalid, nil},
+		{"gemini mixed", `{}`, discoverGemini, map[string]string{"--help": "--list-models", "--list-models -o json": `[{"id":"one"},42]`}, partial, invalid, []string{"one"}},
+		{"gemini valid", `{}`, discoverGemini, map[string]string{"--help": "gemini models [options]", "models -o json": `[{"id":"two"}]`}, available, 0, []string{"two"}},
+		{"configuration only", `{}`, discoverKimi, map[string]string{"provider list --json": `{"models":{"one":{"model":"sample"}}}`}, partial, 0, []string{"one"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var extra probeExtensions
+			if err := json.Unmarshal([]byte(tc.handshake), &extra); err != nil {
+				t.Fatal(err)
+			}
+			desc := &pb.RuntimeDescriptor{}
+			applyProbeMetadata(desc, pb.ProbeLevel_PROBE_LEVEL_MODELS, extra)
+			if tc.native != nil {
+				tc.native(fixtureNativeProbe(tc.reply), true).apply(desc)
+			}
+			var ids []string
+			for _, model := range desc.Models {
+				ids = append(ids, model.Id)
+			}
+			if desc.GetAuthState() != pb.RuntimeAuthState_RUNTIME_AUTH_STATE_UNKNOWN || desc.GetAuthenticated() ||
+				desc.GetModelCatalogState() != tc.state || desc.GetModelCatalogIssue() != tc.issue || !slices.Equal(ids, tc.ids) || strings.Contains(desc.String(), "raw-secret") {
+				t.Fatalf("got %v, want %v %v %q and unknown auth", desc, tc.state, tc.issue, tc.ids)
+			}
+			if tc.name == "native and handshake" && (desc.Models[0].GetContextWindow() != 4096 || !desc.Models[0].GetIsDefault()) {
+				t.Fatalf("lost handshake metadata: %v", desc)
+			}
+		})
+	}
+}
+
+func runNativeCatalogFixture(mode, pidFile string) int {
+	switch strings.Join(os.Args[1:], " ") {
+	case "--help":
+		fmt.Println("Usage: agent --list-models")
+	case "--list-models -o json", "--standalone models":
+		if os.WriteFile(pidFile, []byte(strconv.Itoa(os.Getpid())), 0600) != nil {
+			return 2
+		}
+		switch mode {
+		case "timeout":
+			time.Sleep(30 * time.Second)
+		case "failure":
+			fmt.Println("raw-secret")
+			return 2
+		case "truncated":
+			fmt.Println(strings.Repeat("x", maxNativeProbeOutput+1))
+		case "opencode":
+			fmt.Println("p/a")
+		default:
+			fmt.Println(`[{"id":"native"}]`)
+		}
+	case "--standalone auth list --format json":
+		fmt.Println(`[{"connections":[{"type":"credential","id":"raw-secret"}]}]`)
+	case "--standalone debug config":
+		fmt.Println(`{"model":"p/a"}`)
+	default:
+		return 2
+	}
+	return 0
+}
+
+func TestACPProbeNativeCatalogHandoff(t *testing.T) {
+	const (
+		available   = pb.ModelCatalogState_MODEL_CATALOG_STATE_AVAILABLE
+		failed      = pb.ModelCatalogState_MODEL_CATALOG_STATE_FAILED
+		partial     = pb.ModelCatalogState_MODEL_CATALOG_STATE_PARTIAL
+		handshake   = pb.ModelCatalogIssue_MODEL_CATALOG_ISSUE_HANDSHAKE_FAILED
+		timeout     = pb.ModelCatalogIssue_MODEL_CATALOG_ISSUE_TIMEOUT
+		truncated   = pb.ModelCatalogIssue_MODEL_CATALOG_ISSUE_TRUNCATED
+		request     = pb.ModelCatalogIssue_MODEL_CATALOG_ISSUE_REQUEST_FAILED
+		ready       = pb.RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED
+		notReady    = pb.RuntimeAuthState_RUNTIME_AUTH_STATE_UNAUTHENTICATED
+		unknown     = pb.RuntimeAuthState_RUNTIME_AUTH_STATE_UNKNOWN
+		probeFailed = pb.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED
+	)
+	for _, tc := range []struct {
+		name, scenario, result, native string
+		auth                           pb.RuntimeAuthState
+		state                          pb.ModelCatalogState
+		issue                          pb.ModelCatalogIssue
+		want                           string
+	}{
+		{"opencode credentials", "", `{"protocolVersion":1}`, "opencode", unknown, available, 0, "p/a"},
+		{"account denied", "", `{"protocolVersion":1,"authenticated":false}`, "ok", notReady, available, 0, "native"},
+		{"native failure", "", `{"protocolVersion":1,"authenticated":true}`, "failure", ready, failed, request, ""},
+		{"native output cap", "", `{"protocolVersion":1,"authenticated":true}`, "truncated", ready, failed, truncated, ""},
+		{"slow native", "", `{"protocolVersion":1,"authenticated":true,"models":[{"id":"peer"}]}`, "timeout", ready, partial, timeout, "peer"},
+		{"slow handshake", "timeout", "", "ok", probeFailed, partial, timeout, "native"},
+		{"handshake error", "rpc-error", "", "ok", probeFailed, partial, handshake, "native"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := setupDiscoveryHome(t)
+			t.Setenv("GORACE", "atexit_sleep_ms=0")
+			exe, err := os.Executable()
+			if err != nil {
+				t.Fatal(err)
+			}
+			pidFile := filepath.Join(dir, "probe.pid")
+			t.Setenv(probeFixtureEnv, pidFile)
+			t.Setenv("AGENTD_TEST_ACP_PROBE_SCENARIO", tc.scenario)
+			t.Setenv("AGENTD_TEST_ACP_PROBE_RESULT", tc.result)
+			t.Setenv("AGENTD_TEST_NATIVE_CATALOG", tc.native)
+			spec := Spec{ID: "gemini", discover: discoverGemini, Executable: exe, VersionArgs: []string{"--probe-version"}, Args: []string{"--probe-stdio"}}
+			if tc.native == "opencode" {
+				spec.ID, spec.discover = "opencode", discoverOpenCode
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+			defer cancel()
+			desc, err := New(spec).Probe(ctx, pb.ProbeLevel_PROBE_LEVEL_MODELS)
+			assertProbeReaped(t, pidFile)
+			assertProbeReaped(t, pidFile+".native")
+			if err != nil || ctx.Err() != nil || desc.GetModelCatalogState() != tc.state || desc.GetModelCatalogIssue() != tc.issue ||
+				desc.GetAuthenticated() != (tc.auth == ready) || desc.GetAuthState() != tc.auth || strings.Contains(desc.String(), "raw-secret") {
+				t.Fatalf("probe %v, error %v, parent %v", desc, err, ctx.Err())
+			}
+			if (tc.want == "" && len(desc.Models) != 0) || (tc.want != "" && (len(desc.Models) != 1 || desc.Models[0].GetId() != tc.want)) {
+				t.Fatalf("probe models %v, want %q", desc.Models, tc.want)
+			}
+		})
+	}
+}
+
+func TestGeminiProbeFinishesIndexBeforeDiscovery(t *testing.T) {
+	dir := setupDiscoveryHome(t)
+	t.Setenv("GORACE", "atexit_sleep_ms=0")
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid := filepath.Join(dir, "probe.pid")
+	t.Setenv(probeFixtureEnv, pid)
+	t.Setenv("AGENTD_TEST_ACP_PROBE_SCENARIO", "finish-index")
+	t.Setenv("AGENTD_TEST_NATIVE_CATALOG", "ok")
+	d := New(Spec{ID: "gemini", Source: "builtin", discover: discoverGemini, Executable: exe, VersionArgs: []string{"--probe-version"}, Args: []string{"--probe-stdio"}})
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	desc, err := d.Probe(ctx, pb.ProbeLevel_PROBE_LEVEL_MODELS)
+	assertProbeReaped(t, pid)
+	assertProbeReaped(t, pid+".native")
+	if err != nil || ctx.Err() != nil || !desc.GetAuthenticated() || desc.GetModelCatalogState() != pb.ModelCatalogState_MODEL_CATALOG_STATE_AVAILABLE {
+		t.Fatalf("probe %v: %v", desc, err)
+	}
+	if _, err := os.Stat(pid + ".lock"); !os.IsNotExist(err) {
+		t.Fatalf("project index still locked: %v", err)
+	}
+}
+
+func TestACPShortProbeDeadline(t *testing.T) {
+	dir := setupDiscoveryHome(t)
+	t.Setenv("GORACE", "atexit_sleep_ms=0")
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pidFile := filepath.Join(dir, "probe.pid")
+	t.Setenv(probeFixtureEnv, pidFile)
+	t.Setenv("AGENTD_TEST_ACP_PROBE_SCENARIO", "timeout")
+	d := New(Spec{ID: "probe", Executable: exe, VersionArgs: []string{"--probe-version"}, Args: []string{"--probe-stdio"}})
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	desc, err := d.Probe(ctx, pb.ProbeLevel_PROBE_LEVEL_MODELS)
+	assertProbeReaped(t, pidFile)
+	if err != nil || ctx.Err() != nil || desc.GetModelCatalogIssue() != pb.ModelCatalogIssue_MODEL_CATALOG_ISSUE_TIMEOUT ||
+		desc.GetModelCatalogState() != pb.ModelCatalogState_MODEL_CATALOG_STATE_FAILED || desc.GetAuthState() != pb.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED {
+		t.Fatalf("probe %v, error %v, parent %v", desc, err, ctx.Err())
+	}
+}

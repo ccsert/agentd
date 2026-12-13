@@ -36,6 +36,12 @@ func runProbeCLI(pidFile string) int {
 	scenario := os.Getenv("AGENTD_TEST_CLAUDE_PROBE_SCENARIO")
 	if slices.Equal(args, []string{"auth", "status", "--json"}) {
 		switch scenario {
+		case "catalog-auth-timeout":
+			if os.WriteFile(pidFile+".auth", []byte(strconv.Itoa(os.Getpid())), 0600) != nil {
+				return 2
+			}
+			time.Sleep(30 * time.Second)
+			return 2
 		case "ambiguous-token":
 			fmt.Println(`{"loggedIn":true,"authMethod":"oauth_token"}`)
 			return 0
@@ -57,6 +63,9 @@ func runProbeCLI(pidFile string) int {
 	}
 	if os.WriteFile(pidFile, []byte(strconv.Itoa(os.Getpid())), 0600) != nil {
 		return 2
+	}
+	if suffix, ok := strings.CutPrefix(scenario, "catalog-"); ok {
+		return runCatalogFixture(suffix, pidFile, dec)
 	}
 	switch scenario {
 	case "exit":
@@ -166,8 +175,23 @@ func TestProbeLevels(t *testing.T) {
 				strings.Contains(desc.GetProbeError(), "raw-secret") {
 				t.Fatalf("unexpected readiness %v", desc)
 			}
-			if tc.scenario == "timeout" && (ctx.Err() != context.DeadlineExceeded || time.Since(start) >= 4*time.Second) {
-				t.Fatalf("probe did not respect its caller deadline: %v, elapsed %v", ctx.Err(), time.Since(start))
+			wantState := pb.ModelCatalogState_MODEL_CATALOG_STATE_NOT_PROBED
+			var wantIssue pb.ModelCatalogIssue
+			if tc.level == pb.ProbeLevel_PROBE_LEVEL_MODELS {
+				switch tc.scenario {
+				case "models", "mismatched-context":
+					wantState, wantIssue = pb.ModelCatalogState_MODEL_CATALOG_STATE_PARTIAL, pb.ModelCatalogIssue_MODEL_CATALOG_ISSUE_INVALID_RESPONSE
+				case "timeout":
+					wantState, wantIssue = pb.ModelCatalogState_MODEL_CATALOG_STATE_FAILED, pb.ModelCatalogIssue_MODEL_CATALOG_ISSUE_TIMEOUT
+					if ctx.Err() != nil {
+						t.Fatalf("probe exhausted caller cleanup budget: elapsed %v", time.Since(start))
+					}
+				default:
+					wantState, wantIssue = pb.ModelCatalogState_MODEL_CATALOG_STATE_FAILED, pb.ModelCatalogIssue_MODEL_CATALOG_ISSUE_HANDSHAKE_FAILED
+				}
+			}
+			if desc.GetModelCatalogState() != wantState || desc.GetModelCatalogIssue() != wantIssue {
+				t.Fatalf("unexpected model catalog: %v", desc)
 			}
 			if tc.models == 3 {
 				defaultModel, sonnet, haiku := desc.Models[0], desc.Models[1], desc.Models[2]

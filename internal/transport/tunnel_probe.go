@@ -137,7 +137,7 @@ func (c *runtimeProbeCache) matchesLocked(local, cached *agentdv1.RuntimeDescrip
 	}
 	switch cached.GetAuthState() {
 	case agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED, agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_UNKNOWN:
-		return c.desired != agentdv1.ProbeLevel_PROBE_LEVEL_MODELS || len(cached.GetModels()) > 0
+		return c.desired != agentdv1.ProbeLevel_PROBE_LEVEL_MODELS || freshCatalog(cached)
 	default:
 		return false
 	}
@@ -185,9 +185,9 @@ func (c *runtimeProbeCache) refresh(ctx context.Context, batch *heartbeatRefresh
 			break
 		}
 		group.Go(func() error {
-			rows, err := c.registry.ProbeAll(ctx, c.desired, []string{id})
-			if err == nil && len(rows) == 1 && rows[0].GetRuntimeId() == id {
-				c.publishProbe(ctx, batch, proto.CloneOf(rows[0]))
+			row, err := c.registry.ProbeHeartbeat(ctx, c.desired, id)
+			if err == nil && row.GetRuntimeId() == id {
+				c.publishProbe(ctx, batch, row)
 			}
 			return err
 		})
@@ -253,46 +253,7 @@ func (c *runtimeProbeCache) mergeWithPreviousLocked(next []*agentdv1.RuntimeDesc
 	for i, desc := range next {
 		id := desc.GetRuntimeId()
 		prev := prevByID[id]
-		state := desc.GetAuthState()
-		previousState := prev.GetAuthState()
-		probeFailed := state == agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED
-		lostAuthEvidence := desc.GetInstalled() && state == agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_UNKNOWN &&
-			(previousState == agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED ||
-				previousState == agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_UNAUTHENTICATED)
-		if probeFailed {
-			delete(c.consecutiveEmptyMod, id)
-		}
-		if (probeFailed || lostAuthEvidence) && prev.GetInstalled() &&
-			previousState != agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED {
-			c.consecutiveFailures[id]++
-			if c.consecutiveFailures[id] < probeFailureDebounceThreshold {
-				merged[i] = proto.CloneOf(prev)
-				continue
-			}
-		} else {
-			delete(c.consecutiveFailures, id)
-		}
-
-		if c.desired == agentdv1.ProbeLevel_PROBE_LEVEL_MODELS &&
-			desc.GetInstalled() &&
-			!probeFailed &&
-			len(desc.GetModels()) == 0 &&
-			prev != nil && len(prev.GetModels()) > 0 {
-			c.consecutiveEmptyMod[id]++
-			if c.consecutiveEmptyMod[id] < probeFailureDebounceThreshold {
-				kept := proto.CloneOf(desc)
-				kept.Models = cloneModels(prev.GetModels())
-				if kept.GetDefaultModel() == "" {
-					kept.DefaultModel = prev.GetDefaultModel()
-				}
-				merged[i] = kept
-				continue
-			}
-		} else {
-			delete(c.consecutiveEmptyMod, id)
-		}
-
-		merged[i] = desc
+		merged[i] = c.mergeRuntimeLocked(prev, desc)
 	}
 	return merged
 }

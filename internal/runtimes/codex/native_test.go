@@ -70,8 +70,9 @@ func TestNativeCodexSessionSources(t *testing.T) {
 	driver := NewWithSessionStore(executable, store)
 	desc, err := driver.Probe(ctx, pb.ProbeLevel_PROBE_LEVEL_MODELS)
 	if err != nil || desc.GetAuthState() != pb.RuntimeAuthState_RUNTIME_AUTH_STATE_UNAUTHENTICATED ||
+		desc.GetModelCatalogState() != pb.ModelCatalogState_MODEL_CATALOG_STATE_AVAILABLE || desc.GetModelCatalogIssue() != 0 ||
 		desc.GetDefaultModel() != "gpt-6.2-sol" {
-		t.Fatalf("isolated probe state=%v model=%q error=%v", desc.GetAuthState(), desc.GetDefaultModel(), err)
+		t.Fatalf("isolated probe state=%v catalog=%v issue=%v model=%q error=%v", desc.GetAuthState(), desc.GetModelCatalogState(), desc.GetModelCatalogIssue(), desc.GetDefaultModel(), err)
 	}
 	var window int64
 	for _, model := range desc.GetModels() {

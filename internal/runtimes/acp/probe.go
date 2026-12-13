@@ -3,6 +3,7 @@ package acp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"os/exec"
@@ -17,24 +18,48 @@ import (
 )
 
 func (d *Driver) probeInitialize(ctx context.Context, path string, level agentdv1.ProbeLevel, desc *agentdv1.RuntimeDescriptor) {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	budget := 5 * time.Second
+	if deadline, ok := ctx.Deadline(); ok && d.spec.discover != nil {
+		// Leave time for a native catalog even if initialize never responds.
+		budget = min(budget, time.Until(deadline)/2)
+	}
+	ctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
 
-	desc.AuthState = agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED
-	desc.ProbeError = "could not start ACP account probe"
+	init, err := d.probeHandshake(ctx, path)
+	if err != nil {
+		desc.AuthState = agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED
+		desc.ProbeError = "ACP initialize handshake failed"
+		if version, ok := errors.AsType[unsupportedVersion](err); ok {
+			desc.ProbeError += ": " + version.Error()
+		}
+		if level == agentdv1.ProbeLevel_PROBE_LEVEL_MODELS {
+			issue := agentdv1.ModelCatalogIssue_MODEL_CATALOG_ISSUE_HANDSHAKE_FAILED
+			if errors.Is(err, context.DeadlineExceeded) {
+				issue = agentdv1.ModelCatalogIssue_MODEL_CATALOG_ISSUE_TIMEOUT
+			}
+			runtimes.SetCatalog(desc, agentdv1.ModelCatalogState_MODEL_CATALOG_STATE_FAILED, issue)
+		}
+		return
+	}
+	d.applyHandshake(desc.Capabilities, init)
+	applyProbeMetadata(desc, level, init.extra)
+}
+
+func (d *Driver) probeHandshake(ctx context.Context, path string) (handshake, error) {
 	cmd := exec.CommandContext(ctx, path, d.spec.Args...)
-	cmd.Env = d.filterEnvironment(cmd.Environ())
+	cmd.Env = d.probeEnvironment(cmd.Environ())
 	procgroup.Configure(cmd)
 	// Cancellation also needs to interrupt stdin and stdout before Wait.
 	cmd.Cancel = nil
 	input, err := cmd.StdinPipe()
 	if err != nil {
-		return
+		return handshake{}, err
 	}
 	defer input.Close()
 	output, err := cmd.StdoutPipe()
 	if err != nil {
-		return
+		return handshake{}, err
 	}
 	conn := acpsdk.NewConnection(func(context.Context, string, json.RawMessage) (any, *acpsdk.RequestError) {
 		return nil, acpsdk.NewRequestError(-32601, "method unavailable during probe", nil)
@@ -47,39 +72,50 @@ func (d *Driver) probeInitialize(ctx context.Context, path string, level agentdv
 		<-conn.Done()
 	}()
 	if err := cmd.Start(); err != nil {
-		return
+		return handshake{}, err
 	}
 	terminate := sync.OnceFunc(func() {
 		procgroup.Terminate(cmd, 0)
+		input.Close()
+		output.Close()
 	})
 	defer func() {
 		terminate()
 		_ = cmd.Wait()
 	}()
-	if procgroup.Assign(cmd) != nil {
-		return
+	if err := procgroup.Assign(cmd); err != nil {
+		return handshake{}, err
 	}
-	stop := context.AfterFunc(ctx, func() {
-		terminate()
-		input.Close()
-		output.Close()
-	})
+	stop := context.AfterFunc(ctx, terminate)
 	defer stop()
 
 	init, err := (sessionConn{conn}).Initialize(ctx, "probe", nil)
 	if err == nil {
 		err = ctx.Err()
 	}
-	if err != nil {
-		desc.ProbeError = "ACP initialize handshake failed: " + safeRPCError(err).Error()
-		return
+	if err == nil && d.isGeminiPreset() {
+		// Immediately killing the peer after initialize can leave its project
+		// index locked. Allow EOF to finish pending writes before discovery.
+		// Parent cancellation still terminates the entire group immediately.
+		_ = input.Close()
+		timer := time.AfterFunc(400*time.Millisecond, terminate)
+		_ = procgroup.ObserveExit(cmd)
+		timer.Stop()
 	}
-	d.applyHandshake(desc.Capabilities, init)
-	applyProbeMetadata(desc, level, init.extra)
+	return init, err
+}
+
+func (d *Driver) probeEnvironment(base []string) []string {
+	env := d.filterEnvironment(base)
+	if d.isGeminiPreset() {
+		// Metadata commands need only the CLI process, not its relaunch wrapper.
+		env = append(env, "GEMINI_CLI_NO_RELAUNCH=1")
+	}
+	return env
 }
 
 type probeExtensions struct {
-	Authenticated *bool           `json:"authenticated"`
+	Authenticated json.RawMessage `json:"authenticated"`
 	Account       json.RawMessage `json:"account"`
 	Models        json.RawMessage `json:"models"`
 	DefaultModel  string          `json:"defaultModel"`
@@ -102,15 +138,9 @@ func applyProbeMetadata(desc *agentdv1.RuntimeDescriptor, level agentdv1.ProbeLe
 		desc.AccountLabel = label
 	}
 	if level == agentdv1.ProbeLevel_PROBE_LEVEL_MODELS {
-		defaultID := firstNonEmpty(extra.CurrentModel, extra.DefaultModel)
-		for _, rawModels := range []json.RawMessage{extra.Models, extra.Capabilities.Models, extra.Meta.ModelState} {
-			models, reportedDefault := probeModels(rawModels)
-			defaultID = firstNonEmpty(defaultID, reportedDefault)
-			if len(desc.Models) == 0 {
-				desc.Models = models
-			}
-		}
-		runtimes.SetProbeDefaultModel(desc, defaultID)
+		extra.catalog().apply(desc)
+	} else {
+		runtimes.SetCatalog(desc, agentdv1.ModelCatalogState_MODEL_CATALOG_STATE_NOT_PROBED, 0)
 	}
 }
 
@@ -121,18 +151,21 @@ func (extra probeExtensions) accountState() (bool, string, bool) {
 	}
 	accountReported := extra.Account != nil && json.Unmarshal(extra.Account, &account) == nil
 	label := ""
-	if account != nil {
+	if accountReported && account != nil {
 		label = firstNonEmpty(account.Email, account.Name, account.Provider, account.Type)
 	}
-	if extra.Authenticated != nil {
-		return *extra.Authenticated, label, true
+	var authenticated *bool
+	if json.Unmarshal(extra.Authenticated, &authenticated) == nil && authenticated != nil {
+		return *authenticated, label, true
+	}
+	if !accountReported {
+		return false, "", false
 	}
 	if account != nil && account.Authenticated != nil {
 		return *account.Authenticated, label, true
 	}
-	ready := account != nil && (account.ID != "" || account.Email != "")
-	known := ready || accountReported && account == nil
-	return ready, label, known
+	ready := account != nil && firstNonEmpty(account.ID, account.Email) != ""
+	return ready, label, ready || account == nil
 }
 
 type probeModel struct {
@@ -143,41 +176,6 @@ type probeModel struct {
 	DisplayName      string   `json:"displayName"`
 	ReasoningEfforts []string `json:"reasoningEfforts"`
 	IsDefault        bool     `json:"isDefault"`
-}
-
-func probeModels(raw json.RawMessage) ([]*agentdv1.ModelDescriptor, string) {
-	var entries []probeModel
-	var defaultID string
-	if json.Unmarshal(raw, &entries) != nil {
-		var catalog struct {
-			AvailableModels []probeModel `json:"availableModels"`
-			CurrentModelID  string       `json:"currentModelId"`
-			DefaultModel    string       `json:"defaultModel"`
-		}
-		if json.Unmarshal(raw, &catalog) != nil {
-			return nil, ""
-		}
-		entries = catalog.AvailableModels
-		defaultID = firstNonEmpty(catalog.CurrentModelID, catalog.DefaultModel)
-	}
-	var models []*agentdv1.ModelDescriptor
-	seen := make(map[string]bool)
-	var flaggedDefault string
-	for _, entry := range entries {
-		id := firstNonEmpty(entry.ModelID, entry.ID)
-		if id == "" || seen[id] {
-			continue
-		}
-		seen[id] = true
-		if entry.IsDefault {
-			flaggedDefault = id
-		}
-		models = append(models, &agentdv1.ModelDescriptor{
-			Id: id, DisplayName: firstNonEmpty(entry.DisplayName, entry.Name),
-			ReasoningEfforts: entry.ReasoningEfforts, ContextWindow: entry.ContextTokens(),
-		})
-	}
-	return models, firstNonEmpty(defaultID, flaggedDefault)
 }
 
 func firstNonEmpty(values ...string) string {

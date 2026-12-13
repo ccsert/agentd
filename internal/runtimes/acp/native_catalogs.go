@@ -20,28 +20,56 @@ var (
 
 func discoverOpenCode(probe nativeProbe, models bool) discovery {
 	var result discovery
-	integrations := probe("auth", "list", "--format", "json")
+	if models {
+		// Connection listings only indicate local configuration. Do not spend
+		// the catalog budget on legacy credential commands before listing models.
+		result = discoverOpenCodeModels(probe)
+	}
+	integrations := openCodeMetadata(probe, "auth", "list", "--format", "json")
 	parsed, configured := openCodeConnections(integrations)
 	if !parsed {
-		credentials := terminalColor.ReplaceAll(probe("providers", "list", "--pure"), nil)
+		credentials := terminalColor.ReplaceAll(probe("providers", "list", "--pure").raw, nil)
 		if len(credentials) == 0 {
-			credentials = terminalColor.ReplaceAll(probe("auth", "list", "--pure"), nil)
+			credentials = terminalColor.ReplaceAll(probe("auth", "list", "--pure").raw, nil)
 		}
 		configured = openCodeCredentialCount.Match(credentials)
 	}
 	result.credentialsConfigured = configured
-	if !models {
+	return result
+}
+
+// V2 can otherwise wait for the user's background service on each command.
+// Older binaries reject --standalone and still support direct discovery.
+func openCodeMetadata(probe nativeProbe, args ...string) []byte {
+	reply := probe(append([]string{"--standalone"}, args...)...)
+	if reply.issue == pb.ModelCatalogIssue_MODEL_CATALOG_ISSUE_REQUEST_FAILED {
+		return probe(args...).raw
+	}
+	return reply.raw
+}
+
+func discoverOpenCodeModels(probe nativeProbe) discovery {
+	var result discovery
+	for _, args := range [][]string{{"--standalone", "models"}, {"models", "--pure"}} {
+		reply := probe(args...)
+		result.models = openCodeModelCatalog(reply.raw)
+		if len(result.models) > 0 {
+			result.issue = 0
+			break
+		}
+		issue := reply.issue
+		if issue == 0 {
+			issue = invalidCatalog
+		}
+		result.noteFailure(issue)
+	}
+	if len(result.models) == 0 {
 		return result
 	}
-
-	result.models = openCodeModelCatalog(probe("--standalone", "models"))
-	if len(result.models) == 0 {
-		result.models = openCodeModelCatalog(probe("models", "--pure"))
-	}
-	config := probe("debug", "config")
+	config := openCodeMetadata(probe, "debug", "config")
 	model, ok := openCodeConfiguredModel(config)
 	if !ok {
-		model, _ = openCodeConfiguredModel(probe("debug", "config", "--pure"))
+		model, _ = openCodeConfiguredModel(probe("debug", "config", "--pure").raw)
 	}
 	for _, entry := range result.models {
 		if entry.GetId() == model {
@@ -143,36 +171,23 @@ func discoverGemini(probe nativeProbe, models bool) discovery {
 	if !models {
 		return result
 	}
-	var entries []struct {
-		probeModel
-		ContextLimits struct {
-			InputTokens int64 `json:"inputTokens"`
-		} `json:"contextLimits"`
-	}
 	// Older Gemini versions interpret a bare "models" argument as a prompt.
-	help := string(probe("--help"))
-	if strings.Contains(help, "--list-models") {
-		if json.Unmarshal(probe("--list-models", "-o", "json"), &entries) != nil {
-			entries = nil
-		}
-	}
-	if len(entries) == 0 && strings.Contains(help, "gemini models ") {
-		if json.Unmarshal(probe("models", "-o", "json"), &entries) != nil {
-			entries = nil
-		}
-	}
+	help := probe("--help")
+	result.issue = help.failure()
 	seen := make(map[string]bool)
-	for _, entry := range entries {
-		limit := entry.ContextTokens()
-		if entry.ContextLimits.InputTokens > 0 {
-			limit = entry.ContextLimits.InputTokens
+	for _, variant := range []struct{ flag, marker string }{{"--list-models", "--list-models"}, {"models", "gemini models "}} {
+		if !strings.Contains(string(help.raw), variant.marker) {
+			continue
 		}
-		result.models = appendNativeModel(result.models, seen, &pb.ModelDescriptor{
-			Id: firstNonEmpty(entry.ModelID, entry.ID), DisplayName: firstNonEmpty(entry.DisplayName, entry.Name),
-			ContextWindow: limit, ReasoningEfforts: entry.ReasoningEfforts,
-		})
-		if entry.IsDefault {
-			result.defaultModel = firstNonEmpty(entry.ModelID, entry.ID)
+		reply := probe(variant.flag, "-o", "json")
+		if reply.issue != 0 {
+			result.noteFailure(reply.issue)
+			continue
+		}
+		result.issue = 0
+		result.readModels(reply.raw, seen)
+		if result.listed {
+			break
 		}
 	}
 	if seen["auto"] && result.defaultModel == "" {
@@ -202,12 +217,16 @@ func discoverKimi(probe nativeProbe, models bool) discovery {
 			MaxContextSize int64  `json:"maxContextSize"`
 		} `json:"models"`
 	}
-	if json.Unmarshal(probe("provider", "list", "--json"), &cfg) != nil {
-		return discovery{}
+	reply := probe("provider", "list", "--json")
+	if reply.issue != 0 {
+		return discovery{issue: reply.issue}
+	}
+	if json.Unmarshal(reply.raw, &cfg) != nil {
+		return discovery{issue: invalidCatalog}
 	}
 	result := discovery{defaultModel: firstNonEmpty(cfg.Default, cfg.DefaultLegacy)}
 	if result.defaultModel == "" {
-		for line := range strings.SplitSeq(string(probe("provider", "list")), "\n") {
+		for line := range strings.SplitSeq(string(probe("provider", "list").raw), "\n") {
 			if model, ok := strings.CutPrefix(strings.TrimSpace(line), "Default model:"); ok {
 				result.defaultModel = strings.TrimSpace(model)
 				break
@@ -227,9 +246,13 @@ func discoverKimi(probe nativeProbe, models bool) discovery {
 		result.defaultModel = ""
 		return result
 	}
+	result.listed = cfg.Models != nil
+	result.fromConfig = true
 	for alias, model := range cfg.Models {
 		if alias != "" && model.ID != "" {
 			result.models = append(result.models, &pb.ModelDescriptor{Id: alias, DisplayName: model.ID, ContextWindow: max(0, model.MaxContextSize)})
+		} else {
+			result.issue = invalidCatalog
 		}
 	}
 	slices.SortFunc(result.models, func(a, b *pb.ModelDescriptor) int { return strings.Compare(a.GetId(), b.GetId()) })
@@ -247,7 +270,9 @@ func discoverAntigravity(probe nativeProbe, models bool) discovery {
 	}
 	readProbeSettings(userHome(), &settings, ".gemini", "antigravity-cli", "settings.json")
 	seen := make(map[string]bool)
-	for line := range strings.SplitSeq(string(probe("models")), "\n") {
+	reply := probe("models")
+	result.issue = reply.failure()
+	for line := range strings.SplitSeq(string(reply.raw), "\n") {
 		id, name, ok := strings.Cut(strings.TrimSpace(line), "\t")
 		if !ok || strings.ContainsAny(id, " \t") {
 			continue
@@ -257,12 +282,15 @@ func discoverAntigravity(probe nativeProbe, models bool) discovery {
 			result.defaultModel = id
 		}
 	}
+	if len(result.models) == 0 && result.issue == 0 {
+		result.issue = invalidCatalog
+	}
 	result.authenticated = antigravityQuotaAvailable(probe)
 	return result
 }
 
 func antigravityQuotaAvailable(probe nativeProbe) bool {
-	for line := range strings.SplitSeq(string(probe("usage")), "\n") {
+	for line := range strings.SplitSeq(string(probe("usage").raw), "\n") {
 		fields := strings.Split(strings.TrimSpace(line), "\t")
 		if len(fields) >= 3 && strings.HasSuffix(fields[1], "Limit Remaining") {
 			if percentage, err := strconv.ParseFloat(strings.TrimSuffix(fields[2], "%"), 64); err == nil &&
@@ -275,13 +303,16 @@ func antigravityQuotaAvailable(probe nativeProbe) bool {
 }
 
 func discoverGrok(probe nativeProbe, models bool) discovery {
-	if !strings.Contains(string(probe("models", "--help")), "Usage: grok models") {
-		return discovery{}
+	help := probe("models", "--help")
+	if !strings.Contains(string(help.raw), "Usage: grok models") {
+		return discovery{issue: help.failure()}
 	}
 	var result discovery
 	seen := make(map[string]bool)
 	catalog := false
-	for line := range strings.SplitSeq(string(probe("models")), "\n") {
+	reply := probe("models")
+	result.issue = reply.failure()
+	for line := range strings.SplitSeq(string(reply.raw), "\n") {
 		line = strings.TrimSpace(line)
 		if strings.HasPrefix(line, "Model '") && strings.HasSuffix(line, "' is using its own API key.") {
 			result.credentialsConfigured = true
@@ -294,12 +325,16 @@ func discoverGrok(probe nativeProbe, models bool) discovery {
 		}
 		if line == "Available models:" {
 			catalog = true
+			result.listed = true
 			continue
 		}
 		if catalog && (strings.HasPrefix(line, "- ") || strings.HasPrefix(line, "* ")) {
 			id, _, _ := strings.Cut(line[2:], " ")
 			result.models = appendNativeModel(result.models, seen, &pb.ModelDescriptor{Id: id})
 		}
+	}
+	if models && !catalog && result.issue == 0 {
+		result.issue = invalidCatalog
 	}
 	return result
 }

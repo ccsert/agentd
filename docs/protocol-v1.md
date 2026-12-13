@@ -262,6 +262,9 @@ SQLite 迁移 `0009_local_stream_rejection_recovery.sql` 增加拒绝原因列�
 ## 3. 诚实能力声明与 `Deliver` 投递原语
 
 ### 3.1 分层探测（`ProbeLevel`）
+
+模型目录状态与问题码见[运行时模型目录](model-catalog.md)，与认证状态分开判定。
+
 避免一次探测引发意外联网或启动重型进程：
 - `PROBE_LEVEL_LOCAL`：仅探测本机可执行文件是否存在、版本号与静态能力基线（零联网、低延迟）。
 - `PROBE_LEVEL_ACCOUNT`：检查本机 CLI 登录/认证态与账号配额（可能联网或刷新令牌，需显式请求）。

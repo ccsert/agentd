@@ -73,8 +73,10 @@ type SessionLister interface {
 
 // RuntimeRegistry is the dynamic runtime dispatch table owned by the micro-kernel.
 const (
-	runtimeProbeParallelism = 3
-	runtimeProbeBudget      = 40 * time.Second
+	runtimeProbeParallelism    = 3
+	runtimeProbeBudget         = 40 * time.Second
+	runtimeHeartbeatBudget     = 15 * time.Second
+	runtimeProbeCleanupReserve = time.Second
 )
 
 type RuntimeRegistry struct {
@@ -144,6 +146,20 @@ func (r *RuntimeRegistry) IDs() []string {
 }
 
 func (r *RuntimeRegistry) ProbeAll(ctx context.Context, level agentdv1.ProbeLevel, filterIDs []string) ([]*agentdv1.RuntimeDescriptor, error) {
+	return r.probeAll(ctx, level, filterIDs, runtimeProbeBudget)
+}
+
+// ProbeHeartbeat shares the registry's slots with manual probes. Start the
+// driver's clock when a slot opens and leave time for subprocess cleanup.
+func (r *RuntimeRegistry) ProbeHeartbeat(ctx context.Context, level agentdv1.ProbeLevel, id string) (*agentdv1.RuntimeDescriptor, error) {
+	rows, err := r.probeAll(ctx, level, []string{id}, runtimeHeartbeatBudget-runtimeProbeCleanupReserve)
+	if err != nil || len(rows) == 0 {
+		return nil, err
+	}
+	return rows[0], nil
+}
+
+func (r *RuntimeRegistry) probeAll(ctx context.Context, level agentdv1.ProbeLevel, filterIDs []string, budget time.Duration) ([]*agentdv1.RuntimeDescriptor, error) {
 	if level == agentdv1.ProbeLevel_PROBE_LEVEL_UNSPECIFIED {
 		level = agentdv1.ProbeLevel_PROBE_LEVEL_LOCAL
 	}
@@ -174,7 +190,10 @@ schedule:
 		}
 		wg.Go(func() {
 			defer func() { <-r.probeSlots }()
-			probeCtx, cancel := context.WithTimeout(ctx, runtimeProbeBudget)
+			if ctx.Err() != nil {
+				return
+			}
+			probeCtx, cancel := context.WithTimeout(ctx, budget)
 			defer cancel()
 			out[i] = probeDriver(probeCtx, item.id, item.driver, level)
 		})
@@ -192,34 +211,34 @@ func probeDriver(ctx context.Context, id string, d RuntimeDriver, level agentdv1
 		err = fmt.Errorf("runtime probe returned no descriptor")
 	}
 	if err != nil {
-		return &agentdv1.RuntimeDescriptor{
+		desc = &agentdv1.RuntimeDescriptor{
 			RuntimeId:      id,
 			DisplayName:    id,
 			ProtocolFamily: d.Family(),
-			Installed:      false,
 			Source:         d.Source(),
 			AuthState:      agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED,
 			ProbeError:     err.Error(),
-			ProbedAt:       timestamppb.Now(),
 		}
-	}
-	// A driver may reuse a descriptor across concurrent probes.
-	if desc.ProbedAt == nil || desc.AuthState == agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_UNSPECIFIED {
+	} else {
+		// Drivers can share descriptors across concurrent probes.
 		desc = proto.CloneOf(desc)
-		if desc.ProbedAt == nil {
-			desc.ProbedAt = timestamppb.Now()
-		}
-		if desc.AuthState == agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_UNSPECIFIED {
-			switch {
-			case level == agentdv1.ProbeLevel_PROBE_LEVEL_LOCAL || !desc.GetInstalled():
-				desc.AuthState = agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_NOT_PROBED
-			case desc.GetAuthenticated():
-				desc.AuthState = agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED
-			default:
-				desc.AuthState = agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_UNAUTHENTICATED
-			}
+	}
+	if desc.ProbedAt == nil {
+		desc.ProbedAt = timestamppb.Now()
+	}
+	if desc.AuthState == agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_UNSPECIFIED {
+		switch {
+		case level == agentdv1.ProbeLevel_PROBE_LEVEL_LOCAL || !desc.GetInstalled():
+			desc.AuthState = agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_NOT_PROBED
+		case desc.GetAuthenticated():
+			desc.AuthState = agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED
+		case ctx.Err() != nil:
+			desc.AuthState = agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED
+		default:
+			desc.AuthState = agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_UNAUTHENTICATED
 		}
 	}
+	normalizeCatalog(desc, level, err, ctx.Err())
 	return desc
 }
 

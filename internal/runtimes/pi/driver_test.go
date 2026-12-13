@@ -58,6 +58,13 @@ func TestProbe(t *testing.T) {
 				desc.GetAuthState() != want || !desc.GetProbedAt().IsValid() || desc.GetProbeError() != "" {
 				t.Fatalf("unexpected account readiness: %v", desc)
 			}
+			wantCatalog := pb.ModelCatalogState_MODEL_CATALOG_STATE_NOT_PROBED
+			if level == pb.ProbeLevel_PROBE_LEVEL_MODELS {
+				wantCatalog = pb.ModelCatalogState_MODEL_CATALOG_STATE_AVAILABLE
+			}
+			if desc.GetModelCatalogState() != wantCatalog || desc.GetModelCatalogIssue() != pb.ModelCatalogIssue_MODEL_CATALOG_ISSUE_UNSPECIFIED {
+				t.Fatalf("model catalog = %v", desc)
+			}
 			if level == pb.ProbeLevel_PROBE_LEVEL_MODELS {
 				models := desc.GetModels()
 				if len(models) != 1 || models[0].GetId() != "local/test-model" ||
@@ -419,6 +426,10 @@ func TestPiHelperProcess(t *testing.T) {
 		return
 	}
 	scenario, args := os.Args[sep+2], os.Args[sep+3:]
+	if suffix, ok := strings.CutPrefix(scenario, "catalog-"); ok {
+		fakePiCatalog(t, suffix, args)
+		os.Exit(0)
+	}
 	if slices.Equal(args, []string{"--version"}) {
 		fmt.Println("0.84.1")
 		os.Exit(0)

@@ -3,6 +3,7 @@
     {
       "runtimeId": "pi",
       "protocolFamily": "PROTOCOL_FAMILY_PI",
+      "installed": true,
       "capabilities": {
         "supportsCompact": true
       },
@@ -15,20 +16,29 @@
           "id": "local/alternate-model"
         }
       ],
-      "defaultModel": "local/default-model"
+      "authState": "RUNTIME_AUTH_STATE_UNKNOWN",
+      "defaultModel": "local/default-model",
+      "modelCatalogState": "MODEL_CATALOG_STATE_AVAILABLE"
     },
     {
       "runtimeId": "cursor",
-      "protocolFamily": "PROTOCOL_FAMILY_CURSOR"
+      "protocolFamily": "PROTOCOL_FAMILY_CURSOR",
+      "installed": true,
+      "modelCatalogState": "MODEL_CATALOG_STATE_UNSUPPORTED"
     },
     {
       "runtimeId": "codex",
       "protocolFamily": "PROTOCOL_FAMILY_CODEX",
+      "installed": true,
+      "authenticated": true,
       "capabilities": {
         "supportsFork": true,
         "supportsSessionList": true,
         "supportsImageInput": true
-      }
+      },
+      "authState": "RUNTIME_AUTH_STATE_AUTHENTICATED",
+      "modelCatalogState": "MODEL_CATALOG_STATE_FAILED",
+      "modelCatalogIssue": "MODEL_CATALOG_ISSUE_TIMEOUT"
     }
   ]
 }

@@ -19,3 +19,9 @@ func SetProbeDefaultModel(desc *pb.RuntimeDescriptor, id string) {
 		model.IsDefault = id != "" && model.GetId() == id
 	}
 }
+
+// SetCatalog records model discovery independently of account readiness.
+func SetCatalog(desc *pb.RuntimeDescriptor, state pb.ModelCatalogState, issue pb.ModelCatalogIssue) {
+	desc.ModelCatalogState = state
+	desc.ModelCatalogIssue = issue
+}

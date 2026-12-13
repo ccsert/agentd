@@ -1,4 +1,4 @@
-.PHONY: help lint-proto check-breaking generate generate-proto generate-sqlc check-drift version-check release-tag-check version-sync version-bump version-set test test-go test-ts test-java verify build docs-build cross-build
+.PHONY: help lint-proto check-breaking generate generate-proto generate-sqlc check-drift version-check release-tag-check version-sync version-bump version-set test test-go test-ts test-java test-probe-matrix verify build docs-build cross-build
 
 DOCS_OUT ?= bin/docs-site
 
@@ -19,6 +19,7 @@ help:
 	@echo "  make version-bump PART=patch|minor|dev|release - 自动升级 pre-1.0 版本号"
 	@echo "  make version-set TO=0.x.y - 设置指定 pre-1.0 版本号并同步清单"
 	@echo "  make test          - 运行 Go (-race) 单测、TS SDK typecheck 与 Java SDK 编译测试"
+	@echo "  make test-probe-matrix - 五种本机 CLI 的隔离心跳探测（显式启用）"
 	@echo "  make verify        - 全量门禁（lint-proto + version-check + check-drift + test）"
 	@echo "  make build         - 编译 agentd、Secret Vault Hook 与示例最小控制面"
 	@echo "  make docs-build    - 安装锁定依赖并构建双语文档站（DOCS_OUT 可指定空目录）"
@@ -84,6 +85,9 @@ test-java:
 	mvn -f sdk/java/pom.xml -B test
 
 test: test-go test-ts test-java
+
+test-probe-matrix:
+	bash scripts/check-probe-matrix.sh
 
 verify: lint-proto version-check check-drift test
 

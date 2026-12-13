@@ -20,7 +20,11 @@ const (
 	maxWireBytes   = 4 << 20
 )
 
-var errSessionClosed = errors.New("codex app-server session closed")
+var (
+	errSessionClosed    = errors.New("codex app-server session closed")
+	errMissingResult    = errors.New("missing RPC result")
+	errResponseTooLarge = errors.New("codex response exceeded the size limit")
+)
 
 type rpcError struct {
 	Code    int             `json:"code"`
@@ -128,7 +132,7 @@ func (s *session) call(ctx context.Context, method string, params any, result an
 		return fmt.Errorf("codex %s: %w", method, reply.localError)
 	}
 	if len(reply.Result) == 0 {
-		return fmt.Errorf("codex %s: missing RPC result", method)
+		return fmt.Errorf("codex %s: %w", method, errMissingResult)
 	}
 	if result != nil {
 		if err := json.Unmarshal(reply.Result, result); err != nil {
@@ -348,7 +352,7 @@ func (s *session) receiveReplyLocked(msg rpcMessage, oversized bool) {
 	}
 	delete(s.calls, id)
 	if oversized {
-		msg.localError = errors.New("codex response exceeded the size limit")
+		msg.localError = errResponseTooLarge
 	}
 	if msg.Error == nil && msg.localError == nil &&
 		(call.method == "thread/start" || call.method == "thread/resume" || call.method == "thread/fork") {

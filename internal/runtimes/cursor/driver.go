@@ -69,7 +69,7 @@ func (d *Driver) command(ctx context.Context, path string, args ...string) *exec
 	return cmd
 }
 
-func (d *Driver) Probe(ctx context.Context, _ pb.ProbeLevel) (*pb.RuntimeDescriptor, error) {
+func (d *Driver) Probe(ctx context.Context, level pb.ProbeLevel) (*pb.RuntimeDescriptor, error) {
 	path, err := exec.LookPath(d.executable)
 	desc := &pb.RuntimeDescriptor{
 		RuntimeId: d.ID(), DisplayName: "Cursor Agent (stream-json)", ProtocolFamily: d.Family(),
@@ -79,6 +79,9 @@ func (d *Driver) Probe(ctx context.Context, _ pb.ProbeLevel) (*pb.RuntimeDescrip
 	}
 	if err == nil {
 		desc.Version = d.probeVersion(ctx, path)
+		if level == pb.ProbeLevel_PROBE_LEVEL_MODELS {
+			desc.ModelCatalogState = pb.ModelCatalogState_MODEL_CATALOG_STATE_UNSUPPORTED
+		}
 	}
 	return desc, nil
 }

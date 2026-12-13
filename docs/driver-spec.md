@@ -172,10 +172,10 @@ spec:
    - `UsageMetrics` 诚实标注 `source`、`scope`、`complete`、`model_id`、`provider_id`、`reasoning_tokens` 与上下文窗口占用。
 3. **细粒度认证就绪探测与并行心跳刷新（`v0.18.0`）**：
    - 全部 5 类内置驱动与外置插件上报 `RuntimeAuthState`（`AUTHENTICATED` / `UNAUTHENTICATED` / `NOT_PROBED` / `UNKNOWN` / `PROBE_FAILED`）、`probed_at` 与脱敏 `probe_error`（Codex 兼容解析可选 `quota_windows`，Cursor 诚实上报 `NOT_PROBED`）；
-   - `spi.RuntimeRegistry.ProbeAll` 限制并发，在驱动开始时分配独立探测预算。心跳异步刷新并对短暂失败、空目录去抖。ACP 内置预设优先采用可验证的原生模型及认证探测结果，再使用握手元数据补足；执行使用同一套 ACP 会话、多轮、取消和 MCP 入口。
+   - `spi.RuntimeRegistry.ProbeAll` 限制并发，在驱动开始时分配独立探测预算。心跳异步刷新并对短暂失败去抖。ACP 内置预设优先采用可验证的原生模型及认证探测结果，再使用握手元数据补足；执行使用同一套 ACP 会话、多轮、取消和 MCP 入口。
 4. **Codex 探测预算与心跳去抖（`v0.19.0`）**：
    - 启动握手与账号查询分别最多等待 12、10 秒。`account/read` 出错后可用 `codex login status` 确认本机登录。模型列表（含分页）、配额和配置读取的上限分别为 6、3、2 秒。模型探测优先读取目录和默认选择，为进程清理预留时间。调用方的剩余时间不足以完成可选的额度查询时跳过该请求，保留账号查询已返回的额度，后续普通心跳再刷新。
-   - 同时最多探测 3 个 Runtime。每个驱动取到执行槽后有 40 秒预算，并受调用方截止时间约束。心跳缓存保留单次探测失败、认证证据暂缺或空目录之前的结果。明确的认证结果立即生效。
+   - 同时最多探测 3 个 Runtime。每个驱动取到执行槽后，主动探测限时 40 秒，心跳探测限时 15 秒（含清理预留），调用方更早的截止时间优先。首次目录异常时可暂存上次结果并标记为过期，明确的认证结果与合法空目录立即生效。详见[目录状态与探测约束](model-catalog.md)。
 
 ## 13. 审批能力与临时文件
 

@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"agentd.dev/agentd/internal/procgroup"
 	"agentd.dev/agentd/internal/spi"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -44,19 +43,27 @@ func (d *Driver) Probe(ctx context.Context, level agentdv1.ProbeLevel) (*agentdv
 	installed := err == nil
 	ver := ""
 	if installed {
+		// Reap the process group inside the caller's budget, even during
+		// a short reconnect probe.
+		if deadline, ok := ctx.Deadline(); ok {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithDeadline(ctx, deadline.Add(-min(closeGrace, time.Until(deadline)/4)))
+			defer cancel()
+		}
 		ver = probeVersion(ctx, path, "--version")
 	}
 	desc := &agentdv1.RuntimeDescriptor{
-		RuntimeId:      d.ID(),
-		DisplayName:    "Claude Code (stream-json)",
-		ProtocolFamily: d.Family(),
-		Installed:      installed,
-		Version:        ver,
-		ExecutablePath: path,
-		Capabilities:   defaultCapabilities(),
-		Source:         d.Source(),
-		AuthState:      agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_NOT_PROBED,
-		ProbedAt:       timestamppb.Now(),
+		RuntimeId:         d.ID(),
+		DisplayName:       "Claude Code (stream-json)",
+		ProtocolFamily:    d.Family(),
+		Installed:         installed,
+		Version:           ver,
+		ExecutablePath:    path,
+		Capabilities:      defaultCapabilities(),
+		Source:            d.Source(),
+		AuthState:         agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_NOT_PROBED,
+		ModelCatalogState: agentdv1.ModelCatalogState_MODEL_CATALOG_STATE_NOT_PROBED,
+		ProbedAt:          timestamppb.Now(),
 	}
 	if installed && (level == agentdv1.ProbeLevel_PROBE_LEVEL_ACCOUNT || level == agentdv1.ProbeLevel_PROBE_LEVEL_MODELS) {
 		probeInitialize(ctx, path, level, desc)
@@ -264,15 +271,13 @@ func defaultCapabilities() *agentdv1.RuntimeCapabilities {
 }
 
 func probeVersion(ctx context.Context, path string, args ...string) string {
-	pctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(pctx, path, args...)
-	procgroup.Configure(cmd)
-	cmd.Cancel = func() error {
-		procgroup.Terminate(cmd, 100*time.Millisecond)
-		return nil
+	budget := 3 * time.Second
+	if deadline, ok := ctx.Deadline(); ok {
+		budget = min(budget, time.Until(deadline)/2)
 	}
-	out, err := cmd.CombinedOutput()
+	pctx, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
+	out, err := probeOutput(pctx, true, path, args...)
 	if err != nil {
 		return ""
 	}

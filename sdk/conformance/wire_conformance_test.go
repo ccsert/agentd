@@ -436,19 +436,29 @@ func wireFixtures() []wireFixture {
 		{"probe_runtimes_response", &pb.ProbeRuntimesResponse{
 			Runtimes: []*pb.RuntimeDescriptor{
 				{
-					RuntimeId:      "pi",
-					ProtocolFamily: pb.ProtocolFamily_PROTOCOL_FAMILY_PI,
-					Capabilities:   &pb.RuntimeCapabilities{SupportsCompact: true},
-					DefaultModel:   "local/default-model",
-					Models:         []*pb.ModelDescriptor{{Id: "local/default-model", IsDefault: true}, {Id: "local/alternate-model"}},
+					RuntimeId:         "pi",
+					ProtocolFamily:    pb.ProtocolFamily_PROTOCOL_FAMILY_PI,
+					Capabilities:      &pb.RuntimeCapabilities{SupportsCompact: true},
+					DefaultModel:      "local/default-model",
+					Installed:         true,
+					AuthState:         pb.RuntimeAuthState_RUNTIME_AUTH_STATE_UNKNOWN,
+					ModelCatalogState: pb.ModelCatalogState_MODEL_CATALOG_STATE_AVAILABLE,
+					Models:            []*pb.ModelDescriptor{{Id: "local/default-model", IsDefault: true}, {Id: "local/alternate-model"}},
 				},
 				{
-					RuntimeId:      "cursor",
-					ProtocolFamily: pb.ProtocolFamily_PROTOCOL_FAMILY_CURSOR,
+					RuntimeId:         "cursor",
+					ProtocolFamily:    pb.ProtocolFamily_PROTOCOL_FAMILY_CURSOR,
+					Installed:         true,
+					ModelCatalogState: pb.ModelCatalogState_MODEL_CATALOG_STATE_UNSUPPORTED,
 				},
 				{
-					RuntimeId:      "codex",
-					ProtocolFamily: pb.ProtocolFamily_PROTOCOL_FAMILY_CODEX,
+					RuntimeId:         "codex",
+					ProtocolFamily:    pb.ProtocolFamily_PROTOCOL_FAMILY_CODEX,
+					Installed:         true,
+					Authenticated:     true,
+					AuthState:         pb.RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED,
+					ModelCatalogState: pb.ModelCatalogState_MODEL_CATALOG_STATE_FAILED,
+					ModelCatalogIssue: pb.ModelCatalogIssue_MODEL_CATALOG_ISSUE_TIMEOUT,
 					Capabilities: &pb.RuntimeCapabilities{
 						SupportsFork:        true,
 						SupportsSessionList: true,

@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"agentd.dev/agentd/internal/config"
-	"agentd.dev/agentd/internal/procgroup"
 	"agentd.dev/agentd/internal/spi"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 	acpsdk "github.com/coder/acp-go-sdk"
@@ -143,28 +142,43 @@ func (d *Driver) Family() agentdv1.ProtocolFamily { return agentdv1.ProtocolFami
 func (d *Driver) Source() string                  { return d.spec.Source }
 
 func (d *Driver) Probe(ctx context.Context, level agentdv1.ProbeLevel) (*agentdv1.RuntimeDescriptor, error) {
+	// Short probes still need time to tear down the subprocess group and
+	// drain its pipes before the caller's deadline.
+	if deadline, ok := ctx.Deadline(); ok {
+		reserve := min(250*time.Millisecond, time.Until(deadline)/4)
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, deadline.Add(-reserve))
+		defer cancel()
+	}
 	path, err := exec.LookPath(d.spec.Executable)
 	installed := err == nil
+	deep := level == agentdv1.ProbeLevel_PROBE_LEVEL_ACCOUNT || level == agentdv1.ProbeLevel_PROBE_LEVEL_MODELS
 	ver := ""
 	if installed {
-		ver = d.probeVersion(ctx, path)
+		versionCtx := ctx
+		if deadline, ok := ctx.Deadline(); ok && deep {
+			var cancel context.CancelFunc
+			versionCtx, cancel = context.WithTimeout(ctx, time.Until(deadline)/4)
+			defer cancel()
+		}
+		ver = d.probeVersion(versionCtx, path)
 	}
 	desc := &agentdv1.RuntimeDescriptor{
-		RuntimeId:      d.spec.ID,
-		DisplayName:    d.spec.DisplayName,
-		ProtocolFamily: d.Family(),
-		Installed:      installed,
-		Version:        ver,
-		ExecutablePath: path,
-		Capabilities:   d.capabilities(),
-		Source:         d.spec.Source,
-		AuthState:      agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_NOT_PROBED,
-		ProbedAt:       timestamppb.Now(),
+		RuntimeId:         d.spec.ID,
+		DisplayName:       d.spec.DisplayName,
+		ProtocolFamily:    d.Family(),
+		Installed:         installed,
+		Version:           ver,
+		ExecutablePath:    path,
+		Capabilities:      d.capabilities(),
+		Source:            d.spec.Source,
+		AuthState:         agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_NOT_PROBED,
+		ModelCatalogState: agentdv1.ModelCatalogState_MODEL_CATALOG_STATE_NOT_PROBED,
+		ProbedAt:          timestamppb.Now(),
 	}
-	if installed && (level == agentdv1.ProbeLevel_PROBE_LEVEL_ACCOUNT || level == agentdv1.ProbeLevel_PROBE_LEVEL_MODELS) {
-		native := d.probeNative(ctx, path, level)
+	if installed && deep {
 		d.probeInitialize(ctx, path, level, desc)
-		native.apply(desc)
+		d.probeNative(ctx, path, level).apply(desc)
 	}
 	if d.spec.Source == "manifest" {
 		desc.Capabilities.SupportsResume = d.spec.SupportsResume
@@ -393,16 +407,7 @@ func (d *Driver) probeVersion(ctx context.Context, path string) string {
 	pctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(pctx, path, args...)
-	cmd.Env = d.filterEnvironment(cmd.Environ())
-	procgroup.Configure(cmd)
-	cmd.Cancel = func() error {
-		procgroup.Terminate(cmd, 250*time.Millisecond)
-		return nil
-	}
-	cmd.WaitDelay = 500 * time.Millisecond
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		return ""
-	}
+	cmd.Env = d.probeEnvironment(cmd.Environ())
+	out := runProbeCommand(pctx, cmd).raw
 	return strings.TrimSpace(strings.Split(strings.TrimSpace(string(out)), "\n")[0])
 }

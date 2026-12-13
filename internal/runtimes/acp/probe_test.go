@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -99,6 +100,9 @@ func runProbeAgent(pidFile string) int {
 		fmt.Println("1.2.3 fixture")
 		return 0
 	case !slices.Equal(os.Args[1:], []string{"--probe-stdio"}):
+		if mode := os.Getenv("AGENTD_TEST_NATIVE_CATALOG"); mode != "" {
+			return runNativeCatalogFixture(mode, pidFile+".native")
+		}
 		return 2
 	}
 	var request struct {
@@ -121,6 +125,21 @@ func runProbeAgent(pidFile string) int {
 		return 2
 	}
 	switch os.Getenv("AGENTD_TEST_ACP_PROBE_SCENARIO") {
+	case "finish-index":
+		if os.Getenv("GEMINI_CLI_NO_RELAUNCH") != "1" {
+			return 2
+		}
+		if os.WriteFile(pidFile+".lock", []byte("writing"), 0600) != nil {
+			return 2
+		}
+		fmt.Println(`{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"authenticated":true}}`)
+		if _, err := io.Copy(io.Discard, os.Stdin); err != nil {
+			return 2
+		}
+		if os.Remove(pidFile+".lock") != nil {
+			return 2
+		}
+		return 0
 	case "exit":
 		return 3
 	case "invalid":
@@ -196,6 +215,9 @@ func TestProbeLevels(t *testing.T) {
 				(desc.GetProbeError() != "") != (want == pb.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED) ||
 				strings.Contains(desc.GetProbeError(), "raw-secret") {
 				t.Fatalf("unexpected readiness %v", desc)
+			}
+			if tc.level != pb.ProbeLevel_PROBE_LEVEL_MODELS && (desc.GetModelCatalogState() != pb.ModelCatalogState_MODEL_CATALOG_STATE_NOT_PROBED || desc.GetModelCatalogIssue() != 0) {
+				t.Fatalf("shallow probe returned catalog status: %v", desc)
 			}
 			if tc.scenario == "timeout" && (time.Since(start) < 5*time.Second || time.Since(start) > 9*time.Second) {
 				t.Fatalf("expected bounded ACP handshake, elapsed %v", time.Since(start))

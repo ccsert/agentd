@@ -297,6 +297,7 @@ func TestTunnelExpiredModelInventory(t *testing.T) {
 				t.Fatalf("local inventory: %v", err)
 			}
 			old := proto.CloneOf(local[0])
+			old.ModelCatalogState = agentdv1.ModelCatalogState_MODEL_CATALOG_STATE_AVAILABLE
 			old.Models = []*agentdv1.ModelDescriptor{{Id: "stale"}}
 			old.AuthState = agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_UNKNOWN
 			old.ProbedAt = timestamppb.New(time.Now().Add(-32 * time.Second))

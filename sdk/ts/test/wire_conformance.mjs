@@ -17,6 +17,8 @@ import {
   PluginKind,
   PluginLifecycleState,
   PluginOptionType,
+  ModelCatalogIssue,
+  ModelCatalogState,
   ProtocolFamily,
   RecoveryClassification,
   RunOrigin,
@@ -276,6 +278,12 @@ const fixtures = {
       assert.deepEqual(response.runtimes.map((runtime) => runtime.runtimeId), ["pi", "cursor", "codex"]);
       const [pi, cursor, codex] = response.runtimes;
       assert.equal(pi.protocolFamily, ProtocolFamily.PI);
+      assert.equal(pi.authState, RuntimeAuthState.UNKNOWN);
+      assert.equal(pi.modelCatalogState, ModelCatalogState.AVAILABLE);
+      assert.equal(cursor.modelCatalogState, ModelCatalogState.UNSUPPORTED);
+      assert.equal(codex.authState, RuntimeAuthState.AUTHENTICATED);
+      assert.equal(codex.modelCatalogState, ModelCatalogState.FAILED);
+      assert.equal(codex.modelCatalogIssue, ModelCatalogIssue.TIMEOUT);
       assert.equal(pi.capabilities.supportsCompact, true);
       assert.equal(cursor.protocolFamily, ProtocolFamily.CURSOR);
       assert.equal(codex.protocolFamily, ProtocolFamily.CODEX);

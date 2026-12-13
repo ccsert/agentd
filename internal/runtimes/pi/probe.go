@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"agentd.dev/agentd/internal/procgroup"
 	"agentd.dev/agentd/internal/runtimes"
@@ -24,11 +25,16 @@ func (d *Driver) Probe(ctx context.Context, level pb.ProbeLevel) (*pb.RuntimeDes
 		RuntimeId: d.ID(), DisplayName: "Pi (RPC)", ProtocolFamily: d.Family(), Source: d.Source(),
 		Installed: err == nil, ExecutablePath: path, Capabilities: capabilities(),
 		AuthState: pb.RuntimeAuthState_RUNTIME_AUTH_STATE_NOT_PROBED, ProbedAt: timestamppb.Now(),
+		ModelCatalogState: pb.ModelCatalogState_MODEL_CATALOG_STATE_NOT_PROBED,
 	}
 	if err != nil {
 		return desc, nil
 	}
-	versionCtx, cancelVersion := context.WithTimeout(ctx, rpcTimeout)
+	steps := 1
+	if level == pb.ProbeLevel_PROBE_LEVEL_ACCOUNT || level == pb.ProbeLevel_PROBE_LEVEL_MODELS {
+		steps = 3 // version, selected provider and catalog, offline account check
+	}
+	versionCtx, cancelVersion := probeStep(ctx, steps)
 	version, err := d.probeCommand(versionCtx, path, "--version")
 	cancelVersion()
 	if err == nil {
@@ -39,6 +45,9 @@ func (d *Driver) Probe(ctx context.Context, level pb.ProbeLevel) (*pb.RuntimeDes
 		return desc, nil
 	}
 
+	if level == pb.ProbeLevel_PROBE_LEVEL_MODELS {
+		runtimes.SetCatalog(desc, pb.ModelCatalogState_MODEL_CATALOG_STATE_FAILED, pb.ModelCatalogIssue_MODEL_CATALOG_ISSUE_HANDSHAKE_FAILED)
+	}
 	dir, err := piAgentDir()
 	if err != nil {
 		probeFailed(desc, "could not resolve the Pi agent directory")
@@ -47,7 +56,7 @@ func (d *Driver) Probe(ctx context.Context, level pb.ProbeLevel) (*pb.RuntimeDes
 	provider := defaultProvider(dir)
 	if provider == "" || level == pb.ProbeLevel_PROBE_LEVEL_MODELS {
 		state, err := d.probeModelState(ctx, path, level, desc)
-		if provider == "" && state.Model != nil && state.Model.Provider != "unknown" {
+		if provider == "" && err == nil && state.Model != nil && state.Model.Provider != "unknown" {
 			provider = state.Model.Provider
 		}
 		if err != nil && provider == "" {
@@ -63,51 +72,58 @@ func (d *Driver) Probe(ctx context.Context, level pb.ProbeLevel) (*pb.RuntimeDes
 	return desc, nil
 }
 
+// A slow RPC must leave time for the independent offline account check
+// and for reaping the subprocess before the registry deadline.
+func probeStep(ctx context.Context, remaining int) (context.Context, context.CancelFunc) {
+	budget := rpcTimeout
+	if deadline, ok := ctx.Deadline(); ok {
+		left := time.Until(deadline)
+		budget = min(budget, (left-min(cleanupGrace, left/4))/time.Duration(remaining))
+	}
+	return context.WithTimeout(ctx, budget)
+}
+
 func defaultProvider(dir string) string {
 	var settings struct {
 		Provider string `json:"defaultProvider"`
 	}
 	raw, err := os.ReadFile(filepath.Join(dir, "settings.json"))
 	if err == nil && json.Unmarshal(raw, &settings) == nil {
-		return settings.Provider
+		return strings.TrimSpace(settings.Provider)
 	}
 	return ""
 }
 
 func (d *Driver) probeModelState(ctx context.Context, path string, level pb.ProbeLevel, desc *pb.RuntimeDescriptor) (sessionInfo, error) {
-	ctx, cancel := context.WithTimeout(ctx, rpcTimeout)
+	ctx, cancel := probeStep(ctx, 2)
 	defer cancel()
 	s, err := d.spawn(ctx, path, spi.OpenRequest{}, []string{"PI_OFFLINE=1"}, "", managedPolicy{}, false,
 		"--mode", "rpc", "--no-session", "--no-approve", "--no-extensions", "--no-mcp",
 		"--no-skills", "--no-context-files", "--no-prompt-templates", "--no-themes")
 	if err != nil {
+		if level == pb.ProbeLevel_PROBE_LEVEL_MODELS && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			runtimes.SetCatalog(desc, pb.ModelCatalogState_MODEL_CATALOG_STATE_FAILED, pb.ModelCatalogIssue_MODEL_CATALOG_ISSUE_TIMEOUT)
+		}
 		return sessionInfo{}, err
 	}
 	defer s.Close(context.Background(), true)
 	state, err := s.getState(ctx)
+	if err == nil && state.Model != nil {
+		state.Model.ID = strings.TrimSpace(state.Model.ID)
+		state.Model.Provider = strings.TrimSpace(state.Model.Provider)
+	}
 	if level != pb.ProbeLevel_PROBE_LEVEL_MODELS {
 		return state, err
 	}
-	var result struct {
-		Models []modelInfo `json:"models"`
-	}
-	if s.call(ctx, request{Type: "get_available_models"}, nil, &result) == nil {
-		for _, model := range result.Models {
-			if id := model.qualifiedID(); id != "" {
-				desc.Models = append(desc.Models, &pb.ModelDescriptor{
-					Id: id, DisplayName: model.Name, ContextWindow: model.ContextWindow,
-				})
-			}
-		}
-	}
-	if model := state.Model; model != nil && model.ID != "unknown" && model.Provider != "unknown" {
+	probeModels(ctx, s, desc)
+	if model := state.Model; err == nil && model != nil && model.ID != "unknown" && model.Provider != "unknown" {
 		runtimes.SetProbeDefaultModel(desc, model.qualifiedID())
 	}
 	return state, err
 }
 
 func (d *Driver) probeAuth(ctx context.Context, path, dir, provider string, desc *pb.RuntimeDescriptor) {
-	ctx, cancel := context.WithTimeout(ctx, rpcTimeout)
+	ctx, cancel := probeStep(ctx, 1)
 	defer cancel()
 	out, err := d.probeCommand(ctx, path, "--agent-dir", dir, "auth", "check", "--provider", provider, "--json", "--no-refresh")
 	var status struct {
@@ -151,7 +167,7 @@ func (d *Driver) probeCommand(ctx context.Context, path string, args ...string) 
 	cmd := d.command(ctx, path, args...)
 	cmd.Env = append(cmd.Environ(), "PI_OFFLINE=1")
 	cmd.Cancel = func() error {
-		procgroup.Terminate(cmd, cleanupGrace)
+		procgroup.Terminate(cmd, 0)
 		return nil
 	}
 	cmd.WaitDelay = cleanupGrace
@@ -166,6 +182,6 @@ func (d *Driver) probeCommand(ctx context.Context, path string, args ...string) 
 		return nil, fmt.Errorf("isolate Pi probe process: %w", err)
 	}
 	err := cmd.Wait()
-	procgroup.Terminate(cmd, cleanupGrace)
+	procgroup.Terminate(cmd, 0)
 	return output.Bytes(), err
 }

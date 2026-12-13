@@ -21,6 +21,8 @@ func TestCodexFakeAppServer(t *testing.T) {
 	} else if slices.Equal(os.Args[i+1:], []string{"--version"}) {
 		fmt.Println("codex-cli fake")
 		os.Exit(0)
+	} else if strings.HasPrefix(scenario, "catalog-") && slices.Equal(os.Args[i+1:], []string{"login", "status"}) {
+		os.Exit(1)
 	} else if scenario == "account-rpc-error" && slices.Equal(os.Args[i+1:], []string{"login", "status"}) {
 		fmt.Fprintln(os.Stderr, "Logged in using ChatGPT (raw-secret)")
 		os.Exit(0)
@@ -92,6 +94,9 @@ func (s *fakeServer) run() {
 }
 
 func (s *fakeServer) handle(msg rpcMessage) {
+	if strings.HasPrefix(s.scenario, "catalog-") && s.catalogReply(msg) {
+		return
+	}
 	if s.scenario == "dual-home" {
 		s.dualHomeSession(msg)
 		return

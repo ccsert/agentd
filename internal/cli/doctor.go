@@ -55,6 +55,7 @@ type doctorRuntime struct {
 	Family        string `json:"protocol_family"`
 	Version       string `json:"version,omitempty"`
 	Installed     bool   `json:"installed"`
+	AuthState     string `json:"auth_state"`
 	Authenticated *bool  `json:"authenticated,omitempty"`
 }
 
@@ -203,7 +204,8 @@ func (r *doctorReport) checkRuntimes(ctx context.Context, cfg config.Config, lev
 	r.add(doctorCheck{Name: "runtime inventory", Status: doctorOK, Detail: fmt.Sprintf("%d registered", len(runtimes))})
 	for _, runtime := range runtimes {
 		rt := &doctorRuntime{
-			ID: runtime.GetRuntimeId(), Source: runtime.GetSource(), Version: runtime.GetVersion(),
+			AuthState: runtimeAuthLabel(runtime.GetAuthState()),
+			ID:        runtime.GetRuntimeId(), Source: runtime.GetSource(), Version: runtime.GetVersion(),
 			Family: enumLabel(runtime.GetProtocolFamily(), "PROTOCOL_FAMILY_"), Installed: runtime.GetInstalled(),
 		}
 		check := doctorCheck{
@@ -213,21 +215,31 @@ func (r *doctorReport) checkRuntimes(ctx context.Context, cfg config.Config, lev
 		if rt.Version != "" {
 			check.Detail += " " + rt.Version
 		}
-		switch {
-		case !rt.Installed:
-			check.Status = doctorWarn
-			check.Detail += "; unavailable"
-		case level == agentdv1.ProbeLevel_PROBE_LEVEL_ACCOUNT:
-			authenticated := runtime.GetAuthenticated()
-			rt.Authenticated = &authenticated
-			if authenticated {
-				check.Detail += "; authenticated"
-			} else {
-				check.Status = doctorWarn
-				check.Detail += "; authentication unconfirmed"
-			}
-		}
+		check.describeReadiness(level, runtime.GetAuthState())
 		r.add(check)
+	}
+}
+
+func (c *doctorCheck) describeReadiness(level agentdv1.ProbeLevel, auth agentdv1.RuntimeAuthState) {
+	if auth == agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED {
+		c.Status = doctorWarn
+		c.Detail += "; probe failed"
+	} else if !c.Runtime.Installed {
+		c.Status = doctorWarn
+		c.Detail += "; unavailable"
+	} else if level == agentdv1.ProbeLevel_PROBE_LEVEL_ACCOUNT {
+		switch auth {
+		case agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED:
+			c.Runtime.Authenticated = new(true)
+			c.Detail += "; authenticated"
+		case agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_UNAUTHENTICATED:
+			c.Runtime.Authenticated = new(false)
+			c.Status = doctorWarn
+			c.Detail += "; signed out"
+		default:
+			c.Status = doctorWarn
+			c.Detail += "; authentication unconfirmed"
+		}
 	}
 }
 
@@ -371,7 +383,7 @@ func (ui terminalUI) doctorDetail(check doctorCheck) string {
 	}
 	if check.Runtime != nil {
 		return strings.NewReplacer("; unavailable", "；不可用", "; authenticated", "；已认证",
-			"; authentication unconfirmed", "；认证状态未确认").Replace(detail)
+			"; signed out", "；未认证", "; probe failed", "；探测失败", "; authentication unconfirmed", "；认证状态未确认").Replace(detail)
 	}
 	return detail
 }

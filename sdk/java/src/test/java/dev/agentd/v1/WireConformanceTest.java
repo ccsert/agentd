@@ -615,7 +615,13 @@ class WireConformanceTest {
         assertEquals(ProtocolFamily.PROTOCOL_FAMILY_PI, pi.getProtocolFamily());
         assertTrue(pi.getCapabilities().getSupportsCompact());
         assertEquals(ProtocolFamily.PROTOCOL_FAMILY_CURSOR, response.getRuntimes(1).getProtocolFamily());
+        assertEquals(RuntimeAuthState.RUNTIME_AUTH_STATE_UNKNOWN, pi.getAuthState());
+        assertEquals(ModelCatalogState.MODEL_CATALOG_STATE_AVAILABLE, pi.getModelCatalogState());
+        assertEquals(ModelCatalogState.MODEL_CATALOG_STATE_UNSUPPORTED, response.getRuntimes(1).getModelCatalogState());
         var codex = response.getRuntimes(2);
+        assertEquals(RuntimeAuthState.RUNTIME_AUTH_STATE_AUTHENTICATED, codex.getAuthState());
+        assertEquals(ModelCatalogState.MODEL_CATALOG_STATE_FAILED, codex.getModelCatalogState());
+        assertEquals(ModelCatalogIssue.MODEL_CATALOG_ISSUE_TIMEOUT, codex.getModelCatalogIssue());
         assertEquals(ProtocolFamily.PROTOCOL_FAMILY_CODEX, codex.getProtocolFamily());
         var capabilities = codex.getCapabilities();
         assertTrue(capabilities.getSupportsFork());

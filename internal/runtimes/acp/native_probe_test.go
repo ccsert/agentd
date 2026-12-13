@@ -12,7 +12,13 @@ import (
 )
 
 func fixtureNativeProbe(responses map[string]string) nativeProbe {
-	return func(args ...string) []byte { return []byte(responses[strings.Join(args, " ")]) }
+	return func(args ...string) nativeReply {
+		value, ok := responses[strings.Join(args, " ")]
+		if !ok {
+			return nativeReply{issue: pb.ModelCatalogIssue_MODEL_CATALOG_ISSUE_REQUEST_FAILED}
+		}
+		return nativeReply{raw: []byte(value)}
+	}
 }
 
 func setupDiscoveryHome(t *testing.T) string {
@@ -109,11 +115,11 @@ func TestNativeDiscoveryModelsAndAuthentication(t *testing.T) {
 func TestPositionalModelProbesRequireAdvertisedCommands(t *testing.T) {
 	setupDiscoveryHome(t)
 	for _, discover := range []nativeDiscovery{discoverGemini, discoverGrok} {
-		result := discover(func(args ...string) []byte {
+		result := discover(func(args ...string) nativeReply {
 			if args[len(args)-1] != "--help" {
 				t.Fatalf("attempted an unsupported command: %v", args)
 			}
-			return []byte("Usage: agent [prompt]")
+			return nativeReply{raw: []byte("Usage: agent [prompt]")}
 		}, true)
 		if len(result.models) != 0 || result.authenticated {
 			t.Fatalf("inferred readiness without a supported CLI command: %+v", result)
@@ -169,6 +175,7 @@ func TestDSHProbePreservesNativeRouteIDs(t *testing.T) {
 	desc := &pb.RuntimeDescriptor{AuthState: pb.RuntimeAuthState_RUNTIME_AUTH_STATE_UNKNOWN}
 	result.apply(desc)
 	if len(desc.GetModels()) != 2 || desc.GetDefaultModel() != `["deepseek-official","deepseek-v4-flash"]` ||
+		desc.GetModelCatalogState() != pb.ModelCatalogState_MODEL_CATALOG_STATE_PARTIAL ||
 		desc.GetAuthState() != pb.RuntimeAuthState_RUNTIME_AUTH_STATE_UNKNOWN ||
 		desc.GetAuthenticated() || !desc.Models[1].GetIsDefault() || strings.Contains(desc.String(), "fixture-secret") {
 		t.Fatalf("unexpected DSH discovery: %v", desc)
@@ -242,17 +249,17 @@ func TestOpenCodeV2Discovery(t *testing.T) {
 		{"unreadable source", `[]`, `[{"type":"document","info":{"model":"fixture/model"}},{"type":"document","path":"ignored"}]`, "", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			result := discoverOpenCode(func(args ...string) []byte {
+			result := discoverOpenCode(func(args ...string) nativeReply {
 				switch strings.Join(args, " ") {
-				case "auth list --format json":
-					return []byte(tc.auth)
+				case "--standalone auth list --format json":
+					return nativeReply{raw: []byte(tc.auth)}
 				case "--standalone models":
-					return []byte("fixture/model\nother/model\nfixture/model\n")
-				case "debug config":
-					return []byte(tc.config)
+					return nativeReply{raw: []byte("fixture/model\nother/model\nfixture/model\n")}
+				case "--standalone debug config":
+					return nativeReply{raw: []byte(tc.config)}
 				default:
 					t.Fatalf("unexpected V2 discovery command %v", args)
-					return nil
+					return nativeReply{}
 				}
 			}, true)
 			desc := &pb.RuntimeDescriptor{AuthState: pb.RuntimeAuthState_RUNTIME_AUTH_STATE_UNKNOWN}

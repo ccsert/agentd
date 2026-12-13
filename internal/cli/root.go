@@ -224,7 +224,7 @@ func newRuntimeCmd(flags *globalFlags) *cobra.Command {
 				ui.text("ATTRIBUTION", "归属级别"), ui.text("AUTH", "认证")}
 			showModels := level == agentdv1.ProbeLevel_PROBE_LEVEL_MODELS
 			if showModels {
-				columns = append(columns, ui.text("MODEL (CONTEXT)", "模型（上下文）"))
+				columns = append(columns, ui.text("MODEL CATALOG", "模型目录"), ui.text("MODEL (CONTEXT)", "模型（上下文）"))
 			}
 			t.header(columns...)
 			for _, rt := range runtimes {
@@ -233,7 +233,7 @@ func newRuntimeCmd(flags *globalFlags) *cobra.Command {
 					ui.boolean(rt.GetCapabilities().GetSupportsSteer()),
 					rt.GetCapabilities().GetAttributionTier().String(), ui.status(runtimeAuthLabel(rt.GetAuthState()))}
 				if showModels {
-					cells = append(cells, modelContextSummary(rt))
+					cells = append(cells, runtimeCatalogLabel(rt), modelContextSummary(rt))
 				}
 				t.row(cells...)
 			}
@@ -243,6 +243,14 @@ func newRuntimeCmd(flags *globalFlags) *cobra.Command {
 	listCmd.Flags().StringVar(&levelStr, "level", "local", "probe depth: local | account | models")
 	cmd.AddCommand(listCmd)
 	return cmd
+}
+
+func runtimeCatalogLabel(rt *agentdv1.RuntimeDescriptor) string {
+	label := strings.ToLower(strings.TrimPrefix(rt.GetModelCatalogState().String(), "MODEL_CATALOG_STATE_"))
+	if issue := rt.GetModelCatalogIssue(); issue != agentdv1.ModelCatalogIssue_MODEL_CATALOG_ISSUE_UNSPECIFIED {
+		label += " (" + strings.ToLower(strings.TrimPrefix(issue.String(), "MODEL_CATALOG_ISSUE_")) + ")"
+	}
+	return label
 }
 
 func runtimeAuthLabel(state agentdv1.RuntimeAuthState) string {

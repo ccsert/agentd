@@ -1,7 +1,6 @@
 package codex
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -59,11 +58,19 @@ func (d *Driver) Probe(ctx context.Context, level agentdv1.ProbeLevel) (*agentdv
 		Installed: err == nil, ExecutablePath: path, Capabilities: defaultCapabilities(), Source: d.Source(),
 		AuthState: agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_NOT_PROBED, ProbedAt: timestamppb.Now(),
 	}
+	runtimes.SetCatalog(desc, agentdv1.ModelCatalogState_MODEL_CATALOG_STATE_NOT_PROBED, 0)
 	if err != nil {
 		return desc, nil
 	}
-
-	versionCtx, cancelVersion := context.WithTimeout(ctx, 3*time.Second)
+	modelsProbe := level == agentdv1.ProbeLevel_PROBE_LEVEL_MODELS
+	if deadline, ok := ctx.Deadline(); ok && (modelsProbe || level == agentdv1.ProbeLevel_PROBE_LEVEL_ACCOUNT) {
+		// Leave a bounded window to reap the process before the caller drops
+		// the descriptor. Very short probes still get most of their budget.
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, deadline.Add(-min(2*cleanupGrace, max(0, time.Until(deadline)/4))))
+		defer cancel()
+	}
+	versionCtx, cancelVersion := probeStep(ctx, 3*time.Second, modelsProbe)
 	cmd := exec.CommandContext(versionCtx, path, d.args("--version")...)
 	procgroup.Configure(cmd)
 	cmd.Cancel = func() error {
@@ -75,7 +82,6 @@ func (d *Driver) Probe(ctx context.Context, level agentdv1.ProbeLevel) (*agentdv
 		desc.Version = strings.TrimSpace(strings.SplitN(string(out), "\n", 2)[0])
 	}
 	cancelVersion()
-	modelsProbe := level == agentdv1.ProbeLevel_PROBE_LEVEL_MODELS
 	if level != agentdv1.ProbeLevel_PROBE_LEVEL_ACCOUNT && !modelsProbe {
 		return desc, nil
 	}
@@ -83,14 +89,31 @@ func (d *Driver) Probe(ctx context.Context, level agentdv1.ProbeLevel) (*agentdv
 	startupCtx, cancelStartup := context.WithTimeout(ctx, 12*time.Second)
 	defer cancelStartup()
 	desc.AuthState = agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED
+	handshakeFailed := func(err error) {
+		if !modelsProbe {
+			return
+		}
+		issue := agentdv1.ModelCatalogIssue_MODEL_CATALOG_ISSUE_HANDSHAKE_FAILED
+		if errors.Is(err, context.DeadlineExceeded) {
+			issue = agentdv1.ModelCatalogIssue_MODEL_CATALOG_ISSUE_TIMEOUT
+		}
+		runtimes.SetCatalog(desc, agentdv1.ModelCatalogState_MODEL_CATALOG_STATE_FAILED, issue)
+	}
+	if err := startupCtx.Err(); err != nil {
+		desc.ProbeError = "Codex account probe interrupted"
+		handshakeFailed(err)
+		return desc, nil
+	}
 	s, err := d.spawn(context.WithoutCancel(startupCtx), path, spi.OpenRequest{}, nil, "")
 	if err != nil {
 		desc.ProbeError = "could not start Codex account probe"
+		handshakeFailed(err)
 		return desc, nil
 	}
 	defer s.Close(context.Background(), true)
 	if err := s.initialize(startupCtx); err != nil {
 		desc.ProbeError = "Codex initialize handshake failed"
+		handshakeFailed(err)
 		return desc, nil
 	}
 	cancelStartup()
@@ -103,14 +126,16 @@ func (d *Driver) Probe(ctx context.Context, level agentdv1.ProbeLevel) (*agentdv
 		RequiresAuth *bool           `json:"requiresOpenaiAuth"`
 		QuotaWindows json.RawMessage `json:"quotaWindows"`
 	}
-	accountCtx, cancelAccount := context.WithTimeout(ctx, 10*time.Second)
+	accountCtx, cancelAccount := probeStep(ctx, 10*time.Second, modelsProbe)
 	accountErr := s.call(accountCtx, "account/read", struct {
 		RefreshToken bool `json:"refreshToken"`
 	}{}, &account)
 	cancelAccount()
-	if accountErr != nil || account == nil {
+	// An absent account without an explicit login requirement does not
+	// establish that a previously authenticated user has signed out.
+	if accountErr != nil || account == nil || (account.Account == nil && account.RequiresAuth == nil) {
 		desc.ProbeError = "Codex account/read failed"
-		if d.probeNativeLogin(ctx, path) {
+		if ctx.Err() == nil && d.probeNativeLogin(ctx, path, modelsProbe) {
 			runtimes.SetProbeAuthentication(desc, true)
 		}
 	} else {
@@ -126,42 +151,14 @@ func (d *Driver) Probe(ctx context.Context, level agentdv1.ProbeLevel) (*agentdv
 			}
 		}
 	}
-	var catalogDefault string
 	if modelsProbe {
-		modelsCtx, cancelModels := context.WithTimeout(ctx, 6*time.Second)
-		desc.Models, catalogDefault = s.probeModels(modelsCtx)
-		cancelModels()
-		var config struct {
-			Config struct {
-				Model         string `json:"model"`
-				ContextWindow int64  `json:"model_context_window"`
-			} `json:"config"`
-		}
-		// The user's configured selection takes precedence over the catalog default.
-		configBudget := 2 * time.Second
-		if deadline, ok := ctx.Deadline(); ok {
-			configBudget = min(configBudget, time.Until(deadline)-2*cleanupGrace)
-		}
-		configCtx, cancelConfig := context.WithTimeout(ctx, configBudget)
-		var selected string
-		if configBudget > 0 && s.call(configCtx, "config/read", struct{}{}, &config) == nil {
-			selected = strings.TrimSpace(config.Config.Model)
-		}
-		cancelConfig()
-		if selected != "" && config.Config.ContextWindow > 0 {
-			for _, model := range desc.Models {
-				if model.Id == selected {
-					model.ContextWindow = config.Config.ContextWindow
-				}
-			}
-		}
-		runtimes.SetProbeDefaultModel(desc, cmp.Or(selected, catalogDefault))
+		s.readCatalog(ctx, desc)
 	}
 	// During a short inventory check a slow optional RPC would cause the
 	// registry to discard the already verified account and model catalog.
 	const quotaBudget = 3 * time.Second
 	deadline, bounded := ctx.Deadline()
-	if desc.Authenticated && len(desc.QuotaWindows) == 0 && (!modelsProbe || !bounded || time.Until(deadline) >= quotaBudget+2*cleanupGrace) {
+	if desc.Authenticated && len(desc.QuotaWindows) == 0 && ctx.Err() == nil && (!bounded || time.Until(deadline) >= quotaBudget) {
 		quotaCtx, cancelQuota := context.WithTimeout(ctx, quotaBudget)
 		var limits probeRateLimits
 		if s.call(quotaCtx, "account/rateLimits/read", struct{}{}, &limits) == nil {
@@ -172,9 +169,18 @@ func (d *Driver) Probe(ctx context.Context, level agentdv1.ProbeLevel) (*agentdv
 	return desc, nil
 }
 
+// Keep time for model/list if a version or account check stalls during
+// a short reconnect. The per-step caps still apply to unbounded callers.
+func probeStep(ctx context.Context, limit time.Duration, modelsPending bool) (context.Context, context.CancelFunc) {
+	if deadline, ok := ctx.Deadline(); ok && modelsPending {
+		limit = min(limit, time.Until(deadline)/2)
+	}
+	return context.WithTimeout(ctx, limit)
+}
+
 // Native login status reads local credentials independently of the account RPC.
-func (d *Driver) probeNativeLogin(ctx context.Context, path string) bool {
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+func (d *Driver) probeNativeLogin(ctx context.Context, path string, modelsPending bool) bool {
+	ctx, cancel := probeStep(ctx, 2*time.Second, modelsPending)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, d.args("login", "status")...)
 	procgroup.Configure(cmd)
@@ -193,54 +199,6 @@ func (d *Driver) probeNativeLogin(ctx context.Context, path string) bool {
 		}
 	}
 	return false
-}
-
-func (s *session) probeModels(ctx context.Context) ([]*agentdv1.ModelDescriptor, string) {
-	var models []*agentdv1.ModelDescriptor
-	var defaultID string
-	cursor := ""
-	seen := map[string]bool{"": true}
-	for range 16 {
-		var page struct {
-			Data []struct {
-				runtimes.ModelContextLimit
-				ID          string `json:"id"`
-				Model       string `json:"model"`
-				DisplayName string `json:"displayName"`
-				IsDefault   bool   `json:"isDefault"`
-				Efforts     []struct {
-					Effort string `json:"reasoningEffort"`
-				} `json:"supportedReasoningEfforts"`
-			} `json:"data"`
-			NextCursor string `json:"nextCursor"`
-		}
-		err := s.call(ctx, "model/list", struct {
-			Cursor string `json:"cursor,omitempty"`
-		}{cursor}, &page)
-		if err != nil {
-			break
-		}
-		for _, entry := range page.Data {
-			id := cmp.Or(entry.Model, entry.ID)
-			if id == "" {
-				continue
-			}
-			if entry.IsDefault {
-				defaultID = id
-			}
-			model := &agentdv1.ModelDescriptor{Id: id, DisplayName: entry.DisplayName, ContextWindow: entry.ContextTokens()}
-			for _, effort := range entry.Efforts {
-				model.ReasoningEfforts = append(model.ReasoningEfforts, effort.Effort)
-			}
-			models = append(models, model)
-		}
-		cursor = page.NextCursor
-		if seen[cursor] {
-			break
-		}
-		seen[cursor] = true
-	}
-	return models, defaultID
 }
 
 func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.RuntimeSession, error) {
