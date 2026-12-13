@@ -32,6 +32,8 @@ type PreparedWorkspace struct {
 	ContainerID      string
 	ContainerWorkdir string
 	WriteConflictKey string
+	// Opaque identity of the original remote and managed cache. Never a credential.
+	RepositoryBinding string
 }
 
 // WorkspaceWriteKeyer is optionally implemented by WorkspaceProviders that can

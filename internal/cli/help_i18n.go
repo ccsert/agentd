@@ -14,7 +14,7 @@ func configureHelp(root *cobra.Command, flags *globalFlags) {
 	}{
 		{"daemon", "Daemon & Enrollment", "守护进程与接入", "daemon init connect disconnect profile"},
 		{"runs", "Runs & Interactive Chat", "任务与交互会话", "run chat watch runs status steer abort cancel compact withdraw answer fork sessions share events"},
-		{"workspace", "Workspace & Storage", "工作区与存储", "diff merge-check merge-apply siblings workspace-cleanup workspace-restore storage gc"},
+		{"workspace", "Workspace & Storage", "工作区与存储", "diff merge-check merge-apply siblings workspace-push workspace-cleanup workspace-restore storage gc"},
 		{"runtime", "Runtimes, Plugins & Secrets", "运行时、插件与密钥", "runtime plugin secret capabilities"},
 		{"diagnostics", "Diagnostics", "诊断与版本", "diag doctor version"},
 	}
@@ -142,6 +142,7 @@ var commandDescriptions = map[string]string{
 	"merge-check":           "检查工作区能否无冲突合并",
 	"merge-apply":           "应用已检查的工作区合并",
 	"siblings":              "列出同一工作区组的任务",
+	"workspace-push":        "将已完成任务的提交推送至指定授权分支并核对远端 SHA",
 	"workspace-cleanup":     "清理已结束任务的托管工作树",
 	"workspace-restore":     "恢复工作区快照",
 	"storage":               "查看托管制品并传输工作区快照",
@@ -333,6 +334,10 @@ var flagDescriptions = map[string]string{
 	"reference run ID (defaults to AGENTD_RUN_ID)":                                     "参考任务 ID（默认使用 AGENTD_RUN_ID）",
 	"remote skill as name[@version]=url#sha256 (repeatable)":                           "远程技能，格式为 name[@version]=url#sha256，可重复指定",
 	"remove the managed branch when cleaning up the worktree":                          "清理工作树时删除托管分支",
+	"read credential reference for a Git worktree":                                     "Git 工作树的只读凭据引用",
+	"profile credential reference for publishing":                                      "当前配置档的推送凭据引用",
+	"full commit SHA observed at Run completion":                                       "任务完成时的完整提交 SHA",
+	"exact remote branch under refs/heads/":                                            "refs/heads/ 下的完整远端分支名",
 	"repository URL for a Git worktree":                                                "用于 Git 工作树的仓库 URL",
 	"request a vault secret by name (repeatable)":                                      "按名称申请 Vault 密钥，可重复指定",
 	"restore this workspace snapshot before starting":                                  "启动前恢复指定工作区快照",

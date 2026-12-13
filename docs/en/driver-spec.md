@@ -119,3 +119,7 @@ The Codex, Claude, Pi, and ACP drivers support `auto`, `ask`, `unattended`, and 
 See the [compatibility matrix](runtime-compatibility.md) for tested CLI versions and verification scope.
 
 Claude honors a writable absolute temporary path from the child environment. If it cannot create files there or the path is missing, the driver creates a private directory under Profile scratch and cleans it after process-group exit.
+
+## Repository access and publication
+
+A repository resolver receives a normalized remote, a purpose and, for writes, the full destination branch. The workspace provider independently validates the returned grant and checks its expiration for every network operation. Run credentials are consumed during preparation. The runtime gets neither the repository entry nor its reference. A managed cache is bound to its original normalized remote through an opaque digest in the daemon's inventory. See [configuration](configuration.md) for the grant format and [CLI reference](cli-reference.md) for operator actions.

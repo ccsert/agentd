@@ -36,6 +36,9 @@ const (
 )
 
 func TestChaos11SecretVaultRoundTrip(t *testing.T) {
+	// The plugin and its parent must share a test key independently of
+	// whether either process can access the desktop keyring.
+	t.Setenv("AGENTD_MASTER_KEY", strings.Repeat("11", 32))
 	root := t.TempDir()
 	cfg := config.Config{
 		Profile: "chaos11", DataDir: filepath.Join(root, "daemon"),

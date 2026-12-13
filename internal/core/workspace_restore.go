@@ -177,6 +177,10 @@ func (k *Kernel) resolveRunStartWorkspace(ctx context.Context, ws *pb.WorkspaceS
 
 func (k *Kernel) prepareRunWorkspace(ctx context.Context, spec *pb.RunSpec, provider spi.WorkspaceProvider, lease *workspaceLease, origin pb.RunOrigin, policy HybridPolicy, guard *pb.PolicyGuardrails, r *Redactor) (spi.PreparedWorkspace, error) {
 	ws := spec.GetWorkspace()
+	prepCtx := prepareRepoContext(ctx, spec, r)
+	if ws.GetRepoCredentialsRef() != "" {
+		defer func() { ws.RepoCredentialsRef = "" }()
+	}
 	if hasWorkspaceRestore(ws) {
 		prepared, _, _, err := k.storage.snapshots.restoreWorkspace(ctx, &pb.RestoreWorkspaceSnapshotRequest{
 			SnapshotId: ws.GetRestoreSnapshotId(), Transfer: ws.GetRestoreTransfer(), DestinationPath: ws.GetWorktreePath(),
@@ -211,9 +215,9 @@ func (k *Kernel) prepareRunWorkspace(ctx context.Context, spec *pb.RunSpec, prov
 	var prepared spi.PreparedWorkspace
 	var err error
 	if runWorkspace, ok := provider.(spi.RunWorkspaceProvider); ok {
-		prepared, err = runWorkspace.PrepareRun(ctx, spec.GetRunId(), ws)
+		prepared, err = runWorkspace.PrepareRun(prepCtx, spec.GetRunId(), ws)
 	} else {
-		prepared, err = provider.Prepare(ctx, spec.GetSessionId(), ws)
+		prepared, err = provider.Prepare(prepCtx, spec.GetSessionId(), ws)
 	}
 	if err != nil {
 		return spi.PreparedWorkspace{}, fmt.Errorf("%w: prepare workspace via %s: %w", ErrWorkspacePrecondition, provider.Name(), scrubAgentOpenError(r, err))

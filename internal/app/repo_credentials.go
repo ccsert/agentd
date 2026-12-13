@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	"agentd.dev/agentd/internal/credentials"
 	"agentd.dev/agentd/internal/spi"
@@ -15,7 +16,7 @@ type storeRepoCredentialResolver struct {
 
 var _ spi.RepoCredentialResolver = storeRepoCredentialResolver{}
 
-func (r storeRepoCredentialResolver) ResolveRepoCredentials(ctx context.Context, ref, _ string) (spi.RepoCredentials, error) {
+func (r storeRepoCredentialResolver) ResolveRepoCredentials(ctx context.Context, ref string, req spi.RepoCredentialRequest) (spi.RepoCredentials, error) {
 	name := strings.TrimSpace(strings.TrimPrefix(ref, "vault:"))
 	if name == "" || strings.Contains(name, "..") || strings.ContainsAny(name, "/\\:\x00") {
 		return spi.RepoCredentials{}, errors.New("invalid repository credential reference")
@@ -38,9 +39,16 @@ func (r storeRepoCredentialResolver) ResolveRepoCredentials(ctx context.Context,
 			continue
 		}
 		if err != nil {
+			return spi.RepoCredentials{}, errors.New("read repository credential failed")
+		}
+		creds, err := spi.ParseRepoCredentials(raw)
+		if err != nil {
 			return spi.RepoCredentials{}, err
 		}
-		return spi.ParseRepoCredentials(raw)
+		if err := creds.Authorize(req, time.Now()); err != nil {
+			return spi.RepoCredentials{}, err
+		}
+		return creds, nil
 	}
 	return spi.RepoCredentials{}, spi.ErrRepoCredentialNotFound
 }

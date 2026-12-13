@@ -67,10 +67,17 @@ func (k *Kernel) trackWorktree(ctx context.Context, runID, sessionID string, pre
 	if !prepared.ManagedWT || prepared.Path == "" {
 		return nil
 	}
+	metadata := snapshot.metadata()
+	if prepared.RepositoryBinding != "" {
+		if metadata == nil {
+			metadata = make(map[string]string)
+		}
+		metadata[repositoryBindingKey] = prepared.RepositoryBinding
+	}
 	return k.store.UpsertManagedArtifact(ctx, spi.ManagedArtifactRecord{
 		ArtifactID: pathArtifactID(artifactWorktree, prepared.Path), Kind: artifactWorktree, Status: status,
 		RunID: runID, SessionID: sessionID, Driver: prepared.Driver, Path: prepared.Path, Managed: true,
-		ExistsOnDisk: true, Metadata: snapshot.metadata(),
+		ExistsOnDisk: true, Metadata: metadata,
 	})
 }
 

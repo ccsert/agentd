@@ -16,15 +16,16 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"agentd.dev/agentd/internal/spi"
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
 )
 
-type repoResolverFunc func(context.Context, string, string) (spi.RepoCredentials, error)
+type repoResolverFunc func(context.Context, string, spi.RepoCredentialRequest) (spi.RepoCredentials, error)
 
-func (f repoResolverFunc) ResolveRepoCredentials(ctx context.Context, ref, remote string) (spi.RepoCredentials, error) {
-	return f(ctx, ref, remote)
+func (f repoResolverFunc) ResolveRepoCredentials(ctx context.Context, ref string, req spi.RepoCredentialRequest) (spi.RepoCredentials, error) {
+	return f(ctx, ref, req)
 }
 
 func TestPreparePrivateRepoHTTP(t *testing.T) {
@@ -71,11 +72,11 @@ func TestPreparePrivateRepoHTTP(t *testing.T) {
 				server.Start()
 			}
 			defer server.Close()
-			p.WithRepoCredentialResolver(repoResolverFunc(func(_ context.Context, ref, remote string) (spi.RepoCredentials, error) {
-				if ref != "private" || !strings.HasPrefix(remote, server.URL+"/") {
+			p.WithRepoCredentialResolver(repoResolverFunc(func(_ context.Context, ref string, req spi.RepoCredentialRequest) (spi.RepoCredentials, error) {
+				if ref != "private" || req.Purpose != spi.RepoRead || !strings.HasPrefix(req.RemoteURL, server.URL+"/") {
 					return spi.RepoCredentials{}, errors.New("unexpected repository credential lookup")
 				}
-				return spi.RepoCredentials{Password: password, CABundlePEM: ca}, nil
+				return spi.RepoCredentials{Password: password, CABundlePEM: ca, RemoteURL: req.RemoteURL, Purposes: []spi.RepoCredentialPurpose{spi.RepoRead}, ExpiresAt: time.Now().Add(time.Minute)}, nil
 			}))
 			remote := server.URL + "/" + filepath.Base(source)
 			worktree, err := p.Prepare(t.Context(), "private", &pb.WorkspaceSpec{RepoUrl: remote, RepoCredentialsRef: " private "})
@@ -120,10 +121,10 @@ func TestPrepareRepositoryCredentialReferenceFailsClosed(t *testing.T) {
 		want     string
 	}{
 		{name: "missing resolver", want: "requires a configured resolver"},
-		{name: "empty credentials", resolver: repoResolverFunc(func(context.Context, string, string) (spi.RepoCredentials, error) {
+		{name: "empty credentials", resolver: repoResolverFunc(func(context.Context, string, spi.RepoCredentialRequest) (spi.RepoCredentials, error) {
 			return spi.RepoCredentials{}, nil
 		}), want: "returned no credentials"},
-		{name: "resolver error", resolver: repoResolverFunc(func(context.Context, string, string) (spi.RepoCredentials, error) {
+		{name: "resolver error", resolver: repoResolverFunc(func(context.Context, string, spi.RepoCredentialRequest) (spi.RepoCredentials, error) {
 			return spi.RepoCredentials{}, errors.New("private resolver error")
 		}), want: "could not resolve"},
 	} {
@@ -182,8 +183,8 @@ func TestPrepareSSHCredentialFiles(t *testing.T) {
 	p.WithScratchDir(t.TempDir())
 	const key = "fixture-private-key"
 	const knownHosts = "fixture-host-pins"
-	p.WithRepoCredentialResolver(repoResolverFunc(func(context.Context, string, string) (spi.RepoCredentials, error) {
-		return spi.RepoCredentials{SSHPrivateKey: key, SSHKnownHosts: knownHosts}, nil
+	p.WithRepoCredentialResolver(repoResolverFunc(func(context.Context, string, spi.RepoCredentialRequest) (spi.RepoCredentials, error) {
+		return spi.RepoCredentials{SSHPrivateKey: key, SSHKnownHosts: knownHosts, RemoteURL: "git@repo.invalid:project/repo.git", Purposes: []spi.RepoCredentialPurpose{spi.RepoRead}, ExpiresAt: time.Now().Add(time.Minute)}, nil
 	}))
 	auth, cleanup, err := p.prepareRepoAuth(t.Context(), "private", "git@repo.invalid:project/repo.git")
 	if err != nil {
@@ -231,5 +232,50 @@ func TestProfileCABundleUsedWithoutCredentialRef(t *testing.T) {
 	defer cleanup()
 	if !slices.Contains(auth.env, "GIT_SSL_CAINFO="+ca) {
 		t.Fatal("profile CA was not passed to Git")
+	}
+}
+
+func TestLoopbackHTTPAllowedWithoutCredentialRef(t *testing.T) {
+	p, _ := fixture(t)
+	auth, cleanup, err := p.prepareRepoAuth(t.Context(), "", "http://127.0.0.1:3000/org/repo.git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	if !slices.Contains(auth.env, "GIT_ALLOW_PROTOCOL=http:https") {
+		t.Fatalf("expected loopback http to allow http:https, got env %v", auth.env)
+	}
+
+	remoteAuth, remoteCleanup, err := p.prepareRepoAuth(t.Context(), "", "http://example.invalid/org/repo.git")
+	if !errors.Is(err, spi.ErrRepoCredentialScope) {
+		t.Fatalf("expected non-loopback http to be rejected, got %v", err)
+	}
+	defer remoteCleanup()
+	if slices.Contains(remoteAuth.env, "GIT_ALLOW_PROTOCOL=http:https") {
+		t.Fatalf("expected non-loopback http without credentials to remain blocked, got env %v", remoteAuth.env)
+	}
+}
+
+func TestPrepareRunCredentialsFromContext(t *testing.T) {
+	p, _ := fixture(t)
+	p.WithScratchDir(t.TempDir())
+	ctx := spi.WithRunRepoCredentials(t.Context(), map[string]string{
+		"repo_auth": `{"username":"git","password":"ephemeral-secret-token","remote_url":"http://127.0.0.1:3000/org/repo.git","purposes":["read"],"expires_at":"2099-01-01T00:00:00Z"}`,
+	})
+	auth, cleanup, err := p.prepareRepoAuth(ctx, "run_cred:repo_auth", "http://127.0.0.1:3000/org/repo.git")
+	if err != nil {
+		t.Fatalf("prepareRepoAuth with run_cred failed: %v", err)
+	}
+	defer cleanup()
+	if !slices.Contains(auth.env, "GIT_ALLOW_PROTOCOL=http") {
+		t.Fatalf("expected http protocol env, got %v", auth.env)
+	}
+	if !slices.Contains(auth.secrets, "ephemeral-secret-token") {
+		t.Fatalf("expected ephemeral secret to be tracked for redaction, got %v", auth.secrets)
+	}
+
+	// Missing key in run_credentials fails closed
+	if _, _, err := p.prepareRepoAuth(ctx, "run_cred:missing_key", "http://127.0.0.1:3000/org/repo.git"); err == nil {
+		t.Fatal("expected missing run_cred key to fail closed")
 	}
 }

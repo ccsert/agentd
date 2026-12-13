@@ -124,6 +124,7 @@ func (p *Provider) Prepare(ctx context.Context, sessionID string, spec *agentdv1
 		return spi.PreparedWorkspace{}, err
 	}
 	defer cleanup()
+	remote = auth.request.RemoteURL
 	if spec.GetReuseExistingWorktree() {
 		if requestedDir == "" {
 			requestedDir = source
@@ -256,7 +257,7 @@ func (p *Provider) Prepare(ctx context.Context, sessionID string, spec *agentdv1
 	} else if !info.IsDir() {
 		return spi.PreparedWorkspace{}, errors.New("bare repo cache path is not a directory")
 	}
-	fetchErr := auth.run(ctx, bareDir, nil, "fetch", "--prune", "--", remote, "+refs/heads/*:refs/remotes/origin/*")
+	fetchErr := auth.run(ctx, bareDir, nil, "fetch", "--prune", "--", remote, trackingRefspec)
 	touchErr := touchRepoCache(bareDir)
 	if fetchErr != nil {
 		return spi.PreparedWorkspace{}, fmt.Errorf("fetch bare repo: %w", fetchErr)
@@ -286,7 +287,11 @@ func (p *Provider) Prepare(ctx context.Context, sessionID string, spec *agentdv1
 		}
 	}
 
-	return p.addWorktree(ctx, bareDir, wtDir, baseRef, meta, spec.GetDeleteBranchOnCleanup())
+	prepared, err := p.addWorktree(ctx, bareDir, wtDir, baseRef, meta, spec.GetDeleteBranchOnCleanup())
+	if err == nil {
+		prepared.RepositoryBinding = repoBinding(spec.GetRepoUrl())
+	}
+	return prepared, err
 }
 
 type repoLock chan struct{}

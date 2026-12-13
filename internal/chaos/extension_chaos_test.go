@@ -264,23 +264,29 @@ func TestChaos9ShadowApplyRollsBackWhenGitIsKilled(t *testing.T) {
 	// still "applying"). The marker authenticates the fault point by capturing the
 	// already-installed content before rollback restores the original file.
 	marker := filepath.Join(dir, "before-commit")
+	// Keep fault injection private to this directory. Git subprocesses do
+	// not inherit application variables (including test-only variables).
+	if err := os.Mkdir(filepath.Join(dir, "real"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(git, filepath.Join(dir, "real", "git")); err != nil {
+		t.Fatal(err)
+	}
 	wrapper := `#!/bin/sh
+root=${0%/*}
 case " $* " in
   *" write-tree "*)
-    if [ -n "$AGENTD_CHAOS9_MARKER" ] &&
-       [ "$(cat "$AGENTD_CHAOS9_SOURCE")" = edited ]; then
-        cat "$AGENTD_CHAOS9_SOURCE" > "$AGENTD_CHAOS9_MARKER"
+    if [ "$(cat "$root/source/document")" = edited ]; then
+        cat "$root/source/document" > "$root/before-commit"
         kill -KILL "$$"
     fi
     ;;
 esac
-exec "$AGENTD_CHAOS9_GIT" "$@"
+exec "$root/real/git" "$@"
 `
 	write(filepath.Join(dir, "git"), wrapper, 0700)
-	t.Setenv("AGENTD_CHAOS9_GIT", git)
-	t.Setenv("AGENTD_CHAOS9_MARKER", marker)
-	t.Setenv("AGENTD_CHAOS9_SOURCE", original)
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	originalPath := os.Getenv("PATH")
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+originalPath)
 	ctx, complete = phase("interrupted apply and rollback")
 	applied, err := provider.CheckMerge(ctx, workdirs, "", true)
 	if err == nil || applied.GetApplied() || ctx.Err() != nil {
@@ -297,7 +303,7 @@ exec "$AGENTD_CHAOS9_GIT" "$@"
 	if err != nil || len(entries) != 1 || entries[0].Name() != "document" {
 		t.Fatalf("rollback left staging artifacts: %v, %v", entries, err)
 	}
-	t.Setenv("AGENTD_CHAOS9_MARKER", "")
+	t.Setenv("PATH", originalPath)
 	ctx, complete = phase("retry")
 	retry, err := provider.CheckMerge(ctx, workdirs, "", true)
 	complete()

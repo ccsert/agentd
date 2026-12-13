@@ -1,6 +1,6 @@
 # agentd CLI 命令参考
 
-本文档整理 `agentd`（`v0.18.2`）全部全局标志与子命令。任何子命令均可通过 `agentd <command> --help` 查看完整参数说明。
+本文档对应当前源码中的 `agentd`。安装包支持的命令和参数请通过 `agentd <command> --help` 查看。
 
 ---
 
@@ -84,6 +84,8 @@
 | `agentd merge-check <run_id...> [--base <ref>]` | 基于 `git merge-tree` 无副作用预检多个并行 Run 的三方合并冲突并输出 `merged_tree_sha` |
 | `agentd merge-apply <run_id...> --expected-tree <sha>` | 将预检通过的合并树回写到 Shadow Git 的原始目录。普通 Git worktree 使用标准 Git 合并 |
 | `agentd siblings --run-id <run_id>` | 列出同一 `workspace_group` 下的同伴 Run |
+| `agentd run --runtime <runtime> --repo-url <url> --repo-credentials-ref vault:reader <prompt>` | 准备私有工作区。凭据必须授权该仓库的读取操作。 |
+| `agentd workspace-push <run_id> --expected-head-sha <sha> --target-ref refs/heads/review/example --repo-credentials-ref vault:publisher` | 限已认证的本机操作员，推送成功任务中保留的指定提交。远端 SHA 核对一致后返回成功。若结果未确认，请先检查远端分支。 |
 | `agentd workspace-cleanup <run_id> [--snapshot] [--delete-branch] [--force]` | 显式清理已终止的托管工作区（可选清理前存档快照或删除托管分支；绝不误删外部自管目录） |
 | `agentd workspace-restore <snapshot_id> --to <path>` | 从本地快照或预签名 URL（强制 SHA-256 校验）无损还原工作区到获准目录 |
 

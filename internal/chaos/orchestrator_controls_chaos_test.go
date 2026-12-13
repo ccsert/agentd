@@ -48,6 +48,8 @@ func (d *controlsDriver) OpenSession(ctx context.Context, req spi.OpenRequest) (
 }
 
 func TestChaos12OrchestratorControls(t *testing.T) {
+	// Both sides of this test use the same isolated fixture key.
+	t.Setenv("AGENTD_MASTER_KEY", strings.Repeat("12", 32))
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is unavailable")
 	}

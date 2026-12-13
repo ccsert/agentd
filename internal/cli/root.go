@@ -68,6 +68,7 @@ func NewRootCmd() *RootCommand {
 		newRunsCmd(flags),
 		newDiffCmd(flags),
 		newWorkspaceCleanupCmd(flags),
+		newWorkspacePushCmd(flags),
 		newWorkspaceRestoreCmd(flags),
 		newStorageCmd(flags),
 		newMergeCheckCmd(flags),

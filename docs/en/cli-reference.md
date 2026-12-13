@@ -1,6 +1,6 @@
 # agentd CLI command reference
 
-These commands apply to agentd v0.18.2. Run `agentd <command> --help` for the command's complete flags. Run `agentd completion --help` for shell completions.
+These commands apply to the current source tree. Run `agentd <command> --help` for flags supported by your installed version. Run `agentd completion --help` for shell completions.
 
 ## Global flags
 
@@ -68,6 +68,8 @@ Common `run` flags include `--workdir`, `--local-worktree`, `--shadow-git`, `--w
 | `agentd merge-check <run_id...> [--base <ref>]` | Calculate a three-way merge without applying it. A successful check returns `merged_tree_sha`. |
 | `agentd merge-apply <run_id...> --expected-tree <sha>` | Apply the verified tree back to the original directory for Shadow Git workspaces. Use ordinary Git merges for local Git worktrees. |
 | `agentd siblings --run-id <run_id>` | List visible Runs in the same workspace group. |
+| `agentd run --runtime <runtime> --repo-url <url> --repo-credentials-ref vault:reader <prompt>` | Prepare a private repository with a matching read grant. |
+| `agentd workspace-push <run_id> --expected-head-sha <sha> --target-ref refs/heads/review/example --repo-credentials-ref vault:publisher` | An authenticated local operator can publish the recorded commit from a successful Run. Success requires an independent remote SHA check. Check the remote before retrying an unconfirmed result. |
 | `agentd workspace-cleanup <run_id> [--snapshot] [--delete-branch] [--force]` | Clean a daemon-managed worktree after its Run is terminal. External worktrees retain external ownership. |
 | `agentd workspace-restore <snapshot_id> --to <path>` | Restore a local snapshot. For a remote transfer, use `--download-url <url> --sha256 <digest>` in place of a local snapshot ID. |
 | `agentd storage list [--status orphan] [--include-cleaned]` | Compare the artifact ledger with the managed filesystem. `storage inventory` is an alias for `storage list`. |

@@ -40,6 +40,27 @@ Automatic collection first calls `RunGC` with the configured retention, then mea
 
 **Docker workspaces.** `container_image`, `container_workdir`, and `network_mode` configure the companion container and its bind mount of the host working directory. Built-in runtimes still run in the host environment. `network_mode: none` limits only the companion container. See [architecture and security boundaries](architecture.md) for process isolation.
 
+### Scoped repository grants
+
+Upgrade the control plane that issues grants before upgrading nodes. Replace unbound JSON, raw tokens and key files with scoped JSON using `agentd secret set` or `agentd secret rotate` and protected stdin or a private file. Reference only the alias on the command line. Prepare a new Run if the original workspace predates repository binding.
+
+The following example needs a real expiration and a value supplied by the issuer.
+
+```json
+{
+  "remote_url": "https://code.example.org/team/service.git",
+  "purposes": ["write"],
+  "write_refs": ["refs/heads/review/example"],
+  "expires_at": "2026-12-31T12:00:00Z",
+  "username": "git",
+  "password": "<issued-value>"
+}
+```
+
+For reads, set `purposes` to `["read"]` and omit `write_refs`. A `run_cred:` entry is limited to preparation. Writes require a Profile grant naming the exact branch. Enforce least privilege and expiry at the issuer too. Local expiration only limits use by the daemon.
+
+Use HTTPS or SSH. HTTP is limited to loopback. For SSH use `ssh_private_key` and `ssh_known_hosts`. A private HTTPS CA can be provided as `ca_bundle_pem`. Host case, default ports and a trailing slash are normalized. The scheme, SSH account, path case and `.git` suffix remain significant.
+
 ## Extension directories
 
 | Key | Default | Behavior |

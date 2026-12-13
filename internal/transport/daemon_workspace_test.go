@@ -72,6 +72,8 @@ func TestScopedRunBearerAuthorization(t *testing.T) {
 	for _, token := range []string{readToken, writeToken} {
 		_, err := client.CleanupRunWorkspace(ctx, bearerRequest(&pb.CleanupRunWorkspaceRequest{RunId: "peer", Force: true}, token))
 		requireCode(err, connect.CodePermissionDenied)
+		_, err = client.PushRunWorkspace(ctx, bearerRequest(&pb.PushRunWorkspaceRequest{RunId: "peer"}, token))
+		requireCode(err, connect.CodePermissionDenied)
 		_, err = client.CancelRun(ctx, bearerRequest(&pb.CancelRunRequest{RunId: "peer", CommandId: "cmd-scoped-cancel"}, token))
 		requireCode(err, connect.CodePermissionDenied)
 	}

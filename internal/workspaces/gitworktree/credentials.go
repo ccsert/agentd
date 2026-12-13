@@ -5,12 +5,11 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"io"
 	"net/url"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
+	"time"
 
 	"agentd.dev/agentd/internal/spi"
 )
@@ -26,101 +25,118 @@ func (p *Provider) WithCABundlePath(path string) *Provider {
 }
 
 type repoAuth struct {
+	request spi.RepoCredentialRequest
+	expires time.Time
+	home    string
 	env     []string
 	options []string
 	secrets []string
 }
 
 func (p *Provider) prepareRepoAuth(ctx context.Context, ref, remote string) (repoAuth, func(), error) {
-	var auth repoAuth
-	cleanup := func() {}
-	if remote == "" {
-		return auth, cleanup, nil
+	return p.prepareRepoAccess(ctx, ref, spi.RepoCredentialRequest{RemoteURL: remote, Purpose: spi.RepoRead})
+}
+
+func (p *Provider) prepareRepoAccess(ctx context.Context, ref string, req spi.RepoCredentialRequest) (repoAuth, func(), error) {
+	noop := func() {}
+	if err := ctx.Err(); err != nil {
+		return repoAuth{}, noop, err
 	}
-	var creds spi.RepoCredentials
 	ref = strings.TrimSpace(ref)
-	if ref != "" {
-		if p.credResolver == nil {
-			return auth, cleanup, errors.New("repository credential reference requires a configured resolver")
-		}
-		var err error
-		creds, err = p.credResolver.ResolveRepoCredentials(ctx, ref, remote)
-		switch {
-		case ctx.Err() != nil:
-			return auth, cleanup, ctx.Err()
-		case errors.Is(err, spi.ErrRepoCredentialNotFound):
-			return auth, cleanup, spi.ErrRepoCredentialNotFound
-		case err != nil:
-			return auth, cleanup, errors.New("could not resolve repository credentials")
-		case creds.IsEmpty():
-			return auth, cleanup, errors.New("repository credential resolver returned no credentials")
-		}
+	if req.Purpose != spi.RepoRead && req.Purpose != spi.RepoWrite ||
+		req.Purpose == spi.RepoRead && req.TargetRef != "" ||
+		req.Purpose == spi.RepoWrite && (ref == "" || spi.ValidateRepoWriteRef(req.TargetRef) != nil) {
+		return repoAuth{}, noop, spi.ErrRepoCredentialScope
 	}
-	if ref == "" && p.caBundlePath == "" {
-		return auth, cleanup, nil
-	}
-	parsed, _ := url.Parse(remote)
-	httpRemote := parsed != nil && (parsed.Scheme == "http" || parsed.Scheme == "https") && parsed.Hostname() != ""
-	sshRemote := isSSHRemote(parsed, remote)
-	if ref != "" {
-		switch {
-		case httpRemote && parsed.User != nil:
-			return auth, cleanup, errors.New("repository credentials require an HTTP URL without user information")
-		case httpRemote && creds.Password == "" && creds.CABundlePEM == "":
-			return auth, cleanup, errors.New("repository credentials contain no HTTP password or CA bundle")
-		case sshRemote && creds.SSHPrivateKey == "":
-			return auth, cleanup, errors.New("repository credentials contain no SSH private key")
-		case !httpRemote && !sshRemote:
-			return auth, cleanup, errors.New("repository credentials require an HTTP or SSH remote")
+	if req.RemoteURL == "" {
+		if ref != "" {
+			return repoAuth{}, noop, spi.ErrRepoCredentialScope
 		}
+		return repoAuth{}, noop, nil // local_path or shadow worktree
 	}
-	if ref == "" {
-		if httpRemote && parsed.Scheme == "https" {
-			err := auth.useCABundle(p.caBundlePath)
-			return auth, cleanup, err
+	if ref == "" && (filepath.IsAbs(req.RemoteURL) || strings.HasPrefix(req.RemoteURL, "file://")) {
+		// Local transports must not become network transports via Git config.
+		if strings.HasPrefix(req.RemoteURL, "file://") {
+			u, err := url.Parse(req.RemoteURL)
+			if err != nil || (u.Host != "" && u.Host != "localhost") || u.User != nil || !strings.HasPrefix(u.Path, "/") || u.RawQuery != "" || u.Fragment != "" {
+				return repoAuth{}, noop, spi.ErrRepoCredentialScope
+			}
 		}
-		return auth, cleanup, nil
+		return repoAuth{request: req}, noop, nil
 	}
 
+	remote, err := spi.NormalizeRepoRemote(req.RemoteURL)
+	if err != nil {
+		return repoAuth{}, noop, fmt.Errorf("repository transport not allowed: %w", spi.ErrRepoCredentialScope)
+	}
+	req.RemoteURL = remote
+	httpRemote := strings.HasPrefix(remote, "https://") || strings.HasPrefix(remote, "http://")
+	if !httpRemote && ref == "" {
+		return repoAuth{}, noop, fmt.Errorf("SSH requires explicit repository credentials: %w", spi.ErrRepoCredentialScope)
+	}
+
+	var creds spi.RepoCredentials
+	if ref != "" {
+		creds, err = p.resolveRepoCredentials(ctx, ref, req)
+		if err != nil {
+			return repoAuth{}, noop, err
+		}
+	}
 	root, err := p.stagingDir()
 	if err != nil {
-		return auth, cleanup, err
+		return repoAuth{}, noop, err
 	}
 	dir, err := os.MkdirTemp(root, "agentd-git-cred-")
 	if err != nil {
-		return auth, cleanup, err
+		return repoAuth{}, noop, err
 	}
-	cleanup = func() { _ = os.RemoveAll(dir) }
-	abs, err := filepath.Abs(dir)
+	cleanup := func() { _ = os.RemoveAll(dir) }
+	home, err := canonicalDir(dir)
+	auth := repoAuth{request: req, expires: creds.ExpiresAt, home: home}
 	if err == nil {
-		err = auth.configure(abs, p.caBundlePath, parsed, httpRemote, creds)
+		parsed, _ := url.Parse(remote)
+		err = auth.configure(home, p.caBundlePath, parsed, httpRemote, creds)
 	}
 	if err != nil {
 		cleanup()
-		return repoAuth{}, nil, err
+		return repoAuth{}, noop, err
 	}
 	return auth, cleanup, nil
 }
 
-func isSSHRemote(parsed *url.URL, remote string) bool {
-	if parsed != nil && parsed.Scheme == "ssh" && parsed.Hostname() != "" {
-		return parsed.User == nil || !hasURLPassword(parsed.User)
+func (p *Provider) resolveRepoCredentials(ctx context.Context, ref string, req spi.RepoCredentialRequest) (spi.RepoCredentials, error) {
+	creds, fromRun, err := spi.ResolveRunRepoCredentials(ctx, ref, req)
+	if !fromRun {
+		if p.credResolver == nil {
+			return spi.RepoCredentials{}, errors.New("repository credential reference requires a configured resolver")
+		}
+		creds, err = p.credResolver.ResolveRepoCredentials(ctx, ref, req)
 	}
-	// Git also accepts SCP-style user@host:path URLs.
-	host, path, ok := strings.Cut(remote, ":")
-	return ok && host != "" && path != "" && !strings.HasPrefix(path, ":") &&
-		!filepath.IsAbs(remote) && !strings.ContainsAny(host, "/\\ \t\r\n") && !strings.Contains(remote, "://")
-}
-
-func hasURLPassword(user *url.Userinfo) bool {
-	_, present := user.Password()
-	return present
+	switch {
+	case ctx.Err() != nil:
+		return spi.RepoCredentials{}, ctx.Err()
+	case errors.Is(err, spi.ErrRepoCredentialNotFound):
+		return spi.RepoCredentials{}, spi.ErrRepoCredentialNotFound
+	case errors.Is(err, spi.ErrRepoCredentialScope):
+		return spi.RepoCredentials{}, spi.ErrRepoCredentialScope
+	case errors.Is(err, spi.ErrRepoCredentialExpired):
+		return spi.RepoCredentials{}, spi.ErrRepoCredentialExpired
+	case err != nil:
+		return spi.RepoCredentials{}, errors.New("could not resolve repository credentials")
+	case creds.IsEmpty():
+		return spi.RepoCredentials{}, errors.New("repository credential resolver returned no credentials")
+	}
+	// Custom resolvers share the same boundary as the built-in resolver.
+	if err := creds.Authorize(req, time.Now()); err != nil {
+		return spi.RepoCredentials{}, err
+	}
+	return creds, nil
 }
 
 func (a *repoAuth) configure(dir, profileCA string, remote *url.URL, httpRemote bool, creds spi.RepoCredentials) error {
 	a.secrets = creds.Secrets()
 	a.env = []string{"HOME=" + dir, "USERPROFILE=" + dir, "CURL_HOME=" + dir, "XDG_CONFIG_HOME=" + dir,
-		"GIT_ASKPASS=" + os.DevNull, "SSH_ASKPASS=" + os.DevNull}
+		"GIT_ASKPASS=" + os.DevNull, "SSH_ASKPASS=" + os.DevNull, "GIT_CEILING_DIRECTORIES=" + filepath.Dir(dir)}
 	if !httpRemote {
 		command, err := prepareSSH(dir, creds)
 		if err != nil {
@@ -132,18 +148,22 @@ func (a *repoAuth) configure(dir, profileCA string, remote *url.URL, httpRemote 
 
 	// Refuse redirects for authenticated operations, including same-host
 	// redirects that change the scheme or port.
-	a.options = []string{"-c", "http.followRedirects=false"}
-	a.env = append(a.env, "GIT_ALLOW_PROTOCOL="+remote.Scheme, "GIT_SSL_NO_VERIFY=false")
+	a.options = []string{"-c", "http.followRedirects=false", "-c", "http.sslVerify=true"}
+	protocol := remote.Scheme
+	if creds.IsEmpty() && protocol == "http" {
+		protocol = "http:https"
+	}
+	a.env = append(a.env, "GIT_ALLOW_PROTOCOL="+protocol)
 	if creds.Password != "" {
 		user := creds.Username
 		if user == "" {
 			user = "git"
 		}
-		origin := remote.Scheme + "://" + remote.Host
+		origin := remote.String()
 		token := base64.StdEncoding.EncodeToString([]byte(user + ":" + creds.Password))
 		a.env = append(a.env, "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=http."+origin+".extraHeader",
 			"GIT_CONFIG_VALUE_0=Authorization: Basic "+token)
-		a.secrets = append(a.secrets, creds.Password, token, strings.TrimRight(token, "="), url.QueryEscape(creds.Password), url.PathEscape(creds.Password))
+		a.secrets = append(a.secrets, token, strings.TrimRight(token, "="), url.QueryEscape(creds.Password), url.PathEscape(creds.Password))
 	}
 	caPath := profileCA
 	if creds.CABundlePEM != "" {
@@ -153,7 +173,6 @@ func (a *repoAuth) configure(dir, profileCA string, remote *url.URL, httpRemote 
 			return err
 		}
 	}
-	slices.SortFunc(a.secrets, func(left, right string) int { return len(right) - len(left) })
 	return a.useCABundle(caPath)
 }
 
@@ -165,7 +184,7 @@ func (a *repoAuth) useCABundle(path string) error {
 	if err != nil {
 		return fmt.Errorf("resolve repository CA bundle: %w", err)
 	}
-	a.env = append(a.env, "GIT_SSL_CAINFO="+abs, "GIT_SSL_NO_VERIFY=false")
+	a.env = append(a.env, "GIT_SSL_CAINFO="+abs)
 	a.options = append(a.options, "-c", "http.schannelUseSSLCAInfo=true")
 	return nil
 }
@@ -204,19 +223,4 @@ func writeRepoTrustFile(dir, name, contents string) (string, error) {
 		return "", fmt.Errorf("write temporary repository trust material: %w", err)
 	}
 	return path, nil
-}
-
-func (a repoAuth) run(ctx context.Context, dir string, out io.Writer, args ...string) error {
-	err := executeGitWithOptions(ctx, dir, a.env, a.options, nil, out, args...)
-	if err == nil || len(a.secrets) == 0 {
-		return err
-	}
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-	replacements := make([]string, 0, 2*len(a.secrets))
-	for _, secret := range a.secrets {
-		replacements = append(replacements, secret, "[REDACTED]")
-	}
-	return errors.New(strings.NewReplacer(replacements...).Replace(err.Error()))
 }

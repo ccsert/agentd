@@ -46,6 +46,27 @@
 
 **Docker 工作区。** `container_image`、`container_workdir` 和 `network_mode` 配置伴生容器及宿主工作目录的绑定挂载。内置 Runtime 仍在宿主环境运行，`network_mode: none` 只限制伴生容器。进程级隔离的部署方式见[架构与安全边界](architecture.md)。
 
+### 仓库授权和升级顺序
+
+优先升级签发授权的控制面，再升级节点。旧的无范围 JSON、裸令牌或私钥无法直接用于仓库访问。将凭据按仓库和用途拆分，通过 `agentd secret set` 或 `agentd secret rotate` 从受保护的标准输入或文件写入当前 Profile。只在命令行中引用别名。切换前已创建且缺少绑定记录的工作树需要重新准备才能推送。
+
+以下是授权字段示意。实际材料由凭据签发方提供，示例里的占位符和时间需替换。
+
+```json
+{
+  "remote_url": "https://code.example.org/team/service.git",
+  "purposes": ["write"],
+  "write_refs": ["refs/heads/review/example"],
+  "expires_at": "2026-12-31T12:00:00Z",
+  "username": "git",
+  "password": "<issued-value>"
+}
+```
+
+- 读取授权使用 `"purposes": ["read"]`，省略 `write_refs`。短期 `run_cred:` 引用只供工作区准备读取，准备后移除。写入使用 Profile 的独立授权，精确列出完整分支。请在上游也限定实际权限和有效期。节点的本地使用期限不会撤销上游令牌。
+- 使用 HTTPS 或 SSH。HTTP 仅可指向本机回环地址。SSH 使用 `ssh_private_key` 和 `ssh_known_hosts`，HTTPS 私有 CA 可用 `ca_bundle_pem`。仓库身份保留协议、路径大小写、SSH 账号和 `.git` 后缀，主机大小写、默认端口和结尾斜线统一处理。
+- 授权到期、仓库不匹配、分支未列出或工作树归属变化时拒绝操作。清理、复用或变更 HEAD 后不能沿用先前的推送请求。
+
 ## 3. 扩展目录与插件白名单
 
 | 字段 | 类型 | 默认值 | 说明 |

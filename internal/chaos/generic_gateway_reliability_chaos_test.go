@@ -26,6 +26,7 @@ import (
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
 	"agentd.dev/agentd/sdk/go/agentd/v1/agentdv1connect"
 	"connectrpc.com/connect"
+	"github.com/zalando/go-keyring"
 )
 
 func TestChaos14GenericGatewayAndReliability(t *testing.T) {
@@ -54,6 +55,8 @@ func TestChaos14GenericGatewayAndReliability(t *testing.T) {
 	}
 
 	// Provision private TLS git http-backend repo & Profile-scoped credentials.
+	keyring.MockInit()
+	t.Setenv("AGENTD_MASTER_KEY", strings.Repeat("01", 32))
 	sourceRepo := initChaosGitRepo(t, ctx, root)
 	const repoToken = "chaos14-ephemeral-repo-token-xyz"
 	basicAuth := "Basic " + base64.StdEncoding.EncodeToString([]byte("git:"+repoToken))
@@ -72,7 +75,11 @@ func TestChaos14GenericGatewayAndReliability(t *testing.T) {
 	}))
 	defer gitTLS.Close()
 	caPEM := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: gitTLS.Certificate().Raw}))
+	remoteRepoURL := gitTLS.URL + "/" + filepath.Base(sourceRepo)
 	credPayload, err := json.Marshal(spi.RepoCredentials{
+		RemoteURL:   remoteRepoURL,
+		Purposes:    []spi.RepoCredentialPurpose{spi.RepoRead},
+		ExpiresAt:   time.Now().Add(5 * time.Minute),
 		Username:    "git",
 		Password:    repoToken,
 		CABundlePEM: caPEM,
@@ -235,7 +242,6 @@ func TestChaos14GenericGatewayAndReliability(t *testing.T) {
 
 	// Sub-gate C: Remote Attach async claim + structured start failure receipt + private TLS repo + 402 budget failure.
 	completions := make(chan *pb.CompleteRunRequest, 4)
-	remoteRepoURL := gitTLS.URL + "/" + filepath.Base(sourceRepo)
 	plane := &chaosPlane{
 		leaseTTL: 30,
 		push: func(req *pb.PushEventsRequest) *pb.PushEventsResponse {

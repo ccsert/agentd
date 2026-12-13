@@ -352,3 +352,7 @@ Go、Java、TypeScript 三套生成 SDK 均纳入同一仓库与 CI 门禁：
 - `GetStatusResponse.heartbeat_probe_level`（字段 8，可选 `ProbeLevel`）报告守护进程启动时加载的心跳探测配置。存在且为 `PROBE_LEVEL_UNSPECIFIED` 表示显式关闭（`none`），字段缺失表示旧节点未报告。无论是否跳过运行时探测都返回本字段，不能由当前连接状态或缓存内容反推。`connect` 比较新配置与进程生效值，发生差异时保留配置并提示重启。旧节点只能按此次配置变化作保守提示。
 - `GetStatus` 追加实际侦听端点与本机鉴权状态。旧节点响应中可缺省。诊断器可在 `GetStatusRequest` 设置 `skip_runtime_probe`，并通过 `ProbeRuntimes` 单独探测指定运行时。
 - `CompleteRunRequest.no_event_stream` 表示远程启动失败发生在创建事件流之前。此类终态可在没有 WAL 终态帧时交付。
+
+## 托管工作树的显式推送
+
+`DaemonService.PushRunWorkspace` 仅接受启用了本机认证的操作员调用。请求字段为 `run_id`、`expected_head_sha`、`target_ref`、`repo_credentials_ref`。远端与工作目录取自已成功任务的工作区记录。调用方不能指定其他地址、路径、原始凭据、推送选项或任意 refspec。Run 令牌和远程派单不能调用此 RPC。返回 `target_ref`、`head_sha`、`remote_sha`，仅在远端返回同一完整分支和相同 SHA 时成功。未确认时应先核查远端再决定下一步。

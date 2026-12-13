@@ -19,22 +19,22 @@ import (
 
 type runOptions struct {
 	runExtensionOptions
-	localWorktree, shadowGit                       bool
-	shadowBaseID, workspaceGroup                   string
-	visibility                                     agentdv1.AgentVisibility
-	runtime, prompt, model, effort, system, resume string
-	sessionID, runID, inputID, actor, questions    string
-	approval                                       string
-	warmIdleSeconds                                int32
-	workdir, repoURL, baseRef, branch              string
-	dockerImage, dockerNetwork, dockerWorkdir      string
-	workspacePlugin                                string
-	workspaceOptions                               []string
-	attachments                                    []string
-	secrets                                        []string
-	autoVaultSecrets                               bool
-	collaboration                                  agentdv1.CollaborationMode
-	syncMode                                       agentdv1.LocalSyncMode
+	localWorktree, shadowGit                             bool
+	shadowBaseID, workspaceGroup                         string
+	visibility                                           agentdv1.AgentVisibility
+	runtime, prompt, model, effort, system, resume       string
+	sessionID, runID, inputID, actor, questions          string
+	approval                                             string
+	warmIdleSeconds                                      int32
+	workdir, repoURL, repoCredentialRef, baseRef, branch string
+	dockerImage, dockerNetwork, dockerWorkdir            string
+	workspacePlugin                                      string
+	workspaceOptions                                     []string
+	attachments                                          []string
+	secrets                                              []string
+	autoVaultSecrets                                     bool
+	collaboration                                        agentdv1.CollaborationMode
+	syncMode                                             agentdv1.LocalSyncMode
 }
 
 func (opts *runOptions) bind(cmd *cobra.Command) {
@@ -132,11 +132,8 @@ func (opts runOptions) workspace() (*agentdv1.WorkspaceSpec, error) {
 	if opts.repoURL == "" && (opts.baseRef != "" || opts.branch != "") {
 		return nil, fmt.Errorf("--base-ref and --branch require --repo-url")
 	}
-	if opts.repoURL != "" {
-		return &agentdv1.WorkspaceSpec{
-			Mode:    agentdv1.WorkspaceMode_WORKSPACE_MODE_GIT_WORKTREE,
-			RepoUrl: opts.repoURL, BaseRef: opts.baseRef, CheckoutBranch: opts.branch,
-		}, nil
+	if opts.repoURL != "" || opts.repoCredentialRef != "" {
+		return opts.remoteWorkspace()
 	}
 
 	var path string
@@ -274,6 +271,7 @@ func newRunCmd(flags *globalFlags) *cobra.Command {
 	f.StringVar(&opts.shadowBaseID, "shadow-base-id", "", "shared shadow Git base snapshot ID")
 	f.StringVar(&opts.workspaceGroup, "workspace-group", "", "workspace group for this run")
 	f.StringVar(&visibility, "visibility", "", "agent visibility: off | siblings_readonly | siblings_collaborate")
+	f.StringVar(&opts.repoCredentialRef, "repo-credentials-ref", "", "read credential reference for a Git worktree")
 	f.StringVar(&opts.repoURL, "repo-url", "", "repository URL for a Git worktree")
 	f.StringVar(&opts.baseRef, "base-ref", "", "Git worktree base ref")
 	f.StringVar(&opts.branch, "branch", "", "Git worktree checkout branch")

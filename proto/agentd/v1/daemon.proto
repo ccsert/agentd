@@ -140,6 +140,22 @@ message RunInteractionPolicy {
   string user_configuration_mode = 3;
 }
 
+// Only an authenticated local operator can publish a completed Run's commit.
+// The daemon resolves the workspace and remote from the Run, never the request.
+message PushRunWorkspaceRequest {
+  string run_id = 1;
+  string expected_head_sha = 2;
+  string target_ref = 3;
+  string repo_credentials_ref = 4;
+}
+
+message PushRunWorkspaceResponse {
+  string target_ref = 1;
+  string head_sha = 2;
+  // Read back from the remote after a non-forced, single-branch push.
+  string remote_sha = 3;
+}
+
 message CleanupRunWorkspaceRequest {
   string run_id = 1;
   bool delete_branch = 2;
@@ -495,6 +511,7 @@ service DaemonService {
   rpc AnswerInteraction(AnswerInteractionRequest) returns (AnswerInteractionResponse);
   rpc GetRun(GetRunRequest) returns (GetRunResponse);
   rpc CleanupRunWorkspace(CleanupRunWorkspaceRequest) returns (CleanupRunWorkspaceResponse);
+  rpc PushRunWorkspace(PushRunWorkspaceRequest) returns (PushRunWorkspaceResponse);
   rpc SubscribeEvents(SubscribeEventsRequest) returns (stream SubscribeEventsResponse);
   rpc ListRuns(ListRunsRequest) returns (ListRunsResponse);
   rpc WatchDaemonEvents(WatchDaemonEventsRequest) returns (stream WatchDaemonEventsResponse);

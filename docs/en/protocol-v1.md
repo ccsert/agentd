@@ -124,3 +124,7 @@ The pool holds up to four processes and evicts the least recently parked entry. 
 Locked tool-only HTTP MCP servers can use a per-session loopback bridge. The process gets a loopback URL and random local bearer token. Each Run establishes a fresh upstream MCP session with its own endpoint and bearer token. Terminal handling revokes credentials and cancels in-flight calls. A changed tool catalog falls back to cold startup. The bridge supports tool discovery and invocation.
 - `GetStatus` adds the bound local endpoint and an optional local authentication status. Older daemons may omit them. Diagnostics can set `GetStatusRequest.skip_runtime_probe` and probe selected runtimes via `ProbeRuntimes`.
 - `CompleteRunRequest.no_event_stream` marks a failed remote startup that produced no event stream. Its completion can be delivered without a terminal WAL frame.
+
+## Publish one managed commit
+
+`DaemonService.PushRunWorkspace` requires local operator authentication. A Run token cannot invoke it. The request carries `run_id`, `expected_head_sha`, `target_ref`, and a Profile `repo_credentials_ref`. The daemon verifies the completed Run's retained workspace, original repository and commit. It pushes one explicit branch without forcing the update. Success returns `target_ref`, `head_sha` and an independently read `remote_sha`. If confirmation fails, check the remote before retrying. Review and merge remain control plane operations.
