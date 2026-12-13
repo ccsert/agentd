@@ -10,7 +10,7 @@ import (
 
 // hostClaudePeer speaks one stream-json turn. The Write request describes a
 // fixture only. No file operation is performed, even on approval.
-func hostClaudePeer() int {
+func hostClaudePeer(reuse bool) int {
 	args := os.Args[1:]
 	if slices.Equal(args, []string{"--version"}) {
 		fmt.Println("2.1.0 (host fixture)")
@@ -55,7 +55,13 @@ func hostClaudePeer() int {
 		// when stdio remains enabled for questions.
 		text = "host-allowed"
 	case host && (mode == "default" || mode == ""):
-		text = hostClaudeDecision(in)
+		text = hostClaudeDecision(in, "host-fixture.txt")
+		if reuse {
+			if text != "host-denied" {
+				return 8
+			}
+			text = hostClaudeDecision(in, "second-fixture.txt")
+		}
 	default:
 		return 5
 	}
@@ -72,8 +78,8 @@ func hostClaudePeer() int {
 	return 0
 }
 
-func hostClaudeDecision(in *json.Decoder) string {
-	fmt.Println(`{"type":"control_request","request_id":"host-claude-approval","request":{"subtype":"can_use_tool","tool_name":"Write","input":{"file_path":"host-fixture.txt"}}}`)
+func hostClaudeDecision(in *json.Decoder, path string) string {
+	fmt.Printf(`{"type":"control_request","request_id":"host-claude-approval","request":{"subtype":"can_use_tool","tool_name":"Write","title":"Write %s?","input":{"file_path":%q}}}`+"\n", path, path)
 	var reply struct {
 		Type     string
 		Response struct {
@@ -94,7 +100,7 @@ func hostClaudeDecision(in *json.Decoder) string {
 	}
 	decision := reply.Response.Response
 	switch {
-	case decision.Behavior == "allow" && decision.UpdatedInput.FilePath == "host-fixture.txt":
+	case decision.Behavior == "allow" && decision.UpdatedInput.FilePath == path:
 		return "host-allowed"
 	case decision.Behavior == "deny" && decision.Message != "":
 		return "host-denied"

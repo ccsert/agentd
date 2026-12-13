@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -27,15 +28,16 @@ const (
 )
 
 func runHostPeer(peer string) int {
-	switch peer {
+	name, reuse := strings.CutSuffix(peer, "-reuse")
+	switch name {
 	case "acp":
 		return hostACPPeer()
 	case "codex":
-		return hostCodexPeer()
+		return hostCodexPeer(reuse)
 	case "claude":
-		return hostClaudePeer()
+		return hostClaudePeer(reuse)
 	case "pi":
-		return hostPiPeer()
+		return hostPiPeer(reuse)
 	}
 	return 2
 }
@@ -84,17 +86,16 @@ func TestHostInteractionLifecycle(t *testing.T) {
 	}
 }
 
-func testHostScenario(t *testing.T, name string, tc hostScenario) {
+func startHostRun(t *testing.T, ctx context.Context, peer string, tc hostScenario) (*chaosProfile, *pb.StartRunResponse) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
-	defer cancel()
 	root := chaosProfileTempDir(t)
 	for _, key := range []string{"HOME", "USERPROFILE", "CODEX_HOME", "CLAUDE_CONFIG_DIR", "PI_CODING_AGENT_DIR"} {
 		t.Setenv(key, root)
 	}
 	t.Setenv("GORACE", "atexit_sleep_ms=0")
-	t.Setenv("AGENTD_TEST_HOST_PEER", name)
+	t.Setenv("AGENTD_TEST_HOST_PEER", peer)
 	p := launchChaosProfile(t, t.Context(), root, "host")
+	name := strings.TrimSuffix(peer, "-reuse")
 	driver := hostDriver(t, name)
 	if err := p.app.Runtimes.Upsert(driver); err != nil {
 		t.Fatal(err)
@@ -113,7 +114,15 @@ func testHostScenario(t *testing.T, name string, tc hostScenario) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id := start.Msg.GetRunId()
+	return p, start.Msg
+}
+
+func testHostScenario(t *testing.T, name string, tc hostScenario) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	p, start := startHostRun(t, ctx, name, tc)
+	id := start.GetRunId()
 	var requestID string
 	var requestSeq uint64
 	get := func(ctx context.Context) *pb.GetRunResponse {
@@ -126,7 +135,7 @@ func testHostScenario(t *testing.T, name string, tc hostScenario) {
 	var answer *pb.AnswerInteractionRequest
 	var receipt *pb.CommandResult
 	if tc.manual || tc.timeout {
-		request := readHostRequest(t, ctx, p, start.Msg)
+		request := readHostRequest(t, ctx, p, start)
 		requestID = request.GetControlEvent().GetInteraction().GetRequestId()
 		requestSeq = request.GetSeq()
 		first := get(ctx)
@@ -136,7 +145,7 @@ func testHostScenario(t *testing.T, name string, tc hostScenario) {
 		// Drop the callback client completely. The replacement resumes from a
 		// cursor and must observe the original deadline and the same pending ID.
 		p.client = newHostClient(t, p)
-		replayed := readHostRecords(t, ctx, p, start.Msg, requestSeq-1)
+		replayed := readHostRecords(t, ctx, p, start, requestSeq-1)
 		after := get(ctx)
 		if len(replayed) == 0 || !proto.Equal(replayed[0], request) || len(after.GetPendingInteractions()) != 1 ||
 			!proto.Equal(first.PendingInteractions[0], after.PendingInteractions[0]) ||
@@ -178,11 +187,11 @@ func testHostScenario(t *testing.T, name string, tc hostScenario) {
 			t.Fatalf("late answer %v %v", late, err)
 		}
 	}
-	records := readHostRecords(t, ctx, p, start.Msg, 0)
+	records := readHostRecords(t, ctx, p, start, 0)
 	var requests, resolved int
 	var reply string
 	for i, r := range records {
-		if r.Seq != uint64(i+1) || r.GetStreamId() != start.Msg.StreamId {
+		if r.Seq != uint64(i+1) || r.GetStreamId() != start.StreamId {
 			t.Fatalf("WAL gap at %d", i)
 		}
 		if s := r.GetSemanticEvent(); s.GetKind() == pb.SemanticEventKind_SEMANTIC_EVENT_KIND_ASSISTANT_TEXT_DELTA {
@@ -238,9 +247,14 @@ func newHostClient(t *testing.T, p *chaosProfile) agentdv1connect.DaemonServiceC
 
 func readHostRequest(t *testing.T, ctx context.Context, p *chaosProfile, start *pb.StartRunResponse) *pb.RecordEnvelope {
 	t.Helper()
+	return readHostRequestAfter(t, ctx, p, start, 0)
+}
+
+func readHostRequestAfter(t *testing.T, ctx context.Context, p *chaosProfile, start *pb.StartRunResponse, after uint64) *pb.RecordEnvelope {
+	t.Helper()
 	sub, cancel := context.WithCancel(ctx)
 	defer cancel()
-	stream, err := p.client.SubscribeEvents(sub, chaosAuth(&pb.SubscribeEventsRequest{RunId: start.RunId, StreamId: start.StreamId, Follow: true}, p.token))
+	stream, err := p.client.SubscribeEvents(sub, chaosAuth(&pb.SubscribeEventsRequest{RunId: start.RunId, StreamId: start.StreamId, Follow: true, AfterSeq: after}, p.token))
 	if err != nil {
 		t.Fatal(err)
 	}

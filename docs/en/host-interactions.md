@@ -6,6 +6,14 @@ Codex, Claude, ACP, and managed Pi support host approval callbacks. The Cursor p
 
 Automatic handling of an ordinary operation should not create a pending host approval. Questions, sensitive input and upstream permissions are separate concerns. Unattended mode declines operations requiring confirmation. Only the active request can be answered. The kernel enforces the original deadline and rejects late answers from users or hooks.
 
+## Multiple turns and evaluation under load
+
+Return the opaque `request_id` received for the current run and stream. Built-in drivers assign distinct host IDs when a native ID is reused or a multi-question ID collides. Replay and resolution carry the same host ID. Retrying an earlier command returns its receipt. A new command targeting an old request cannot answer the next question.
+
+Plugins reusing native IDs across turns must identify the turn. Older acknowledgements cannot close a newer request. An ambiguous new request ends the run with a policy error. Plugins should use distinct IDs for each interaction.
+
+Each run may evaluate four interactions concurrently and queue another 64 when evaluation hooks are configured. Duplicate notifications for a pending request keep its original deadline. Manual answers remain available while waiting. The kernel checks the pending request before evaluation and again before delivery. Resolved, expired and sensitive requests cannot receive automatic approval. Overflow leaves the interaction with its host and existing timeout policy.
+
 ## Reconnect and retry
 
 After reconnecting, inspect the pending requests using `GetRun`. Use `SubscribeEvents` with the last processed sequence to replay the original prompt. An existing pending request retains its deadline. Reuse the same command ID for a retry. A successful resolution retains the originating command ID and sender even when the driver emits its own resolution. Sensitive answers stay out of the receipt.
@@ -14,4 +22,4 @@ Polling uses a SQLite outbox reference to the redacted command result. Migration
 
 ## Verification
 
-Run `go test -race -count=1 ./internal/chaos -run '^TestHost'` to exercise the actual drivers, temporary protocol peers, SQLite, local RPCs and an isolated polling control plane. The peers implement one turn and never execute the proposed tool. No live model account is needed.
+Run `go test -race -count=1 ./internal/chaos -run '^TestHost'` to exercise the actual drivers, temporary protocol peers, SQLite, local RPCs and an isolated polling control plane. The peers simulate single-turn and multi-turn requests without executing any proposed tool. No live model account is needed.

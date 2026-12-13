@@ -88,6 +88,7 @@ func TestAutoSafeCodexUnattendedResponses(t *testing.T) {
 	s.nativeID = "main"
 	s.lockedMCP = map[string]string{"platform": threadMCPRegistration}
 	type decision struct{ Action, Decision string }
+	resolutions := make(map[string]bool)
 	empty := `"requestedSchema":{"type":"object","properties":{}}`
 	for _, tc := range []struct {
 		name, params string
@@ -129,11 +130,13 @@ func TestAutoSafeCodexUnattendedResponses(t *testing.T) {
 		if tc.want.Action != "accept" {
 			warning := (<-s.events).GetControlEvent()
 			resolved := (<-s.events).GetControlEvent()
+			id := resolved.GetInteraction().GetRequestId()
 			if warning.GetKind() != agentdv1.ControlEventKind_CONTROL_EVENT_KIND_WARNING ||
 				resolved.GetKind() != agentdv1.ControlEventKind_CONTROL_EVENT_KIND_INTERACTION_RESOLVED ||
-				resolved.GetInteraction().GetRequestId() != string(msg.ID) {
+				id == "" || resolutions[id] || len(resolutions) == 0 && id != string(msg.ID) {
 				t.Fatalf("missing denial receipts: %v, %v", warning, resolved)
 			}
+			resolutions[id] = true
 		}
 		if len(s.interactions) != 0 || len(s.events) != 0 {
 			t.Fatal("automatic response created a pending interaction")

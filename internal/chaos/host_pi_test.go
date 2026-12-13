@@ -10,9 +10,9 @@ import (
 	"strings"
 )
 
-// hostPiPeer implements one managed RPC turn. Only the synthetic policy
+// hostPiPeer implements a managed RPC session. Only the synthetic policy
 // written for this session is read. The described tool never runs.
-func hostPiPeer() int {
+func hostPiPeer(reuse bool) int {
 	args := os.Args[1:]
 	if slices.Equal(args, []string{"--version"}) {
 		fmt.Println("0.84.1")
@@ -58,24 +58,46 @@ func hostPiPeer() int {
 			reason = "Pi tool call requires host approval"
 			break
 		}
-		fmt.Println(`{"type":"extension_ui_request","id":"host-pi-approval","method":"confirm","title":"Allow read?","message":"Call host-pi-tool\n{\"path\":\"sample.txt\"}"}`)
-		var reply struct {
-			Type, ID  string
-			Confirmed *bool
-			Cancelled bool
+		titles := []string{"Allow read?"}
+		if reuse {
+			titles = append(titles, "Allow second read?")
 		}
-		if in.Decode(&reply) != nil || reply.Type != "extension_ui_response" || reply.ID != "host-pi-approval" {
-			return 7
-		}
-		switch {
-		case reply.Cancelled && reply.Confirmed == nil:
-			text = "host-cancelled"
-		case reply.Cancelled || reply.Confirmed == nil:
-			return 8
-		case *reply.Confirmed:
-			text = "host-allowed"
-		default:
-			text = "host-denied"
+		for i, title := range titles {
+			fmt.Printf(`{"type":"extension_ui_request","id":"host-pi-approval","method":"confirm","title":%q,"message":"Call host-pi-tool\n{\"path\":\"sample.txt\"}"}`+"\n", title)
+			if reuse && i == 0 {
+				var next struct{ Type, ID, Message string }
+				if in.Decode(&next) != nil || next.Type != "follow_up" || next.ID == "" || next.Message != "Second read" {
+					return 12
+				}
+				fmt.Printf(`{"type":"response","command":"follow_up","id":%q,"success":true,"data":{"disposition":"queued"}}`+"\n", next.ID)
+			}
+			var reply struct {
+				Type, ID  string
+				Confirmed *bool
+				Cancelled bool
+			}
+			if in.Decode(&reply) != nil || reply.Type != "extension_ui_response" || reply.ID != "host-pi-approval" {
+				return 7
+			}
+			switch {
+			case reply.Cancelled && reply.Confirmed == nil:
+				text = "host-cancelled"
+			case reply.Cancelled || reply.Confirmed == nil:
+				return 8
+			case *reply.Confirmed:
+				text = "host-allowed"
+			default:
+				text = "host-denied"
+			}
+			if reuse && i == 0 {
+				if text != "host-denied" {
+					return 11
+				}
+				fmt.Println(`{"type":"message_end","message":{"role":"assistant","stopReason":"stop"}}`)
+				fmt.Println(`{"type":"agent_end","willRetry":false}`)
+				fmt.Println(`{"type":"agent_settled"}`)
+				fmt.Println(`{"type":"agent_start"}`)
+			}
 		}
 	default:
 		return 9

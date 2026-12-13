@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"agentd.dev/agentd/internal/spi"
@@ -39,9 +38,7 @@ type activeRun struct {
 	appliedSkills         []*agentdv1.SkillReceipt
 	skillCachePaths       []string
 	inputs                inputQueue
-	interactions          map[string]bool
-	interactionSlots      atomic.Int32
-	interactionCalls      atomic.Int32
+	evaluations           interactionEvaluations
 
 	warm           *warmSession
 	warmTurn       bool

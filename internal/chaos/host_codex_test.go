@@ -10,7 +10,7 @@ import (
 
 // hostCodexPeer speaks the app-server protocol over stdio. The command is
 // only the approval prompt. The peer never runs it or inspects local accounts.
-func hostCodexPeer() int {
+func hostCodexPeer(reuse bool) int {
 	args := os.Args[1:]
 	if slices.Equal(args, []string{"--version"}) {
 		fmt.Println("codex-cli host-fixture")
@@ -83,25 +83,35 @@ func hostCodexPeer() int {
 
 	delta := "host-allowed"
 	if policy == "on-request" {
-		if !send(approvalID, "item/commandExecution/requestApproval", map[string]string{
-			"threadId": threadID, "turnId": turnID, "itemId": "command", "command": "git status", "reason": "Check workspace status",
-		}, nil) {
-			return 9
+		commands := []string{"git status"}
+		if reuse {
+			commands = append(commands, "git diff --stat")
 		}
-		answer, ok := read("")
-		var id string
-		if !ok || json.Unmarshal(answer.ID, &id) != nil || id != approvalID {
-			return 10
-		}
-		switch answer.Result.Decision {
-		case "accept":
-		case "decline":
-			delta = "host-denied"
-		default:
-			return 11
-		}
-		if !send(nil, "serverRequest/resolved", map[string]string{"threadId": threadID, "requestId": approvalID}, nil) {
-			return 12
+		for i, command := range commands {
+			if !send(approvalID, "item/commandExecution/requestApproval", map[string]string{
+				"threadId": threadID, "turnId": turnID, "itemId": fmt.Sprintf("command-%d", i), "command": command, "reason": "Check workspace status",
+			}, nil) {
+				return 9
+			}
+			answer, ok := read("")
+			var id string
+			if !ok || json.Unmarshal(answer.ID, &id) != nil || id != approvalID {
+				return 10
+			}
+			if reuse && i == 0 && answer.Result.Decision != "decline" {
+				return 15
+			}
+			switch answer.Result.Decision {
+			case "accept":
+				delta = "host-allowed"
+			case "decline":
+				delta = "host-denied"
+			default:
+				return 11
+			}
+			if !send(nil, "serverRequest/resolved", map[string]string{"threadId": threadID, "requestId": approvalID}, nil) {
+				return 12
+			}
 		}
 	}
 	turn["status"] = "completed"

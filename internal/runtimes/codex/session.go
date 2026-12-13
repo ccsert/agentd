@@ -50,6 +50,7 @@ type session struct {
 	calls               map[int64]rpcCall
 	children            map[string]childLink
 	interactions        map[string]*interaction
+	hostIDs             runtimes.InteractionIDs
 	active, starting    *turnState
 	interrupting        bool
 	queue               []delivery

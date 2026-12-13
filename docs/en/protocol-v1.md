@@ -48,6 +48,8 @@ The kernel records a driver's terminal signal as `RUNTIME_ENDED` (12) with its r
 
 Remote Runs have `lease_epoch > 0`. Control-plane event and terminal writes carry the Run's lease reference. Reject a stale epoch and reconcile held claims on reconnect using `held_run_ids` and `release_run_ids`. Maintain idempotent command identity and event keys. The terminal outbox retries final state. It carries explicit process cleanup evidence, which is separate from a completed turn.
 
+An interaction's `request_id` identifies one decision within its run stream. Clients return it unchanged. Drivers map reused native IDs to different host IDs. After resolution the daemon ignores repeat notifications with that ID. Historical WAL records retain their original sequence numbers.
+
 Local Runs have `lease_epoch = 0`. `SyncLocalRun` reports eligible metadata and `PushLocalEvents` carries WAL frames for `FULL_REDACTED` Runs. `OFF` disables upload, and `METADATA_USAGE` limits it to metadata, status, usage, and a terminal summary. Delayed acknowledgements advance only the revision or cursor acknowledged. A local Run starts `LOCAL_ONLY` and accepts remote collaboration only when explicitly `SHARED` with full redacted sync and policy approval. The actor of an input is carried as an opaque `ActorRef`.
 
 The daemon can send snapshots for different local runs concurrently, with at most one `SyncLocalRun` request in flight per run. Rejected snapshots and transport errors leave the revision pending. Each revision retains its own retry deadline across reconnects. A late rejection cannot delay a newer revision.

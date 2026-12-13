@@ -151,7 +151,7 @@ func (q *inputQueue) resolve(pending *pendingInput, accepted bool) {
 
 // A logical input can be echoed before its receipt, after a synthesized
 // record, or both. Keep only its digest for the lifetime of this stream.
-// Interaction IDs may be reused by a later turn and have separate matching.
+// Interaction receipts are deduplicated by the stream pump.
 func (q *inputQueue) firstInput(key inputIdentity) bool {
 	if key.interaction || key.id == "" {
 		return true
@@ -243,7 +243,10 @@ func (q *inputQueue) takeAccepted() []*agentdv1.RecordEnvelope {
 		}
 		if q.firstInput(p.key) {
 			records = append(records, p.record)
-			q.flushed = append(q.flushed, p.key)
+			// Resolutions are deduplicated separately by host request ID.
+			if !p.key.interaction {
+				q.flushed = append(q.flushed, p.key)
+			}
 		}
 		return true
 	})

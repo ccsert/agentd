@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"crypto/sha256"
 	"log/slog"
 	"os"
 	"sync"
@@ -44,6 +45,9 @@ func (k *Kernel) consumeSession(ar *activeRun, openingTurn bool) {
 	if ar.outputSchema != nil {
 		outcome.summaryLimit = maxStructuredSummaryBytes
 	}
+	// Keep only digests, not old prompts, actors or native IDs. The pump
+	// owns this set and is the only writer of records for the stream.
+	var settled map[[sha256.Size]byte]struct{}
 	var seq uint64
 	batchStore, _ := k.store.(spi.RecordBatchAppender)
 	var batchBuffer [recordBatchSize]*agentdv1.RecordEnvelope
@@ -85,6 +89,18 @@ func (k *Kernel) consumeSession(ar *activeRun, openingTurn bool) {
 		semantic := rec.GetSemanticEvent()
 		semanticKind, toolCallID := semantic.GetKind(), semantic.GetToolCallId()
 		requestID := control.GetInteraction().GetRequestId()
+		if requestID != "" && (control.GetKind() == agentdv1.ControlEventKind_CONTROL_EVENT_KIND_INTERACTION_REQUESTED || control.GetKind() == agentdv1.ControlEventKind_CONTROL_EVENT_KIND_INTERACTION_RESOLVED) {
+			id := sha256.Sum256([]byte(requestID))
+			if _, done := settled[id]; done {
+				return
+			}
+			if control.GetKind() == agentdv1.ControlEventKind_CONTROL_EVENT_KIND_INTERACTION_RESOLVED {
+				if settled == nil {
+					settled = make(map[[sha256.Size]byte]struct{})
+				}
+				settled[id] = struct{}{}
+			}
+		}
 		var pending *interactionDeadline
 		var fresh bool
 		switch control.GetKind() {
@@ -120,8 +136,8 @@ func (k *Kernel) consumeSession(ar *activeRun, openingTurn bool) {
 				ar.watchdog.recordPersisted(semanticKind, toolCallID)
 				if fresh {
 					k.watchInteraction(interactionCtx, ar, requestID, pending)
+					k.queueInteraction(interactionCtx, ar, rec.GetControlEvent().GetInteraction(), requestID, pending)
 				}
-				k.evaluateInteraction(interactionCtx, ar, rec.GetControlEvent(), requestID)
 				k.publishRecord(bg, ar, rec)
 			}
 		}

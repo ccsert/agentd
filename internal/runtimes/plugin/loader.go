@@ -292,6 +292,7 @@ type remoteSession struct {
 	closeDone    chan struct{}
 	closing      atomic.Bool
 	cleanup      agentdv1.CleanupState
+	interactions pluginInteractions
 }
 
 func (s *remoteSession) StreamID() string            { return s.streamID }
@@ -305,9 +306,12 @@ func (s *remoteSession) pump(ctx context.Context) {
 	defer close(s.streamDone)
 	defer s.wg.Done()
 	defer close(s.events)
+	defer s.interactions.close()
 	var lastSeq uint64
 	var lastTurnID string
 	var terminalSeen bool
+	code := agentdv1.FailureCode_FAILURE_CODE_PROCESS_CRASHED
+	message := "plugin record stream ended without a run terminal record"
 	defer func() {
 		if terminalSeen || ctx.Err() != nil {
 			return
@@ -320,7 +324,7 @@ func (s *remoteSession) pump(ctx context.Context) {
 				RunState:     agentdv1.RunState_RUN_STATE_FAILED,
 				CleanupState: agentdv1.CleanupState_CLEANUP_STATE_UNKNOWN,
 				Failure: &agentdv1.FailureDetail{
-					Code: agentdv1.FailureCode_FAILURE_CODE_PROCESS_CRASHED, Message: "plugin record stream ended without a run terminal record",
+					Code: code, Message: message,
 				},
 			}},
 		})
@@ -338,21 +342,20 @@ func (s *remoteSession) pump(ctx context.Context) {
 			return
 		}
 		if rec := msg.GetRecord(); rec != nil {
-			lastSeq, lastTurnID = rec.GetSeq(), rec.GetTurnId()
-			terminalSeen = terminalSeen || rec.GetControlEvent().GetKind() == agentdv1.ControlEventKind_CONTROL_EVENT_KIND_RUN_TERMINAL
-			if !s.emit(ctx, rec) {
+			lastTurnID = rec.GetTurnId()
+			records, ok := s.interactions.project(rec)
+			if !ok {
+				code, message = agentdv1.FailureCode_FAILURE_CODE_POLICY_REJECTED, "plugin supplied an ambiguous interaction request"
 				return
 			}
+			for _, entry := range records {
+				lastSeq++
+				terminalSeen = terminalSeen || entry.GetControlEvent().GetKind() == agentdv1.ControlEventKind_CONTROL_EVENT_KIND_RUN_TERMINAL
+				if !s.emit(ctx, sequenceRecord(entry, lastSeq)) {
+					return
+				}
+			}
 		}
-	}
-}
-
-func (s *remoteSession) emit(ctx context.Context, rec *agentdv1.RecordEnvelope) bool {
-	select {
-	case s.events <- rec:
-		return true
-	case <-ctx.Done():
-		return false
 	}
 }
 
@@ -381,14 +384,6 @@ func (s *remoteSession) Withdraw(ctx context.Context, inputID string) error {
 	resp, err := s.rpc.WithdrawPluginInput(ctx, &agentdv1.WithdrawPluginInputRequest{
 		PluginSessionId: s.id,
 		InputId:         inputID,
-	})
-	return controlResult(err, resp.GetAccepted(), resp.GetFailure())
-}
-
-func (s *remoteSession) AnswerInteraction(ctx context.Context, cmd *agentdv1.AnswerInteractionCommand) error {
-	resp, err := s.rpc.AnswerPluginInteraction(ctx, &agentdv1.AnswerPluginInteractionRequest{
-		PluginSessionId: s.id,
-		Answer:          cmd,
 	})
 	return controlResult(err, resp.GetAccepted(), resp.GetFailure())
 }

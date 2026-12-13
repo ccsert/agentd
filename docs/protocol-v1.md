@@ -348,6 +348,7 @@ Go、Java、TypeScript 三套生成 SDK 均纳入同一仓库与 CI 门禁：
 - SQLite 迁移 `0010_command_ack_outbox.sql` 新增轮询回执待发送索引。将已脱敏的去重结果与待发送引用原子保存。`AckCommand` 携带原租约代次，本地共享任务使用 0。未确认时延迟补发，断开、重连或进程重启后仍可继续。补发与后续命令执行独立，不依赖任务仍处于运行中。`Attach` 的流式命令响应保持原协议。
 - 迁移 `0011_command_delivery.sql` 为轮询去重结果保留目标摘要、原租约代次与回收标志。仅为现有在途记录回填绑定。内部 `CommandAckStore.GetCommandAck` 按摘要键读取已绑定结果，独立于重试期限和当前任务租约。运行结束后重复派发相同命令仍沿用原绑定，禁止向其他目标重放。已确认的结果在任务过期时正常删除。尚未确认时，回收只延迟删除这条脱敏结果及其投递引用，结算后在同一事务中清除。
 - `AnswerInteraction` 的命令回执按 `command_id` 幂等。已受理的交互解决事件应保留命令 ID 和发送者，不能随驱动回显到达顺序丢失。已到期的请求拒绝迟到的人工或钩子答案，只有该次请求的超时处理可发送默认拒绝。详见[交互验收与重连](host-interactions.md)。
+- `request_id` 是本次运行流中单个交互的宿主标识。客户端应原样返回。不同交互的原生编号即使相同，驱动也须分配不同的宿主标识。已写入解决记录后，迟到的同号请求或重复解决不得重新打开交互或追加第二条解决记录。仅约束新写入，历史序号与事件保持不变。
 - WAL 按当前流的请求 ID 投影交互。有未决请求时 Run 为 `WAITING_INTERACTION`，最后一个请求解决后恢复 `RUNNING`。重复请求、无对应请求的解决事件和历史流事件不会清除其他请求，终态优先。超时走自动拒绝，无法递送或指定 `abort_run` 时以 `INTERACTION_TIMEOUT` 终止并在 `failure.details.request_id` 中携带请求 ID。
 - `RuntimeCapabilities` 追加 `supported_approval_modes`、`supports_mcp_allowed_tools` 与 `supports_user_config_exclude`。旧节点可能没有这些声明。`GetRun` 追加最多 128 个当前未决交互的 ID、类型和时限，附带截断标记及已应用的逐 Run 审批和用户配置模式，供本机诊断。
 

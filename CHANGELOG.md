@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Keep the model display name for configured DSH defaults. Exercise installed drivers through isolated loopback fixtures.
 
 ### Fixed
+- Give separate host IDs to approvals when native IDs are recycled. Replayed records cannot reopen a settled approval. Queue concurrent evaluations per run and cancel obsolete hooks when the host answers.
 - Isolate credential tests from the system keyring and inherited master keys to prevent macOS Keychain prompts during test runs.
 - Keep local snapshots, event uploads and terminal reports moving when unrelated runs stall. Persist per-revision retry deadlines across restarts.
 - Interrupt blocked input and approval calls on cancellation. Discard expired queued commands and close pending approvals when their native turn ends.

@@ -69,6 +69,8 @@ type session struct {
 	interruptID  string
 	replacement  *interruptDelivery
 	interactions map[string]pendingInteraction
+	hostIDs      runtimes.InteractionIDs
+	wireByHost   map[string]string
 	projection   projection
 	lastState    pb.RunState
 	lastFailure  *pb.FailureDetail

@@ -30,6 +30,7 @@ type question struct {
 }
 
 type pendingInteraction struct {
+	hostID    string
 	parent    string
 	request   controlRequest
 	questions []question
@@ -54,6 +55,9 @@ type wireResponse struct {
 func (s *session) handleInteraction(f frame) error {
 	if f.RequestID == "" {
 		return fmt.Errorf("Claude control request is missing an ID")
+	}
+	if _, duplicate := s.interactions[f.RequestID]; duplicate {
+		return nil
 	}
 	ctx := context.Background()
 	req := f.Request
@@ -89,14 +93,11 @@ func (s *session) handleInteraction(f frame) error {
 			return err
 		}
 		s.control(f.Parent, &pb.ControlEvent{Kind: pb.ControlEventKind_CONTROL_EVENT_KIND_WARNING, Message: reason})
-		s.interactionResolved(f.Parent, f.RequestID, reason)
+		s.interactionResolved(f.Parent, s.hostIDs.Allocate(f.RequestID), reason)
 		return nil
 	}
-	if _, duplicate := s.interactions[f.RequestID]; duplicate {
-		return nil
-	}
-	pending := pendingInteraction{parent: f.Parent, request: req}
-	interaction := &pb.InteractionRequest{RequestId: f.RequestID, Kind: "approval"}
+	pending := pendingInteraction{hostID: s.hostIDs.Allocate(f.RequestID), parent: f.Parent, request: req}
+	interaction := &pb.InteractionRequest{RequestId: pending.hostID, Kind: "approval"}
 	if req.ToolName == "AskUserQuestion" || req.Subtype == "question" {
 		var input struct{ Questions []question }
 		_ = json.Unmarshal(req.Input, &input)
@@ -123,6 +124,10 @@ func (s *session) handleInteraction(f frame) error {
 	for i, option := range interaction.Options {
 		interaction.Options[i] = s.scrubDiagnostic(option)
 	}
+	if s.wireByHost == nil {
+		s.wireByHost = make(map[string]string)
+	}
+	s.wireByHost[pending.hostID] = f.RequestID
 	s.interactions[f.RequestID] = pending
 	s.control(f.Parent, &pb.ControlEvent{Kind: pb.ControlEventKind_CONTROL_EVENT_KIND_INTERACTION_REQUESTED,
 		Interaction: interaction, RunState: pb.RunState_RUN_STATE_WAITING_INTERACTION})
@@ -135,10 +140,10 @@ func (s *session) AnswerInteraction(ctx context.Context, cmd *pb.AnswerInteracti
 	if s.isStopping() {
 		return errClosed
 	}
-	id := cmd.GetRequestId()
+	id := s.wireByHost[cmd.GetRequestId()]
 	pending, ok := s.interactions[id]
-	if !ok {
-		return fmt.Errorf("Claude interaction %q is not pending", id)
+	if !ok || pending.hostID != cmd.GetRequestId() {
+		return fmt.Errorf("Claude interaction %q is not pending", cmd.GetRequestId())
 	}
 	input, approved, err := pending.answer(cmd)
 	if err != nil {
@@ -222,7 +227,8 @@ func (s *session) deny(ctx context.Context, id, reason string) error {
 func (s *session) resolveInteraction(id, reason string) {
 	if pending, ok := s.interactions[id]; ok {
 		delete(s.interactions, id)
-		s.interactionResolved(pending.parent, id, reason)
+		delete(s.wireByHost, pending.hostID)
+		s.interactionResolved(pending.parent, pending.hostID, reason)
 	}
 }
 

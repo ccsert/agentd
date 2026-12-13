@@ -199,64 +199,6 @@ func (k *Kernel) beforeDeliverInput(ctx context.Context, ar *activeRun, commandI
 	return input, nil
 }
 
-func (k *Kernel) evaluateInteraction(ctx context.Context, ar *activeRun, rec *pb.ControlEvent, requestID string) {
-	if rec.GetKind() != pb.ControlEventKind_CONTROL_EVENT_KIND_INTERACTION_REQUESTED || rec.GetInteraction() == nil || ctx.Err() != nil {
-		return
-	}
-	if rec.GetInteraction().GetKind() == spi.InteractionKindSecret {
-		return
-	}
-	hooks := k.hooksAt(pb.HookPoint_HOOK_POINT_EVALUATE_INTERACTION)
-	if len(hooks) == 0 {
-		return
-	}
-	if requestID == "" || ar.interactionSlots.Load() >= 4 || len(ar.interactions) >= 4096 || ar.interactions[requestID] {
-		return
-	}
-	pending := ar.watchdog.pendingInteraction(requestID)
-	if pending == nil {
-		return
-	}
-	if ar.interactions == nil {
-		ar.interactions = make(map[string]bool)
-	}
-	ar.interactions[requestID] = true
-	ar.interactionSlots.Add(1)
-	k.wg.Go(func() {
-		defer ar.interactionSlots.Add(-1)
-		for _, h := range hooks {
-			req := &pb.EvaluateInteractionRequest{Context: proto.CloneOf(ar.hookContext), Request: proto.CloneOf(rec.GetInteraction())}
-			scrubHookMessage(ar.redactor, req.ProtoReflect())
-			res, err := callHook(k, ctx, h, func(ctx context.Context, req *pb.EvaluateInteractionRequest) (*pb.EvaluateInteractionResponse, error) {
-				if ar.interactionCalls.Add(1) > 4 {
-					ar.interactionCalls.Add(-1)
-					return nil, errors.New("interaction hook capacity reached")
-				}
-				defer ar.interactionCalls.Add(-1)
-				return h.EvaluateInteraction(ctx, req)
-			}, req)
-			if ctx.Err() != nil {
-				return
-			}
-			var answer *pb.AnswerInteractionCommand
-			switch {
-			case err != nil && h.FailurePolicy() == pb.HookFailurePolicy_HOOK_FAILURE_POLICY_FAIL_CLOSED:
-				answer = &pb.AnswerInteractionCommand{AnswerText: hookFailure(ar.redactor, h, "interaction evaluation failed").Message}
-			case err == nil && res.GetAction() == pb.InteractionHookAction_INTERACTION_HOOK_ACTION_AUTO_ANSWER && res.GetAnswer() != nil:
-				answer = proto.CloneOf(res.GetAnswer())
-			default:
-				continue
-			}
-			answer.RequestId = requestID
-			responder := &pb.ActorRef{ActorId: "hook:" + h.Name(), Kind: "hook"}
-			if _, err := k.answerInteraction(ctx, ar.runID, mustUUIDv7(), responder, answer, interactionGuard{request: pending}); err != nil && ctx.Err() == nil {
-				slog.Warn("deliver hook interaction answer", "run_id", ar.runID)
-			}
-			return
-		}
-	})
-}
-
 func (k *Kernel) afterRunCompleted(ctx context.Context, ar *activeRun) {
 	hooks := k.hooksAt(pb.HookPoint_HOOK_POINT_AFTER_RUN_COMPLETED)
 	if len(hooks) == 0 {

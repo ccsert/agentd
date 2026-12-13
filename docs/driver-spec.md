@@ -15,6 +15,7 @@
 4. **`Abort(ctx, req)` / `Withdraw(ctx, req)`**：中止当前 Turn 或撤回尚未进入执行的排队输入。
    - 驱动中止时若一并清空排队输入，实现可选 Go 接口 `spi.QueueReportingSession.AbortWithQueueReport(ctx, reason) (int, error)`，在队列锁内统计实际丢弃的尚未启动的轮次。即使原生中止随后报错，也要返回已丢弃的数量。内核仅扣减这部分预留。仅实现 `Abort` 的驱动保留原有排队语义。Codex 沿用清空待发队列的行为，ACP 和 Claude 保留待发输入。
 5. **`AnswerInteraction(ctx, req)`**：响应 Agent 发出的用户提问或受控审批回调（无宿主交互通道时按配置 fail-closed 显式拒绝，避免进程永久挂死）。驱动必须先报告具有非空请求 ID 的 `INTERACTION_REQUESTED`。只有当前未决请求可以应答。`spi.OpenRequest.HostManagesInteractionDeadlines` 为真时由内核统一触发超时决定，驱动仍上报原生截止时间并拒绝过期批准。未指定该标志时，独立使用的驱动保留原超时回收行为。
+   - 同一运行流中，每个不同的交互都应分配独立的宿主 `request_id`，同一未决交互的重发沿用原编号。原生协议复用编号时，驱动负责双向关联，宿主收到的解决记录与请求使用相同编号。外置插件也应遵守这一规则。
 6. **`Events()`**：持续产出无损单流 `RecordEnvelope`，并在退出时给出明确终态与进程树清理状态。
 
 ---

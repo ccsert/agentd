@@ -225,7 +225,7 @@ func testRoundTrip(t *testing.T, loaded *plugin.LoadedPlugin) {
 		t.Fatal(err)
 	}
 	requireRejection(t, sess.Withdraw(ctx, "withdraw"), "input is not queued")
-	requireRejection(t, sess.AnswerInteraction(ctx, &agentdv1.AnswerInteractionCommand{RequestId: "wrong"}), "unknown echo question")
+	requireFailure(t, sess.AnswerInteraction(ctx, &agentdv1.AnswerInteractionCommand{RequestId: "wrong"}), "plugin interaction is not pending", agentdv1.FailureCode_FAILURE_CODE_POLICY_REJECTED)
 	if err := sess.AnswerInteraction(ctx, &agentdv1.AnswerInteractionCommand{RequestId: question, AnswerText: "answered"}); err != nil {
 		t.Fatal(err)
 	}
@@ -241,9 +241,12 @@ func testRoundTrip(t *testing.T, loaded *plugin.LoadedPlugin) {
 	testReplay(t, ctx, loaded.RPC, spec)
 	deliver("abort", "/ask", after, agentdv1.DeliveryStatus_DELIVERY_STATUS_STARTED, true)
 	control(t, recv(), agentdv1.ControlEventKind_CONTROL_EVENT_KIND_TURN_STARTED)
-	control(t, recv(), agentdv1.ControlEventKind_CONTROL_EVENT_KIND_INTERACTION_REQUESTED)
+	aborted := control(t, recv(), agentdv1.ControlEventKind_CONTROL_EVENT_KIND_INTERACTION_REQUESTED).GetInteraction().GetRequestId()
 	if err := sess.Abort(ctx, "test abort reason"); err != nil {
 		t.Fatal(err)
+	}
+	if got := control(t, recv(), agentdv1.ControlEventKind_CONTROL_EVENT_KIND_INTERACTION_RESOLVED).GetInteraction().GetRequestId(); got != aborted {
+		t.Fatalf("abort settled %q, want %q", got, aborted)
 	}
 	if ended := control(t, recv(), agentdv1.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED); ended.GetRunState() != agentdv1.RunState_RUN_STATE_CANCELLED || ended.GetMessage() != "test abort reason" {
 		t.Fatalf("unexpected abort event: %v", ended)
@@ -303,6 +306,11 @@ func testReplay(t *testing.T, ctx context.Context, rpc agentdv1.DriverPluginServ
 
 func requireRejection(t *testing.T, err error, message string) {
 	t.Helper()
+	requireFailure(t, err, message, agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION)
+}
+
+func requireFailure(t *testing.T, err error, message string, code agentdv1.FailureCode) {
+	t.Helper()
 	result := status.Convert(err)
 	if result.Code() != codes.FailedPrecondition || result.Message() != message {
 		t.Fatalf("expected structured rejection %q, got %v", message, err)
@@ -312,7 +320,7 @@ func requireRejection(t *testing.T, err error, message string) {
 		t.Fatalf("missing failure details: %v", details)
 	}
 	failure, ok := details[0].(*agentdv1.FailureDetail)
-	if !ok || failure.GetCode() != agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION {
+	if !ok || failure.GetCode() != code {
 		t.Fatalf("unexpected failure details: %v", details)
 	}
 }

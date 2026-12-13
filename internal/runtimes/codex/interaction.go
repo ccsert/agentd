@@ -177,7 +177,13 @@ func (s *session) handleInteraction(msg rpcMessage, at recordLocation) bool {
 	if p == nil {
 		return s.rejectRequest(msg.ID, -32601, "agentd does not handle this codex server request")
 	}
+	wireID := string(p.wireID)
 	s.mu.Lock()
+	if s.interactions[wireID] != nil {
+		// A retransmitted request is still awaiting its original response.
+		s.mu.Unlock()
+		return true
+	}
 	locked := p.method == "mcpServer/elicitation/request" && p.emptyForm && p.threadID != "" &&
 		p.threadID == s.nativeID && p.environmentID != "" && s.lockedMCP[p.serverName] == p.environmentID
 	s.mu.Unlock()
@@ -195,6 +201,7 @@ func (s *session) handleInteraction(msg rpcMessage, at recordLocation) bool {
 		const reason = "Codex interaction declined because host interaction is disabled"
 		s.emitLocked(at, &agentdv1.ControlEvent{Kind: agentdv1.ControlEventKind_CONTROL_EVENT_KIND_WARNING, Message: reason})
 		for _, req := range p.requests {
+			req.RequestId = s.hostIDs.Allocate(req.RequestId)
 			s.emitLocked(at, &agentdv1.ControlEvent{
 				Kind: agentdv1.ControlEventKind_CONTROL_EVENT_KIND_INTERACTION_RESOLVED, Message: reason,
 				Interaction: resolutionRequest(req, false),
@@ -203,18 +210,12 @@ func (s *session) handleInteraction(msg rpcMessage, at recordLocation) bool {
 		return true
 	}
 	s.mu.Lock()
-	wireID := string(p.wireID)
-	if s.interactions[wireID] != nil || len(s.interactions) >= maxQueue {
+	if len(s.interactions) >= maxQueue {
 		s.mu.Unlock()
-		return s.rejectRequest(msg.ID, -32600, "duplicate or too many pending codex requests")
+		return s.rejectRequest(msg.ID, -32600, "too many pending codex requests")
 	}
 	for _, request := range p.requests {
-		for {
-			if existing, _ := s.findInteractionLocked(request.RequestId); existing == nil {
-				break
-			}
-			request.RequestId = "rpc:" + request.RequestId
-		}
+		request.RequestId = s.hostIDs.Allocate(request.RequestId)
 		s.emitLocked(at, &agentdv1.ControlEvent{
 			Kind:        agentdv1.ControlEventKind_CONTROL_EVENT_KIND_INTERACTION_REQUESTED,
 			Interaction: request, RunState: agentdv1.RunState_RUN_STATE_WAITING_INTERACTION,

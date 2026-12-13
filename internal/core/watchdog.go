@@ -52,10 +52,11 @@ type runWatchdog struct {
 }
 
 type interactionDeadline struct {
-	at       time.Time
-	abortRun bool
-	secret   bool
-	cancel   context.CancelFunc
+	at             time.Time
+	abortRun       bool
+	secret         bool
+	cancel         context.CancelFunc
+	stopEvaluation context.CancelFunc
 }
 
 func notifyWatchdog(ch chan struct{}) {
@@ -200,6 +201,9 @@ func (w *runWatchdog) resolveInteraction(id string) {
 	if pending := w.pending[id]; pending != nil {
 		delete(w.pending, id)
 		w.lastRecord = time.Now()
+		if pending.stopEvaluation != nil {
+			pending.stopEvaluation()
+		}
 		if pending.cancel != nil {
 			pending.cancel()
 		}
