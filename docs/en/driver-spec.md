@@ -1,6 +1,6 @@
 # Runtime drivers and extension specification
 
-agentd v0.19.0 provides five built-in protocol families and thirteen built-in Runtime registrations. Register more ACP-compatible CLIs with YAML or implement a gRPC plugin in Go, TypeScript, Python, or Rust. Each driver advertises what its actual native protocol and installed version can do. See the [Runtime compatibility matrix](runtime-compatibility.md) for live-verified vs. protocol-simulated coverage across OS targets.
+agentd v0.20.0 provides five built-in protocol families and thirteen built-in Runtime registrations. Register more ACP-compatible CLIs with YAML or implement a gRPC plugin in Go, TypeScript, Python, or Rust. Each driver advertises what its actual native protocol and installed version can do. See the [Runtime compatibility matrix](runtime-compatibility.md) for live-verified vs. protocol-simulated coverage across OS targets.
 
 ## Driver and session primitives
 

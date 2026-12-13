@@ -8,7 +8,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
-## [Unreleased] · 0.20.0-dev
+## [0.20.0] - 2026-12-13
+
+### Added
+- Report model catalog availability separately from account readiness. Publish completed probes independently and refresh stale catalogs when idle nodes reconnect.
+- Report the active heartbeat probe level so operators can tell when a running daemon needs to restart after a configuration change.
+- Support opt-in redacted patch previews of up to 32 KiB for managed worktrees. Authenticated local operators can use `agentd workspace-push` to publish a completed run's commit to a permitted branch and verify the resulting remote SHA.
 
 ### Changed
 - Count workspace preparation and runtime startup against node capacity. Renew leases independently of slow uploads on other runs. Preserve ordered command acknowledgements across polling and Attach reconnects.
@@ -17,7 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Keep the model display name for configured DSH defaults. Exercise installed drivers through isolated loopback fixtures.
 
 ### Fixed
-- Give separate host IDs to approvals when native IDs are recycled. Replayed records cannot reopen a settled approval. Queue concurrent evaluations per run and cancel obsolete hooks when the host answers.
+- Give separate host IDs to approvals when native IDs are recycled. Replayed records cannot reopen a settled approval. Queue concurrent evaluations per run and cancel obsolete hooks when the host answers. Sensitive questions still require a human response.
 - Isolate credential tests from the system keyring and inherited master keys to prevent macOS Keychain prompts during test runs.
 - Keep local snapshots, event uploads and terminal reports moving when unrelated runs stall. Persist per-revision retry deadlines across restarts.
 - Interrupt blocked input and approval calls on cancellation. Discard expired queued commands and close pending approvals when their native turn ends.
@@ -25,13 +30,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Reconstruct interrupted runs from the entire WAL, including observed usage, outstanding decisions and tool identities. Preserve unknown usage when the driver provided no sample.
 - Preserve the original polling destination and lease when a command is delivered again. Reclaim expired run history without losing pending command receipts.
 - End an ACP handshake promptly when the launcher exits but a descendant keeps the output pipe open. Allow a final response to drain before cleanup.
+- Recheck Unix process groups after the leader exits. Confirm cleanup only when the operating system reports that the isolated group is gone.
 
+### Release verification
 - Bind the five release archives to the tested commit and checksum manifest. Require exact archive matches and reuse the reviewed SPDX files on publication.
 - Exercise the default local transport as well as authenticated TCP during crash recovery. Check descendant exit on Windows and require all release tests to run.
 
 ### Upgrade notes
 - Upgrade the controller first. Repository credentials require an explicit remote, permitted operations and expiry. Reissue legacy grants before dispatching authenticated work.
-- Back up the stopped Profile before applying migrations `0010_command_ack_outbox` and `0011_command_delivery`. See [upgrade and rollback](docs/en/operations.md#pre-10-upgrades-and-releases) for archive checks and local rehearsals.
+- Back up the stopped Profile before applying migrations `0010_command_ack_outbox`, `0011_command_delivery` and `0012_local_sync_retry`. See [upgrade and rollback](docs/en/operations.md#pre-10-upgrades-and-releases) for archive checks and local rehearsals.
 
 ## [0.19.0] - 2026-12-11
 

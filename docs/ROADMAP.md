@@ -48,6 +48,7 @@
 | **`v0.18.1`** | **Live Gateway Compatibility & Zero-Plaintext Provider Config Hardening** | **已完成** | 补全通用上游错误分类对 `401:/402:/429:` 裸状态前缀与 `extra_fields` 的解析、修复 Claude `401` 重试循环自动快速失败收敛与 `402` 冗余 `success` 前缀、修复 `agentd run --close-after-turn` 首轮失败后跳过关闭会话、将 Pi 与 OpenCode 临时配置中的 `api_key` 及自定义请求头全面改为子进程环境变量引用（零明文落盘），并补充跨 CLI Token 口径运维说明 |
 | **[`v0.18.2`](https://github.com/ccsert/agentd/releases/tag/v0.18.2)** | **Runtime Context Discovery & Probe Reliability** | **已发布** | 模型默认项、上下文窗口与 Codex 配额探测，双语 CLI 上下文占用与探测失败状态；隔离 Codex 探测子调用超时，心跳对瞬时失败和空目录去抖；补齐远程临时工作区、本地同步永久拒绝处理以及入网守护进程与 Profile 凭据隔离。 |
 | **[`v0.19.0`](https://github.com/ccsert/agentd/releases/tag/v0.19.0)** | **Native Runtime Discovery & Local Stream Recovery** | **已发布** | ACP 认证未知状态、原生只读目录与登录探测、DeepSeek Harness 内置预设、独立探测预算与本地流策略恢复，逐 Run 审批模式、ACP 恢复分类及终态结构化交接事实，以及热会话保活、平台工具审批和本机 Run 诊断。 |
+| **[`v0.20.0`](https://github.com/ccsert/agentd/releases/tag/v0.20.0)** | **Daemon Reliability & Workspace Delivery** | **已发布** | 分离模型目录与账号状态，隔离多轮审批和同步重试，恢复任务终态与命令回执，按授权推送工作区提交并回读远端结果。 |
 | **`v1.0.0`** | **GA 协议稳定版** | **锁定待确认** | `agentd.v1` 协议长期向后兼容承诺与生产级长期回归矩阵（**在人工明确确认前，版本号永久锁定在 Pre-1.0 `0.x.y`**） |
 
 [一键入网](integration-modes.md)包含 `ControlPlaneService.EnrollMachine`、`agentd connect` / `disconnect` 和第 35–36 组三语言黄金 Wire 夹具。控制面负责签发、消费一次性入网令牌和吊销机器凭据，CLI 负责建立或清除本机 Profile 绑定。入网使用所选探测级别上报运行时，并检测本地守护进程是否需要重启。模型探测向后兼容地追加可选默认模型信息。
@@ -58,7 +59,7 @@
 
 ### `v1.0.0` 前的契约与维护范围收敛
 
-1. **守护进程服务拆分评估。** 当前 `DaemonService` 有 31 个 RPC。GA 前按运行与事件流、工作区 Diff / Merge / 清理、插件运维以及制品盘点 / 快照 / 回收评估 `RunService`、`WorkspaceService`、`PluginService` 和 `StorageService`，并明确状态、探测等公共入口的归属。GA 保留 `agentd.v1.DaemonService` 的既有路径、字段和语义，验收以 `v0.18.2` 契约和旧客户端回归为基线。若拆分有明确收益，可评估共享现有处理实现的增量服务，或在 `v2` 提供新契约与迁移路径。新调用从 `CheckMergeWorkspacesRequest.apply_to_local_path` 迁移至 `CheckMergeWorkspaces` 预检与 `ApplyWorkspaceMerge` 显式回写（使用 `expected_merged_tree_sha` 和幂等键）。现有字段在 v1 继续兼容，后续评估标记弃用，在下一主版本清理时保留字段号和名称。
+1. **守护进程服务拆分评估。** 当前 `DaemonService` 有 32 个 RPC。GA 前按运行与事件流、工作区 Diff / Merge / 清理、插件运维以及制品盘点 / 快照 / 回收评估 `RunService`、`WorkspaceService`、`PluginService` 和 `StorageService`，并明确状态、探测等公共入口的归属。GA 保留 `agentd.v1.DaemonService` 的既有路径、字段和语义，验收以 `v0.18.2` 契约和旧客户端回归为基线。若拆分有明确收益，可评估共享现有处理实现的增量服务，或在 `v2` 提供新契约与迁移路径。新调用从 `CheckMergeWorkspacesRequest.apply_to_local_path` 迁移至 `CheckMergeWorkspaces` 预检与 `ApplyWorkspaceMerge` 显式回写（使用 `expected_merged_tree_sha` 和幂等键）。现有字段在 v1 继续兼容，后续评估标记弃用，在下一主版本清理时保留字段号和名称。
 2. **Docker 工作区的安全边界。** `WORKSPACE_MODE_DOCKER`（`agentd run --docker-image`）启动伴生容器，把校验过的宿主工作目录绑定挂载到容器内，并以 `sleep infinity` 保持容器运行。Codex、Claude、Pi 和 ACP 等内置 Runtime 仍在 `agentd` 所在宿主环境启动。容器镜像、挂载路径和网络配置只作用于伴生容器。生产环境需要进程级隔离时，将 `agentd` 和 Runtime 一起部署到独立容器或 VM，或由外置 WorkspacePlugin 准备隔离环境并配合 DriverPlugin 在其中启动 Runtime。 后续优先验证外置插件方案。若考虑内置容器执行，须通过显式新能力启用，评估 Runtime 启动和进程树回收、路径与权限映射、网络与短期凭据注入、崩溃对账和跨平台行为，并保留伴生模式兼容性。
 3. **Runtime 维护承诺。** Tier-1 聚焦 `codex`、`claude`、`pi` 和 `opencode`，按 macOS、Linux、Windows 与固定 CLI 版本开展实机验证，在[兼容性矩阵](runtime-compatibility.md)记录结果和未覆盖组合。Tier-2 中缺少持续实机证据的内置预设逐步收敛到外部 YAML 模板或社区插件，迁移前记录替代接入与兼容窗口。
 4. **热会话复用。** `warmEligible` 当前只允许满足条件的原地工作区，拒绝从快照恢复以及携带逐 Run 凭据、工作区环境变量或代供密钥及请求头的会话。评估将复用扩展到具有稳定路径和明确所有权的 worktree，要求租约与清理生命周期覆盖热会话。短期凭据须支持逐 Run 重新授权、撤销和隔离，复用前验证无跨 Run 残留，无法保证时使用冷启动。
@@ -279,7 +280,7 @@
 
 - 仓库读写授权按规范化远端、用途和过期时间隔离。只允许本机操作员向明确授权的分支推送已完成任务的既有提交。推送后回读远端 SHA，评审与合并流程留在控制面。
 
-## 二十二、0.20 开发版验收
+## 二十二、`v0.20.0` 交付验收
 
 - 工作区命令及取消路径验收进程退出和进程组清理的时序差异。主进程已退出但仍有后代时保留未确认状态，最后一个成员离开后可在限定时间内核实回收。
 - 验收多轮交互的请求标识、自动决策排队和迟到回执。宿主按不透明请求标识应答，内置驱动隔离前后两次使用相同原生编号的不同请求。自动决策按运行限制并发，原截止时间和人工处理通道保持有效。

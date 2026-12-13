@@ -150,7 +150,7 @@ agentd --profile "$profile" runtime list --level local
 
 升级现有实例前，逐个停止 Profile 并等待排空。备份完整 Profile 数据目录，包括 `state.db`、仍存在的 `state.db-wal` 和 `state.db-shm`、`vault-index.json` 及 `credentials/`。配置文件位于数据目录之外时一并备份。备份和恢复时保留 `daemon.token` 的所有者及专用访问权限，包括 Windows 上的 NTFS ACL。保留旧二进制，并单独保护对应的主密钥或钥匙串中的数据加密密钥。在隔离 Profile 中用备份副本验证升级后，再启动实际实例并检查 `status`、`capabilities`、`runs`。回滚时先恢复升级前的完整 Profile 备份及对应解密材料，再启动旧二进制。旧二进制会把新版写入的凭据信封当成凭据原文。
 
-升级到 0.20 前先更新控制面。仓库授权须绑定 `remote_url`、`purposes` 和 `expires_at`，旧的无范围授权需重新签发。首次启动将应用 `0010_command_ack_outbox` 和 `0011_command_delivery` 迁移。消费者以最后一条 `RUN_TERMINAL` 判定任务完成。旧记录中的非末尾终态回放为 `RUNTIME_ENDED`，序号和数据库中的原始内容保持不变。
+升级到 0.20 前先更新控制面。仓库授权须绑定 `remote_url`、`purposes` 和 `expires_at`，旧的无范围授权需重新签发。首次启动将应用 `0010_command_ack_outbox`、`0011_command_delivery` 和 `0012_local_sync_retry` 三项迁移。消费者以最后一条 `RUN_TERMINAL` 判定任务完成。旧记录中的非末尾终态回放为 `RUNTIME_ENDED`，序号和数据库中的原始内容保持不变。
 
 已缓存 Go 模块且本地存在对应 Git 标签时，可在源码目录运行 `make test-upgrade-local`。默认依次使用 `v0.18.2` 和 `v0.19.0`，指定单条基线用 `make test-upgrade-local BASELINE=v0.19.0`。命令用源码构建本机归档，在独立临时 Profile 中检查版本和提交、双版本客户端回放、游标续读、重启、凭据轮换及完整备份恢复。演练逐条核对事件并比对落盘字节。另在合成审批等待期间强制停止临时守护进程，连续重启两次，检查上下文用量、旧审批失效和唯一终态。发布归档仍须在各目标平台单独验收。
 
