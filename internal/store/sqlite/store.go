@@ -2,7 +2,6 @@ package sqlite
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -272,7 +271,7 @@ func (s *Store) SaveCommandResult(ctx context.Context, res *agentdv1.CommandResu
 }
 
 func commandReceiptKey(id string) string {
-	return fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(id)))
+	return spi.CommandReceiptKey(id)
 }
 
 func stateToString(s agentdv1.RunState) string {

@@ -254,7 +254,7 @@ func (k *Kernel) watchInteraction(ctx context.Context, ar *activeRun, id string,
 		}()
 		res, err := k.answerInteraction(answerCtx, ar.runID, mustUUIDv7(),
 			&pb.ActorRef{ActorId: "system:interaction-timeout", Kind: "system"},
-			&pb.AnswerInteractionCommand{RequestId: id}, pending)
+			&pb.AnswerInteractionCommand{RequestId: id}, interactionGuard{request: pending, timeout: true})
 		if err != nil || !res.GetAccepted() {
 			ar.expireInteraction(lifetime, id, pending)
 		}

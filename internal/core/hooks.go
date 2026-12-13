@@ -213,6 +213,10 @@ func (k *Kernel) evaluateInteraction(ctx context.Context, ar *activeRun, rec *pb
 	if requestID == "" || ar.interactionSlots.Load() >= 4 || len(ar.interactions) >= 4096 || ar.interactions[requestID] {
 		return
 	}
+	pending := ar.watchdog.pendingInteraction(requestID)
+	if pending == nil {
+		return
+	}
 	if ar.interactions == nil {
 		ar.interactions = make(map[string]bool)
 	}
@@ -245,7 +249,7 @@ func (k *Kernel) evaluateInteraction(ctx context.Context, ar *activeRun, rec *pb
 			}
 			answer.RequestId = requestID
 			responder := &pb.ActorRef{ActorId: "hook:" + h.Name(), Kind: "hook"}
-			if _, err := k.AnswerInteraction(ctx, ar.runID, mustUUIDv7(), responder, answer); err != nil && ctx.Err() == nil {
+			if _, err := k.answerInteraction(ctx, ar.runID, mustUUIDv7(), responder, answer, interactionGuard{request: pending}); err != nil && ctx.Err() == nil {
 				slog.Warn("deliver hook interaction answer", "run_id", ar.runID)
 			}
 			return

@@ -1,0 +1,17 @@
+# Host interaction recovery
+
+## Supported policies
+
+Codex, Claude, ACP, and managed Pi support host approval callbacks. The Cursor print driver rejects unsupported callback modes before starting a process. Pi cannot combine host approval with loading arbitrary user extensions. A rejected option produces a `failed_precondition` error carrying a `FAILURE_CODE_UNSUPPORTED_OPTION` detail.
+
+Automatic handling of an ordinary operation should not create a pending host approval. Questions, sensitive input and upstream permissions are separate concerns. Unattended mode declines operations requiring confirmation. Only the active request can be answered. The kernel enforces the original deadline and rejects late answers from users or hooks.
+
+## Reconnect and retry
+
+After reconnecting, inspect the pending requests using `GetRun`. Use `SubscribeEvents` with the last processed sequence to replay the original prompt. An existing pending request retains its deadline. Reuse the same command ID for a retry. A successful resolution retains the originating command ID and sender even when the driver emits its own resolution. Sensitive answers stay out of the receipt.
+
+Polling uses a SQLite outbox reference to the redacted command result. Migration `0010_command_ack_outbox.sql` adds the reference without scheduling any historical results. The receipt is bound to the original machine and endpoint and sent with the original lease epoch. After a transient failure the daemon retries the result even if the run has already completed. An accepted, duplicate, fenced or permanently rejected result leaves the queue. Garbage collection of the underlying command receipt also removes its outbox reference. Provisional cancellations during startup and messages received over Attach use their existing response paths.
+
+## Verification
+
+Run `go test -race -count=1 ./internal/chaos -run '^TestHost'` to exercise the actual drivers, temporary protocol peers, SQLite, local RPCs and an isolated polling control plane. The peers implement one turn and never execute the proposed tool. No live model account is needed.

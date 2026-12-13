@@ -104,58 +104,8 @@ func withdrawInput(inputID string) runCommand {
 	})
 }
 
-func (k *Kernel) AnswerInteraction(ctx context.Context, runID, commandID string, sender *agentdv1.ActorRef, answer *agentdv1.AnswerInteractionCommand) (*agentdv1.CommandResult, error) {
-	return k.answerInteraction(ctx, runID, commandID, sender, answer, nil)
-}
-
-func (k *Kernel) answerInteraction(ctx context.Context, runID, commandID string, sender *agentdv1.ActorRef, answer *agentdv1.AnswerInteractionCommand, deadline *interactionDeadline) (*agentdv1.CommandResult, error) {
-	return k.execute(ctx, runID, commandID, false, answerInteraction(commandID, sender, answer, deadline))
-}
-
-func answerInteraction(commandID string, sender *agentdv1.ActorRef, answer *agentdv1.AnswerInteractionCommand, deadline *interactionDeadline) runCommand {
-	return sessionCommand(func(ctx context.Context, ar *activeRun) error {
-		request := ar.watchdog.pendingInteraction(answer.GetRequestId())
-		if deadline != nil && request != deadline {
-			return errors.New("interaction is no longer pending")
-		}
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		secret := request != nil && request.secret
-		receipt := answer
-		if secret {
-			if sender.GetKind() == "hook" || (deadline == nil && !request.at.IsZero() && !time.Now().Before(request.at)) {
-				return errors.New("secret interaction requires a timely manual response")
-			}
-			// Register even short values before the driver can echo them, but
-			// never queue an answer value in a synthesized WAL receipt.
-			ar.redactor.registerInteractionAnswer(answer.GetAnswerText())
-			for _, option := range answer.GetSelectedOptions() {
-				ar.redactor.registerInteractionAnswer(option)
-			}
-			receipt = &agentdv1.AnswerInteractionCommand{RequestId: answer.GetRequestId()}
-		}
-		record := interactionResolutionRecord(commandID, sender, receipt)
-		if secret {
-			record.GetControlEvent().Interaction.Kind = spi.InteractionKindSecret
-			record.Redacted = answer.GetAnswerText() != "" || len(answer.GetSelectedOptions()) > 0
-		}
-		if deadline != nil {
-			record.GetControlEvent().Message = "interaction request timed out without a response; automatically declined"
-		}
-		pending := ar.inputs.expect(record, secret || sender.GetKind() == "hook" || deadline != nil)
-		err := ar.session.AnswerInteraction(ctx, answer)
-		ar.inputs.resolve(pending, err == nil)
-		if err == nil {
-			ar.watchdog.resolveInteraction(answer.GetRequestId())
-			notifyWatchdog(ar.watchdog.resolved)
-		}
-		return err
-	})
-}
-
 func (k *Kernel) CancelRun(ctx context.Context, runID, commandID, reason string, forceKill bool) (*agentdv1.CommandResult, error) {
-	return k.cancelRun(ctx, runID, commandID, false, reason, forceKill)
+	return k.cancelRun(ctx, runID, commandID, false, reason, forceKill, nil)
 }
 
 func (k *Kernel) CloseRun(ctx context.Context, runID, commandID, reason string) (*agentdv1.CommandResult, error) {
@@ -171,9 +121,9 @@ func (k *Kernel) CloseRun(ctx context.Context, runID, commandID, reason string) 
 	return res, err
 }
 
-func (k *Kernel) cancelRun(ctx context.Context, runID, commandID string, remote bool, reason string, forceKill bool) (*agentdv1.CommandResult, error) {
+func (k *Kernel) cancelRun(ctx context.Context, runID, commandID string, remote bool, reason string, forceKill bool, delivery *CommandDelivery) (*agentdv1.CommandResult, error) {
 	var target *activeRun
-	res, err := k.execute(ctx, runID, commandID, remote, sessionCommand(func(ctx context.Context, ar *activeRun) error {
+	res, err := k.executeTracked(ctx, runID, commandID, remote, delivery, sessionCommand(func(ctx context.Context, ar *activeRun) error {
 		target = ar
 		ar.requestStop(runStop{abort: !forceKill, cancelled: true, reason: reason, force: forceKill})
 		return nil
@@ -184,7 +134,29 @@ func (k *Kernel) cancelRun(ctx context.Context, runID, commandID string, remote 
 	return res, err
 }
 
+// RedactedCommandResult sanitizes transient acknowledgments produced before
+// a runtime session exists. Such notices cannot preempt final deduplication.
+func (k *Kernel) RedactedCommandResult(result *agentdv1.CommandResult) *agentdv1.CommandResult {
+	clean := proto.CloneOf(result)
+	scrubHookMessage(k.workspaceRedactor(result.GetRunId()), clean.ProtoReflect())
+	return clean
+}
+
 func (k *Kernel) ExecuteCommand(ctx context.Context, cmd *agentdv1.CommandEnvelope) (*agentdv1.CommandResult, error) {
+	return k.ExecuteCommandWithDelivery(ctx, cmd, nil)
+}
+
+// CommandDelivery captures the callback binding at dispatch, before the
+// driver can finish the run. It does not contain a URL or a credential.
+type CommandDelivery struct {
+	Target     string
+	LeaseEpoch int64
+	RetryAfter time.Duration
+}
+
+// ExecuteCommandWithDelivery atomically persists a remotely polled command
+// result and its delivery reference. Local and streaming callers pass nil.
+func (k *Kernel) ExecuteCommandWithDelivery(ctx context.Context, cmd *agentdv1.CommandEnvelope, delivery *CommandDelivery) (*agentdv1.CommandResult, error) {
 	runID, commandID := cmd.GetRunId(), cmd.GetCommandId()
 	if runID == "" || commandID == "" {
 		return nil, errors.New("run_id and command_id are required")
@@ -198,13 +170,13 @@ func (k *Kernel) ExecuteCommand(ctx context.Context, cmd *agentdv1.CommandEnvelo
 	case *agentdv1.CommandEnvelope_Withdraw:
 		invoke = withdrawInput(payload.Withdraw.GetInputId())
 	case *agentdv1.CommandEnvelope_AnswerInteraction:
-		invoke = answerInteraction(commandID, cmd.GetSender(), payload.AnswerInteraction, nil)
+		invoke = answerInteraction(commandID, cmd.GetSender(), payload.AnswerInteraction, interactionGuard{})
 	case *agentdv1.CommandEnvelope_CancelRun:
-		return k.cancelRun(ctx, runID, commandID, true, payload.CancelRun.GetReason(), payload.CancelRun.GetForceKill())
+		return k.cancelRun(ctx, runID, commandID, true, payload.CancelRun.GetReason(), payload.CancelRun.GetForceKill(), delivery)
 	case *agentdv1.CommandEnvelope_Compact:
 		invoke = compactRun(commandID, payload.Compact.GetInstructions())
 	}
-	return k.execute(ctx, runID, commandID, true, invoke)
+	return k.executeTracked(ctx, runID, commandID, true, delivery, invoke)
 }
 
 func sessionCommand(invoke func(context.Context, *activeRun) error) runCommand {
@@ -219,6 +191,10 @@ func sessionCommand(invoke func(context.Context, *activeRun) error) runCommand {
 }
 
 func (k *Kernel) execute(ctx context.Context, runID, commandID string, remote bool, invoke runCommand) (*agentdv1.CommandResult, error) {
+	return k.executeTracked(ctx, runID, commandID, remote, nil, invoke)
+}
+
+func (k *Kernel) executeTracked(ctx context.Context, runID, commandID string, remote bool, delivery *CommandDelivery, invoke runCommand) (*agentdv1.CommandResult, error) {
 	ar := k.activeRun(runID)
 	r := k.workspaceRedactor(runID)
 	if ar != nil {
@@ -282,7 +258,11 @@ func (k *Kernel) execute(ctx context.Context, runID, commandID string, remote bo
 		// Preserve a receipt even when the caller disconnects after the driver acted.
 		persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
-		if err := k.store.SaveCommandResult(persistCtx, res, commandID); err != nil {
+		if delivery != nil {
+			if err := k.store.SaveCommandResultForAck(persistCtx, res, commandID, delivery.Target, delivery.LeaseEpoch, time.Now().Add(delivery.RetryAfter)); err != nil {
+				return nil, err
+			}
+		} else if err := k.store.SaveCommandResult(persistCtx, res, commandID); err != nil {
 			return nil, err
 		}
 	}

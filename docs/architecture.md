@@ -156,6 +156,7 @@ flowchart LR
 - `session_id`：逻辑对话会话 ID（跨多次 Run 持续存在），映射到原生 `native_session_handle`。
 - `run_id`：单次执行尝试 ID，绑定单调递增的 **`lease_epoch`**（每次认领/续租或重分配严格递增）。
 - `stream_id` + `seq`：每次原生 Runtime 进程打开产生独立 `stream_id`，流内事件序号 `seq` 从 `1` 单调递增；原生 `resume` 重开进程产生新的 `stream_id` 并通过 `parent_stream_id` 串联，避免游标混淆。
+- 轮询回执通过 `command_ack_outbox` 记录对命令去重表的引用、目标摘要、原租约代次和退避时间。只在同一控制面与同一注册机器下发送，按有限批次在终态后继续投递。确认、重复确认、围栏拒绝或明确永久拒绝后结束投递，清理命令结果时级联删除对应引用。断开连接时保留未确认结果，重传由隧道管理，不在内核重放命令。
 - `command_id` / `input_id`：`command_id` 用于控制面指令幂等去重；`input_id` 代表一条逻辑用户输入，支持多次投递尝试的归因关联。
 
 <a id="52-lease-fencing-与认领丢响应恢复"></a>

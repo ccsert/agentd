@@ -13,7 +13,7 @@
    - 对不支持的选项（如不支持的 `user_configuration` 或不可移动目录的 `resume`），必须在启动前返回 `FAILURE_CODE_UNSUPPORTED_OPTION`，**严禁静默忽略**。
 3. **`Deliver(ctx, req)`**：按 `NOW / AFTER_TURN / WHEN_IDLE / INTERRUPT` 投递输入，携带 `input_id` 与 `command_id`，返回确定性投递回执。
 4. **`Abort(ctx, req)` / `Withdraw(ctx, req)`**：中止当前 Turn 或撤回尚未进入执行的排队输入。
-5. **`AnswerInteraction(ctx, req)`**：响应 Agent 发出的用户提问或受控审批回调（无宿主交互通道时按配置 fail-closed 显式拒绝，避免进程永久挂死）。
+5. **`AnswerInteraction(ctx, req)`**：响应 Agent 发出的用户提问或受控审批回调（无宿主交互通道时按配置 fail-closed 显式拒绝，避免进程永久挂死）。驱动必须先报告具有非空请求 ID 的 `INTERACTION_REQUESTED`。只有当前未决请求可以应答。`spi.OpenRequest.HostManagesInteractionDeadlines` 为真时由内核统一触发超时决定，驱动仍上报原生截止时间并拒绝过期批准。未指定该标志时，独立使用的驱动保留原超时回收行为。
 6. **`Events()`**：持续产出无损单流 `RecordEnvelope`，并在退出时给出明确终态与进程树清理状态。
 
 ---

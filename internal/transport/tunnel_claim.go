@@ -118,19 +118,24 @@ func (job *claimStart) stop(cause error, cmd *pb.CommandEnvelope) {
 // pendingCommand lets a cancellation at the head of the queue interrupt startup.
 // Other commands may wait for the run or be retried by polling.
 func (p *claimPool) pendingCommand(cmd *pb.CommandEnvelope, interruptStartup bool) (*pb.CommandResult, <-chan struct{}) {
+	result, done, _ := p.pendingCommandWithEpoch(cmd, interruptStartup)
+	return result, done
+}
+
+func (p *claimPool) pendingCommandWithEpoch(cmd *pb.CommandEnvelope, interruptStartup bool) (*pb.CommandResult, <-chan struct{}, int64) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	job := p.starts[cmd.GetRunId()]
 	if job == nil {
-		return nil, nil
+		return nil, nil, 0
 	}
 	if interruptStartup && !job.finished && cmd.GetCancelRun() != nil && cmd.GetCommandId() != "" {
 		job.stop(errClaimCancelled, cmd)
 		return &pb.CommandResult{
 			RunId: cmd.GetRunId(), CommandId: cmd.GetCommandId(), Accepted: true, ProcessedAt: timestamppb.Now(),
-		}, nil
+		}, nil, job.epoch
 	}
-	return nil, job.done
+	return nil, job.done, job.epoch
 }
 
 func (p *claimPool) release(id string) {

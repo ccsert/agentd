@@ -39,13 +39,14 @@ type session struct {
 	stop, done                 chan struct{}
 	workers, lifecycle         sync.WaitGroup
 
-	policy         managedPolicy
-	ready          chan struct{}
-	managedReady   bool
-	pending        map[string]*pendingInteraction
-	nativeDialogs  map[string]string
-	expired        map[string]struct{}
-	interactionTTL time.Duration
+	policy               managedPolicy
+	ready                chan struct{}
+	managedReady         bool
+	pending              map[string]*pendingInteraction
+	nativeDialogs        map[string]string
+	expired              map[string]struct{}
+	interactionTTL       time.Duration
+	hostManagesDeadlines bool
 
 	mu                       sync.Mutex
 	calls                    map[string]rpcCall

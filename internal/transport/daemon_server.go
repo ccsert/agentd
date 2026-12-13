@@ -180,6 +180,7 @@ func (s *DaemonServer) StartRun(ctx context.Context, req *connect.Request[agentd
 	resp, err := s.kernel.StartRun(ctx, req.Msg.GetSpec(), 0, req.Msg.GetIdempotencyKey())
 	if err != nil {
 		var policy *core.PolicyError
+		var startup *spi.StartupError
 		switch {
 		case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 			return nil, err
@@ -191,6 +192,12 @@ func (s *DaemonServer) StartRun(ctx context.Context, req *connect.Request[agentd
 			return nil, connect.NewError(connect.CodeResourceExhausted, err)
 		case errors.Is(err, core.ErrKernelStopping), errors.Is(err, core.ErrWorkspaceMaintenance), errors.Is(err, core.ErrRuntimeNotRegistered), errors.Is(err, core.ErrWorkspacePrecondition):
 			return nil, connect.NewError(connect.CodeFailedPrecondition, err)
+		case errors.As(err, &startup) && startup.Code == agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION:
+			failure := connect.NewError(connect.CodeFailedPrecondition, err)
+			if detail, detailErr := connect.NewErrorDetail(&agentdv1.FailureDetail{Code: startup.Code, Message: startup.Message}); detailErr == nil {
+				failure.AddDetail(detail)
+			}
+			return nil, failure
 		case errors.As(err, &policy):
 			if policy.Code == agentdv1.FailureCode_FAILURE_CODE_HOOK_REJECTED || policy.Code == agentdv1.FailureCode_FAILURE_CODE_POLICY_REJECTED {
 				return nil, connect.NewError(connect.CodePermissionDenied, err)

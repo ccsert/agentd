@@ -221,6 +221,14 @@ func TestDaemonServerWithdrawAndAnswerRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	session := receive(t, driver.sessions)
+	session.events <- &agentdv1.RecordEnvelope{Payload: &agentdv1.RecordEnvelope_ControlEvent{ControlEvent: &agentdv1.ControlEvent{
+		Kind:        agentdv1.ControlEventKind_CONTROL_EVENT_KIND_INTERACTION_REQUESTED,
+		Interaction: &agentdv1.InteractionRequest{RequestId: "approval", Kind: "approval"},
+	}}}
+	eventually(t, "pending approval", func() bool {
+		got, err := client.GetRun(t.Context(), connect.NewRequest(&agentdv1.GetRunRequest{RunId: started.Msg.RunId}))
+		return err == nil && len(got.Msg.GetPendingInteractions()) == 1
+	})
 	for range 2 {
 		withdraw, err := client.WithdrawInput(t.Context(), connect.NewRequest(&agentdv1.WithdrawInputRequest{
 			RunId: started.Msg.GetRunId(), CommandId: "withdraw", InputId: "input",

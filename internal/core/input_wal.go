@@ -169,6 +169,14 @@ func (q *inputQueue) consumeEcho(record *agentdv1.RecordEnvelope) *agentdv1.Reco
 				record = proto.CloneOf(record)
 				record.Payload = pending.record.Payload
 				record.Redacted = record.GetRedacted() || pending.record.GetRedacted()
+			} else if key.interaction {
+				// An immediate driver echo can beat the command return. Keep the
+				// driver location and message, but use the host's command identity.
+				record = proto.CloneOf(record)
+				host := pending.record.GetControlEvent()
+				echo := record.GetControlEvent()
+				echo.CommandId = host.GetCommandId()
+				echo.Sender = proto.CloneOf(host.GetSender())
 			}
 			break
 		}

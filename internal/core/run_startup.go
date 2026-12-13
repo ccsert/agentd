@@ -98,12 +98,13 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 
 	_, perRunWorkspace := provider.(spi.RunWorkspaceProvider)
 	sess, warm, reused, err := k.openRuntime(ctx, drv, spi.OpenRequest{
-		Spec:            specWithProjectedSkills(spec),
-		ResolvedWorkdir: prepared.Path,
-		Host:            &sessionHost{redactor: redactor, bus: k.bus},
-		Skills:          skills,
-		ScratchDir:      k.scratchDir(),
-		SessionStoreDir: k.sessionStoreDir(),
+		Spec:                            specWithProjectedSkills(spec),
+		ResolvedWorkdir:                 prepared.Path,
+		Host:                            &sessionHost{redactor: redactor, bus: k.bus},
+		HostManagesInteractionDeadlines: true,
+		Skills:                          skills,
+		ScratchDir:                      k.scratchDir(),
+		SessionStoreDir:                 k.sessionStoreDir(),
 	}, originForEpoch(leaseEpoch), !perRunWorkspace && !prepared.ManagedWT)
 	if err != nil {
 		return nil, runtimeOpenError(redactor, err)

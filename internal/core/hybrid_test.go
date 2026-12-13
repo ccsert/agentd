@@ -441,6 +441,13 @@ func TestHybridInputWALEchoesAndSynthesis(t *testing.T) {
 					t.Fatalf("deliver = %v, %v", res, err)
 				}
 			}
+			request := func(id string) {
+				session.events <- interactionRecord(requested, &pb.InteractionRequest{RequestId: id})
+				waitWaveRecord(t, k, started, func(r *pb.RecordEnvelope) bool {
+					return r.GetControlEvent().GetKind() == requested && r.GetControlEvent().GetInteraction().GetRequestId() == id
+				})
+			}
+			request("question")
 			for range 2 {
 				res, err := k.AnswerInteraction(ctx, runID, "answer", nil, &pb.AnswerInteractionCommand{RequestId: "question", AnswerText: "answer " + secret})
 				if err != nil || !res.GetAccepted() {
@@ -450,6 +457,7 @@ func TestHybridInputWALEchoesAndSynthesis(t *testing.T) {
 			if result, err := k.DeliverInput(ctx, runID, "reject-input", nil, &pb.DeliverInputCommand{InputId: "rejected", Content: "do not include"}); err != nil || result.GetAccepted() {
 				t.Fatalf("rejected input = %v, %v", result, err)
 			}
+			request("rejected")
 			if result, err := k.AnswerInteraction(ctx, runID, "reject-answer", nil, &pb.AnswerInteractionCommand{RequestId: "rejected"}); err != nil || result.GetAccepted() {
 				t.Fatalf("rejected answer = %v, %v", result, err)
 			}
@@ -492,8 +500,9 @@ func TestHybridInputWALEchoesAndSynthesis(t *testing.T) {
 			}
 			if !slices.Equal(inputs, []string{"prompt [REDACTED]", "deliver [REDACTED]", "last [REDACTED]"}) ||
 				resolutions != 1 || records[0].GetSemanticEvent().GetKind() != input || records[1].GetSemanticEvent().GetKind() != text ||
-				records[2].GetSemanticEvent().GetKind() != input || records[3].GetControlEvent().GetKind() != resolve ||
-				records[4].GetSemanticEvent().GetKind() != text ||
+				records[2].GetSemanticEvent().GetKind() != input || records[3].GetControlEvent().GetKind() != requested ||
+				records[4].GetControlEvent().GetKind() != resolve || records[5].GetControlEvent().GetKind() != requested ||
+				records[6].GetSemanticEvent().GetKind() != text ||
 				records[len(records)-1].GetControlEvent().GetKind() != pb.ControlEventKind_CONTROL_EVENT_KIND_RUN_TERMINAL {
 				t.Fatalf("unexpected WAL ordering or counts: %v", records)
 			}

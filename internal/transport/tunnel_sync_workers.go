@@ -84,6 +84,7 @@ func (t *TunnelClient) startSyncWorkers(group *errgroup.Group, ctx context.Conte
 			return operation(ctx)
 		})
 	}
+	start(func(ctx context.Context) error { return t.resumeCommandAcks(ctx, reg) })
 	start(func(ctx context.Context) error { return t.uploadWAL(ctx, reg, interval, wake) })
 	start(func(ctx context.Context) error { return t.uploadLocalWAL(ctx, reg, interval, wake.localWAL) })
 	start(func(ctx context.Context) error {

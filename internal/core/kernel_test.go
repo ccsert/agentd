@@ -281,6 +281,8 @@ func openTestRun(t *testing.T, epoch int64) (*core.Kernel, *sqlite.Store, *fakeS
 func TestKernelCommandEnvelopeDedupAndForcedCancel(t *testing.T) {
 	ctx := t.Context()
 	k, st, session := openTestRun(t, 7)
+	session.events <- interactionRecord(requested, &agentdv1.InteractionRequest{RequestId: "question"})
+	waitWaveRecord(t, k, &agentdv1.StartRunResponse{StreamId: session.StreamID()}, func(r *agentdv1.RecordEnvelope) bool { return r.GetControlEvent().GetKind() == requested })
 	commands := []*agentdv1.CommandEnvelope{
 		{CommandId: "deliver", RunId: "run", Command: &agentdv1.CommandEnvelope_DeliverInput{
 			DeliverInput: &agentdv1.DeliverInputCommand{InputId: "input"},

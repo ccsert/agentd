@@ -94,7 +94,10 @@ func (s *session) receiveUI(event frame) {
 	}
 	s.emitControl(&pb.ControlEvent{Kind: pb.ControlEventKind_CONTROL_EVENT_KIND_INTERACTION_REQUESTED,
 		Interaction: control, RunState: pb.RunState_RUN_STATE_WAITING_INTERACTION})
-	if !pending.deadline.IsZero() {
+	// Two competing timers can race to send the same rejection and
+	// lose the kernel command's identity. Standalone sessions still own
+	// their timer, and AnswerInteraction always checks the native deadline.
+	if !s.hostManagesDeadlines && !pending.deadline.IsZero() {
 		s.workers.Go(func() { s.expireInteraction(id, pending) })
 	}
 }

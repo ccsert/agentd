@@ -123,6 +123,7 @@ type Store interface {
 	InteractionStore
 	HybridSyncStore
 	IdempotencyStore
+	CommandAckStore
 	ArtifactInventoryStore
 	Close() error
 }

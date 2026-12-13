@@ -15,6 +15,14 @@ type CapabilityBundle struct {
 	UpdatedAt     string `json:"updated_at"`
 }
 
+type CommandAckOutbox struct {
+	CommandID     string `json:"command_id"`
+	Target        string `json:"target"`
+	LeaseEpoch    int64  `json:"lease_epoch"`
+	Failures      int64  `json:"failures"`
+	NextAttemptMs int64  `json:"next_attempt_ms"`
+}
+
 type CommandDedup struct {
 	CommandID   string `json:"command_id"`
 	RunID       string `json:"run_id"`

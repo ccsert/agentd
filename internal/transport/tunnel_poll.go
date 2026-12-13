@@ -48,7 +48,7 @@ func (t *TunnelClient) servePolling(ctx context.Context, reg *registration, unti
 		return runPeriodic(pollCtx, syncInterval, func(ctx context.Context) error { return t.claimRuns(ctx, reg) })
 	})
 	group.Go(func() error {
-		return runPeriodic(pollCtx, syncInterval, func(ctx context.Context) error { return t.pollCommands(ctx, reg) })
+		return t.pollCommands(pollCtx, reg)
 	})
 	err := group.Wait()
 	if !until.IsZero() && errors.Is(ctx.Err(), context.DeadlineExceeded) {
@@ -106,53 +106,6 @@ func (t *TunnelClient) executeCommand(ctx context.Context, cmd *agentdv1.Command
 	ctx, cancel := context.WithTimeout(ctx, rpcTimeout)
 	defer cancel()
 	return t.kernel.ExecuteCommand(ctx, cmd)
-}
-
-func (t *TunnelClient) pollCommands(ctx context.Context, reg *registration) error {
-	ids, err := t.commandRunIDs(ctx, reg.claims)
-	if err != nil || len(ids) == 0 {
-		return err
-	}
-	rpcCtx, cancel := context.WithTimeout(ctx, rpcTimeout)
-	resp, err := reg.client.PollCommands(rpcCtx, connect.NewRequest(&agentdv1.PollCommandsRequest{
-		MachineId: reg.machineID, ActiveRunIds: ids, WaitSeconds: 5,
-	}))
-	cancel()
-	if err != nil {
-		return err
-	}
-	commands := resp.Msg.GetCommands()
-	type pendingCommand struct {
-		result   *agentdv1.CommandResult
-		starting bool
-	}
-	pending := make([]pendingCommand, len(commands))
-	for i, cmd := range commands {
-		result, wait := reg.claims.pendingCommand(cmd, true)
-		pending[i] = pendingCommand{result: result, starting: wait != nil}
-	}
-	for i, cmd := range commands {
-		result := pending[i].result
-		if pending[i].starting {
-			// Unacknowledged commands can be delivered on the next poll.
-			continue
-		}
-		if result == nil {
-			result, err = t.executeCommand(ctx, cmd)
-			if err != nil {
-				return err
-			}
-		}
-		rpcCtx, cancel := context.WithTimeout(ctx, rpcTimeout)
-		_, err = reg.client.AckCommand(rpcCtx, connect.NewRequest(&agentdv1.AckCommandRequest{
-			MachineId: reg.machineID, Result: result,
-		}))
-		cancel()
-		if err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // Fixed labels keep remote error text and credentials out of the local outbox.

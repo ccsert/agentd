@@ -261,6 +261,7 @@ func (d *Driver) spawn(ctx context.Context, path string, req spi.OpenRequest, en
 		stop: make(chan struct{}), done: make(chan struct{}),
 		policy: policy, ready: make(chan struct{}), pending: make(map[string]*pendingInteraction),
 		nativeDialogs: make(map[string]string), interactionTTL: time.Duration(req.Spec.GetInteractionTimeoutSeconds()) * time.Second,
+		hostManagesDeadlines: req.HostManagesInteractionDeadlines,
 	}
 	exited, readDone := make(chan struct{}), make(chan struct{})
 	s.workers.Go(func() {
