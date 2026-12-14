@@ -32,6 +32,9 @@ func (k *Kernel) GetRuntimeInventory(ctx context.Context, req *pb.GetRuntimeInve
 	cwd := req.GetCwd()
 	if cwd == "" {
 		if root := k.scratchDir(); root != "" {
+			if err := os.MkdirAll(root, 0o700); err != nil {
+				return nil, err
+			}
 			if err := privateScratchDir(root); err != nil {
 				return nil, err
 			}

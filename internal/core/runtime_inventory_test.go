@@ -26,7 +26,7 @@ func TestDirectoryInventory(t *testing.T) {
 	d := &inventoryReader{}
 	reg.MustRegister(d)
 	dir := t.TempDir()
-	k := core.NewKernel(reg, nil, nil, nil).WithStorage(core.StorageConfig{AllowedWorkspaceRoots: []string{dir}})
+	k := core.NewKernel(reg, nil, nil, nil).WithStorage(core.StorageConfig{ScratchDir: filepath.Join(t.TempDir(), "new-profile", "tmp"), AllowedWorkspaceRoots: []string{dir}})
 	req := &pb.GetRuntimeInventoryRequest{RuntimeId: "fake"}
 	inv, err := k.GetRuntimeInventory(t.Context(), req)
 	if err != nil || inv.RuntimeId != "fake" || inv.Skills.State != pb.InventoryState_INVENTORY_STATE_PARTIAL || len(inv.Skills.Entries) != 1 || inv.Tools.State != pb.InventoryState_INVENTORY_STATE_AVAILABLE || inv.Commands.State != pb.InventoryState_INVENTORY_STATE_UNSUPPORTED {
