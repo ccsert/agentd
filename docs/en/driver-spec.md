@@ -140,3 +140,7 @@ A provider can return the write key at the end of preparation. The kernel acquir
 Transfer the session directory only after runtime startup and metadata persistence. A failed reuse keeps the previous owner and files. Record an unowned directory for later collection even when cancellation follows creation immediately.
 
 The manifest option `spec.capabilitiesOverride.disableMcp` rejects required MCP servers before startup and skips optional servers. It also restricts negotiated capabilities. The optional Cursor SDK adapter uses this setting.
+
+## OpenCode host approvals
+
+In explicit ask mode, each injected HTTP MCP tools/call requires a one-time host decision before forwarding, including on resume. The loopback adapter exposes only tools even when an upstream gateway also advertises prompts, resources or completions. Discovery needs no decision. A required gateway that cannot be guarded fails startup. CLI-native actions, local reads and stdio still depend on the upstream permission callbacks. The adapter preserves local permissions and leaves other approval modes unchanged.

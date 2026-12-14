@@ -84,6 +84,13 @@ func nativeOpenCodeTurn(t *testing.T, d *Driver, cwd, handle, mode string, deny 
 	part := rand.Text()
 	var calls, requests atomic.Int32
 	server := mcp.NewServer(&mcp.Implementation{Name: "fixture", Version: "1"}, nil)
+	if mode == "ask" {
+		// Real gateways may advertise prompts alongside tools.
+		server.AddPrompt(&mcp.Prompt{Name: "template"}, func(context.Context, *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
+			t.Error("unexpected upstream prompt access")
+			return nil, fmt.Errorf("prompt should not be exposed")
+		})
+	}
 	type query struct {
 		PartNo string `json:"partNo"`
 	}

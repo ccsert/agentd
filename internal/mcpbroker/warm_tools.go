@@ -131,7 +131,12 @@ func (s *warmToolSlot) connect(ctx context.Context, spec *pb.McpServerSpec) ([]*
 		return nil, errors.New("could not connect warm MCP upstream")
 	}
 	caps := run.client.InitializeResult().Capabilities
-	if caps == nil || caps.Tools == nil || caps.Resources != nil || caps.Prompts != nil || caps.Completions != nil {
+	if caps == nil || caps.Tools == nil {
+		return nil, errors.New("MCP upstream does not advertise tools")
+	}
+	// A single-session approval bridge exports only tools. Warm sessions
+	// must still refuse capabilities that cannot be safely rotated.
+	if s.bridge.approve == nil && (caps.Resources != nil || caps.Prompts != nil || caps.Completions != nil) {
 		return nil, errors.New("warm MCP requires a tool-only upstream")
 	}
 	var tools []*mcp.Tool
