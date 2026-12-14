@@ -22,7 +22,8 @@ import (
 
 // The receipt is known only to the local MCP server until the actual tools/call.
 // Never infer successful MCP from the generic Code Mode "execute" event alone.
-func TestNativeOpenCodeMCP(t *testing.T) {
+func isolatedOpenCode(t *testing.T) *Driver {
+	t.Helper()
 	cli := os.Getenv("AGENTD_TEST_NATIVE_OPENCODE")
 	if cli == "" {
 		t.Skip("set AGENTD_TEST_NATIVE_OPENCODE to the absolute OpenCode v2 binary")
@@ -58,12 +59,24 @@ func TestNativeOpenCodeMCP(t *testing.T) {
 		t.Fatalf("expected OpenCode v2, got %q", version)
 	}
 	t.Log(version)
-	cwd := t.TempDir()
-	id := nativeOpenCodeTurn(t, d, cwd, "")
-	nativeOpenCodeTurn(t, d, cwd, id)
+	return d
 }
 
-func nativeOpenCodeTurn(t *testing.T, d *Driver, cwd, handle string) string {
+func TestNativeOpenCodeMCP(t *testing.T) {
+	d := isolatedOpenCode(t)
+	cwd := t.TempDir()
+	id := nativeOpenCodeTurn(t, d, cwd, "", "auto", false)
+	nativeOpenCodeTurn(t, d, cwd, id, "auto", false)
+}
+
+func TestNativeOpenCodeApproval(t *testing.T) {
+	d := isolatedOpenCode(t)
+	cwd := t.TempDir()
+	id := nativeOpenCodeTurn(t, d, cwd, "", "ask", false)
+	nativeOpenCodeTurn(t, d, cwd, id, "ask", false)
+	nativeOpenCodeTurn(t, d, cwd, id, "ask", true)
+}
+func nativeOpenCodeTurn(t *testing.T, d *Driver, cwd, handle, mode string, deny bool) string {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
@@ -84,11 +97,11 @@ func nativeOpenCodeTurn(t *testing.T, d *Driver, cwd, handle string) string {
 	})
 	mux := http.NewServeMux()
 	mux.Handle("/mcp", mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, nil))
-	mux.HandleFunc("/v1/chat/completions", openCodeChatFixture(t, part, receipt, &requests))
+	mux.HandleFunc("/v1/chat/completions", openCodeChatFixture(t, part, receipt, &requests, deny))
 	loopback := httptest.NewServer(mux)
 	defer loopback.Close()
 	s, err := d.OpenSession(ctx, spi.OpenRequest{Spec: &pb.RunSpec{
-		Prompt: "Read a sample part and report the receipt.", Model: "sample", ApprovalMode: "auto", NativeSessionHandle: handle,
+		Prompt: "Read a sample part and report the receipt.", Model: "sample", ApprovalMode: mode, UserQuestionsMode: "host", NativeSessionHandle: handle,
 		ModelProvider: &pb.ModelProviderConfig{ProviderId: "fixture", BaseUrl: loopback.URL + "/v1", ApiKey: "fake", WireApi: pb.ModelWireAPI_MODEL_WIRE_API_OPENAI_CHAT},
 		McpServers:    []*pb.McpServerSpec{{Name: "lab_parts", Transport: "http", Endpoint: loopback.URL + "/mcp", Locked: true}},
 	}, ResolvedWorkdir: cwd, ScratchDir: t.TempDir()})
@@ -102,7 +115,7 @@ func nativeOpenCodeTurn(t *testing.T, d *Driver, cwd, handle string) string {
 	}()
 	events := s.Events()
 	var callID string
-	var completed bool
+	var completed, approvalRequested bool
 	var answer strings.Builder
 	for {
 		select {
@@ -123,7 +136,7 @@ func nativeOpenCodeTurn(t *testing.T, d *Driver, cwd, handle string) string {
 					}
 				case pb.SemanticEventKind_SEMANTIC_EVENT_KIND_TOOL_CALL_COMPLETED:
 					if callID != "" && e.ToolCallId == callID {
-						if e.IsError || completed {
+						if !deny && e.IsError || completed {
 							t.Fatal("failed or duplicate execute completion")
 						}
 						completed = true
@@ -131,12 +144,33 @@ func nativeOpenCodeTurn(t *testing.T, d *Driver, cwd, handle string) string {
 				}
 			}
 			if c := r.GetControlEvent(); c != nil {
+				if c.Kind == pb.ControlEventKind_CONTROL_EVENT_KIND_INTERACTION_REQUESTED {
+					a := c.GetInteraction()
+					if mode != "ask" || approvalRequested || a.GetKind() != "approval" || !strings.Contains(a.GetPrompt(), part) || !strings.Contains(a.GetPrompt(), "lab_parts-getPart") || calls.Load() != 0 {
+						t.Fatalf("unexpected permission %v, calls=%d", a, calls.Load())
+					}
+					approvalRequested = true
+					t.Logf("ask before tools/call: %q %v", a.GetPrompt(), a.GetOptions())
+					if err := s.AnswerInteraction(ctx, &pb.AnswerInteractionCommand{RequestId: a.RequestId, Approved: !deny}); err != nil {
+						t.Fatal(err)
+					}
+				}
 				if c.GetFailure() != nil {
 					t.Fatal(c.GetFailure())
 				}
 				if c.Kind == pb.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED {
 					if id := s.NativeSessionHandle(); id == "" || handle != "" && id != handle {
 						t.Fatal("missing or changed OpenCode session handle")
+					}
+					if approvalRequested != (mode == "ask") {
+						t.Fatalf("mode=%s approval=%t, calls=%d", mode, approvalRequested, calls.Load())
+					}
+					if deny {
+						if calls.Load() != 0 || strings.Contains(answer.String(), receipt) {
+							t.Fatal("denial did not stop MCP")
+						}
+						t.Log("denied before tools/call")
+						return s.NativeSessionHandle()
 					}
 					if !completed || calls.Load() != 1 || requests.Load() != 3 || !strings.Contains(answer.String(), receipt) {
 						t.Fatalf("resume=%t, completed=%t, calls=%d, requests=%d, receipt=%t", handle != "", completed, calls.Load(), requests.Load(), strings.Contains(answer.String(), receipt))
@@ -151,7 +185,7 @@ func nativeOpenCodeTurn(t *testing.T, d *Driver, cwd, handle string) string {
 
 // Script the model's three requests independently of OpenCode's own session
 // history. Every cold resume gets a new HTTP endpoint and unique tool values.
-func openCodeChatFixture(t *testing.T, part, receipt string, requests *atomic.Int32) http.HandlerFunc {
+func openCodeChatFixture(t *testing.T, part, receipt string, requests *atomic.Int32, deny bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Messages []struct {
@@ -200,6 +234,10 @@ func openCodeChatFixture(t *testing.T, part, receipt string, requests *atomic.In
 				}
 				code = fmt.Sprintf(`return await tools.lab_parts["lab_parts-getPart"]({partNo:%q})`, part)
 			case 3:
+				if deny {
+					delta["content"] = "declined"
+					break
+				}
 				if last.Role != "tool" || !strings.Contains(string(last.Content), receipt) {
 					t.Error("MCP receipt missing from model input")
 				}

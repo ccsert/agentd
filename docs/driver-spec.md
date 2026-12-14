@@ -242,3 +242,9 @@ qwen-native 使用双向 stream-json SDK，dsh-native 使用 DSH SDK stdio，kim
 bottega 使用 serve JSON Lines，muse 使用 MSP，droid 使用 stream-jsonrpc，qoder 使用 SDK daemon v2。每个入口在独立进程组中执行，单独核对会话身份、协议和权限。无法支持的选项在启动前拒绝。无模型回执的握手不能标为推理成功。
 
 Qwen、Qoder 和 Droid 共享有界行传输与进程组清理，每个驱动独立解析其控制帧，私有握手不得进入用户事件。
+
+## 20. OpenCode 的显式宿主审批
+
+当 `approval_mode=ask`，OpenCode 通过 RunSpec 注入的 HTTP MCP 工具调用需在工具执行前等待宿主单次决定。查找工具目录不产生调用授权。拒绝或取消时不得向服务端提交该次工具调用。会话恢复后仍需逐次确认。保留上游拒绝规则，不修改用户持久配置。保持其他审批模式及普通 ACP 驱动的已有行为。
+
+显式 ask 将工具型 HTTP 服务接入单会话的本地 MCP 桥。通过上游 SDK 发现工具，以实际 tools/call 的工具名和参数请求宿主授权，桥无法建立时拒绝必选服务，跳过可选服务。原生文件操作、stdio、CLI 自带工具仍依赖 ACP 原生权限回调。

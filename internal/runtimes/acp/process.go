@@ -131,6 +131,7 @@ func (s *acpSession) watchProcess(cmd *exec.Cmd, input, output *os.File, exited 
 
 	s.mu.Lock()
 	failed, force := !s.closing, s.force
+	bridges := s.approvalBridges
 	if failed {
 		s.stopLocked()
 	}
@@ -160,6 +161,9 @@ func (s *acpSession) watchProcess(cmd *exec.Cmd, input, output *os.File, exited 
 	output.Close()
 	<-s.conn.Done()
 	<-diagnostics.closed
+	if err := closeApprovalBridges(bridges); err != nil && cleanup == agentdv1.CleanupState_CLEANUP_STATE_CONFIRMED {
+		cleanup = agentdv1.CleanupState_CLEANUP_STATE_UNKNOWN
+	}
 	s.lifecycle.Wait()
 
 	s.mu.Lock()

@@ -291,6 +291,12 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 		servers = compatible
 	}
 
+	if d.spec.ID == "opencode" && req.Spec.GetApprovalMode() == "ask" && caps.GetSupportsMcpHttp() {
+		servers, err = sess.guardOpenCodeTools(ctx, req, servers)
+		if err != nil {
+			return nil, err
+		}
+	}
 	prompt, parts := req.Spec.GetPrompt(), req.Spec.GetInputParts()
 	hasInput := strings.TrimSpace(prompt) != "" || len(parts) != 0
 	var input promptInput

@@ -36,6 +36,7 @@ type acpSession struct {
 	wake             chan struct{}
 
 	mu                  sync.Mutex
+	approvalBridges     []spi.WarmMCPBridge
 	steeringMissing     bool
 	instructions        string
 	nativeID            acpsdk.SessionId

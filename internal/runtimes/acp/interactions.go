@@ -116,6 +116,11 @@ func permissionAnswer(options []acpsdk.PermissionOption, cmd *agentdv1.AnswerInt
 
 func (s *acpSession) ask(ctx context.Context, nativeID acpsdk.SessionId, tags sessionTags, req *agentdv1.InteractionRequest, resolve func(*agentdv1.AnswerInteractionCommand) (interactionReply, error)) (interactionReply, bool) {
 	s.mu.Lock()
+	return s.askLocked(ctx, nativeID, tags, req, resolve)
+}
+
+// askLocked takes ownership of mu and releases it before waiting for a reply.
+func (s *acpSession) askLocked(ctx context.Context, nativeID acpsdk.SessionId, tags sessionTags, req *agentdv1.InteractionRequest, resolve func(*agentdv1.AnswerInteractionCommand) (interactionReply, error)) (interactionReply, bool) {
 	if s.closing || s.parked {
 		s.mu.Unlock()
 		return interactionReply{}, false

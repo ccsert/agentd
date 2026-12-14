@@ -17,7 +17,12 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+// ToolApproval runs after discovery but before each upstream tools/call.
+// It must approve this exact server, tool and input, without persisting grants.
+type ToolApproval func(ctx context.Context, server, tool string, args json.RawMessage) bool
+
 type warmBridge struct {
+	approve    ToolApproval
 	gate       sync.RWMutex
 	forwarding bool
 	slots      []*warmToolSlot
@@ -25,6 +30,7 @@ type warmBridge struct {
 }
 
 type warmToolSlot struct {
+	name    string
 	bridge  *warmBridge
 	mu      sync.RWMutex
 	active  *warmToolRun
@@ -60,9 +66,22 @@ func (t *warmCredentialTransport) RoundTrip(req *http.Request) (*http.Response, 
 }
 
 func OpenWarmMCPBridge(ctx context.Context, servers []*pb.McpServerSpec) (spi.WarmMCPBridge, error) {
-	b := &warmBridge{}
+	return openToolBridge(ctx, servers, nil)
+}
+
+// OpenApprovalBridge exposes a tool catalog through a private loopback endpoint.
+// Credentials and permission decisions never become part of the tool catalog.
+func OpenApprovalBridge(ctx context.Context, server *pb.McpServerSpec, approve ToolApproval) (spi.WarmMCPBridge, error) {
+	if approve == nil || server.GetTransport() != "http" {
+		return nil, errors.New("HTTP MCP approval requires a host callback")
+	}
+	return openToolBridge(ctx, []*pb.McpServerSpec{server}, approve)
+}
+
+func openToolBridge(ctx context.Context, servers []*pb.McpServerSpec, approve ToolApproval) (spi.WarmMCPBridge, error) {
+	b := &warmBridge{approve: approve}
 	for _, spec := range servers {
-		slot := &warmToolSlot{bridge: b}
+		slot := &warmToolSlot{bridge: b, name: spec.GetName()}
 		b.slots = append(b.slots, slot)
 		tools, err := slot.connect(ctx, spec)
 		if err == nil {
@@ -151,6 +170,11 @@ func (s *warmToolSlot) call(ctx context.Context, req *mcp.CallToolRequest) (*mcp
 	stop := context.AfterFunc(warmRunSignal{run.done}, cancel)
 	defer stop()
 	defer cancel()
+	if approve := s.bridge.approve; approve != nil {
+		if !approve(ctx, s.name, req.Params.Name, req.Params.Arguments) || ctx.Err() != nil {
+			return nil, errors.New("MCP tool call declined by host")
+		}
+	}
 	result, err := run.client.CallTool(ctx, &mcp.CallToolParams{Name: req.Params.Name, Arguments: req.Params.Arguments})
 	select {
 	case <-run.done:
