@@ -171,7 +171,7 @@ func (k *Kit) ingestLocked(r *run, id string, records []*pb.RecordEnvelope) (uin
 		s.acked = next
 		r.events = append(r.events, record)
 		r.project(record)
-		if record.GetControlEvent().GetKind() == pb.ControlEventKind_CONTROL_EVENT_KIND_RUN_TERMINAL {
+		if len(record.GetAgentPath()) == 0 && record.GetControlEvent().GetKind() == pb.ControlEventKind_CONTROL_EVENT_KIND_RUN_TERMINAL {
 			s.terminal = record
 			r.updateWALDone()
 		}

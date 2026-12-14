@@ -366,3 +366,11 @@ Go、Java、TypeScript 三套生成 SDK 均纳入同一仓库与 CI 门禁：
 ## 托管工作树的显式推送
 
 `DaemonService.PushRunWorkspace` 仅接受启用了本机认证的操作员调用。请求字段为 `run_id`、`expected_head_sha`、`target_ref`、`repo_credentials_ref`。远端与工作目录取自已成功任务的工作区记录。调用方不能指定其他地址、路径、原始凭据、推送选项或任意 refspec。Run 令牌和远程派单不能调用此 RPC。返回 `target_ref`、`head_sha`、`remote_sha`，仅在远端返回同一完整分支和相同 SHA 时成功。未确认时应先核查远端再决定下一步。
+
+## 会话归因与工具事件
+
+- Run 终态 Usage 的上下文来自根会话。子路径的用量保留在事件流，不能推断父级是否已含子级时不相加。切换已知模型或供应商后，不继承旧的窗口或已用上下文。零值表示未获得数据。跨模型总消耗与当前上下文分开。
+- 同一原生会话、同一轮次的工具调用按调用 ID 去重。终帧新参数须可见。取消使用 TOOL_CALL_COMPLETED、is_error=true 和 attributes["status"]="cancelled"，不同于 Run 终态。原始帧保留在既有脱敏和截断边界内。
+- agent_path 从外到内排列已知的父工具 ID。无法确定祖先时保留已知后缀。子会话不能改变根任务终态。
+- ForkRun 的 metadata["parent_run_id"] 记录本次分叉的直接来源，由服务端在分叉时写入。兼容字段 forked_from_run_id 仍可继承。普通 StartRun 的 metadata 属调用方输入，不作为权限依据。
+- 子会话状态通过 SUBAGENT_LINKED 关联 child_session_id。可选 attributes["parent_session_id"] 和 attributes["status"] 表示父会话与 created、running、completed、failed、interrupted 状态。先收到状态后收到工具 ID 时，按同一子会话补全关联。

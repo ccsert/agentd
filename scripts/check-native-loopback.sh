@@ -20,7 +20,7 @@ export NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
 go test -race -count=1 -v ./internal/runtimes/codex ./internal/runtimes/claude ./internal/runtimes/pi \
-  -run '^(TestNativeCodexSessionSources|TestNativeClaudeRestrictedMCP|TestPiLiveManaged|TestPiLiveAuth)$' | tee "$log"
-for name in TestNativeCodexSessionSources TestNativeClaudeRestrictedMCP TestPiLiveManaged TestPiLiveAuth; do
+  -run '^(TestNativeCodexSessionSources|TestNativeCodexManagedMCP|TestNativeClaudeRestrictedMCP|TestPiLiveManaged|TestPiLiveAuth)$' | tee "$log"
+for name in TestNativeCodexSessionSources TestNativeCodexManagedMCP TestNativeClaudeRestrictedMCP TestPiLiveManaged TestPiLiveAuth; do
   grep -Fq -- "--- PASS: $name (" "$log" || { printf 'Missing or skipped: %s\n' "$name" >&2; exit 1; }
 done

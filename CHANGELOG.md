@@ -8,6 +8,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [Unreleased]
+
+### Fixed
+- Keep child usage out of root summaries and invalidate stale context on provider or model changes, including crash replay.
+- Preserve pending ACP tool arguments on completion, close cancelled tools and suppress repeated completion notifications.
+- Reconstruct nested Claude paths and negotiate background child updates for OpenCode 2.3+ on the v2 line.
+
+### Added
+- Expose immediate fork provenance, TypeScript run views and opt-in managed MCP loopback checks for Codex and OpenCode.
+- Guide Code Mode discovery and distinguish projected skill files from native tool registration.
+
 ## [0.20.0] - 2026-12-13
 
 ### Added

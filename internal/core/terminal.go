@@ -39,7 +39,9 @@ func (o *runOutcome) observe(rec *agentdv1.RecordEnvelope) {
 				o.summary = ""
 			}
 		}
-		if event.GetUsage() != nil {
+		// Child usage remains on its own path. A root snapshot can already
+		// include children, so folding their counters here would double count.
+		if event.GetUsage() != nil && len(rec.GetAgentPath()) == 0 {
 			o.usage = mergeUsage(o.usage, event.GetUsage())
 		}
 	}
@@ -95,6 +97,12 @@ func mergeUsage(existing, incoming *agentdv1.UsageMetrics) *agentdv1.UsageMetric
 	}
 	if merged.GetProviderId() == "" {
 		merged.ProviderId = existing.GetProviderId()
+	}
+	// Totals span model switches. A context window belongs to a single
+	// provider/model pair, even for a sparse cumulative report.
+	if (existing.GetModelId() != "" && merged.ModelId != existing.GetModelId()) ||
+		(existing.GetProviderId() != "" && merged.ProviderId != existing.GetProviderId()) {
+		return merged
 	}
 	if merged.GetContextWindowTokens() == 0 {
 		merged.ContextWindowTokens = existing.GetContextWindowTokens()

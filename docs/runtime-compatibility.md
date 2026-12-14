@@ -98,3 +98,15 @@ ACP 执行使用同一套会话、多轮输入、取消及 MCP 投影。排队�
 ### 本机 CLI 回环复验
 
 在装有 Codex、Claude 和 Pi 的开发机上运行 `make test-native-loopback`。可用 `AGENTD_TEST_NATIVE_CODEX`、`AGENTD_TEST_NATIVE_CLAUDE`、`AGENTD_TEST_PI_EXECUTABLE` 指定可执行文件绝对路径。测试使用隔离目录、本地模拟模型响应与 MCP 服务。缺少可执行文件、跳过指定用例或测试失败都会返回非零退出码。该入口单独运行，常规 `make verify` 仍可在没有这些 CLI 的机器上执行。
+
+## 0.21.0-dev 验证补充（2026-12-14）
+
+下表使用 macOS arm64 上的真实 CLI、隔离目录、模拟模型及本地 HTTP MCP。版本号限定本次验证范围。上方 0.20.0 的历史记录仍保留。成功回执要求测试服务器收到正确参数，生成一次性值并由模型端收到。模型端的工具选择由测试脚本指定。
+
+| CLI | 回环入口 | 实测结果 |
+| --- | --- | --- |
+| OpenCode 2.5.1 | make test-opencode-loopback | 首轮与新进程恢复。顶层可见 execute，测试先按命名空间搜索，随后按实际签名调用。五轮共十次查询通过。 |
+| Codex 0.177.1 | make test-native-loopback | 托管模型使用 Responses 命名空间。锁定无工具过滤的测试服务经 auto_safe 校验后调用成功。显式 auto 对应原生 never，五轮都拒绝需审批的调用，服务端零次。不能以 Run 成功推断 MCP 已执行。 |
+| Claude 2.1.332、Pi 1.9.1 | make test-native-loopback | 测试既有受限工具、受管扩展及 Pi 隔离认证路径。 |
+
+OpenCode 2.3 及以上的 2.x 版本声明子会话更新能力，旧式转发仍可处理。子会话状态、晚到父边和取消用合成帧验证。此处没有验证真实模型能否自行选对工具、第三方网关行为、stdio 热更新或其他操作系统。显式审批模式不自动改变。对 Codex 的受管 MCP，只有满足锁定、作用域和来源校验的请求才适用现有自动放行逻辑。

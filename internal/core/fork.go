@@ -104,12 +104,13 @@ func (k *Kernel) ForkRun(ctx context.Context, sourceRunID string, overrideSpec *
 	maps.Copy(correlation, spec.GetCorrelationRef())
 	spec.CorrelationRef = correlation
 
-	metadata := make(map[string]string, len(source.GetMetadata())+len(spec.GetMetadata())+1)
+	metadata := make(map[string]string, len(source.GetMetadata())+len(spec.GetMetadata())+2)
 	maps.Copy(metadata, source.GetMetadata())
 	maps.Copy(metadata, spec.GetMetadata())
 	if _, ok := metadata["forked_from_run_id"]; !ok {
 		metadata["forked_from_run_id"] = sourceRunID
 	}
+	metadata["parent_run_id"] = sourceRunID
 	spec.Metadata = metadata
 
 	started, err := k.startRun(ctx, spec, 0, "fork:"+sourceRunID, idempotencyKey...)

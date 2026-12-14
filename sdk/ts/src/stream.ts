@@ -57,7 +57,7 @@ export async function* subscribeEventsWithResume(
         signal?.throwIfAborted();
         if (!record || record.seq <= lastSeq) continue;
         lastSeq = record.seq;
-        if (record.payload.case === "controlEvent" && record.payload.value.kind === ControlEventKind.RUN_TERMINAL) {
+        if (record.agentPath.length === 0 && record.payload.case === "controlEvent" && record.payload.value.kind === ControlEventKind.RUN_TERMINAL) {
           terminal = record;
           break;
         }

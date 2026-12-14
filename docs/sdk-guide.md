@@ -204,3 +204,17 @@ Go 控制面可通过 `sdk/go/cpkit` 嵌入轮询协议处理器。套件负责�
 依据节点的 `RuntimeCapabilities` 与 `refused_options` 选择逐 Run 审批、MCP 工具白名单和用户配置模式。`ListRuntimeSessions` 依赖驱动的原生会话发现能力。`ListRuns` 读取守护进程的 Run 记录。参见[兼容性矩阵](runtime-compatibility.md)。
 
 `ProbeRuntimes` 尽力报告安装、登录与上游原生模型目录。统一限流、路由、日志与 `allowed_models` 建议由外部模型或 MCP 网关执行。
+
+### 从事件恢复界面状态
+
+TypeScript 的 `observeRun(records)` 接收单条事件流按序排列的记录，包括重连重复段。返回最后序号、缺页标记、协商能力、待处理交互、根上下文、工具及子会话。传入混合流时抛错。断点后的局部历史可能缺少早期能力和活动，发现 `hasGap` 时应回补缺失记录再计算。只以根 RUN_TERMINAL 判定结束。上下文未知字段保持 undefined。工具成功只表示外层调用结束，嵌套 MCP 需要独立回执。
+
+```ts
+import { observeRun, type RecordEnvelope } from "@agentd/sdk";
+
+function inspect(records: RecordEnvelope[]) {
+  const view = observeRun(records);
+  return { pending: view.pending, steer: view.capabilities?.supportsSteer,
+    tools: view.tools, children: view.children, context: view.context, terminal: view.terminal };
+}
+```

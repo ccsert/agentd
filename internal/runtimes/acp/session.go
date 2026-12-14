@@ -22,17 +22,18 @@ type promptTurn struct {
 }
 
 type acpSession struct {
-	conn           sessionConn
-	streamID       string
-	hostQuestions  bool
-	approvalMode   string
-	lockedTools    spi.LockedMCPToolPolicy
-	imageSupported bool
-	records        *recordStream
-	cancel         context.CancelFunc
-	stopping       chan struct{}
-	finished       chan struct{}
-	wake           chan struct{}
+	conn             sessionConn
+	streamID         string
+	hostQuestions    bool
+	openCodeChildren bool
+	approvalMode     string
+	lockedTools      spi.LockedMCPToolPolicy
+	imageSupported   bool
+	records          *recordStream
+	cancel           context.CancelFunc
+	stopping         chan struct{}
+	finished         chan struct{}
+	wake             chan struct{}
 
 	mu                  sync.Mutex
 	steeringMissing     bool
@@ -114,6 +115,12 @@ func (s *acpSession) startNextLocked() {
 }
 
 func (s *acpSession) startLocked(input promptInput) {
+	// IDs may be reused on a new turn. Retain in-flight background calls.
+	for k, tool := range s.tools {
+		if tool.ended || k.session == s.nativeID {
+			delete(s.tools, k)
+		}
+	}
 	if s.prompted {
 		s.stderr.Reset()
 	}

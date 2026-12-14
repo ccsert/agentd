@@ -21,9 +21,11 @@ type sessionTags struct {
 }
 
 type childSession struct {
-	parent acpsdk.SessionId
-	toolID string
-	path   []string
+	background bool
+	status     string
+	parent     acpsdk.SessionId
+	toolID     string
+	path       []string
 }
 
 func readSessionTags(sources ...acpsdk.Meta) sessionTags {
@@ -89,7 +91,7 @@ func (s *acpSession) linkChildLocked(child, parent acpsdk.SessionId, tool string
 		edge.path = path
 	}
 	s.children[child] = edge
-	if !known || previous.toolID != edge.toolID {
+	if (!known || previous.toolID != edge.toolID || previous.parent != edge.parent) && !(edge.background && edge.toolID == "") {
 		s.semanticLocked(child, s.agentPathLocked(child), &agentdv1.SemanticEvent{
 			Kind:           agentdv1.SemanticEventKind_SEMANTIC_EVENT_KIND_SUBAGENT_LINKED,
 			ChildSessionId: string(child),
@@ -131,6 +133,9 @@ func toolChild(raw json.RawMessage, task bool) sessionTags {
 		return sessionTags{}
 	}
 	metadata := readSessionTags(data.Metadata, data.Meta)
+	if task && metadata.SessionID == "" {
+		_ = json.Unmarshal(data.Metadata["sessionID"], &metadata.SessionID)
+	}
 	metadata.ChildSessionID = first(data.ChildSessionID, data.SubsessionID, metadata.ChildSessionID, metadata.forwardedID)
 	metadata.ParentSessionID = first(metadata.ParentSessionID, data.ParentSessionID)
 	metadata.ParentToolCallID = first(metadata.ParentToolCallID, data.ParentToolCallID)

@@ -47,7 +47,7 @@ func TestRunOutcomeMergesUsage(t *testing.T) {
 		Scope: cumulative, InputTokens: 160, OutputTokens: 60, CacheReadTokens: 11,
 		CacheWriteTokens: 4, ReasoningTokens: 20, EstimatedCostUsd: 0.75, Complete: true, IncludesChildren: true,
 		Source: pb.UsageSource_USAGE_SOURCE_GATEWAY_AUTHORITATIVE, ModelId: "new-model", ProviderId: "provider-id",
-		ContextWindowTokens: 4096, ContextUsedTokens: 500,
+		ContextWindowTokens: 0, ContextUsedTokens: 500,
 	}
 	if !proto.Equal(outcome.usage, want) {
 		t.Fatalf("usage = %v, want %v", outcome.usage, want)
@@ -82,5 +82,29 @@ func TestRecoveryFactsFromRedactedSemanticRecords(t *testing.T) {
 		len(handoff.GetChangedFiles()) != 1 || handoff.GetChangedFiles()[0] != "notes.md" ||
 		strings.Contains(handoff.String(), secret) || strings.Contains(handoff.String(), "never-copy-arguments") {
 		t.Fatalf("unexpected handoff: %v", handoff)
+	}
+}
+
+func TestRootUsageIsolation(t *testing.T) {
+	root := &pb.UsageMetrics{ModelId: "root", ProviderId: "p", ContextUsedTokens: 8000, ContextWindowTokens: 128000, InputTokens: 50}
+	child := &pb.UsageMetrics{ModelId: "child", ContextUsedTokens: 3000, ContextWindowTokens: 32000, InputTokens: 80, Complete: true}
+	var o runOutcome
+	report := func(u *pb.UsageMetrics, path ...string) {
+		o.observe(&pb.RecordEnvelope{AgentPath: path, Payload: &pb.RecordEnvelope_ControlEvent{ControlEvent: &pb.ControlEvent{Kind: pb.ControlEventKind_CONTROL_EVENT_KIND_USAGE_REPORTED, Usage: u}}})
+	}
+	report(child, "a")
+	if o.usage != nil {
+		t.Error("child created root usage")
+	}
+	report(root)
+	report(child, "a", "b")
+	if !proto.Equal(o.usage, root) {
+		t.Errorf("root usage = %v", o.usage)
+	}
+	for _, next := range []*pb.UsageMetrics{{ModelId: "other", ContextUsedTokens: 200}, {ModelId: "root", ProviderId: "other", ContextWindowTokens: 2048}} {
+		got := mergeUsage(root, next)
+		if got.ContextUsedTokens != next.ContextUsedTokens || got.ContextWindowTokens != next.ContextWindowTokens || got.InputTokens != 50 {
+			t.Errorf("stale context or lost tokens %v", got)
+		}
 	}
 }

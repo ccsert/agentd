@@ -2,6 +2,7 @@ package acp
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"unicode/utf8"
 
@@ -17,8 +18,10 @@ type toolKey struct {
 }
 
 type toolState struct {
-	name   string
-	output json.RawMessage
+	ended     bool
+	inputHash [sha256.Size]byte
+	name      string
+	output    json.RawMessage
 }
 
 type toolUpdate struct {
@@ -36,40 +39,59 @@ func (s *acpSession) SessionUpdate(ctx context.Context, params acpsdk.SessionNot
 	if err != nil {
 		return err
 	}
-	// SessionUpdate is an SDK union. Read the selected variant's _meta for
-	// both known projections and native-only updates such as session info.
-	var envelope struct {
-		Update struct {
-			Meta acpsdk.Meta `json:"_meta"`
-		} `json:"update"`
-	}
-	if err := json.Unmarshal(raw, &envelope); err != nil {
+	if err := s.receiveUpdate(ctx, raw, false); err != nil {
 		return err
 	}
-	tags := readSessionTags(params.Meta, envelope.Update.Meta)
-	u := params.Update
+	return nil
+}
 
+// Decode the union with the SDK, but keep the actual wire payload for replay.
+// The SDK normalizes unknown enum variants (including "cancelled") away.
+func (s *acpSession) receiveUpdate(ctx context.Context, raw json.RawMessage, child bool) *acpsdk.RequestError {
+	var params acpsdk.SessionNotification
+	var envelope struct {
+		childNotification
+		Update struct {
+			Meta   acpsdk.Meta     `json:"_meta"`
+			Status json.RawMessage `json:"status"`
+		} `json:"update"`
+	}
+	if json.Unmarshal(raw, &params) != nil || params.Validate() != nil || json.Unmarshal(raw, &envelope) != nil {
+		return acpsdk.NewInvalidParams("invalid session notification")
+	}
+	tags := readSessionTags(params.Meta, envelope.Update.Meta)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.parked {
 		return nil
 	}
 	s.notificationEnd = ctx.Done()
+	if child {
+		return s.receiveChildLocked(envelope.childNotification, params.Update, tags, raw, envelope.Update.Status)
+	}
 	if s.nativeID == "" {
-		// session/new can send updates before returning the root ID.
 		s.nativeID = params.SessionId
 	}
+	u := params.Update
 	announcesChild := u.ToolCall != nil || u.ToolCallUpdate != nil || u.SubagentUpdate != nil
 	nativeID := s.updateSessionLocked(params.SessionId, tags, !announcesChild)
 	path := s.agentPathLocked(nativeID)
 	if len(path) == 0 && (!announcesChild || tags.ChildSessionID == "") {
 		path = tags.AgentPath
 	}
+	s.nativeUpdateLocked(nativeID, path, acpsdk.ClientMethodSessionUpdate, raw)
+	if tags.forwardedID != "" && s.children[nativeID].background {
+		return nil
+	}
+	s.projectUpdateLocked(nativeID, path, tags, u, envelope.Update.Status)
+	return nil
+}
 
+func (s *acpSession) nativeUpdateLocked(id acpsdk.SessionId, path []string, method string, raw json.RawMessage) {
 	frame := &agentdv1.NativeFrame{
 		ProtocolFamily: agentdv1.ProtocolFamily_PROTOCOL_FAMILY_ACP,
 		Direction:      agentdv1.FrameDirection_FRAME_DIRECTION_INBOUND,
-		FrameType:      "session/update",
+		FrameType:      method,
 	}
 	if len(raw) > maxNativeFrameBytes {
 		frame.Truncated = true
@@ -80,12 +102,17 @@ func (s *acpSession) SessionUpdate(ctx context.Context, params acpsdk.SessionNot
 		raw = raw[:end]
 	}
 	frame.RawJson = string(raw)
-	s.recordLocked(&agentdv1.RecordEnvelope{
-		NativeSessionId: string(nativeID),
-		AgentPath:       path,
-		Payload:         &agentdv1.RecordEnvelope_NativeFrame{NativeFrame: frame},
-	})
+	s.recordLocked(&agentdv1.RecordEnvelope{NativeSessionId: string(id), AgentPath: path, Payload: &agentdv1.RecordEnvelope_NativeFrame{NativeFrame: frame}})
+}
 
+func toolStatus(status acpsdk.ToolCallStatus, raw json.RawMessage) acpsdk.ToolCallStatus {
+	if status == "" && string(raw) == `"cancelled"` {
+		return "cancelled"
+	}
+	return status
+}
+
+func (s *acpSession) projectUpdateLocked(nativeID acpsdk.SessionId, path []string, tags sessionTags, u acpsdk.SessionUpdate, rawStatus json.RawMessage) {
 	switch {
 	case u.AgentMessageChunk != nil && u.AgentMessageChunk.Content.Text != nil:
 		s.semanticLocked(nativeID, path, &agentdv1.SemanticEvent{
@@ -100,13 +127,13 @@ func (s *acpSession) SessionUpdate(ctx context.Context, params acpsdk.SessionNot
 	case u.ToolCall != nil:
 		t := u.ToolCall
 		s.projectToolLocked(path, tags, toolUpdate{
-			key: toolKey{nativeID, t.ToolCallId}, name: value(t.Name), title: t.Title, status: t.Status,
+			key: toolKey{nativeID, t.ToolCallId}, name: value(t.Name), title: t.Title, status: toolStatus(t.Status, rawStatus),
 			input: t.RawInput, output: t.RawOutput, content: t.Content,
 		}, true)
 	case u.ToolCallUpdate != nil:
 		t := u.ToolCallUpdate
 		s.projectToolLocked(path, tags, toolUpdate{
-			key: toolKey{nativeID, t.ToolCallId}, name: value(t.Name.Ptr()), title: value(t.Title.Ptr()), status: value(t.Status.Ptr()),
+			key: toolKey{nativeID, t.ToolCallId}, name: value(t.Name.Ptr()), title: value(t.Title.Ptr()), status: toolStatus(value(t.Status.Ptr()), rawStatus),
 			input: value(t.RawInput.Ptr()), output: value(t.RawOutput.Ptr()), content: value(t.Content.Ptr()),
 		}, false)
 	case u.UsageUpdate != nil:
@@ -118,11 +145,20 @@ func (s *acpSession) SessionUpdate(ctx context.Context, params acpsdk.SessionNot
 			s.linkChildLocked(tags.ChildSessionID, nativeID, tags.ParentToolCallID, nil)
 		}
 	}
-	return nil
 }
 
 func (s *acpSession) projectToolLocked(path []string, tags sessionTags, update toolUpdate, started bool) {
 	state := s.tools[update.key]
+	if state.ended {
+		return
+	}
+	if len(update.input) > 0 {
+		hash := sha256.Sum256(update.input)
+		if state.inputHash == hash {
+			update.input = nil
+		}
+		state.inputHash = hash
+	}
 	switch {
 	case update.name != "":
 		state.name = update.name
@@ -157,8 +193,8 @@ func (s *acpSession) projectToolLocked(path []string, tags sessionTags, update t
 	if child != "" {
 		s.linkChildLocked(child, nativeID, first(tags.ParentToolCallID, toolID), tags.AgentPath)
 	}
-	for _, raw := range []json.RawMessage{update.input, update.output} {
-		child := toolChild(raw, state.name == "task")
+	for index, raw := range []json.RawMessage{update.input, update.output} {
+		child := toolChild(raw, state.name == "task" || (index == 1 && s.openCodeChildren && state.name == "subagent"))
 		if child.ChildSessionID != "" {
 			s.linkChildLocked(child.ChildSessionID, first(child.ParentSessionID, nativeID), first(child.ParentToolCallID, toolID), child.AgentPath)
 		}
@@ -169,15 +205,23 @@ func (s *acpSession) projectToolLocked(path []string, tags sessionTags, update t
 		}
 	}
 
-	if update.status == acpsdk.ToolCallStatusCompleted || update.status == acpsdk.ToolCallStatusFailed {
-		s.semanticLocked(nativeID, path, &agentdv1.SemanticEvent{
+	switch update.status {
+	case acpsdk.ToolCallStatusCompleted, acpsdk.ToolCallStatusFailed, "cancelled":
+		end := &agentdv1.SemanticEvent{
 			Kind:       agentdv1.SemanticEventKind_SEMANTIC_EVENT_KIND_TOOL_CALL_COMPLETED,
 			ToolCallId: toolID,
 			ToolName:   state.name,
 			ResultJson: string(state.output),
-			IsError:    update.status == acpsdk.ToolCallStatusFailed,
-		})
-		delete(s.tools, update.key)
+			IsError:    update.status != acpsdk.ToolCallStatusCompleted,
+		}
+		if !started {
+			end.ArgumentsJson = event.ArgumentsJson
+		}
+		if update.status == "cancelled" {
+			end.Attributes = map[string]string{"status": "cancelled"}
+		}
+		s.semanticLocked(nativeID, path, end)
+		s.tools[update.key] = toolState{ended: true}
 		return
 	}
 	s.tools[update.key] = state

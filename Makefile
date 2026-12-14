@@ -1,4 +1,4 @@
-.PHONY: help lint-proto check-breaking generate generate-proto generate-sqlc check-drift version-check release-tag-check version-sync version-bump version-set test test-go test-ts test-java test-direct-clients test-native-loopback test-probe-matrix test-upgrade-local test-daemon-soak vet verify build docs-build cross-build
+.PHONY: help lint-proto check-breaking generate generate-proto generate-sqlc check-drift version-check release-tag-check version-sync version-bump version-set test test-go test-ts test-java test-direct-clients test-native-loopback test-opencode-loopback test-probe-matrix test-upgrade-local test-daemon-soak vet verify build docs-build cross-build
 
 DOCS_OUT ?= bin/docs-site
 
@@ -20,6 +20,7 @@ help:
 	@echo "  make version-set TO=0.x.y - 设置指定 pre-1.0 版本号并同步清单"
 	@echo "  make test          - 运行 Go (-race)、TS 与 Java SDK 测试及直连示例联调"
 	@echo "  make test-direct-clients - 通过回环端口验证 TS Connect 和 Java gRPC 示例"
+	@echo "  make test-opencode-loopback - 通过已安装的 OpenCode v2 验证 Code Mode MCP 与冷恢复"
 	@echo "  make test-native-loopback - 通过已安装的 Codex、Claude 与 Pi 运行隔离回环测试"
 	@echo "  make test-probe-matrix - 五种本机 CLI 的隔离心跳探测（显式启用）"
 	@echo "  make test-daemon-soak - 隔离守护进程多任务并发、断连、审批及取消回归（macOS / Linux）"
@@ -100,6 +101,9 @@ test-direct-clients:
 
 test-native-loopback:
 	bash scripts/check-native-loopback.sh
+
+test-opencode-loopback:
+	bash scripts/check-opencode-loopback.sh
 
 test-probe-matrix:
 	bash scripts/check-probe-matrix.sh

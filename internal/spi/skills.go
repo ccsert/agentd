@@ -68,6 +68,7 @@ func (m *MaterializedSkills) PromptSection() string {
 		}
 		fmt.Fprintf(&out, "\n  SKILL.md: %s\n", skill.SkillFile)
 	}
+	out.WriteString("\nThese are materialized skill files. When a skill is needed, use its listed SKILL.md if the native skill catalog does not expose it. Do not assume a skill name is a callable tool.\n")
 	return out.String()
 }
 

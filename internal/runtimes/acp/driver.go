@@ -213,7 +213,7 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 
 	hostQuestions := spi.EffectiveUserQuestionsMode(req.Spec) == "host"
 	var version string
-	if d.spec.ID == "opencode" && req.Spec.GetModelProvider().GetBaseUrl() != "" {
+	if d.spec.ID == "opencode" {
 		version = d.probeVersion(ctx, binPath)
 	}
 	cmd := exec.CommandContext(context.WithoutCancel(ctx), binPath, d.spec.Args...)
@@ -251,12 +251,11 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 
 	ctx, cancel := context.WithTimeout(ctx, sessionStartupTimeout)
 	defer cancel()
-	var clientCaps *acpsdk.ClientCapabilities
-	if hostQuestions {
-		clientCaps = &acpsdk.ClientCapabilities{Elicitation: &acpsdk.ElicitationCapabilities{
-			Form: &acpsdk.ElicitationFormCapabilities{},
-			Url:  &acpsdk.ElicitationUrlCapabilities{},
-		}}
+	clientCaps := d.clientCapabilities(version, hostQuestions)
+	if clientCaps != nil && clientCaps.Meta[openCodeChildUpdates] != nil {
+		sess.mu.Lock()
+		sess.openCodeChildren = true
+		sess.mu.Unlock()
 	}
 	init, err := sess.conn.Initialize(ctx, "0.2.0", clientCaps)
 	if err != nil {
@@ -323,11 +322,14 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 			Message: "ACP process exited during session initialization"}
 	}
 	sess.instructions = req.Spec.GetSystemInstructions()
-	if skills := req.Skills.PromptSection(); skills != "" {
+	for _, section := range []string{req.Skills.PromptSection(), d.toolInstructions(version, servers)} {
+		if section == "" {
+			continue
+		}
 		if sess.instructions != "" {
 			sess.instructions += "\n\n"
 		}
-		sess.instructions += skills
+		sess.instructions += section
 	}
 	sess.nativeID = nativeID
 	sess.caps = caps

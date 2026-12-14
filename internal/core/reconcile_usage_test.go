@@ -62,12 +62,15 @@ func TestRecoveryRestoresObservedUsage(t *testing.T) {
 	remote := stageInterrupted(t, st, "remote", 17, recoveryControl(reported, first), recoveryControl(reported, next))
 	stageInterrupted(t, st, "complete", 0, recoveryControl(pb.ControlEventKind_CONTROL_EVENT_KIND_RUNTIME_ENDED, first))
 	stageInterrupted(t, st, "next-turn", 0, recoveryControl(reported, first), recoveryControl(pb.ControlEventKind_CONTROL_EVENT_KIND_TURN_STARTED, nil))
+	child := recoveryControl(reported, &pb.UsageMetrics{Complete: true, ModelId: "child", ContextWindowTokens: 999})
+	child.AgentPath = []string{"nested"}
+	stageInterrupted(t, st, "child-last", 0, recoveryControl(reported, partial), child)
 	stageInterrupted(t, st, "zero", 0, recoveryControl(reported, &pb.UsageMetrics{}))
 	stageInterrupted(t, st, "absent", 0, semantic(text, "pending"))
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
 	}
-	expected := map[string]*pb.UsageMetrics{"remote": accumulated, "complete": first, "next-turn": partial, "zero": {}, "absent": nil}
+	expected := map[string]*pb.UsageMetrics{"child-last": partial, "remote": accumulated, "complete": first, "next-turn": partial, "zero": {}, "absent": nil}
 	for attempt := range 2 {
 		store := openRecoveryStore(t, db)
 		k := openRecoveryKernel(t, store, nil)

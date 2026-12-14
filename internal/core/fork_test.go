@@ -200,6 +200,15 @@ func TestForkRunInheritsSourceAndAppliesOverrides(t *testing.T) {
 	if _, err := k.ForkRun(ctx, source.GetRunId(), custom); !errors.Is(err, core.ErrForkRunIDInUse) || len(opened) != 3 {
 		t.Fatalf("duplicate fork run ID was not rejected: %v", err)
 	}
+	child, err := k.ForkRun(ctx, fork.GetRunId(), &pb.RunSpec{Metadata: map[string]string{"parent_run_id": "caller"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	descendant, err := k.GetRunSummary(ctx, child.GetRunId())
+	if err != nil || descendant.GetMetadata()["parent_run_id"] != fork.GetRunId() || descendant.GetMetadata()["forked_from_run_id"] != source.GetRunId() {
+		t.Fatalf("incorrect lineage: %v, %v", descendant.GetMetadata(), err)
+	}
+
 }
 
 func TestForkRunInheritsWorktreeAnchors(t *testing.T) {

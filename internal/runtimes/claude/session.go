@@ -413,7 +413,7 @@ func (s *session) envelope(parent string) *pb.RecordEnvelope {
 		NativeSessionId: s.nativeID, ObservedAt: timestamppb.Now(), Seq: s.seq + 1,
 	}
 	if parent != "" {
-		rec.AgentPath = []string{parent}
+		rec.AgentPath = s.projection.agentPath(parent)
 	}
 	return rec
 }

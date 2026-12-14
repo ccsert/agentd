@@ -170,12 +170,22 @@ func TestPollingRunLifecycle(t *testing.T) {
 		t.Fatal("completion not accepted")
 	}
 	checkRun(t, k, succeeded, 0)
-	last := record(7, terminal, "")
+	nested := record(7, terminal, "")
+	nested.AgentPath = []string{"child"}
+	nested.ObservedAt, nested.GetControlEvent().RunState = at, succeeded
+	last := record(8, terminal, "")
 	last.ObservedAt, last.GetControlEvent().RunState = at, succeeded
-	if ack := push("first", epoch, last).GetAckedSeq(); ack != 5 {
+	if ack := push("first", epoch, nested).GetAckedSeq(); ack != 5 {
 		t.Fatalf("premature terminal ack: %d", ack)
 	}
 	push("first", epoch, record(6, requested, "late"))
+	k.mu.Lock()
+	childClosed := k.runs["run"].walDone
+	k.mu.Unlock()
+	if childClosed {
+		t.Fatal("child terminal closed the root stream")
+	}
+	push("first", epoch, last)
 	checkRun(t, k, succeeded, 0)
 
 	var seq []uint64
@@ -197,7 +207,7 @@ func TestPollingRunLifecycle(t *testing.T) {
 			return nil
 		},
 	})
-	if err != nil || interactions != 6 || !completed || !slices.Equal(seq, []uint64{1, 2, 3, 4, 5, 6, 7}) {
+	if err != nil || interactions != 6 || !completed || !slices.Equal(seq, []uint64{1, 2, 3, 4, 5, 6, 7, 8}) {
 		t.Fatalf("watch records=%v interactions=%d completed=%t error=%v", seq, interactions, completed, err)
 	}
 }

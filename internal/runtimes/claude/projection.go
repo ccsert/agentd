@@ -2,6 +2,7 @@ package claude
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
@@ -11,7 +12,7 @@ type projection struct {
 	messages       map[string]*projectedMessage
 	startedTools   map[string]bool
 	completedTools map[string]bool
-	linked         map[string]bool
+	parents        map[string]string
 }
 
 type projectedMessage struct {
@@ -188,12 +189,29 @@ func (s *session) completeTool(parent string, b block) {
 }
 
 func (s *session) linkSubagent(parent, toolID string) {
-	if toolID == "" || s.projection.linked[toolID] {
+	if _, known := s.projection.parents[toolID]; known || toolID == "" || toolID == parent {
 		return
 	}
-	if s.projection.linked == nil {
-		s.projection.linked = make(map[string]bool)
+	if s.projection.parents == nil {
+		s.projection.parents = make(map[string]string)
 	}
-	s.projection.linked[toolID] = true
+	s.projection.parents[toolID] = parent
 	s.semantic(parent, &pb.SemanticEvent{Kind: pb.SemanticEventKind_SEMANTIC_EVENT_KIND_SUBAGENT_LINKED, ToolCallId: toolID})
+}
+
+// Resolve on emission so a late ancestor can enrich future records without
+// changing already published paths. IDs come from the runtime and may cycle.
+func (p *projection) agentPath(parent string) []string {
+	var path []string
+	seen := make(map[string]struct{})
+	for parent != "" {
+		if _, ok := seen[parent]; ok {
+			break
+		}
+		seen[parent] = struct{}{}
+		path = append(path, parent)
+		parent = p.parents[parent]
+	}
+	slices.Reverse(path)
+	return path
 }

@@ -133,7 +133,8 @@ test("resumes a dropped stream from the last delivered sequence, skips duplicate
     try {
       yield { record: record(cursor + 1n) };
       yield { record: record(cursor) };
-      yield { record: terminal(cursor + 2n) };
+      yield { record: { ...terminal(cursor + 2n), agentPath: ["child"] } };
+      yield { record: terminal(cursor + 3n) };
       assert.fail("read beyond terminal");
     } finally {
       closed = true;
@@ -146,7 +147,7 @@ test("resumes a dropped stream from the last delivered sequence, skips duplicate
     { streamId: "stream-1", afterSeq: cursor, follow: true },
     { streamId: "stream-1", afterSeq: cursor + 1n, follow: true },
   ]);
-  assert.deepEqual(result.map((r) => r.seq), [cursor + 1n, cursor + 2n]);
+  assert.deepEqual(result.map((r) => r.seq), [cursor + 1n, cursor + 2n, cursor + 3n]);
   assert.deepEqual(reconnects, [{ attempt: 1, afterSeq: cursor + 1n, delayMs: 0 }]);
   assert.equal(closed, true);
 });

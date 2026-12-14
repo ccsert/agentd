@@ -101,7 +101,8 @@ public final class ResumableEventStream implements Iterator<RecordEnvelope>, Aut
     RecordEnvelope record = pending;
     pending = null;
     lastSeq = record.getSeq();
-    if (record.getControlEvent().getKind() == ControlEventKind.CONTROL_EVENT_KIND_RUN_TERMINAL) close();
+    if (record.getAgentPathCount() == 0 &&
+        record.getControlEvent().getKind() == ControlEventKind.CONTROL_EVENT_KIND_RUN_TERMINAL) close();
     return record;
   }
 

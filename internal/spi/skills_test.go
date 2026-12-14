@@ -89,7 +89,7 @@ func TestMaterializeSkills(t *testing.T) {
 	check(got.Skills[1].SkillFile, "updated instructions", 0o600)
 	check(got.Skills[2].SkillFile, "inline instructions", 0o600)
 	if prompt := got.PromptSection(); !strings.HasPrefix(prompt, "## Loaded Skills\n\n- **copied** — Source instructions") ||
-		!strings.Contains(prompt, got.Skills[2].SkillFile) || prompt != got.PromptSection() {
+		!strings.Contains(prompt, "native skill catalog") || !strings.Contains(prompt, got.Skills[2].SkillFile) || prompt != got.PromptSection() {
 		t.Fatalf("unexpected prompt %q", prompt)
 	}
 	if err := got.Cleanup(); err != nil {

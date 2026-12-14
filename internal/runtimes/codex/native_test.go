@@ -18,12 +18,13 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-func TestNativeCodexSessionSources(t *testing.T) {
-	executable := os.Getenv("AGENTD_TEST_NATIVE_CODEX")
+func isolateNativeCodex(t *testing.T) (executable, native string) {
+	t.Helper()
+	executable = os.Getenv("AGENTD_TEST_NATIVE_CODEX")
 	if executable == "" {
 		t.Skip("set AGENTD_TEST_NATIVE_CODEX to test the local CLI")
 	}
-	home, native, store, workdir := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
+	home, native := t.TempDir(), t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("CODEX_HOME", native)
@@ -38,6 +39,12 @@ func TestNativeCodexSessionSources(t *testing.T) {
 	}
 	t.Setenv("NO_PROXY", "127.0.0.1,localhost")
 	t.Setenv("no_proxy", "127.0.0.1,localhost")
+	return executable, native
+}
+
+func TestNativeCodexSessionSources(t *testing.T) {
+	executable, native := isolateNativeCodex(t)
+	store, workdir := t.TempDir(), t.TempDir()
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
 	server := mcp.NewServer(&mcp.Implementation{Name: "loopback", Version: "1"}, nil)

@@ -62,17 +62,20 @@ class DaemonClientTest {
   @Test
   void reconnectsFromUnsignedCursorAndClosesAtTerminal() {
     long cursor = Long.MAX_VALUE;
-    var terminal = RecordEnvelope.newBuilder().setSeq(cursor + 2).setControlEvent(ControlEvent.newBuilder()
+    var terminal = RecordEnvelope.newBuilder().setSeq(cursor + 3).setControlEvent(ControlEvent.newBuilder()
         .setKind(ControlEventKind.CONTROL_EVENT_KIND_RUN_TERMINAL)
         .setRunState(RunState.RUN_STATE_SUCCEEDED)).build();
+    var child = terminal.toBuilder().setSeq(cursor + 2).addAgentPath("child").build();
     var channel = new StubChannel(
         new Script(Status.UNAVAILABLE, response(cursor), response(cursor + 1)),
-        new Script(null, response(cursor + 1), response(cursor), SubscribeEventsResponse.newBuilder().setRecord(terminal).build()));
+        new Script(null, response(cursor + 1), response(cursor), SubscribeEventsResponse.newBuilder().setRecord(child).build(),
+            SubscribeEventsResponse.newBuilder().setRecord(terminal).build()));
     try (var stream = new ResumableEventStream(AgentdClients.blockingDaemon(channel, "fixed"),
         REQUEST.toBuilder().setAfterSeq(cursor).build(), NO_WAIT)) {
       assertTrue(stream.hasNext());
       assertTrue(stream.hasNext());
       assertEquals(cursor + 1, stream.next().getSeq());
+      assertEquals(child, stream.next());
       assertEquals(terminal, stream.next());
       assertFalse(stream.hasNext());
       assertThrows(NoSuchElementException.class, stream::next);

@@ -189,7 +189,7 @@ func (s *recoveryScan) observe(record *agentdv1.RecordEnvelope) {
 	}
 
 	control := record.GetControlEvent()
-	if usage := control.GetUsage(); usage != nil {
+	if usage := control.GetUsage(); usage != nil && len(record.GetAgentPath()) == 0 {
 		s.usageComplete = usage.GetComplete()
 	}
 	if control.GetKind() == agentdv1.ControlEventKind_CONTROL_EVENT_KIND_TURN_STARTED && len(record.GetAgentPath()) == 0 {

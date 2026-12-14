@@ -66,7 +66,9 @@ func (c sessionConn) open(ctx context.Context, method string, params any) (sessi
 func (s *acpSession) handleClientRequest(ctx context.Context, method string, raw json.RawMessage) (any, *acpsdk.RequestError) {
 	switch method {
 	case acpsdk.ClientMethodSessionUpdate:
-		return dispatchClient(ctx, raw, notificationHandler(s.SessionUpdate))
+		return nil, s.receiveUpdate(ctx, raw, false)
+	case openCodeChildMethod:
+		return nil, s.receiveUpdate(ctx, raw, true)
 	case acpsdk.ClientMethodSessionRequestPermission:
 		return dispatchClient(ctx, raw, s.RequestPermission)
 	case acpsdk.ClientMethodElicitationCreate:
