@@ -48,7 +48,7 @@ internal/
 ├── core/                # 100% 零具体插件、零 SQL、零传输依赖的微内核（受控 WaitGroup 并发 + 强制内置 Redactor + 停滞看门狗 + 恢复交接）
 ├── events/              # 轻量线程安全进程内 EventBus
 ├── procgroup/           # 跨平台进程组隔离与树回收（Unix Setpgid / Windows Job Object）
-├── runtimes/            # 自治 Runtime 插件包（acp / codex / claude / pi / cursor / dsh / kimi / qwen / plugin），禁止互引与直连 SQL/传输
+├── runtimes/            # 自治 Runtime 插件包（acp / codex / claude / pi / cursor / dsh / kimi / qwen / bottega / droid / muse / qoder / plugin），禁止互引与直连 SQL/传输
 ├── workspaces/          # 自治工作区/沙箱插件包（localdir / gitworktree / docker / plugin）
 ├── storage/             # 自治制品存储后端（localfs），经 spi.ArtifactStore 解耦
 ├── hooks/               # 声明式与外置生命周期钩子适配器

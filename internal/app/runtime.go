@@ -19,13 +19,17 @@ import (
 	"agentd.dev/agentd/internal/localnet"
 	"agentd.dev/agentd/internal/mcpbroker"
 	"agentd.dev/agentd/internal/runtimes/acp"
+	"agentd.dev/agentd/internal/runtimes/bottega"
 	"agentd.dev/agentd/internal/runtimes/claude"
 	"agentd.dev/agentd/internal/runtimes/codex"
 	"agentd.dev/agentd/internal/runtimes/cursor"
+	"agentd.dev/agentd/internal/runtimes/droid"
 	"agentd.dev/agentd/internal/runtimes/dsh"
 	"agentd.dev/agentd/internal/runtimes/kimi"
+	"agentd.dev/agentd/internal/runtimes/muse"
 	"agentd.dev/agentd/internal/runtimes/pi"
 	"agentd.dev/agentd/internal/runtimes/plugin"
+	"agentd.dev/agentd/internal/runtimes/qoder"
 	"agentd.dev/agentd/internal/runtimes/qwen"
 	"agentd.dev/agentd/internal/spi"
 	"agentd.dev/agentd/internal/storage/localfs"
@@ -109,6 +113,10 @@ func buildBuiltinRuntimes(cfg config.Config) *spi.RuntimeRegistry {
 	reg.MustRegister(dsh.New("dsh"))
 	reg.MustRegister(kimi.New("kimi"))
 	reg.MustRegister(qwen.New("qwen"))
+	reg.MustRegister(bottega.New("bottega"))
+	reg.MustRegister(muse.New("muse"))
+	reg.MustRegister(droid.New("droid"))
+	reg.MustRegister(qoder.New("qodercli"))
 	for _, preset := range acp.BuiltinPresets() {
 		reg.MustRegister(acp.New(preset))
 	}

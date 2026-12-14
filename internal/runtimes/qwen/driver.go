@@ -2,16 +2,13 @@
 package qwen
 
 import (
-	"bufio"
 	"context"
 	"errors"
-	"io"
 	"os/exec"
 	"strings"
-	"sync"
 	"time"
 
-	"agentd.dev/agentd/internal/procgroup"
+	"agentd.dev/agentd/internal/runtimes"
 	"agentd.dev/agentd/internal/spi"
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
 	"github.com/google/uuid"
@@ -111,7 +108,7 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 		args = append(args, "--model="+sp.Model)
 	}
 	cmd := exec.Command(d.executable, args...)
-	procgroup.Configure(cmd)
+
 	cmd.Dir = req.ResolvedWorkdir
 	cmd.Env = d.environment
 	env, err := spi.MergeRunEnvironment(cmd.Environ(), sp)
@@ -129,26 +126,13 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 			}
 		}
 	}
-	in, err := cmd.StdinPipe()
+	proc, err := runtimes.StartLineProcess(cmd)
 	if err != nil {
-		return nil, err
-	}
-	out, err := cmd.StdoutPipe()
-	if err != nil {
-		_ = in.Close()
-		return nil, err
-	}
-	if err = cmd.Start(); err != nil {
-		return nil, err
-	}
-	if err = procgroup.Assign(cmd); err != nil {
-		procgroup.Terminate(cmd, 0)
-		_ = cmd.Wait()
 		return nil, err
 	}
 	s := newSession(req, handle)
 	s.servers = servers
-	s.lifecycle.Go(func() { s.run(cmd, in, out) })
+	s.lifecycle.Go(func() { s.run(proc) })
 	wait, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	select {
@@ -169,57 +153,10 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	return nil, err
 }
 
-func (s *session) run(cmd *exec.Cmd, in io.WriteCloser, out io.ReadCloser) {
+func (s *session) run(proc *runtimes.LineProcess) {
 	defer close(s.done)
 	defer close(s.events)
-	var workers sync.WaitGroup
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	lines := make(chan string)
-	failed := make(chan struct{})
-	exited := make(chan struct{})
-	workers.Go(func() {
-		defer close(lines)
-		scanner := bufio.NewScanner(out)
-		scanner.Buffer(make([]byte, 64<<10), maxFrame)
-		for scanner.Scan() {
-			select {
-			case lines <- scanner.Text():
-			case <-ctx.Done():
-				return
-			}
-		}
-	})
-	workers.Go(func() {
-		for {
-			select {
-			case frame := <-s.writes:
-				if _, err := in.Write(frame); err != nil {
-					close(failed)
-					return
-				}
-			case <-ctx.Done():
-				return
-			}
-		}
-	})
-	workers.Go(func() {
-		if procgroup.ObserveExit(cmd) == nil {
-			close(exited)
-		}
-	})
-	force, err := s.loop(lines, failed, exited)
-	cancel()
-	grace := 300 * time.Millisecond
-	if force {
-		grace = 0
-	}
-	cleanup := procgroup.TerminateOnExit(cmd, grace, exited)
-	_ = in.Close()
-	_ = out.Close()
-	workers.Wait()
-	_ = cmd.Wait()
-	s.cleanup = procgroup.ConfirmAfterWait(cmd, cleanup)
-	procgroup.Release(cmd)
+	state, force, err := proc.Run(maxFrame, s.writes, s.loop)
+	s.cleanup = state
 	s.finish(force, err)
 }

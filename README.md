@@ -52,7 +52,7 @@ Use `agentd watch <run_id> --follow=false` to replay the recorded events or `age
 
 ## Runtime compatibility
 
-The built-in protocol families are **Codex app-server**, **Claude stream-json**, **Pi RPC**, **Cursor stream-json**, **DSH SDK**, **Kimi KAP**, **Qwen SDK**, and **ACP**. ACP presets include OpenCode, Antigravity, Gemini CLI, Qwen Code, Kimi, Grok, DeepSeek Harness, Devin, and CodeBuddy.
+The built-in protocol families are **Codex app-server**, **Claude stream-json**, **Pi RPC**, **Cursor stream-json**, **DSH SDK**, **Kimi KAP**, **Qwen SDK**, **Bottega serve**, **Factory Droid**, **Muse MSP**, **Qoder daemon v2**, and **ACP**. ACP presets include OpenCode, Antigravity, Gemini CLI, Qwen Code, Kimi, Grok, DeepSeek Harness, Devin, and CodeBuddy.
 
 Select `dsh-native`, `kimi-native` or `qwen-native` explicitly. The original ACP IDs remain available. Cursor supports print mode and an optional [external SDK adapter](examples/cursor-sdk/README.md). The [compatibility matrix](docs/en/runtime-compatibility.md) distinguishes protocol tests, real CLI loopback and live inference.
 

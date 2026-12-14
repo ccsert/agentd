@@ -388,3 +388,5 @@ DaemonService.SetReasoningEffort 接受 run_id、command_id 和 reasoning_effort
 ## 原生协议族
 
 ProtocolFamily 增加 QWEN（7）、DSH（8）、KIMI（9）。这些值描述原生执行通道。旧 ACP 驱动继续报告 ACP。外部 Cursor SDK 适配器由宿主以标准 ACP 连接，因此仍报告 ACP。旧客户端应保留未知协议族的数值。
+
+追加 ProtocolFamily 枚举 BOTTEGA（10）、MUSE（11）、DROID（12）、QODER（13）。现有编号与接口不变。

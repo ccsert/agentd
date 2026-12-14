@@ -406,3 +406,17 @@ func TestNativeAlternativesPreserveACPDefaults(t *testing.T) {
 		}
 	}
 }
+
+func TestIndependentProtocolRegistrations(t *testing.T) {
+	reg := buildBuiltinRuntimes(config.Config{DataDir: t.TempDir()})
+	for id, want := range map[string]agentdv1.ProtocolFamily{
+		"muse":    agentdv1.ProtocolFamily_PROTOCOL_FAMILY_MUSE,
+		"bottega": agentdv1.ProtocolFamily_PROTOCOL_FAMILY_BOTTEGA,
+		"droid":   agentdv1.ProtocolFamily_PROTOCOL_FAMILY_DROID,
+		"qoder":   agentdv1.ProtocolFamily_PROTOCOL_FAMILY_QODER,
+	} {
+		if driver, ok := reg.Get(id); !ok || driver.Family() != want || driver.Source() != "builtin" {
+			t.Errorf("missing built-in %q for %v", id, want)
+		}
+	}
+}

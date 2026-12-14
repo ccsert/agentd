@@ -138,3 +138,5 @@ Locked tool-only HTTP MCP servers can use a per-session loopback bridge. The pro
 ## Native protocols
 
 ProtocolFamily adds QWEN (7), DSH (8) and KIMI (9). The original ACP IDs and the external Cursor SDK bridge report ACP. Preserve unknown enum values when forwarding messages.
+
+ProtocolFamily adds BOTTEGA (10), MUSE (11), DROID (12), and QODER (13). Existing wire numbers are unchanged.

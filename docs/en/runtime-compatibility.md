@@ -32,6 +32,19 @@ The live tests ran on macOS. Driver regression coverage includes simulated proto
 
 Of the six ACP CLIs installed locally, OpenCode has a real inference acceptance record. The other five completed handshake, probe, or session regression checks with zero inference quota consumed. Full inference acceptance is pending.
 
+## Dedicated process protocols
+
+The development branch includes 12 Go families and 20 built-in IDs representing 17 products. DSH, Kimi and Qwen each have two IDs. External manifests do not change these counts.
+
+| ID | Version | Real process checks | Limits |
+| --- | --- | --- | --- |
+| [`bottega`](bottega.md) | 0.3.0 | Local Messages provider observed steering and resumed history. Usage, cancellation and cleanup checked. | Explicit auto, chat app and Messages provider required. No MCP or fork. |
+| [`droid`](droid.md) | 1.33.0 | Local provider tested permissions, resume and cancellation. | Simulated tool and approval events. No MCP, steering or fork. |
+| [`muse`](muse.md) | 1.4.28 | Official echo provider tested resume, anchored fork and approval readback. | This version rejected MCP admission. Steering, cancellation and MCP use protocol fixtures. |
+| [`qoder`](qoder.md) | 1.1.111 | Signed-out daemon handshake, opening and login refusal before any prompt. | Simulated text, approval, resume and cancellation. No legacy worker. |
+
+Set `AGENTD_TEST_BOTTEGA`, `AGENTD_TEST_DROID`, `AGENTD_TEST_MUSE` and `AGENTD_TEST_QODER` to their executable paths and run `make test-protocol-loopback`. Missing or skipped tests fail. None of these checks validates live model inference.
+
 ## Additional protocol tests
 
 The three built-ins below used real CLIs with simulated providers on macOS. The optional Cursor bridge used the host SDK without inference. The original ACP and Cursor print paths remain unchanged.

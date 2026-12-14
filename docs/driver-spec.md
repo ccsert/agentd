@@ -1,6 +1,6 @@
 # agentd Runtime Driver 开放扩展与协议族规范
 
-> 本文档定义 `agentd` 的三层 Runtime 接入体系：**8 个内置 Go 协议族（16 个内置 Runtime ID）** + **零代码声明式 ACP 清单** + **多语言 `hashicorp/go-plugin` 外置插件 SPI**（覆盖 Driver / Workspace / Lifecycle Hook 三类插件）。各 Runtime 与 OS 组合的实测状态请参阅 [Runtime 兼容性矩阵](runtime-compatibility.md)。
+> 本文档定义 `agentd` 的三层 Runtime 接入体系：**12 个内置 Go 协议族（20 个内置 Runtime ID）** + **零代码声明式 ACP 清单** + **多语言 `hashicorp/go-plugin` 外置插件 SPI**（覆盖 Driver / Workspace / Lifecycle Hook 三类插件）。各 Runtime 与 OS 组合的实测状态请参阅 [Runtime 兼容性矩阵](runtime-compatibility.md)。
 
 ---
 
@@ -20,7 +20,7 @@
 
 ---
 
-## 2. 内置 8 个纯 Go 协议族（Clean-Room 独立实现）
+## 2. 内置 12 个纯 Go 协议族（Clean-Room 独立实现）
 
 | 协议族 ID | 协议方式 | 底层成熟库 | 覆盖 Runtime | 能力特征 |
 |---|---|---|---|---|
@@ -32,6 +32,10 @@
 | **`dsh`** | SDK stdio | JSON-RPC | [`dsh-native`](dsh.md) | 官方 SDK profile |
 | **`qwen`** | SDK stream-json | NDJSON | [`qwen-native`](qwen.md) | 双向会话 |
 | **`kimi`** | KAP | HTTP / WebSocket | [`kimi-native`](kimi.md) | 隔离的本机服务 |
+| **`bottega`** | serve | JSON Lines | [Bottega](bottega.md) | 插话、恢复与取消 |
+| **`droid`** | exec | stream-jsonrpc | [Factory Droid](droid.md) | 权限回读、恢复和中止 |
+| **`muse`** | serve | MSP JSON-RPC | [Muse Code](muse.md) | 原生轮次分叉与恢复 |
+| **`qoder`** | --sdk | daemon v2 | [Qoder](qoder.md) | 私有握手、原生会话和工具审批 |
 
 ### 进程复用红线（Security-First）
 - **首版强制一 Session 一独立子进程**（绝不盲目开启 ACP shared process），直至某 Runtime 被实测证明不存在进程级 `HOME` / `cwd` / MCP 交叉污染。
@@ -232,3 +236,9 @@ MCP 注册、运行时可见、服务器调用和结果投递分别验证。通�
 qwen-native 使用双向 stream-json SDK，dsh-native 使用 DSH SDK stdio，kimi-native 面向 KAP。原生入口不得静默改用另一个执行协议，显式要求的选项无法兑现时应返回不支持。Cursor 的可选 SDK 服务由宿主另行安装，使用声明式 ACP 清单，按会话隔离，仅向模型提供只读工具。因 SDK 未提供逐次操作的宿主授权回调，拒绝 MCP 与写入工具。不自动安装 CLI 或修改用户配置。
 
 清单可通过 `spec.capabilitiesOverride.disableMcp: true` 禁止注入 MCP。该开关同时收窄安装探测和握手结果，必需服务在启动前拒绝，可选服务跳过。
+
+## 19. 新增独立进程协议
+
+bottega 使用 serve JSON Lines，muse 使用 MSP，droid 使用 stream-jsonrpc，qoder 使用 SDK daemon v2。每个入口在独立进程组中执行，单独核对会话身份、协议和权限。无法支持的选项在启动前拒绝。无模型回执的握手不能标为推理成功。
+
+Qwen、Qoder 和 Droid 共享有界行传输与进程组清理，每个驱动独立解析其控制帧，私有握手不得进入用户事件。

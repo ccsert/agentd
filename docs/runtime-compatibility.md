@@ -32,6 +32,21 @@
 
 六个本机已安装的 ACP CLI 中，OpenCode 有真实推理验收记录。其余五个完成零推理额度的握手、探测或会话回归，完整推理验收待补。
 
+## 独立进程协议
+
+开发版包含 12 个 Go 协议族和 20 个内置 ID。DSH、Kimi、Qwen 各有两条路径。按产品去重共 17 个。可选清单和外部 SDK 不计入内置数。
+
+| 入口 | 版本与协议 | 官方进程验证 | 未验证或未开放 |
+| --- | --- | --- | --- |
+| [`bottega`](bottega.md) | 0.3.0 · serve JSON Lines | 本机模拟 Messages 服务读回插话与恢复历史，验证用量、取消、清理 | 仅显式 auto、chat 应用和 Messages 配置。无 MCP 与分叉 |
+| [`droid`](droid.md) | 1.33.0 · stream-jsonrpc | 本机模拟提供方验证新建、权限读回、冷恢复和第三轮中止 | 审批回调与工具事件仅协议模拟。无 MCP、分叉与插话 |
+| [`muse`](muse.md) | 1.4.28 · MSP | 官方 echo 验证新建、恢复、首轮分叉、权限读回和进程清理 | 实测拒绝 MCP 准入。插话、取消与兼容服务的 MCP 准入仅协议模拟 |
+| [`qoder`](qoder.md) | 1.1.111 · daemon v2 | 无账号握手、创建会话、初始化返回登录错误，未提交提示 | 登录后文本、恢复、工具审批与取消仅协议模拟。未接入旧 worker |
+
+指定可执行路径 `AGENTD_TEST_BOTTEGA`、`AGENTD_TEST_DROID`、`AGENTD_TEST_MUSE` 和 `AGENTD_TEST_QODER`，运行 `make test-protocol-loopback`。任一用例缺失或跳过均失败。以上测试均不消耗线上模型额度。
+
+对照 [OAR v0.153.0 运行时目录](https://github.com/botiverse/oar/blob/v0.153.0/docs/runtimes/README.md)，独立宿主 Pi Durable、社区 Cybion 和 Mister Morph 仍缺专用适配。其余六个社区入口仅提供清单。相同产品的接入方式、选项与验证范围分别见各行。
+
 ## 新增原生入口与 SDK 回环
 
 以下是 0.22.0-dev 的开发验证。原有的 `dsh`、`kimi`、`qwen` 和 `cursor` 保持各自的启动方式。前三行使用真实 CLI 和本机模拟模型。第四行使用独立安装的 SDK。四者均未验证线上推理。

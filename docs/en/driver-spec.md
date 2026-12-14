@@ -1,6 +1,6 @@
 # Runtime drivers and extension specification
 
-agentd 0.22.0-dev provides eight built-in protocol families and sixteen built-in Runtime registrations. Register more ACP-compatible CLIs with YAML or implement a gRPC plugin in Go, TypeScript, Python, or Rust. Each driver advertises what its actual native protocol and installed version can do. See the [Runtime compatibility matrix](runtime-compatibility.md) for live-verified vs. protocol-simulated coverage across OS targets.
+agentd 0.22.0-dev provides twelve built-in protocol families and twenty built-in Runtime registrations. Register more ACP-compatible CLIs with YAML or implement a gRPC plugin in Go, TypeScript, Python, or Rust. Each driver advertises what its actual native protocol and installed version can do. See the [Runtime compatibility matrix](runtime-compatibility.md) for live-verified vs. protocol-simulated coverage across OS targets.
 
 ## Driver and session primitives
 
@@ -25,6 +25,10 @@ Run each session in a dedicated native process. Use explicit arguments, host-app
 | `dsh` | DSH SDK JSON-RPC over stdio | `dsh-native` handles native child sessions, approval, usage and workspace-scoped resume. |
 | `qwen` | Qwen Code SDK stream-json | `qwen-native` handles resume, interruption, queued input, permissions, HTTP and stdio MCP. |
 | `kimi` | KAP over HTTP and WebSocket | `kimi-native` runs isolated, explicitly automatic text sessions against an OpenAI Chat provider. |
+| `bottega` | serve over JSON Lines | [Bottega](bottega.md) supports resume, steering and cancellation. |
+| `droid` | exec over stream-jsonrpc | [Factory Droid](droid.md) checks permissions before sending text. |
+| `muse` | serve over MSP JSON-RPC | [Muse Code](muse.md) supports resume and fork at a turn. |
+| `qoder` | --sdk daemon v2 | [Qoder](qoder.md) separates the private handshake from turn events. |
 | `acp` | Agent Client Protocol, JSON-RPC over stdio | OpenCode, Antigravity, Gemini CLI, Qwen Code, Kimi, Grok, DeepSeek Harness, Devin, and CodeBuddy presets, plus declarative third-party ACP clients. Withdraws locally queued input. Account and model discovery, fork, list, resume, and multimodal content depend on the handshake and preset adapters. |
 
 ## Register a Runtime with runtimes.d
