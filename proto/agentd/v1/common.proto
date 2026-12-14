@@ -269,6 +269,8 @@ message RuntimeCapabilities {
   repeated string supported_approval_modes = 14;
   bool supports_mcp_allowed_tools = 15;
   bool supports_user_config_exclude = 16;
+  bool supports_fork_anchor = 17;
+  bool supports_live_effort = 18;
 }
 
 message ModelDescriptor {
@@ -460,6 +462,7 @@ message RunSpec {
   int32 warm_idle_seconds = 34;
   // Request a redacted terminal preview for this remote run's managed Git worktree only.
   bool include_workspace_patch = 35;
+  string fork_anchor = 36;
 }
 
 message DeliverInputCommand {
@@ -516,6 +519,7 @@ message CommandResult {
   DeliveryStatus delivery_status = 4;
   FailureDetail failure = 5;
   google.protobuf.Timestamp processed_at = 6;
+  string effective_reasoning_effort = 7;
 }
 
 enum UsageSource {

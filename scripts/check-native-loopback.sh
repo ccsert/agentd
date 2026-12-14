@@ -17,10 +17,5 @@ export AGENTD_TEST_NATIVE_CODEX AGENTD_TEST_NATIVE_CLAUDE AGENTD_TEST_PI_EXECUTA
 export PI_OFFLINE=1 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
 export NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost
 
-log=$(mktemp)
-trap 'rm -f "$log"' EXIT
-go test -race -count=1 -v ./internal/runtimes/codex ./internal/runtimes/claude ./internal/runtimes/pi \
-  -run '^(TestNativeCodexSessionSources|TestNativeCodexManagedMCP|TestNativeClaudeRestrictedMCP|TestPiLiveManaged|TestPiLiveAuth)$' | tee "$log"
-for name in TestNativeCodexSessionSources TestNativeCodexManagedMCP TestNativeClaudeRestrictedMCP TestPiLiveManaged TestPiLiveAuth; do
-  grep -Fq -- "--- PASS: $name (" "$log" || { printf 'Missing or skipped: %s\n' "$name" >&2; exit 1; }
-done
+required='TestNativeCodexForkAnchor|TestNativeClaudeForkAnchor|TestNativeCodexInventory|TestNativeClaudeInventory|TestNativePiInventory|TestNativePiLiveEffort|TestNativeCodexSessionSources|TestNativeCodexManagedMCP|TestNativeClaudeRestrictedMCP|TestPiLiveManaged|TestPiLiveAuth'
+bash scripts/run-required-tests.sh "$required" -race ./internal/runtimes/codex ./internal/runtimes/claude ./internal/runtimes/pi

@@ -94,6 +94,10 @@ func (s *fakeServer) run() {
 }
 
 func (s *fakeServer) handle(msg rpcMessage) {
+	if strings.HasPrefix(s.scenario, "inventory-") {
+		s.inventoryReply(msg)
+		return
+	}
 	if strings.HasPrefix(s.scenario, "catalog-") && s.catalogReply(msg) {
 		return
 	}
@@ -110,6 +114,19 @@ func (s *fakeServer) handle(msg rpcMessage) {
 		s.open(msg)
 	case "thread/fork":
 		s.fork(msg)
+	case "thread/turns/list":
+		var req struct {
+			ThreadID, SortDirection, ItemsView string
+			Limit                              int
+		}
+		if json.Unmarshal(msg.Params, &req) != nil || req.ThreadID != "forked" || req.SortDirection != "desc" || req.ItemsView != "notLoaded" || req.Limit != 1 {
+			s.t.Fatalf("incorrect fork readback: %s", msg.Params)
+		}
+		id := "first"
+		if s.scenario == "fork-ignored" {
+			id = "last"
+		}
+		s.reply(msg.ID, map[string]any{"data": []map[string]string{{"id": id}}})
 	case "thread/list":
 		s.listThreads(msg)
 	case "thread/compact/start":

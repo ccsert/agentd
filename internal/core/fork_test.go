@@ -96,6 +96,7 @@ type forkTestDriver struct {
 	hybridDriver
 	supportsFork        bool
 	supportsForkAccount bool
+	supportsAnchor      bool
 	refuseFork          bool
 	probeLevels         []pb.ProbeLevel
 }
@@ -103,6 +104,7 @@ type forkTestDriver struct {
 func (d *forkTestDriver) Probe(_ context.Context, level pb.ProbeLevel) (*pb.RuntimeDescriptor, error) {
 	d.probeLevels = append(d.probeLevels, level)
 	caps := &pb.RuntimeCapabilities{
+		SupportsForkAnchor: d.supportsAnchor,
 		SupportsFork: (d.supportsFork && level == pb.ProbeLevel_PROBE_LEVEL_LOCAL) ||
 			(d.supportsForkAccount && level == pb.ProbeLevel_PROBE_LEVEL_ACCOUNT),
 	}
@@ -379,5 +381,67 @@ func TestForkRunIdempotencyReplaysOriginalRun(t *testing.T) {
 	override.Prompt = "different"
 	if _, err := kernel.ForkRun(ctx, source.GetRunId(), override, "fork-key"); !errors.Is(err, core.ErrIdempotencyConflict) {
 		t.Fatalf("fork key conflict: %v", err)
+	}
+}
+
+func TestForkAnchorMustBelongToCompletedRootTurn(t *testing.T) {
+	ctx := t.Context()
+	db := filepath.Join(t.TempDir(), "anchors.db")
+	st := openRecoveryStore(t, db)
+	const turnEnded = pb.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED
+	const okState = pb.RunState_RUN_STATE_SUCCEEDED
+	event := func(id string, state pb.RunState, path ...string) *pb.RecordEnvelope {
+		r := recoveryControl(turnEnded, nil)
+		r.GetControlEvent().RunState = state
+		r.GetControlEvent().ForkAnchor = id
+		r.AgentPath = path
+		return r
+	}
+	records := []*pb.RecordEnvelope{event("child", okState, "subagent"), event("failed", failed)}
+	for range 130 {
+		records = append(records, semantic(text, "history"))
+	}
+	records = append(records, event("first", okState), event("last", okState))
+	rec := stageInterrupted(t, st, "source", 0, records...)
+	rec.NativeSessionHandle = "original"
+	if err := st.UpsertRun(ctx, rec); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	st = openRecoveryStore(t, db)
+	driver := &forkTestDriver{supportsFork: true}
+	var opened []*pb.RunSpec
+	driver.open = func(req spi.OpenRequest, _ *hybridSession) { opened = append(opened, proto.CloneOf(req.Spec)) }
+	k := newHybridKernel(t, st, nil, driver)
+	for _, bad := range []string{"missing", "child", "failed"} {
+		if _, err := k.ForkRun(ctx, "source", &pb.RunSpec{ForkAnchor: bad}); !errors.Is(err, core.ErrInvalidSessionRequest) {
+			t.Fatalf("accepted %q: %v", bad, err)
+		}
+	}
+	_, err := k.StartRun(ctx, &pb.RunSpec{RuntimeId: driver.ID(), NativeSessionHandle: "original", ForkAnchor: "first"}, 0)
+	requireUnsupportedSessionOption(t, err)
+	_, err = k.ForkRun(ctx, "source", &pb.RunSpec{ForkAnchor: "first"})
+	requireUnsupportedSessionOption(t, err)
+	if len(opened) != 0 {
+		t.Fatalf("invalid requests opened %d runtimes", len(opened))
+	}
+	driver.supportsAnchor = true
+	override := &pb.RunSpec{ForkAnchor: "first"}
+	fork, err := k.ForkRun(ctx, "source", override, "first-fork")
+	if err != nil {
+		t.Fatal(err)
+	}
+	replay, err := k.ForkRun(ctx, "source", override, "first-fork")
+	if err != nil || !proto.Equal(fork, replay) || len(opened) != 1 {
+		t.Fatalf("anchored retry %v, %v (%d opens)", replay, err, len(opened))
+	}
+	if spec := opened[0]; spec.GetForkAnchor() != "first" || !spec.GetForkSession() || spec.GetNativeSessionHandle() != "original" {
+		t.Fatal("lost fork selection")
+	}
+	override.ForkAnchor = "last"
+	if _, err := k.ForkRun(ctx, "source", override, "first-fork"); !errors.Is(err, core.ErrIdempotencyConflict) {
+		t.Fatalf("changed anchor reused key: %v", err)
 	}
 }

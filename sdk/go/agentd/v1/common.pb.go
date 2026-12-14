@@ -2543,6 +2543,8 @@ type RuntimeCapabilities struct {
 	SupportedApprovalModes    []string `protobuf:"bytes,14,rep,name=supported_approval_modes,json=supportedApprovalModes,proto3" json:"supported_approval_modes,omitempty"`
 	SupportsMcpAllowedTools   bool     `protobuf:"varint,15,opt,name=supports_mcp_allowed_tools,json=supportsMcpAllowedTools,proto3" json:"supports_mcp_allowed_tools,omitempty"`
 	SupportsUserConfigExclude bool     `protobuf:"varint,16,opt,name=supports_user_config_exclude,json=supportsUserConfigExclude,proto3" json:"supports_user_config_exclude,omitempty"`
+	SupportsForkAnchor        bool     `protobuf:"varint,17,opt,name=supports_fork_anchor,json=supportsForkAnchor,proto3" json:"supports_fork_anchor,omitempty"`
+	SupportsLiveEffort        bool     `protobuf:"varint,18,opt,name=supports_live_effort,json=supportsLiveEffort,proto3" json:"supports_live_effort,omitempty"`
 	unknownFields             protoimpl.UnknownFields
 	sizeCache                 protoimpl.SizeCache
 }
@@ -2685,6 +2687,20 @@ func (x *RuntimeCapabilities) GetSupportsMcpAllowedTools() bool {
 func (x *RuntimeCapabilities) GetSupportsUserConfigExclude() bool {
 	if x != nil {
 		return x.SupportsUserConfigExclude
+	}
+	return false
+}
+
+func (x *RuntimeCapabilities) GetSupportsForkAnchor() bool {
+	if x != nil {
+		return x.SupportsForkAnchor
+	}
+	return false
+}
+
+func (x *RuntimeCapabilities) GetSupportsLiveEffort() bool {
+	if x != nil {
+		return x.SupportsLiveEffort
 	}
 	return false
 }
@@ -3719,7 +3735,8 @@ type RunSpec struct {
 	// Idle retention for eligible close_after_turn sessions (0 disables it, maximum 600).
 	WarmIdleSeconds int32 `protobuf:"varint,34,opt,name=warm_idle_seconds,json=warmIdleSeconds,proto3" json:"warm_idle_seconds,omitempty"`
 	// Request a redacted terminal preview for this remote run's managed Git worktree only.
-	IncludeWorkspacePatch bool `protobuf:"varint,35,opt,name=include_workspace_patch,json=includeWorkspacePatch,proto3" json:"include_workspace_patch,omitempty"`
+	IncludeWorkspacePatch bool   `protobuf:"varint,35,opt,name=include_workspace_patch,json=includeWorkspacePatch,proto3" json:"include_workspace_patch,omitempty"`
+	ForkAnchor            string `protobuf:"bytes,36,opt,name=fork_anchor,json=forkAnchor,proto3" json:"fork_anchor,omitempty"`
 	unknownFields         protoimpl.UnknownFields
 	sizeCache             protoimpl.SizeCache
 }
@@ -3997,6 +4014,13 @@ func (x *RunSpec) GetIncludeWorkspacePatch() bool {
 		return x.IncludeWorkspacePatch
 	}
 	return false
+}
+
+func (x *RunSpec) GetForkAnchor() string {
+	if x != nil {
+		return x.ForkAnchor
+	}
+	return ""
 }
 
 type DeliverInputCommand struct {
@@ -4506,15 +4530,16 @@ func (*CommandEnvelope_CancelRun) isCommandEnvelope_Command() {}
 func (*CommandEnvelope_Compact) isCommandEnvelope_Command() {}
 
 type CommandResult struct {
-	state          protoimpl.MessageState `protogen:"open.v1"`
-	CommandId      string                 `protobuf:"bytes,1,opt,name=command_id,json=commandId,proto3" json:"command_id,omitempty"`
-	RunId          string                 `protobuf:"bytes,2,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
-	Accepted       bool                   `protobuf:"varint,3,opt,name=accepted,proto3" json:"accepted,omitempty"`
-	DeliveryStatus DeliveryStatus         `protobuf:"varint,4,opt,name=delivery_status,json=deliveryStatus,proto3,enum=agentd.v1.DeliveryStatus" json:"delivery_status,omitempty"`
-	Failure        *FailureDetail         `protobuf:"bytes,5,opt,name=failure,proto3" json:"failure,omitempty"`
-	ProcessedAt    *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=processed_at,json=processedAt,proto3" json:"processed_at,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	state                    protoimpl.MessageState `protogen:"open.v1"`
+	CommandId                string                 `protobuf:"bytes,1,opt,name=command_id,json=commandId,proto3" json:"command_id,omitempty"`
+	RunId                    string                 `protobuf:"bytes,2,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	Accepted                 bool                   `protobuf:"varint,3,opt,name=accepted,proto3" json:"accepted,omitempty"`
+	DeliveryStatus           DeliveryStatus         `protobuf:"varint,4,opt,name=delivery_status,json=deliveryStatus,proto3,enum=agentd.v1.DeliveryStatus" json:"delivery_status,omitempty"`
+	Failure                  *FailureDetail         `protobuf:"bytes,5,opt,name=failure,proto3" json:"failure,omitempty"`
+	ProcessedAt              *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=processed_at,json=processedAt,proto3" json:"processed_at,omitempty"`
+	EffectiveReasoningEffort string                 `protobuf:"bytes,7,opt,name=effective_reasoning_effort,json=effectiveReasoningEffort,proto3" json:"effective_reasoning_effort,omitempty"`
+	unknownFields            protoimpl.UnknownFields
+	sizeCache                protoimpl.SizeCache
 }
 
 func (x *CommandResult) Reset() {
@@ -4587,6 +4612,13 @@ func (x *CommandResult) GetProcessedAt() *timestamppb.Timestamp {
 		return x.ProcessedAt
 	}
 	return nil
+}
+
+func (x *CommandResult) GetEffectiveReasoningEffort() string {
+	if x != nil {
+		return x.EffectiveReasoningEffort
+	}
+	return ""
 }
 
 type UsageMetrics struct {
@@ -6443,7 +6475,7 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\x0ftarget_runtimes\x18\v \x03(\tR\x0etargetRuntimes\x1a6\n" +
 	"\bEnvEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xab\a\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x8f\b\n" +
 	"\x13RuntimeCapabilities\x12'\n" +
 	"\x0fsupports_resume\x18\x01 \x01(\bR\x0esupportsResume\x12%\n" +
 	"\x0esupports_steer\x18\x02 \x01(\bR\rsupportsSteer\x12+\n" +
@@ -6461,7 +6493,9 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\x14supports_image_input\x18\r \x01(\bR\x12supportsImageInput\x128\n" +
 	"\x18supported_approval_modes\x18\x0e \x03(\tR\x16supportedApprovalModes\x12;\n" +
 	"\x1asupports_mcp_allowed_tools\x18\x0f \x01(\bR\x17supportsMcpAllowedTools\x12?\n" +
-	"\x1csupports_user_config_exclude\x18\x10 \x01(\bR\x19supportsUserConfigExclude\x1aA\n" +
+	"\x1csupports_user_config_exclude\x18\x10 \x01(\bR\x19supportsUserConfigExclude\x120\n" +
+	"\x14supports_fork_anchor\x18\x11 \x01(\bR\x12supportsForkAnchor\x120\n" +
+	"\x14supports_live_effort\x18\x12 \x01(\bR\x12supportsLiveEffort\x1aA\n" +
 	"\x13RefusedOptionsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xb7\x01\n" +
@@ -6578,7 +6612,7 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\x0ftarget_runtimes\x18\x06 \x03(\tR\x0etargetRuntimes\x12\x18\n" +
 	"\aversion\x18\a \x01(\tR\aversion\x12J\n" +
 	"\x0fbundle_transfer\x18\b \x01(\v2!.agentd.v1.ArtifactTransferTargetR\x0ebundleTransfer\x12*\n" +
-	"\x05files\x18\t \x03(\v2\x14.agentd.v1.SkillFileR\x05files\"\xa2\x0f\n" +
+	"\x05files\x18\t \x03(\v2\x14.agentd.v1.SkillFileR\x05files\"\xc3\x0f\n" +
 	"\aRunSpec\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x1d\n" +
 	"\n" +
@@ -6619,7 +6653,9 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\x10close_after_turn\x18  \x01(\bR\x0ecloseAfterTurn\x12#\n" +
 	"\rapproval_mode\x18! \x01(\tR\fapprovalMode\x12*\n" +
 	"\x11warm_idle_seconds\x18\" \x01(\x05R\x0fwarmIdleSeconds\x126\n" +
-	"\x17include_workspace_patch\x18# \x01(\bR\x15includeWorkspacePatch\x1aA\n" +
+	"\x17include_workspace_patch\x18# \x01(\bR\x15includeWorkspacePatch\x12\x1f\n" +
+	"\vfork_anchor\x18$ \x01(\tR\n" +
+	"forkAnchor\x1aA\n" +
 	"\x13CorrelationRefEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a;\n" +
@@ -6667,7 +6703,7 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\n" +
 	"cancel_run\x18\x0e \x01(\v2\x1b.agentd.v1.CancelRunCommandH\x00R\tcancelRun\x125\n" +
 	"\acompact\x18\x0f \x01(\v2\x19.agentd.v1.CompactCommandH\x00R\acompactB\t\n" +
-	"\acommand\"\x98\x02\n" +
+	"\acommand\"\xd6\x02\n" +
 	"\rCommandResult\x12\x1d\n" +
 	"\n" +
 	"command_id\x18\x01 \x01(\tR\tcommandId\x12\x15\n" +
@@ -6675,7 +6711,8 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\baccepted\x18\x03 \x01(\bR\baccepted\x12B\n" +
 	"\x0fdelivery_status\x18\x04 \x01(\x0e2\x19.agentd.v1.DeliveryStatusR\x0edeliveryStatus\x122\n" +
 	"\afailure\x18\x05 \x01(\v2\x18.agentd.v1.FailureDetailR\afailure\x12=\n" +
-	"\fprocessed_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\vprocessedAt\"\xcf\x04\n" +
+	"\fprocessed_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\vprocessedAt\x12<\n" +
+	"\x1aeffective_reasoning_effort\x18\a \x01(\tR\x18effectiveReasoningEffort\"\xcf\x04\n" +
 	"\fUsageMetrics\x12!\n" +
 	"\finput_tokens\x18\x01 \x01(\x03R\vinputTokens\x12#\n" +
 	"\routput_tokens\x18\x02 \x01(\x03R\foutputTokens\x12*\n" +

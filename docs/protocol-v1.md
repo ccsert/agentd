@@ -374,3 +374,13 @@ Go、Java、TypeScript 三套生成 SDK 均纳入同一仓库与 CI 门禁：
 - agent_path 从外到内排列已知的父工具 ID。无法确定祖先时保留已知后缀。子会话不能改变根任务终态。
 - ForkRun 的 metadata["parent_run_id"] 记录本次分叉的直接来源，由服务端在分叉时写入。兼容字段 forked_from_run_id 仍可继承。普通 StartRun 的 metadata 属调用方输入，不作为权限依据。
 - 子会话状态通过 SUBAGENT_LINKED 关联 child_session_id。可选 attributes["parent_session_id"] 和 attributes["status"] 表示父会话与 created、running、completed、failed、interrupted 状态。先收到状态后收到工具 ID 时，按同一子会话补全关联。
+
+## 原生清单和按轮分叉
+
+本地 DaemonService.GetRuntimeInventory 按 runtime_id 查询独立运行时清单。可选 cwd 必须是授权范围内的目录。每类提供名称、可选服务和版本，分别报告 AVAILABLE、PARTIAL、FAILED 或 UNSUPPORTED。仅 AVAILABLE 空集合表示已确认没有条目。独立清单不能证明某次会话已加载工具。探测不发送模型提示，不返回配置正文或凭据。
+
+根 TURN_ENDED 可带不透明 fork_anchor。能力 supports_fork_anchor 为真时，ForkRun.override_spec.fork_anchor 可指定从该原生轮次分叉，保留该轮，排除之后的轮次。调用方须先确认节点支持，旧节点可能忽略未知字段。未指定时沿用整会话分叉。找不到锚点或不支持时返回错误，禁止静默改为最新轮次。
+
+## 空闲会话的推理档位
+
+DaemonService.SetReasoningEffort 接受 run_id、command_id 和 reasoning_effort，按现有 Run 命令序列和幂等键执行。只允许支持 supports_live_effort 的驱动在空闲期间设置。运行时回读匹配后 accepted 才为真，result.effective_reasoning_effort 表示最后一次已确认档位。上游拒绝、忙、回读缺失或不同均不得标为成功。影响当前会话后续轮次，不能据此推断模型必定产生思考文本。

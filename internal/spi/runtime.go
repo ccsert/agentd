@@ -280,3 +280,9 @@ type WarmMCPBridge interface {
 }
 
 type WarmMCPBridgeFactory func(ctx context.Context, servers []*agentdv1.McpServerSpec) (WarmMCPBridge, error)
+
+// EffortSession changes the effort for subsequent turns of an idle session.
+// The driver reports the observed value, never just an echo of the request.
+type EffortSession interface {
+	SetReasoningEffort(ctx context.Context, level string) (*agentdv1.CommandResult, error)
+}

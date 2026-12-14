@@ -13,6 +13,7 @@ import (
 
 	"agentd.dev/agentd/internal/spi"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
+	"github.com/google/uuid"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -76,6 +77,9 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 		return nil, err
 	}
 	spec := req.Spec
+	if anchor := spec.GetForkAnchor(); anchor != "" && (!spec.GetForkSession() || len(anchor) != 36 || uuid.Validate(anchor) != nil) {
+		return nil, &spi.StartupError{Code: agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: "Claude fork_anchor requires fork_session and a message UUID"}
+	}
 	if spec.GetForkSession() && strings.TrimSpace(spec.GetNativeSessionHandle()) == "" {
 		return nil, errors.New("native_session_handle is required for Claude fork_session")
 	}
@@ -126,6 +130,7 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	}
 	for _, option := range []struct{ flag, value string }{
 		{"--resume", spec.GetNativeSessionHandle()},
+		{"--resume-session-at", spec.GetForkAnchor()},
 		{"--model", spec.GetModel()},
 		{"--append-system-prompt", instructions},
 		{"--effort", spec.GetReasoningEffort()},
@@ -253,6 +258,7 @@ func defaultCapabilities() *agentdv1.RuntimeCapabilities {
 		SupportedApprovalModes: spi.CallbackApprovalModes(), SupportsUserConfigExclude: true,
 		SupportsResume:          true,
 		SupportsFork:            true,
+		SupportsForkAnchor:      true,
 		SupportsImageInput:      true,
 		SupportsSteer:           true,
 		SupportsWithdraw:        true,

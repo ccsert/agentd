@@ -90,7 +90,7 @@ func (s *session) call(ctx context.Context, method string, params any, result an
 	call := rpcCall{method: method, reply: make(chan rpcMessage, 1)}
 	s.calls[id] = call
 	switch method {
-	case "config/read", "mcpServerStatus/list":
+	case "config/read", "mcpServerStatus/list", "thread/turns/list":
 		// Even a reply that arrives after the verification timeout can contain
 		// a full configuration or upstream tool metadata.
 		s.privateReplies[id] = struct{}{}

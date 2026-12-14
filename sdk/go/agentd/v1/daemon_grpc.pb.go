@@ -39,7 +39,9 @@ const (
 	DaemonService_WatchDaemonEvents_FullMethodName        = "/agentd.v1.DaemonService/WatchDaemonEvents"
 	DaemonService_SetRunCollaboration_FullMethodName      = "/agentd.v1.DaemonService/SetRunCollaboration"
 	DaemonService_GetEffectiveCapabilities_FullMethodName = "/agentd.v1.DaemonService/GetEffectiveCapabilities"
+	DaemonService_SetReasoningEffort_FullMethodName       = "/agentd.v1.DaemonService/SetReasoningEffort"
 	DaemonService_CompactRun_FullMethodName               = "/agentd.v1.DaemonService/CompactRun"
+	DaemonService_GetRuntimeInventory_FullMethodName      = "/agentd.v1.DaemonService/GetRuntimeInventory"
 	DaemonService_ListRuntimeSessions_FullMethodName      = "/agentd.v1.DaemonService/ListRuntimeSessions"
 	DaemonService_ForkRun_FullMethodName                  = "/agentd.v1.DaemonService/ForkRun"
 	DaemonService_GetRunDiff_FullMethodName               = "/agentd.v1.DaemonService/GetRunDiff"
@@ -77,7 +79,9 @@ type DaemonServiceClient interface {
 	WatchDaemonEvents(ctx context.Context, in *WatchDaemonEventsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[WatchDaemonEventsResponse], error)
 	SetRunCollaboration(ctx context.Context, in *SetRunCollaborationRequest, opts ...grpc.CallOption) (*SetRunCollaborationResponse, error)
 	GetEffectiveCapabilities(ctx context.Context, in *GetEffectiveCapabilitiesRequest, opts ...grpc.CallOption) (*GetEffectiveCapabilitiesResponse, error)
+	SetReasoningEffort(ctx context.Context, in *SetReasoningEffortRequest, opts ...grpc.CallOption) (*SetReasoningEffortResponse, error)
 	CompactRun(ctx context.Context, in *CompactRunRequest, opts ...grpc.CallOption) (*CompactRunResponse, error)
+	GetRuntimeInventory(ctx context.Context, in *GetRuntimeInventoryRequest, opts ...grpc.CallOption) (*GetRuntimeInventoryResponse, error)
 	ListRuntimeSessions(ctx context.Context, in *ListRuntimeSessionsRequest, opts ...grpc.CallOption) (*ListRuntimeSessionsResponse, error)
 	ForkRun(ctx context.Context, in *ForkRunRequest, opts ...grpc.CallOption) (*ForkRunResponse, error)
 	GetRunDiff(ctx context.Context, in *GetRunDiffRequest, opts ...grpc.CallOption) (*GetRunDiffResponse, error)
@@ -317,10 +321,30 @@ func (c *daemonServiceClient) GetEffectiveCapabilities(ctx context.Context, in *
 	return out, nil
 }
 
+func (c *daemonServiceClient) SetReasoningEffort(ctx context.Context, in *SetReasoningEffortRequest, opts ...grpc.CallOption) (*SetReasoningEffortResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SetReasoningEffortResponse)
+	err := c.cc.Invoke(ctx, DaemonService_SetReasoningEffort_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *daemonServiceClient) CompactRun(ctx context.Context, in *CompactRunRequest, opts ...grpc.CallOption) (*CompactRunResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(CompactRunResponse)
 	err := c.cc.Invoke(ctx, DaemonService_CompactRun_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *daemonServiceClient) GetRuntimeInventory(ctx context.Context, in *GetRuntimeInventoryRequest, opts ...grpc.CallOption) (*GetRuntimeInventoryResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetRuntimeInventoryResponse)
+	err := c.cc.Invoke(ctx, DaemonService_GetRuntimeInventory_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -470,7 +494,9 @@ type DaemonServiceServer interface {
 	WatchDaemonEvents(*WatchDaemonEventsRequest, grpc.ServerStreamingServer[WatchDaemonEventsResponse]) error
 	SetRunCollaboration(context.Context, *SetRunCollaborationRequest) (*SetRunCollaborationResponse, error)
 	GetEffectiveCapabilities(context.Context, *GetEffectiveCapabilitiesRequest) (*GetEffectiveCapabilitiesResponse, error)
+	SetReasoningEffort(context.Context, *SetReasoningEffortRequest) (*SetReasoningEffortResponse, error)
 	CompactRun(context.Context, *CompactRunRequest) (*CompactRunResponse, error)
+	GetRuntimeInventory(context.Context, *GetRuntimeInventoryRequest) (*GetRuntimeInventoryResponse, error)
 	ListRuntimeSessions(context.Context, *ListRuntimeSessionsRequest) (*ListRuntimeSessionsResponse, error)
 	ForkRun(context.Context, *ForkRunRequest) (*ForkRunResponse, error)
 	GetRunDiff(context.Context, *GetRunDiffRequest) (*GetRunDiffResponse, error)
@@ -552,8 +578,14 @@ func (UnimplementedDaemonServiceServer) SetRunCollaboration(context.Context, *Se
 func (UnimplementedDaemonServiceServer) GetEffectiveCapabilities(context.Context, *GetEffectiveCapabilitiesRequest) (*GetEffectiveCapabilitiesResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetEffectiveCapabilities not implemented")
 }
+func (UnimplementedDaemonServiceServer) SetReasoningEffort(context.Context, *SetReasoningEffortRequest) (*SetReasoningEffortResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SetReasoningEffort not implemented")
+}
 func (UnimplementedDaemonServiceServer) CompactRun(context.Context, *CompactRunRequest) (*CompactRunResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CompactRun not implemented")
+}
+func (UnimplementedDaemonServiceServer) GetRuntimeInventory(context.Context, *GetRuntimeInventoryRequest) (*GetRuntimeInventoryResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetRuntimeInventory not implemented")
 }
 func (UnimplementedDaemonServiceServer) ListRuntimeSessions(context.Context, *ListRuntimeSessionsRequest) (*ListRuntimeSessionsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListRuntimeSessions not implemented")
@@ -955,6 +987,24 @@ func _DaemonService_GetEffectiveCapabilities_Handler(srv interface{}, ctx contex
 	return interceptor(ctx, in, info, handler)
 }
 
+func _DaemonService_SetReasoningEffort_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SetReasoningEffortRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DaemonServiceServer).SetReasoningEffort(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DaemonService_SetReasoningEffort_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DaemonServiceServer).SetReasoningEffort(ctx, req.(*SetReasoningEffortRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _DaemonService_CompactRun_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(CompactRunRequest)
 	if err := dec(in); err != nil {
@@ -969,6 +1019,24 @@ func _DaemonService_CompactRun_Handler(srv interface{}, ctx context.Context, dec
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(DaemonServiceServer).CompactRun(ctx, req.(*CompactRunRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _DaemonService_GetRuntimeInventory_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetRuntimeInventoryRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DaemonServiceServer).GetRuntimeInventory(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DaemonService_GetRuntimeInventory_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DaemonServiceServer).GetRuntimeInventory(ctx, req.(*GetRuntimeInventoryRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -1244,8 +1312,16 @@ var DaemonService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _DaemonService_GetEffectiveCapabilities_Handler,
 		},
 		{
+			MethodName: "SetReasoningEffort",
+			Handler:    _DaemonService_SetReasoningEffort_Handler,
+		},
+		{
 			MethodName: "CompactRun",
 			Handler:    _DaemonService_CompactRun_Handler,
+		},
+		{
+			MethodName: "GetRuntimeInventory",
+			Handler:    _DaemonService_GetRuntimeInventory_Handler,
 		},
 		{
 			MethodName: "ListRuntimeSessions",

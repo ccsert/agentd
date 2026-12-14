@@ -9,10 +9,11 @@ import (
 )
 
 type projection struct {
-	messages       map[string]*projectedMessage
-	startedTools   map[string]bool
-	completedTools map[string]bool
-	parents        map[string]string
+	lastAssistantUUID string
+	messages          map[string]*projectedMessage
+	startedTools      map[string]bool
+	completedTools    map[string]bool
+	parents           map[string]string
 }
 
 type projectedMessage struct {
@@ -28,6 +29,7 @@ type projectedBlock struct {
 }
 
 func (p *projection) resetTurn() {
+	p.lastAssistantUUID = ""
 	p.messages = nil
 	p.startedTools = nil
 	p.completedTools = nil

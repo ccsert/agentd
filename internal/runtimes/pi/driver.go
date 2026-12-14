@@ -47,7 +47,7 @@ func capabilities() *pb.RuntimeCapabilities {
 	return &pb.RuntimeCapabilities{
 		SupportedApprovalModes: spi.CallbackApprovalModes(),
 		SupportsResume:         true, SupportsSteer: true, SupportsCompact: true,
-		SupportsFork: true, SupportsSessionList: true, SupportsImageInput: true,
+		SupportsLiveEffort: true, SupportsFork: true, SupportsSessionList: true, SupportsImageInput: true,
 		SupportsUserQuestions: true, SupportsMcpHttp: true, SupportsMcpStdio: true,
 		SupportsMcpAllowedTools: true, SupportsUserConfigExclude: true,
 		AttributionTier: pb.AttributionTier_ATTRIBUTION_TIER_OPAQUE,

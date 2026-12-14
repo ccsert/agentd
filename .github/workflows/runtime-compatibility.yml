@@ -1,0 +1,60 @@
+name: Native runtime compatibility
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '40 4 * * 2'
+
+permissions:
+  contents: read
+
+jobs:
+  loopback:
+    if: github.event_name == 'workflow_dispatch' || github.repository == 'ccsert/agentd'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        channel: [baseline, candidate]
+        include:
+          - channel: baseline
+            codex: '0.175.0'
+            claude: '2.1.331'
+            pi: '1.9.0'
+            opencode: '2.2.7'
+          - channel: candidate
+            codex: '0.177.1'
+            claude: '2.1.332'
+            pi: '1.9.1'
+            opencode: '2.5.1'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Install pinned CLIs under the temporary runner directory
+        env:
+          CODEX: ${{ matrix.codex }}
+          CLAUDE: ${{ matrix.claude }}
+          PI: ${{ matrix.pi }}
+          OPENCODE: ${{ matrix.opencode }}
+        run: |
+          set -euo pipefail
+          npm install --prefix "$RUNNER_TEMP/runtime" --no-audit --no-fund \
+            "@openai/codex@$CODEX" "@anthropic-ai/claude-code@$CLAUDE" \
+            "@earendil-works/pi-coding-agent@$PI" "@opencode/cli@$OPENCODE"
+          echo "$RUNNER_TEMP/runtime/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Check native commands, session behavior and tool receipts
+        run: |
+          set -euo pipefail
+          for tool in codex claude pi opencode; do
+            test "$(command -v "$tool")" = "$RUNNER_TEMP/runtime/node_modules/.bin/$tool"
+            "$tool" --version
+          done
+          make -k test-native-loopback test-opencode-loopback

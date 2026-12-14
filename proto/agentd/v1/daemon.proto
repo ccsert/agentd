@@ -244,6 +244,16 @@ message WatchDaemonEventsResponse {
   DaemonEvent event = 1;
 }
 
+message SetReasoningEffortRequest {
+  string run_id = 1;
+  string command_id = 2;
+  string reasoning_effort = 3;
+}
+
+message SetReasoningEffortResponse {
+  CommandResult result = 1;
+}
+
 message CompactRunRequest {
   string run_id = 1;
   string command_id = 2;
@@ -252,6 +262,42 @@ message CompactRunRequest {
 
 message CompactRunResponse {
   CommandResult result = 1;
+}
+
+enum InventoryState {
+  INVENTORY_STATE_UNSPECIFIED = 0;
+  INVENTORY_STATE_UNSUPPORTED = 1;
+  INVENTORY_STATE_AVAILABLE = 2;
+  INVENTORY_STATE_PARTIAL = 3;
+  INVENTORY_STATE_FAILED = 4;
+}
+
+message InventoryEntry {
+  string name = 1;
+  string server = 2;
+  string version = 3;
+}
+
+message InventorySection {
+  InventoryState state = 1;
+  repeated InventoryEntry entries = 2;
+}
+
+message RuntimeInventory {
+  string runtime_id = 1;
+  InventorySection skills = 2;
+  InventorySection commands = 3;
+  InventorySection mcp_servers = 4;
+  InventorySection tools = 5;
+}
+
+message GetRuntimeInventoryRequest {
+  string runtime_id = 1;
+  string cwd = 2;
+}
+
+message GetRuntimeInventoryResponse {
+  RuntimeInventory inventory = 1;
 }
 
 message ListRuntimeSessionsRequest {
@@ -517,7 +563,9 @@ service DaemonService {
   rpc WatchDaemonEvents(WatchDaemonEventsRequest) returns (stream WatchDaemonEventsResponse);
   rpc SetRunCollaboration(SetRunCollaborationRequest) returns (SetRunCollaborationResponse);
   rpc GetEffectiveCapabilities(GetEffectiveCapabilitiesRequest) returns (GetEffectiveCapabilitiesResponse);
+  rpc SetReasoningEffort(SetReasoningEffortRequest) returns (SetReasoningEffortResponse);
   rpc CompactRun(CompactRunRequest) returns (CompactRunResponse);
+  rpc GetRuntimeInventory(GetRuntimeInventoryRequest) returns (GetRuntimeInventoryResponse);
   rpc ListRuntimeSessions(ListRuntimeSessionsRequest) returns (ListRuntimeSessionsResponse);
   rpc ForkRun(ForkRunRequest) returns (ForkRunResponse);
   rpc GetRunDiff(GetRunDiffRequest) returns (GetRunDiffResponse);

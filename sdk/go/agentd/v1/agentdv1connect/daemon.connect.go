@@ -86,9 +86,15 @@ const (
 	// DaemonServiceGetEffectiveCapabilitiesProcedure is the fully-qualified name of the DaemonService's
 	// GetEffectiveCapabilities RPC.
 	DaemonServiceGetEffectiveCapabilitiesProcedure = "/agentd.v1.DaemonService/GetEffectiveCapabilities"
+	// DaemonServiceSetReasoningEffortProcedure is the fully-qualified name of the DaemonService's
+	// SetReasoningEffort RPC.
+	DaemonServiceSetReasoningEffortProcedure = "/agentd.v1.DaemonService/SetReasoningEffort"
 	// DaemonServiceCompactRunProcedure is the fully-qualified name of the DaemonService's CompactRun
 	// RPC.
 	DaemonServiceCompactRunProcedure = "/agentd.v1.DaemonService/CompactRun"
+	// DaemonServiceGetRuntimeInventoryProcedure is the fully-qualified name of the DaemonService's
+	// GetRuntimeInventory RPC.
+	DaemonServiceGetRuntimeInventoryProcedure = "/agentd.v1.DaemonService/GetRuntimeInventory"
 	// DaemonServiceListRuntimeSessionsProcedure is the fully-qualified name of the DaemonService's
 	// ListRuntimeSessions RPC.
 	DaemonServiceListRuntimeSessionsProcedure = "/agentd.v1.DaemonService/ListRuntimeSessions"
@@ -145,7 +151,9 @@ type DaemonServiceClient interface {
 	WatchDaemonEvents(context.Context, *connect.Request[v1.WatchDaemonEventsRequest]) (*connect.ServerStreamForClient[v1.WatchDaemonEventsResponse], error)
 	SetRunCollaboration(context.Context, *connect.Request[v1.SetRunCollaborationRequest]) (*connect.Response[v1.SetRunCollaborationResponse], error)
 	GetEffectiveCapabilities(context.Context, *connect.Request[v1.GetEffectiveCapabilitiesRequest]) (*connect.Response[v1.GetEffectiveCapabilitiesResponse], error)
+	SetReasoningEffort(context.Context, *connect.Request[v1.SetReasoningEffortRequest]) (*connect.Response[v1.SetReasoningEffortResponse], error)
 	CompactRun(context.Context, *connect.Request[v1.CompactRunRequest]) (*connect.Response[v1.CompactRunResponse], error)
+	GetRuntimeInventory(context.Context, *connect.Request[v1.GetRuntimeInventoryRequest]) (*connect.Response[v1.GetRuntimeInventoryResponse], error)
 	ListRuntimeSessions(context.Context, *connect.Request[v1.ListRuntimeSessionsRequest]) (*connect.Response[v1.ListRuntimeSessionsResponse], error)
 	ForkRun(context.Context, *connect.Request[v1.ForkRunRequest]) (*connect.Response[v1.ForkRunResponse], error)
 	GetRunDiff(context.Context, *connect.Request[v1.GetRunDiffRequest]) (*connect.Response[v1.GetRunDiffResponse], error)
@@ -290,10 +298,22 @@ func NewDaemonServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			connect.WithSchema(daemonServiceMethods.ByName("GetEffectiveCapabilities")),
 			connect.WithClientOptions(opts...),
 		),
+		setReasoningEffort: connect.NewClient[v1.SetReasoningEffortRequest, v1.SetReasoningEffortResponse](
+			httpClient,
+			baseURL+DaemonServiceSetReasoningEffortProcedure,
+			connect.WithSchema(daemonServiceMethods.ByName("SetReasoningEffort")),
+			connect.WithClientOptions(opts...),
+		),
 		compactRun: connect.NewClient[v1.CompactRunRequest, v1.CompactRunResponse](
 			httpClient,
 			baseURL+DaemonServiceCompactRunProcedure,
 			connect.WithSchema(daemonServiceMethods.ByName("CompactRun")),
+			connect.WithClientOptions(opts...),
+		),
+		getRuntimeInventory: connect.NewClient[v1.GetRuntimeInventoryRequest, v1.GetRuntimeInventoryResponse](
+			httpClient,
+			baseURL+DaemonServiceGetRuntimeInventoryProcedure,
+			connect.WithSchema(daemonServiceMethods.ByName("GetRuntimeInventory")),
 			connect.WithClientOptions(opts...),
 		),
 		listRuntimeSessions: connect.NewClient[v1.ListRuntimeSessionsRequest, v1.ListRuntimeSessionsResponse](
@@ -387,7 +407,9 @@ type daemonServiceClient struct {
 	watchDaemonEvents        *connect.Client[v1.WatchDaemonEventsRequest, v1.WatchDaemonEventsResponse]
 	setRunCollaboration      *connect.Client[v1.SetRunCollaborationRequest, v1.SetRunCollaborationResponse]
 	getEffectiveCapabilities *connect.Client[v1.GetEffectiveCapabilitiesRequest, v1.GetEffectiveCapabilitiesResponse]
+	setReasoningEffort       *connect.Client[v1.SetReasoningEffortRequest, v1.SetReasoningEffortResponse]
 	compactRun               *connect.Client[v1.CompactRunRequest, v1.CompactRunResponse]
+	getRuntimeInventory      *connect.Client[v1.GetRuntimeInventoryRequest, v1.GetRuntimeInventoryResponse]
 	listRuntimeSessions      *connect.Client[v1.ListRuntimeSessionsRequest, v1.ListRuntimeSessionsResponse]
 	forkRun                  *connect.Client[v1.ForkRunRequest, v1.ForkRunResponse]
 	getRunDiff               *connect.Client[v1.GetRunDiffRequest, v1.GetRunDiffResponse]
@@ -501,9 +523,19 @@ func (c *daemonServiceClient) GetEffectiveCapabilities(ctx context.Context, req 
 	return c.getEffectiveCapabilities.CallUnary(ctx, req)
 }
 
+// SetReasoningEffort calls agentd.v1.DaemonService.SetReasoningEffort.
+func (c *daemonServiceClient) SetReasoningEffort(ctx context.Context, req *connect.Request[v1.SetReasoningEffortRequest]) (*connect.Response[v1.SetReasoningEffortResponse], error) {
+	return c.setReasoningEffort.CallUnary(ctx, req)
+}
+
 // CompactRun calls agentd.v1.DaemonService.CompactRun.
 func (c *daemonServiceClient) CompactRun(ctx context.Context, req *connect.Request[v1.CompactRunRequest]) (*connect.Response[v1.CompactRunResponse], error) {
 	return c.compactRun.CallUnary(ctx, req)
+}
+
+// GetRuntimeInventory calls agentd.v1.DaemonService.GetRuntimeInventory.
+func (c *daemonServiceClient) GetRuntimeInventory(ctx context.Context, req *connect.Request[v1.GetRuntimeInventoryRequest]) (*connect.Response[v1.GetRuntimeInventoryResponse], error) {
+	return c.getRuntimeInventory.CallUnary(ctx, req)
 }
 
 // ListRuntimeSessions calls agentd.v1.DaemonService.ListRuntimeSessions.
@@ -583,7 +615,9 @@ type DaemonServiceHandler interface {
 	WatchDaemonEvents(context.Context, *connect.Request[v1.WatchDaemonEventsRequest], *connect.ServerStream[v1.WatchDaemonEventsResponse]) error
 	SetRunCollaboration(context.Context, *connect.Request[v1.SetRunCollaborationRequest]) (*connect.Response[v1.SetRunCollaborationResponse], error)
 	GetEffectiveCapabilities(context.Context, *connect.Request[v1.GetEffectiveCapabilitiesRequest]) (*connect.Response[v1.GetEffectiveCapabilitiesResponse], error)
+	SetReasoningEffort(context.Context, *connect.Request[v1.SetReasoningEffortRequest]) (*connect.Response[v1.SetReasoningEffortResponse], error)
 	CompactRun(context.Context, *connect.Request[v1.CompactRunRequest]) (*connect.Response[v1.CompactRunResponse], error)
+	GetRuntimeInventory(context.Context, *connect.Request[v1.GetRuntimeInventoryRequest]) (*connect.Response[v1.GetRuntimeInventoryResponse], error)
 	ListRuntimeSessions(context.Context, *connect.Request[v1.ListRuntimeSessionsRequest]) (*connect.Response[v1.ListRuntimeSessionsResponse], error)
 	ForkRun(context.Context, *connect.Request[v1.ForkRunRequest]) (*connect.Response[v1.ForkRunResponse], error)
 	GetRunDiff(context.Context, *connect.Request[v1.GetRunDiffRequest]) (*connect.Response[v1.GetRunDiffResponse], error)
@@ -724,10 +758,22 @@ func NewDaemonServiceHandler(svc DaemonServiceHandler, opts ...connect.HandlerOp
 		connect.WithSchema(daemonServiceMethods.ByName("GetEffectiveCapabilities")),
 		connect.WithHandlerOptions(opts...),
 	)
+	daemonServiceSetReasoningEffortHandler := connect.NewUnaryHandler(
+		DaemonServiceSetReasoningEffortProcedure,
+		svc.SetReasoningEffort,
+		connect.WithSchema(daemonServiceMethods.ByName("SetReasoningEffort")),
+		connect.WithHandlerOptions(opts...),
+	)
 	daemonServiceCompactRunHandler := connect.NewUnaryHandler(
 		DaemonServiceCompactRunProcedure,
 		svc.CompactRun,
 		connect.WithSchema(daemonServiceMethods.ByName("CompactRun")),
+		connect.WithHandlerOptions(opts...),
+	)
+	daemonServiceGetRuntimeInventoryHandler := connect.NewUnaryHandler(
+		DaemonServiceGetRuntimeInventoryProcedure,
+		svc.GetRuntimeInventory,
+		connect.WithSchema(daemonServiceMethods.ByName("GetRuntimeInventory")),
 		connect.WithHandlerOptions(opts...),
 	)
 	daemonServiceListRuntimeSessionsHandler := connect.NewUnaryHandler(
@@ -838,8 +884,12 @@ func NewDaemonServiceHandler(svc DaemonServiceHandler, opts ...connect.HandlerOp
 			daemonServiceSetRunCollaborationHandler.ServeHTTP(w, r)
 		case DaemonServiceGetEffectiveCapabilitiesProcedure:
 			daemonServiceGetEffectiveCapabilitiesHandler.ServeHTTP(w, r)
+		case DaemonServiceSetReasoningEffortProcedure:
+			daemonServiceSetReasoningEffortHandler.ServeHTTP(w, r)
 		case DaemonServiceCompactRunProcedure:
 			daemonServiceCompactRunHandler.ServeHTTP(w, r)
+		case DaemonServiceGetRuntimeInventoryProcedure:
+			daemonServiceGetRuntimeInventoryHandler.ServeHTTP(w, r)
 		case DaemonServiceListRuntimeSessionsProcedure:
 			daemonServiceListRuntimeSessionsHandler.ServeHTTP(w, r)
 		case DaemonServiceForkRunProcedure:
@@ -951,8 +1001,16 @@ func (UnimplementedDaemonServiceHandler) GetEffectiveCapabilities(context.Contex
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.DaemonService.GetEffectiveCapabilities is not implemented"))
 }
 
+func (UnimplementedDaemonServiceHandler) SetReasoningEffort(context.Context, *connect.Request[v1.SetReasoningEffortRequest]) (*connect.Response[v1.SetReasoningEffortResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.DaemonService.SetReasoningEffort is not implemented"))
+}
+
 func (UnimplementedDaemonServiceHandler) CompactRun(context.Context, *connect.Request[v1.CompactRunRequest]) (*connect.Response[v1.CompactRunResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.DaemonService.CompactRun is not implemented"))
+}
+
+func (UnimplementedDaemonServiceHandler) GetRuntimeInventory(context.Context, *connect.Request[v1.GetRuntimeInventoryRequest]) (*connect.Response[v1.GetRuntimeInventoryResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.DaemonService.GetRuntimeInventory is not implemented"))
 }
 
 func (UnimplementedDaemonServiceHandler) ListRuntimeSessions(context.Context, *connect.Request[v1.ListRuntimeSessionsRequest]) (*connect.Response[v1.ListRuntimeSessionsResponse], error) {

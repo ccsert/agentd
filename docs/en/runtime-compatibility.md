@@ -92,3 +92,7 @@ ACP execution uses the shared session, multi-turn input, cancel, and MCP project
 External drivers follow their declared capabilities. Tier-1 covers Codex, Claude, Pi, and OpenCode. The remaining ACP presets and Cursor are Tier-2. Tiers indicate maintenance priority. When expanding live coverage, record the CLI version, probe results, inference and replay, and workspace and process-tree cleanup. Cover provider injection and failure classification where applicable.
 
 [Runtime drivers and extensions](driver-spec.md) · [Operations and hardening](operations.md) · [Roadmap and non-goals](ROADMAP.md)
+
+## Development matrix
+
+On macOS arm64 both CLI sets passed 13 isolated loopback cases per set. Codex 0.175.0 and 0.177.1 and Claude Code 2.1.331 and 2.1.332 support anchored forks in these cases. Pi 1.9.0 and 1.9.1 confirmed idle effort changes by readback. OpenCode 2.2.7 and 2.5.1 passed HTTP MCP Code Mode and cold resume. The model endpoints were local simulations. Workspace inventory readers can load plugins and configured MCP servers. Supply trusted paths only. See the [detailed matrix](../runtime-compatibility.md).

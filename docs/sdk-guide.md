@@ -218,3 +218,9 @@ function inspect(records: RecordEnvelope[]) {
     tools: view.tools, children: view.children, context: view.context, terminal: view.terminal };
 }
 ```
+
+### 开发版的运行时适配
+
+- 三端生成客户端支持 GetRuntimeInventory 与 SetReasoningEffort。使用 ForkRun 前，对来源运行时执行 ProbeRuntimes，只有 supports_fork_anchor 为真才传入 fork_anchor。旧协议可能忽略未知字段。
+- TS 的 `observeRun` 同时提供 turns、sessionTree、gaps、capabilityHistory、phase 与 failure。按轮工具记录与 forkAnchor 位于 turns。sessionTree.unlinked 保留缺少父边或成环的子任务。按 `diagnoseRun(view, { nowMs: Date.now(), stallAfterMs: 60000 })` 获取建议。pending、缺页和排空分开处理，SDK 不主动中断或重发。
+- Go 的 `agentd.dev/agentd/sdk/go/responsebridge` 为只接受扁平函数名的模型网关提供可选适配。每个请求调用 `FlattenRequest(body, aliases)`，别名表以 Tool{Namespace, Name} 为键。只有当前请求实际声明且被显式选择的成员才会转换。对该次响应使用返回对象的 RestoreSSELine 或 RestoreResponse；每行须含一个完整事件，错误时停止转发，禁止跨请求复用。工具权限仍由运行时与 MCP 服务校验。

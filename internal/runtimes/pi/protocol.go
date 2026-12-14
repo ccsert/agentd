@@ -15,6 +15,7 @@ import (
 )
 
 type request struct {
+	Level              string  `json:"level,omitempty"`
 	ID                 string  `json:"id"`
 	Type               string  `json:"type"`
 	Message            *string `json:"message,omitempty"`

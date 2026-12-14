@@ -12,6 +12,7 @@ import (
 	"agentd.dev/agentd/internal/runtimes"
 	"agentd.dev/agentd/internal/spi"
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
+	"github.com/google/uuid"
 )
 
 const (
@@ -21,6 +22,7 @@ const (
 )
 
 type frame struct {
+	UUID              string `json:"uuid"`
 	Type, Subtype     string
 	SessionID         string `json:"session_id"`
 	Parent            string `json:"parent_tool_use_id"`
@@ -190,6 +192,7 @@ func (s *session) handleFrame(line []byte, tooLarge bool) error {
 			s.modelID = f.Message.Model
 		}
 		if f.Parent == "" {
+			s.projection.lastAssistantUUID = f.UUID
 			if runtimes.DiagnosticText(f.Error) != "" {
 				if s.observeFailure(s.frameFailure(f)) {
 					return nil
@@ -320,6 +323,11 @@ func (s *session) handleResult(f frame) error {
 		}
 		s.control(f.Parent, ended)
 		return nil
+	}
+	// Result UUIDs identify transport messages rather than resumable
+	// assistant transcript entries. Keep only a confirmed root assistant UUID.
+	if anchor := s.projection.lastAssistantUUID; ended.RunState == pb.RunState_RUN_STATE_SUCCEEDED && len(anchor) == 36 && uuid.Validate(anchor) == nil {
+		ended.ForkAnchor = anchor
 	}
 	return s.endTurn(ended)
 }

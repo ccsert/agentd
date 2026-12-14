@@ -501,7 +501,15 @@ func (c fakeCLI) run(scenario string) error {
 	if scenario == "resume" {
 		return c.resume(flags)
 	}
-	if scenario == "fork" {
+	if scenario == "fork" || scenario == "fork-anchor" {
+		if scenario == "fork-anchor" {
+			j := slices.Index(flags, "--resume-session-at")
+			if j < 0 || j+1 >= len(flags) || flags[j+1] != anchorFixture {
+				return fmt.Errorf("missing anchor in %q", flags)
+			}
+		} else if slices.Contains(flags, "--resume-session-at") {
+			return fmt.Errorf("unexpected anchor in %q", flags)
+		}
 		i := slices.Index(flags, "--resume")
 		if i < 0 || i+2 >= len(flags) || !slices.Equal(flags[i:i+3], []string{"--resume", "source", "--fork-session"}) {
 			return fmt.Errorf("unexpected fork flags: %q", flags)
@@ -517,7 +525,7 @@ func (c fakeCLI) run(scenario string) error {
 	}
 	c.emit(initFrame)
 	switch scenario {
-	case "fork", "provider":
+	case "fork", "fork-anchor", "provider":
 		c.emit(resultFrame)
 	case "stream":
 		c.stream()
@@ -757,3 +765,41 @@ func (c fakeCLI) response(id, behavior string) (*permissionResponse, error) {
 }
 
 func (fakeCLI) emit(frame string) { fmt.Fprintln(os.Stdout, frame) }
+
+const anchorFixture = "a527b66c-385d-4023-97ad-18fdb063fdd4"
+
+func TestClaudeForkAnchor(t *testing.T) {
+	s := openFake(t, "fork-anchor", &pb.RunSpec{NativeSessionHandle: "source", ForkSession: true, ForkAnchor: anchorFixture, Prompt: "initial"}, nil, t.TempDir())
+	if !s.EffectiveCapabilities().GetSupportsForkAnchor() {
+		t.Fatal("not advertised")
+	}
+	waitControl(t, s, pb.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED)
+	for _, bad := range []*pb.RunSpec{{ForkAnchor: anchorFixture}, {ForkSession: true, NativeSessionHandle: "source", ForkAnchor: "--foo"}} {
+		if sess, err := New("missing-claude").OpenSession(t.Context(), spi.OpenRequest{Spec: bad}); sess != nil || err == nil || !strings.Contains(err.Error(), "fork_anchor") {
+			t.Fatalf("invalid anchor: %v", err)
+		}
+	}
+}
+func TestClaudeForkAnchorUsesOnlyLatestRootAssistant(t *testing.T) {
+	s := &session{events: make(chan *pb.RecordEnvelope, 32)}
+	for _, frame := range []string{
+		`{"type":"assistant","uuid":"` + anchorFixture + `","message":{"content":[]}}`,
+		`{"type":"assistant","uuid":"d883c42d-8ebe-4502-bdd0-fa23d449cba6","parent_tool_use_id":"top","message":{"content":[]}}`,
+		`{"type":"result","parent_tool_use_id":"top","subtype":"success"}`,
+		`{"type":"result","uuid":"e40cd566-14ac-4c19-a18f-a4d13c1d3a90","subtype":"success"}`,
+		`{"type":"result","subtype":"success"}`,
+	} {
+		if err := s.handleFrame([]byte(frame), false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var got []string
+	for len(s.events) > 0 {
+		if e := (<-s.events).GetControlEvent(); e.GetKind() == pb.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED {
+			got = append(got, e.GetForkAnchor())
+		}
+	}
+	if !slices.Equal(got, []string{"", anchorFixture, ""}) {
+		t.Fatalf("anchors: %v", got)
+	}
+}

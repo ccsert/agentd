@@ -143,6 +143,9 @@ func (k *Kernel) mergeRunCapabilities(ctx context.Context, spec *agentdv1.RunSpe
 	if err := applyRunPolicy(spec, origin, policy, guard); err != nil {
 		return err
 	}
+	if spec.GetForkAnchor() != "" && !spec.GetForkSession() {
+		return unsupportedSessionOption("fork_anchor requires fork_session")
+	}
 	if spec.GetForkSession() {
 		if err := k.checkForkCapability(ctx, spec); err != nil {
 			return err

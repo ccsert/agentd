@@ -318,6 +318,9 @@ func (s *session) projectTurnLocked(method string, info turnInfo, at recordLocat
 	switch info.Status {
 	case "completed":
 		event.RunState = agentdv1.RunState_RUN_STATE_SUCCEEDED
+		if root && len(at.path) == 0 {
+			event.ForkAnchor = at.turnID
+		}
 	case "interrupted":
 		event.RunState = agentdv1.RunState_RUN_STATE_CANCELLED
 	case "failed":

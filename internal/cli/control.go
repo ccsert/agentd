@@ -306,6 +306,9 @@ func writeHumanReceipt(out io.Writer, result *agentdv1.CommandResult, inputID st
 		line += " status=" + deliveryStatus(result)
 	}
 	line += " command_id=" + result.GetCommandId()
+	if level := result.GetEffectiveReasoningEffort(); level != "" {
+		line += " effective_reasoning_effort=" + textCell(level)
+	}
 	if inputID != "" {
 		line += " input_id=" + inputID
 	}
@@ -331,4 +334,18 @@ func writeJSONReceipt(out io.Writer, result *agentdv1.CommandResult, inputID str
 	}
 	_, err = out.Write(append(data, '\n'))
 	return err
+}
+
+func newEffortCmd(flags *globalFlags) *cobra.Command {
+	return newControlCmd(flags, "effort <run-id> <level>", "Set and verify the reasoning effort of an idle session", 2, func(ctx context.Context, controls runControls, commandID string, args []string) (*agentdv1.CommandResult, error) {
+		id, err := idOrNew(commandID)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := controls.client.SetReasoningEffort(ctx, connect.NewRequest(&agentdv1.SetReasoningEffortRequest{RunId: controls.runID, CommandId: id, ReasoningEffort: args[1]}))
+		if err != nil {
+			return nil, fmt.Errorf("set reasoning effort: %w", err)
+		}
+		return resp.Msg.GetResult(), nil
+	})
 }

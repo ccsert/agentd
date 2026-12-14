@@ -92,6 +92,16 @@ func (s *fakeServer) fork(msg rpcMessage) {
 	if want := os.Getenv("AGENTD_TEST_CODEX_REVIEWER"); want != "" && params.ApprovalsReviewer != want {
 		s.t.Fatalf("expected reviewer %q, got %q", want, params.ApprovalsReviewer)
 	}
+	if s.scenario == "fork-anchor" || s.scenario == "fork-ignored" {
+		var request struct {
+			LastTurnID string `json:"lastTurnId"`
+		}
+		if json.Unmarshal(msg.Params, &request) != nil || request.LastTurnID != "first" {
+			s.t.Fatalf("expected fork anchor: %s", msg.Params)
+		}
+	} else if strings.Contains(string(msg.Params), "lastTurnId") {
+		s.t.Fatal("unexpected fork anchor")
+	}
 	if s.scenario == "fork-not-found" {
 		s.send(rpcMessage{ID: msg.ID, Error: &rpcError{Code: -32601, Message: "Method not found"}})
 		return
@@ -243,4 +253,25 @@ func (s *fakeServer) dualHomeSession(msg rpcMessage) {
 		id = "forked"
 	}
 	s.reply(msg.ID, map[string]any{"thread": map[string]string{"id": id}, "approvalsReviewer": params.ApprovalsReviewer})
+}
+
+func TestCodexForkAnchorChecksTail(t *testing.T) {
+	for _, scenario := range []string{"fork-anchor", "fork-ignored"} {
+		t.Run(scenario, func(t *testing.T) {
+			d := fakeDriver(t, scenario)
+			workdir := t.TempDir()
+			t.Setenv("AGENTD_CODEX_TEST_CWD", workdir)
+			s, err := d.OpenSession(t.Context(), spi.OpenRequest{ResolvedWorkdir: workdir, Spec: &pb.RunSpec{ForkSession: true, NativeSessionHandle: "source", Model: "fork-model", ForkAnchor: "first"}})
+			if s != nil {
+				defer closeSession(t, s)
+			}
+			if scenario == "fork-ignored" {
+				if s != nil || err == nil || !strings.Contains(err.Error(), "did not confirm") {
+					t.Fatalf("ignored anchor %v: %v", s, err)
+				}
+			} else if err != nil || s == nil || !s.EffectiveCapabilities().GetSupportsForkAnchor() {
+				t.Fatalf("anchored session %v: %v", s, err)
+			}
+		})
+	}
 }

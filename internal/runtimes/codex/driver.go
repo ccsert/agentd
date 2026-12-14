@@ -286,6 +286,24 @@ func (s *session) open(ctx context.Context, params threadParams, input delivery,
 		return &spi.StartupError{Code: agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION,
 			Message: "Codex did not confirm approvalsReviewer=user for host approval routing"}
 	}
+	if params.LastTurnID != "" {
+		// Older app-servers can ignore new JSON fields. Never dispatch the
+		// prompt until the new thread independently confirms the selected tail.
+		query := struct {
+			ThreadID      string `json:"threadId"`
+			Limit         int    `json:"limit"`
+			SortDirection string `json:"sortDirection"`
+			ItemsView     string `json:"itemsView"`
+		}{result.Thread.ID, 1, "desc", "notLoaded"}
+		var tail struct {
+			Data []struct {
+				ID string `json:"id"`
+			} `json:"data"`
+		}
+		if result.Thread.ID == params.ThreadID || s.call(ctx, "thread/turns/list", query, &tail) != nil || len(tail.Data) != 1 || tail.Data[0].ID != params.LastTurnID {
+			return &spi.StartupError{Code: agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: "Codex did not confirm the requested fork_anchor"}
+		}
+	}
 	verified := s.verifyMCPRegistrations(ctx, result.Thread.ID, candidates)
 	s.mu.Lock()
 	s.lockedMCP, s.managed = verified, managed
@@ -339,7 +357,7 @@ func defaultCapabilities() *agentdv1.RuntimeCapabilities {
 	return &agentdv1.RuntimeCapabilities{
 		SupportedApprovalModes: spi.CallbackApprovalModes(), SupportsMcpAllowedTools: true,
 		SupportsResume: true, SupportsSteer: true, SupportsWithdraw: true, SupportsUserQuestions: true, SupportsCompact: true,
-		SupportsFork: true, SupportsSessionList: true, SupportsImageInput: true,
+		SupportsFork: true, SupportsForkAnchor: true, SupportsSessionList: true, SupportsImageInput: true,
 		SupportsMcpHttp: true, SupportsMcpStdio: true, AttributionTier: agentdv1.AttributionTier_ATTRIBUTION_TIER_NESTED,
 		RefusedOptions: map[string]string{
 			"user_configuration_exclude": excludeUnsupported,
@@ -348,6 +366,7 @@ func defaultCapabilities() *agentdv1.RuntimeCapabilities {
 }
 
 type threadParams struct {
+	LastTurnID        string                     `json:"lastTurnId,omitempty"`
 	ThreadID          string                     `json:"threadId,omitempty"`
 	Model             string                     `json:"model,omitempty"`
 	ModelProvider     string                     `json:"modelProvider,omitempty"`
@@ -373,6 +392,9 @@ func sessionConfig(req spi.OpenRequest) ([]string, threadParams, error) {
 	if spec == nil {
 		return nil, threadParams{}, errors.New("run spec is required")
 	}
+	if spec.GetForkAnchor() != "" && (!spec.GetForkSession() || strings.TrimSpace(spec.GetForkAnchor()) == "") {
+		return nil, threadParams{}, &spi.StartupError{Code: agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: "Codex requires fork_session and a nonempty turn ID for fork_anchor"}
+	}
 	if spec.GetForkSession() && strings.TrimSpace(spec.GetNativeSessionHandle()) == "" {
 		return nil, threadParams{}, errors.New("native_session_handle is required for Codex fork_session")
 	}
@@ -384,7 +406,7 @@ func sessionConfig(req spi.OpenRequest) ([]string, threadParams, error) {
 		return nil, threadParams{}, &spi.StartupError{Code: agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: fmt.Sprintf("unsupported option user_configuration=%q on codex", spec.GetUserConfigurationMode())}
 	}
 	params := threadParams{
-		ThreadID: spec.GetNativeSessionHandle(), Model: spec.GetModel(), Cwd: req.ResolvedWorkdir,
+		ThreadID: spec.GetNativeSessionHandle(), LastTurnID: spec.GetForkAnchor(), Model: spec.GetModel(), Cwd: req.ResolvedWorkdir,
 		BaseInstructions: spec.GetSystemInstructions(), ExcludeTurns: spec.GetNativeSessionHandle() != "",
 	}
 	if skills := req.Skills.PromptSection(); skills != "" {

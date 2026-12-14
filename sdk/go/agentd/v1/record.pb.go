@@ -340,6 +340,7 @@ type ControlEvent struct {
 	Failure        *FailureDetail         `protobuf:"bytes,10,opt,name=failure,proto3" json:"failure,omitempty"`
 	Message        string                 `protobuf:"bytes,11,opt,name=message,proto3" json:"message,omitempty"`
 	Sender         *ActorRef              `protobuf:"bytes,12,opt,name=sender,proto3" json:"sender,omitempty"`
+	ForkAnchor     string                 `protobuf:"bytes,13,opt,name=fork_anchor,json=forkAnchor,proto3" json:"fork_anchor,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -456,6 +457,13 @@ func (x *ControlEvent) GetSender() *ActorRef {
 		return x.Sender
 	}
 	return nil
+}
+
+func (x *ControlEvent) GetForkAnchor() string {
+	if x != nil {
+		return x.ForkAnchor
+	}
+	return ""
 }
 
 type SemanticEvent struct {
@@ -862,7 +870,7 @@ const file_agentd_v1_record_proto_rawDesc = "" +
 	"\x0ftimeout_seconds\x18\a \x01(\x05R\x0etimeoutSeconds\x129\n" +
 	"\n" +
 	"expires_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\x12%\n" +
-	"\x0etimeout_action\x18\t \x01(\tR\rtimeoutAction\"\xdc\x04\n" +
+	"\x0etimeout_action\x18\t \x01(\tR\rtimeoutAction\"\xfd\x04\n" +
 	"\fControlEvent\x12/\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x1b.agentd.v1.ControlEventKindR\x04kind\x12\x19\n" +
 	"\binput_id\x18\x02 \x01(\tR\ainputId\x12\x1d\n" +
@@ -877,7 +885,9 @@ const file_agentd_v1_record_proto_rawDesc = "" +
 	"\afailure\x18\n" +
 	" \x01(\v2\x18.agentd.v1.FailureDetailR\afailure\x12\x18\n" +
 	"\amessage\x18\v \x01(\tR\amessage\x12+\n" +
-	"\x06sender\x18\f \x01(\v2\x13.agentd.v1.ActorRefR\x06sender\"\xf4\x03\n" +
+	"\x06sender\x18\f \x01(\v2\x13.agentd.v1.ActorRefR\x06sender\x12\x1f\n" +
+	"\vfork_anchor\x18\r \x01(\tR\n" +
+	"forkAnchor\"\xf4\x03\n" +
 	"\rSemanticEvent\x120\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x1c.agentd.v1.SemanticEventKindR\x04kind\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12 \n" +

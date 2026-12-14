@@ -340,7 +340,9 @@ func TestCodexNestedAttribution(t *testing.T) {
 	if !slices.Equal(record.GetAgentPath(), []string{"child", "spawn-tool"}) || record.GetTurnId() != "grandchild-turn" {
 		t.Fatalf("nested attribution: %v", record)
 	}
-	r.control(v1.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED, "child-turn")
+	if end := r.control(v1.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED, "child-turn"); end.GetControlEvent().GetForkAnchor() != "" {
+		t.Fatal("child turn offered a root fork anchor")
+	}
 	deliver(t, s, v1.DeliveryMode_DELIVERY_MODE_NOW, "root-steer", v1.DeliveryStatus_DELIVERY_STATUS_INJECTED)
 }
 

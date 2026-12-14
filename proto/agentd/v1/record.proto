@@ -70,6 +70,7 @@ message ControlEvent {
   FailureDetail failure = 10;
   string message = 11;
   ActorRef sender = 12;
+  string fork_anchor = 13;
 }
 
 message SemanticEvent {

@@ -182,3 +182,17 @@ agentd --profile local run --runtime codex --workdir . --session-id <session_id>
 - `agentd init --mode local` 创建本机 Profile 配置。`agentd init --mode control-plane --endpoint URL` 配置远端连接，再通过 `agentd connect` 完成入网或使用预发的机器凭据。
 - `agentd diag` 检查当前 Profile、控制面连接、Bundle 锁定来源、临时目录可写性和 Tier-1 Runtime。
 - `agentd run inspect <run-id>` 显示状态、未决请求、生效策略与近期关键事件。`agentd diag <run-id>` 保留为兼容入口。
+
+## 开发版原生运行时操作
+
+以下命令连接本机守护进程。未指定工作目录时，清单使用临时空目录。原生探测可能启动运行时、工作区插件和本地 MCP 服务，只向 `--workdir` 传入受信任的目录。
+
+```bash
+agentd --json runtime inventory codex --workdir .
+agentd --json runtime inventory opencode
+agentd --json watch "$RUN_ID" --follow=false
+agentd fork "$RUN_ID" --anchor "$FORK_ANCHOR" "Try another approach"
+agentd effort "$PI_RUN_ID" high
+```
+
+清单每类最多返回 512 个条目。不支持与空清单分别表示。选择成功根轮次的 TURN_ENDED.fork_anchor，CLI 提交前先向源运行时确认能力。分叉复制对话边界，不能还原磁盘历史；需要旧文件时请单独使用工作区快照。effort 仅适用于空闲的长期会话，回读结果见 effective_reasoning_effort。

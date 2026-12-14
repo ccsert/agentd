@@ -83,6 +83,7 @@ func NewRootCmd() *RootCommand {
 		newAbortCmd(flags),
 		newCancelCmd(flags),
 		newCompactCmd(flags),
+		newEffortCmd(flags),
 		newWithdrawCmd(flags),
 		newAnswerCmd(flags),
 		newChatCmd(flags),
@@ -244,7 +245,7 @@ func newRuntimeCmd(flags *globalFlags) *cobra.Command {
 		},
 	}
 	listCmd.Flags().StringVar(&levelStr, "level", "local", "probe depth: local | account | models")
-	cmd.AddCommand(listCmd)
+	cmd.AddCommand(listCmd, newInventoryCmd(flags))
 	return cmd
 }
 

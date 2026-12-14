@@ -16,6 +16,7 @@ func newForkCmd(flags *globalFlags) *cobra.Command {
 	var opts runOptions
 	var collaboration, syncMode string
 	var follow, noFollow bool
+	var anchor string
 	cmd := &cobra.Command{
 		Use: "fork <source_run_id> [prompt...]", Short: "Fork an existing run's native session",
 		Args: cobra.MinimumNArgs(1),
@@ -27,6 +28,15 @@ func newForkCmd(flags *globalFlags) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if cmd.Flags().Changed("anchor") {
+				if strings.TrimSpace(anchor) == "" {
+					return fmt.Errorf("--anchor must be non-empty")
+				}
+				if spec == nil {
+					spec = &agentdv1.RunSpec{}
+				}
+				spec.ForkAnchor = anchor
+			}
 			watch := follow
 			if !cmd.Flags().Changed("follow") {
 				watch = spec.GetInputId() != ""
@@ -36,6 +46,7 @@ func newForkCmd(flags *globalFlags) *cobra.Command {
 		},
 	}
 	f := cmd.Flags()
+	f.StringVar(&anchor, "anchor", "", "fork through a root turn using its fork_anchor")
 	f.StringVar(&opts.model, "model", "", "model ID override")
 	f.StringVar(&opts.effort, "effort", "", "reasoning effort override")
 	f.StringVar(&opts.system, "system", "", "system instructions override")
@@ -95,6 +106,32 @@ func forkDirect(cmd *cobra.Command, flags *globalFlags, req *agentdv1.ForkRunReq
 	}
 	ctx, cancel := interruptContext(cmd)
 	defer cancel()
+	// Older servers silently discard unknown protobuf fields. Never send
+	// an anchored fork until the source runtime advertises the capability.
+	if req.GetOverrideSpec().GetForkAnchor() != "" {
+		run, err := client.GetRun(ctx, connect.NewRequest(&agentdv1.GetRunRequest{RunId: req.GetSourceRunId()}))
+		if err != nil {
+			return fmt.Errorf("read fork source: %w", err)
+		}
+		id := run.Msg.GetRuntimeId()
+		if id == "" {
+			return fmt.Errorf("missing source runtime")
+		}
+		probe, err := client.ProbeRuntimes(ctx, connect.NewRequest(&agentdv1.ProbeRuntimesRequest{Level: agentdv1.ProbeLevel_PROBE_LEVEL_LOCAL, RuntimeIds: []string{id}}))
+		if err != nil {
+			return fmt.Errorf("check fork support: %w", err)
+		}
+		supported := false
+		for _, rt := range probe.Msg.GetRuntimes() {
+			if rt.GetRuntimeId() == id && rt.GetInstalled() && rt.GetCapabilities().GetSupportsForkAnchor() {
+				supported = true
+				break
+			}
+		}
+		if !supported {
+			return fmt.Errorf("source runtime does not advertise supports_fork_anchor")
+		}
+	}
 	resp, err := client.ForkRun(ctx, connect.NewRequest(req))
 	if err != nil {
 		return fmt.Errorf("fork run: %w", err)

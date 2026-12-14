@@ -8,6 +8,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [Unreleased]
+
+- Discover native skills, commands, MCP servers and tools with explicit per-section completeness.
+- Fork supported Codex and Claude sessions at a verified root turn. Read back Pi reasoning effort on idle sessions.
+- Add TypeScript session trees, turn groups and diagnostics, and an opt-in Go Responses namespace adapter.
+- Exercise two pinned CLI sets with isolated model and MCP fixtures.
+
 ## [0.21.0] - 2026-12-14
 
 ### Fixed

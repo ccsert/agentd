@@ -77,6 +77,11 @@ func (k *Kernel) ForkRun(ctx context.Context, sourceRunID string, overrideSpec *
 		return nil, unsupportedSessionOption("cannot fork a native session across runtimes")
 	}
 
+	if anchor := overrideSpec.GetForkAnchor(); anchor != "" {
+		if err := k.requireForkAnchor(ctx, source, anchor); err != nil {
+			return nil, err
+		}
+	}
 	spec := &agentdv1.RunSpec{}
 	if overrideSpec != nil {
 		spec = proto.CloneOf(overrideSpec)
@@ -123,6 +128,36 @@ func (k *Kernel) ForkRun(ctx context.Context, sourceRunID string, overrideSpec *
 	}, nil
 }
 
+// Match against this Run's committed root turns only. A live source may
+// continue writing, so stop at the cursor read with its summary.
+func (k *Kernel) requireForkAnchor(ctx context.Context, source *agentdv1.RunSummary, anchor string) error {
+	var after uint64
+	for after < source.GetLatestSeq() {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		rows, err := k.store.ListRecordsAfter(ctx, source.GetStreamId(), after, 128)
+		if err != nil {
+			return err
+		}
+		prev := after
+		for _, rec := range rows {
+			if rec.GetSeq() > source.GetLatestSeq() {
+				break
+			}
+			after = rec.GetSeq()
+			ctrl := rec.GetControlEvent()
+			if len(rec.GetAgentPath()) == 0 && ctrl.GetKind() == agentdv1.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED && ctrl.GetForkAnchor() == anchor && ctrl.GetRunState() == agentdv1.RunState_RUN_STATE_SUCCEEDED {
+				return nil
+			}
+		}
+		if after <= prev {
+			break
+		}
+	}
+	return fmt.Errorf("%w: fork_anchor not found in completed root turns of source run", ErrInvalidSessionRequest)
+}
+
 func forkWorkspace(workdir string, source *agentdv1.WorkspaceSummary) (*agentdv1.WorkspaceSpec, error) {
 	if workdir == "" || source == nil {
 		return nil, nil
@@ -154,8 +189,14 @@ func (k *Kernel) checkForkCapability(ctx context.Context, spec *agentdv1.RunSpec
 	if err != nil {
 		return fmt.Errorf("probe runtime fork capability: %w", err)
 	}
-	if desc.GetCapabilities().GetSupportsFork() {
+	checkAnchor := func(caps *agentdv1.RuntimeCapabilities) error {
+		if spec.GetForkAnchor() != "" && !caps.GetSupportsForkAnchor() {
+			return unsupportedSessionOption("runtime does not support fork_anchor")
+		}
 		return nil
+	}
+	if desc.GetCapabilities().GetSupportsFork() {
+		return checkAnchor(desc.GetCapabilities())
 	}
 	if desc.GetCapabilities().GetRefusedOptions()["fork_session"] == "" {
 		deep, err := driver.Probe(ctx, agentdv1.ProbeLevel_PROBE_LEVEL_ACCOUNT)
@@ -163,7 +204,7 @@ func (k *Kernel) checkForkCapability(ctx context.Context, spec *agentdv1.RunSpec
 			return fmt.Errorf("probe runtime fork capability: %w", err)
 		}
 		if deep.GetCapabilities().GetSupportsFork() {
-			return nil
+			return checkAnchor(deep.GetCapabilities())
 		}
 	}
 	return unsupportedSessionOption("runtime does not support forking native sessions")
