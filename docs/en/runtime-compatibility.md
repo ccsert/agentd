@@ -1,6 +1,6 @@
 # Runtime compatibility matrix
 
-Applies to `agentd v0.21.0`. Live evidence is recorded by CLI version and test scope. Driver implementation reflects the current source and automated tests. ACP session capabilities depend on the handshake with the running process.
+Applies to `agentd 0.22.0-dev`. Live evidence is recorded by CLI version and test scope. Driver implementation reflects the current source and automated tests. ACP session capabilities depend on the handshake with the running process.
 
 ## Local verification levels
 
@@ -25,12 +25,25 @@ The live tests ran on macOS. Driver regression coverage includes simulated proto
 | `grok` | `1.0.106` | ACP · `grok agent stdio` | Discovers the catalog with `models` and retains ACP model metadata. | ACP driver boundaries apply. Local credential evidence is reported alongside service authentication `UNKNOWN`. The observed handshake did not advertise steering, and the preset omits a static `SupportsSteer` claim. | **Handshake & Read-Only Verified** |
 | `dsh` | `0.2.2-rc.1` | ACP · `dsh --profile acp` | Discovers models and the default route through `--profile acp --dump-config`, preserving ACP model IDs of the form `["provider","model"]`. | ACP driver boundaries apply. Configured models, routes, and credentials are local evidence. Without an explicit authentication result, authentication remains `UNKNOWN`. | **Handshake & Read-Only Verified** |
 | `gemini` | `0.71.1` | ACP · `gemini --acp` | Supports resume. When the handshake advertises `session/load` and ACP `session/list` is absent, read-only `gemini --list-sessions` supplies full UUIDs for resume. | ACP driver boundaries apply. Listing is scoped to the working directory, defaulting to the daemon working directory. The fallback blocks inference for summaries with an empty replay file. | **Handshake & Read-Only Verified** |
-| `cursor` | Absent locally | Native CLI · `cursor-agent -p --output-format stream-json --stream-partial-output` | The print driver supports `--resume`, `--model`, text and tool events, and process-tree cleanup. | agentd currently provides a print-mode driver with one subprocess per turn. Interactive approval, MCP injection, fork, and listing are not integrated. | **Unverified locally** |
+| `cursor` | Absent locally | Native CLI · `cursor-agent -p --output-format stream-json --stream-partial-output` | The print driver supports `--resume`, `--model`, text and tool events, and process-tree cleanup. | This ID uses a print-mode driver with one subprocess per turn. Interactive approval, MCP injection, fork, and listing are not integrated. | **Unverified locally** |
 | `qwen` | Absent locally | ACP · `qwen --acp` | Built-in preset with the generic ACP projection. | ACP driver boundaries apply. Actual capabilities await handshake verification. | **Unverified locally** |
 | `devin` | Absent locally | ACP · `devin acp` | Built-in preset with the generic ACP projection. | ACP driver boundaries apply. Actual capabilities await handshake verification. | **Unverified locally** |
 | `codebuddy` | Absent locally | ACP · `codebuddy --acp` | Built-in preset with the generic ACP projection. | ACP driver boundaries apply. Actual capabilities await handshake verification. | **Unverified locally** |
 
 Of the six ACP CLIs installed locally, OpenCode has a real inference acceptance record. The other five completed handshake, probe, or session regression checks with zero inference quota consumed. Full inference acceptance is pending.
+
+## Additional protocol tests
+
+The three built-ins below used real CLIs with simulated providers on macOS. The optional Cursor bridge used the host SDK without inference. The original ACP and Cursor print paths remain unchanged.
+
+| ID | Version | Verified | Limits |
+| --- | --- | --- | --- |
+| [`dsh-native`](dsh.md) | 0.2.2-rc.1 | Child tools, attribution, usage, cold resume and cleanup | Read-only preset. Use ACP for MCP. |
+| [`qwen-native`](qwen.md) | 0.28.0 | Four HTTP and stdio MCP calls, host approvals, receipts, resume and cancellation | Scripted tool selection. No locked servers or allowlists. |
+| [`kimi-native`](kimi.md) | 2.10.0 | KAP handshake, model and permission readback, text and cleanup | Explicit auto approval and OpenAI Chat configuration required. No resume or MCP. |
+| `cursor-sdk` | 1.5.3 | Create, close and resume across processes. Simulated streaming, steering and cancellation. | External read-only bridge. No MCP. |
+
+Set `AGENTD_TEST_DSH_EXECUTABLE`, `AGENTD_TEST_KIMI_NATIVE`, `AGENTD_TEST_NATIVE_QWEN` and `AGENTD_TEST_CURSOR_SDK` to the respective executable paths. Install the bridge dependencies in examples/cursor-sdk. Run `make test-sdk-loopback`. Missing or skipped tests fail this target. The six community manifests have only been checked for configuration and launch arguments.
 
 ## Driver primitives
 

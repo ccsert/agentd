@@ -1,0 +1,10 @@
+apiVersion: agentd.dev/v1
+kind: RuntimeManifest
+metadata:
+  id: fx
+  displayName: fx (ACP)
+spec:
+  protocolFamily: acp
+  executable: fx
+  args: ["acp"]
+  versionArgs: ["--version"]

@@ -379,6 +379,13 @@ func TestExampleRuntimeManifests(t *testing.T) {
 		t.Fatal(err)
 	}
 	expected := map[string][]string{
+		"cursor-sdk":   {"agentd-cursor-sdk"},
+		"bub":          {"bub", "acp"},
+		"dim":          {"dima", "acp"},
+		"fx":           {"fx", "acp"},
+		"minimax-code": {"mcode", "acp"},
+		"vibe":         {"vibe-acp"},
+		"oi":           {"oi", "rpc"},
 		"qwen-code":    {"qwen", "--acp"},
 		"cursor-agent": {"cursor-agent", "acp"},
 		"copilot-cli":  {"copilot", "--acp"},
@@ -393,6 +400,9 @@ func TestExampleRuntimeManifests(t *testing.T) {
 			spec.Executable != command[0] || !slices.Equal(spec.Args, command[1:]) ||
 			!slices.Equal(spec.VersionArgs, []string{"--version"}) || spec.Source != "manifest" {
 			t.Fatalf("unexpected manifest %+v converted to %+v", manifest, spec)
+		}
+		if spec.ID == "cursor-sdk" && (!spec.DisableMCP || !spec.SupportsResume || !spec.SupportsSteer || !slices.Equal(spec.EnvAllowlist, []string{"CURSOR_API_KEY"})) {
+			t.Fatalf("invalid SDK integration: %+v", spec)
 		}
 		delete(expected, spec.ID)
 	}

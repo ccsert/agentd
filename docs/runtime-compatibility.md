@@ -1,6 +1,6 @@
 # Runtime 兼容性矩阵
 
-适用于 `agentd v0.21.0`。实机证据按 CLI 版本与测试范围记录。驱动实现来自当前源码与自动化测试。ACP 会话能力以对应进程的握手结果为准。
+适用于 `agentd 0.22.0-dev`。实机证据按 CLI 版本与测试范围记录。驱动实现来自当前源码与自动化测试。ACP 会话能力以对应进程的握手结果为准。
 
 ## 本机验证等级
 
@@ -25,12 +25,25 @@
 | `grok` | `1.0.106` | ACP · `grok agent stdio` | 使用 `models` 发现目录并保留 ACP 模型元数据。 | 适用 ACP 驱动边界。本地凭据证据与服务端认证 `UNKNOWN` 分开报告。已观测握手未声明插话，预设不静态声明 `SupportsSteer`。 | **Handshake & Read-Only Verified** |
 | `dsh` | `0.2.2-rc.1` | ACP · `dsh --profile acp` | 通过 `--profile acp --dump-config` 发现模型及默认路由，保留 ACP 的 `["provider","model"]` 模型 ID。 | 适用 ACP 驱动边界。配置中的模型、路由或凭据只提供本地证据，缺少明确认证结果时为 `UNKNOWN`。 | **Handshake & Read-Only Verified** |
 | `gemini` | `0.71.1` | ACP · `gemini --acp` | 支持续接。握手声明 `session/load` 且缺少 ACP `session/list` 时，通过只读 `gemini --list-sessions` 获取可用于恢复的完整 UUID。 | 适用 ACP 驱动边界。列表按工作目录读取，无显式目录时使用守护进程的当前目录。列表回退使用空回放文件阻止摘要推理。 | **Handshake & Read-Only Verified** |
-| `cursor` | 本机未安装 | Native CLI · `cursor-agent -p --output-format stream-json --stream-partial-output` | 当前 print 驱动支持 `--resume`、`--model`、文本和工具事件及进程树清理。 | agentd 当前仅提供 print 模式驱动，采用每轮子进程。交互审批、MCP 注入、会话分叉和列表尚未对接。 | **Unverified locally** |
+| `cursor` | 本机未安装 | Native CLI · `cursor-agent -p --output-format stream-json --stream-partial-output` | 当前 print 驱动支持 `--resume`、`--model`、文本和工具事件及进程树清理。 | 此 ID 使用 print 模式，采用每轮子进程。交互审批、MCP 注入、会话分叉和列表尚未对接。 | **Unverified locally** |
 | `qwen` | 本机未安装 | ACP · `qwen --acp` | 内置 ACP 预设与通用 ACP 投影。 | 适用 ACP 驱动边界，实际能力待握手确认。 | **Unverified locally** |
 | `devin` | 本机未安装 | ACP · `devin acp` | 内置 ACP 预设与通用 ACP 投影。 | 适用 ACP 驱动边界，实际能力待握手确认。 | **Unverified locally** |
 | `codebuddy` | 本机未安装 | ACP · `codebuddy --acp` | 内置 ACP 预设与通用 ACP 投影。 | 适用 ACP 驱动边界，实际能力待握手确认。 | **Unverified locally** |
 
 六个本机已安装的 ACP CLI 中，OpenCode 有真实推理验收记录。其余五个完成零推理额度的握手、探测或会话回归，完整推理验收待补。
+
+## 新增原生入口与 SDK 回环
+
+以下是 0.22.0-dev 的开发验证。原有的 `dsh`、`kimi`、`qwen` 和 `cursor` 保持各自的启动方式。前三行使用真实 CLI 和本机模拟模型。第四行使用独立安装的 SDK。四者均未验证线上推理。
+
+| 入口 | 实测版本与协议 | 已复现 | 限制 |
+| --- | --- | --- | --- |
+| [`dsh-native`](dsh.md) | 0.2.2-rc.1 · SDK stdio | 原生子任务、父子归属、用量、退出后恢复 | 只读预设。审批与提问通过协议测试。注入 MCP 需选 ACP |
+| [`qwen-native`](qwen.md) | 0.28.0 · 双向 stream-json | 首次、恢复后各调用 HTTP 与 stdio 工具一次，四次审批与对应回执，第五轮取消 | 模型夹具指定完整工具名。未验证自主发现。拒绝锁定服务和工具白名单 |
+| [`kimi-native`](kimi.md) | 2.10.0 · KAP 1.0 | 握手、确认模型和权限、文本、退出清理 | 需显式 `auto` 和 OpenAI Chat 配置。无恢复和 MCP。旧版 0.39.1 使用 ACP |
+| `cursor-sdk`（可选清单） | @cursor/sdk 1.5.3 · ACP 桥接 | 真实 SDK 新建、跨进程恢复和清理。模拟提供方验证流、插话、取消、用量 | Node 另装，仅只读工具。无写操作和 MCP |
+
+设置 `AGENTD_TEST_DSH_EXECUTABLE`、`AGENTD_TEST_KIMI_NATIVE`、`AGENTD_TEST_NATIVE_QWEN` 和 `AGENTD_TEST_CURSOR_SDK` 四个可执行文件路径后执行 `make test-sdk-loopback`。任一测试缺失、跳过或失败都会阻断本项验收。Cursor 适配器需在 examples/cursor-sdk 中先安装依赖。社区清单 Bub、Dim、fx、MiniMax Code、Mistral Vibe、oi 仅通过清单解析与启动参数测试，未计为实机通过。
 
 ## 驱动原语
 

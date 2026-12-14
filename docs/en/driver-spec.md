@@ -1,6 +1,6 @@
 # Runtime drivers and extension specification
 
-agentd v0.21.0 provides five built-in protocol families and thirteen built-in Runtime registrations. Register more ACP-compatible CLIs with YAML or implement a gRPC plugin in Go, TypeScript, Python, or Rust. Each driver advertises what its actual native protocol and installed version can do. See the [Runtime compatibility matrix](runtime-compatibility.md) for live-verified vs. protocol-simulated coverage across OS targets.
+agentd 0.22.0-dev provides eight built-in protocol families and sixteen built-in Runtime registrations. Register more ACP-compatible CLIs with YAML or implement a gRPC plugin in Go, TypeScript, Python, or Rust. Each driver advertises what its actual native protocol and installed version can do. See the [Runtime compatibility matrix](runtime-compatibility.md) for live-verified vs. protocol-simulated coverage across OS targets.
 
 ## Driver and session primitives
 
@@ -22,6 +22,9 @@ Run each session in a dedicated native process. Use explicit arguments, host-app
 | `claude` | Claude Code bidirectional stream-json over stdio | Resume and fork, multimodal content, control messages for account/model discovery, permissions, steering, cancellation, and compaction where supported. |
 | `pi` | Pi `--mode rpc` over stdio | `get_state`, `get_available_models`, and offline `auth check` probes, plus prompt, steer, follow-up, abort, compact, native fork and listing, and preserved native frames. An idle turn leaves the session available for another turn. |
 | `cursor` | Cursor Agent `-p --output-format stream-json --stream-partial-output` | Native resume and model selection, incremental text and tool events, and process-group cleanup. Auth probe reports `NOT_PROBED` when reliable auth evidence is unavailable. |
+| `dsh` | DSH SDK JSON-RPC over stdio | `dsh-native` handles native child sessions, approval, usage and workspace-scoped resume. |
+| `qwen` | Qwen Code SDK stream-json | `qwen-native` handles resume, interruption, queued input, permissions, HTTP and stdio MCP. |
+| `kimi` | KAP over HTTP and WebSocket | `kimi-native` runs isolated, explicitly automatic text sessions against an OpenAI Chat provider. |
 | `acp` | Agent Client Protocol, JSON-RPC over stdio | OpenCode, Antigravity, Gemini CLI, Qwen Code, Kimi, Grok, DeepSeek Harness, Devin, and CodeBuddy presets, plus declarative third-party ACP clients. Withdraws locally queued input. Account and model discovery, fork, list, resume, and multimodal content depend on the handshake and preset adapters. |
 
 ## Register a Runtime with runtimes.d
@@ -131,3 +134,5 @@ A repository resolver receives a normalized remote, a purpose and, for writes, t
 A provider can return the write key at the end of preparation. The kernel acquires that lease before taking ownership. If another Run holds it, the failed startup must leave the managed directory intact. Cleanup and publication check the inventory owner, session, provider and path under the workspace lease. An older Run cannot remove a directory that has been handed to another Run.
 
 Transfer the session directory only after runtime startup and metadata persistence. A failed reuse keeps the previous owner and files. Record an unowned directory for later collection even when cancellation follows creation immediately.
+
+The manifest option `spec.capabilitiesOverride.disableMcp` rejects required MCP servers before startup and skips optional servers. It also restricts negotiated capabilities. The optional Cursor SDK adapter uses this setting.

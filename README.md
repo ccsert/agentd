@@ -52,9 +52,9 @@ Use `agentd watch <run_id> --follow=false` to replay the recorded events or `age
 
 ## Runtime compatibility
 
-The built-in protocol families are **Codex app-server**, **Claude stream-json**, **Pi RPC**, **Cursor stream-json**, and **ACP**. ACP presets include OpenCode, Antigravity, Gemini CLI, Qwen Code, Kimi, Grok, DeepSeek Harness, Devin, and CodeBuddy.
+The built-in protocol families are **Codex app-server**, **Claude stream-json**, **Pi RPC**, **Cursor stream-json**, **DSH SDK**, **Kimi KAP**, **Qwen SDK**, and **ACP**. ACP presets include OpenCode, Antigravity, Gemini CLI, Qwen Code, Kimi, Grok, DeepSeek Harness, Devin, and CodeBuddy.
 
-The [compatibility matrix](docs/en/runtime-compatibility.md) records installed CLI versions, implemented driver capabilities, and evidence from live inference and read-only tests. Among the six locally tested ACP CLIs, OpenCode has live inference evidence. Antigravity, Kimi, Grok, DeepSeek Harness, and Gemini CLI have read-only evidence. Cursor, Qwen Code, Devin, and CodeBuddy remain unverified locally. The Cursor driver currently runs `cursor-agent` in print mode.
+Select `dsh-native`, `kimi-native` or `qwen-native` explicitly. The original ACP IDs remain available. Cursor supports print mode and an optional [external SDK adapter](examples/cursor-sdk/README.md). The [compatibility matrix](docs/en/runtime-compatibility.md) distinguishes protocol tests, real CLI loopback and live inference.
 
 ## SDKs and integration
 

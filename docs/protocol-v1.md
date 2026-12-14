@@ -384,3 +384,7 @@ Go、Java、TypeScript 三套生成 SDK 均纳入同一仓库与 CI 门禁：
 ## 空闲会话的推理档位
 
 DaemonService.SetReasoningEffort 接受 run_id、command_id 和 reasoning_effort，按现有 Run 命令序列和幂等键执行。只允许支持 supports_live_effort 的驱动在空闲期间设置。运行时回读匹配后 accepted 才为真，result.effective_reasoning_effort 表示最后一次已确认档位。上游拒绝、忙、回读缺失或不同均不得标为成功。影响当前会话后续轮次，不能据此推断模型必定产生思考文本。
+
+## 原生协议族
+
+ProtocolFamily 增加 QWEN（7）、DSH（8）、KIMI（9）。这些值描述原生执行通道。旧 ACP 驱动继续报告 ACP。外部 Cursor SDK 适配器由宿主以标准 ACP 连接，因此仍报告 ACP。旧客户端应保留未知协议族的数值。

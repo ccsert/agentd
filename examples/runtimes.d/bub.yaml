@@ -1,0 +1,10 @@
+apiVersion: agentd.dev/v1
+kind: RuntimeManifest
+metadata:
+  id: bub
+  displayName: Bub
+spec:
+  protocolFamily: acp
+  executable: bub
+  args: ["acp"]
+  versionArgs: ["--version"]

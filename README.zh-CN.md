@@ -52,9 +52,9 @@
 
 ## Runtime 兼容性
 
-内置协议族包括 **Codex app-server**、**Claude stream-json**、**Pi RPC**、**Cursor stream-json** 和 **ACP**。ACP 预设包括 OpenCode、Antigravity、Gemini CLI、Qwen Code、Kimi、Grok、DeepSeek Harness、Devin 和 CodeBuddy。
+内置协议族包括 **Codex app-server**、**Claude stream-json**、**Pi RPC**、**Cursor stream-json**、**DSH SDK**、**Kimi KAP**、**Qwen SDK** 和 **ACP**。ACP 预设包括 OpenCode、Antigravity、Gemini CLI、Qwen Code、Kimi、Grok、DeepSeek Harness、Devin 和 CodeBuddy。
 
-[兼容性矩阵](docs/runtime-compatibility.md)记录已安装 CLI 版本、驱动已实现能力以及真实推理和只读验证证据。本机验证的六个 ACP CLI 中，OpenCode 有真实推理证据，Antigravity、Kimi、Grok、DeepSeek Harness 和 Gemini CLI 有只读验证证据。Cursor、Qwen Code、Devin 和 CodeBuddy 尚未在本机实测。Cursor 驱动当前通过 `cursor-agent` 运行 print 模式。
+通过 `dsh-native`、`kimi-native` 和 `qwen-native` 显式选择原生协议。原来的 ACP 入口继续可用。Cursor 保留 print 入口，并可选用[外置 SDK 适配器](examples/cursor-sdk/README.md)。[兼容性矩阵](docs/runtime-compatibility.md)分别列出协议测试、真实 CLI 回环和真实推理证据。
 
 ## SDK 与接入
 

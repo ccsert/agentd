@@ -18,7 +18,16 @@ Run `agentd runtime list --level local` to check the executable and version. Sta
 | [copilot-cli.yaml](copilot-cli.yaml) | `copilot --acp` | [Copilot CLI command reference](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference) |
 | [kiro-cli.yaml](kiro-cli.yaml) | `kiro-cli acp` | [Kiro ACP](https://kiro.dev/docs/cli/acp/) |
 | [hermes.yaml](hermes.yaml) | `hermes acp` | [Hermes ACP command and prerequisites](https://hermes-agent.nousresearch.com/docs/reference/cli-commands#hermes-acp) |
+| [cursor-sdk.yaml](cursor-sdk.yaml) | `agentd-cursor-sdk` | [Install the SDK bridge](../cursor-sdk/README.md) |
+| [bub.yaml](bub.yaml) | `bub acp` | [Community entry](https://github.com/botiverse/oar/blob/v0.153.0/docs/runtimes/bub.md) |
+| [dim.yaml](dim.yaml) | `dima acp` | [Community entry](https://github.com/botiverse/oar/blob/v0.153.0/docs/runtimes/dim.md) |
+| [fx.yaml](fx.yaml) | `fx acp` | [Community entry](https://github.com/botiverse/oar/blob/v0.153.0/docs/runtimes/fx.md) |
+| [minimax-code.yaml](minimax-code.yaml) | `mcode acp` | [Community entry](https://github.com/botiverse/oar/blob/v0.153.0/docs/runtimes/minimax-code.md) |
+| [vibe.yaml](vibe.yaml) | `vibe-acp` | [Community entry](https://github.com/botiverse/oar/blob/v0.153.0/docs/runtimes/vibe.md) |
+| [oi.yaml](oi.yaml) | `oi rpc` | [Community entry](https://github.com/botiverse/oar/blob/v0.153.0/docs/runtimes/oi.md) |
 
 If your Cursor installation exposes the CLI as `agent`, set `spec.executable` to `agent`. To select Kiro's V3 engine explicitly on a compatible installation, use `args: ["acp", "--agent-engine=v3"]`.
 
 To mount another stdio ACP runtime, copy a template and give `metadata.id` a unique value. Set its executable and argument list, and keep `spec.protocolFamily: acp`. Each argument occupies its own YAML list entry. See the [driver specification](../../docs/driver-spec.md) for the manifest format.
+
+The six community entries are launch templates. Verify the executable, login, and handshake locally. Bub requires its ACP server plugin. The Cursor SDK bridge is separate from the Cursor CLI.

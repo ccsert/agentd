@@ -1,0 +1,10 @@
+apiVersion: agentd.dev/v1
+kind: RuntimeManifest
+metadata:
+  id: dim
+  displayName: Dim
+spec:
+  protocolFamily: acp
+  executable: dima
+  args: ["acp"]
+  versionArgs: ["--version"]

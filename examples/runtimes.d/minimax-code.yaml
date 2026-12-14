@@ -1,0 +1,10 @@
+apiVersion: agentd.dev/v1
+kind: RuntimeManifest
+metadata:
+  id: minimax-code
+  displayName: MiniMax Code
+spec:
+  protocolFamily: acp
+  executable: mcode
+  args: ["acp"]
+  versionArgs: ["--version"]

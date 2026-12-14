@@ -1,0 +1,15 @@
+apiVersion: agentd.dev/v1
+kind: RuntimeManifest
+metadata:
+  id: cursor-sdk
+  displayName: Cursor SDK (read only)
+spec:
+  protocolFamily: acp
+  executable: agentd-cursor-sdk
+  args: []
+  versionArgs: ["--version"]
+  envAllowlist: ["CURSOR_API_KEY"]
+  capabilitiesOverride:
+    disableMcp: true
+    supportsResume: true
+    supportsSteer: true

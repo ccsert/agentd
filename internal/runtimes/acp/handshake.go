@@ -73,7 +73,7 @@ func (d *Driver) applyHandshake(caps *pb.RuntimeCapabilities, init handshake) {
 	caps.SupportsFork = agent.SessionCapabilities.Fork != nil
 	caps.SupportsSessionList = agent.SessionCapabilities.List != nil || d.hasNativeSessionList(init)
 	caps.SupportsImageInput = agent.PromptCapabilities.Image
-	caps.SupportsMcpHttp = agent.McpCapabilities.Http
+	caps.SupportsMcpHttp = !d.spec.DisableMCP && agent.McpCapabilities.Http
 	caps.SupportsSteer = advertisesSteering(init.InitializeResponse, init.sessionHints)
 }
 

@@ -1,0 +1,10 @@
+apiVersion: agentd.dev/v1
+kind: RuntimeManifest
+metadata:
+  id: vibe
+  displayName: Mistral Vibe
+spec:
+  protocolFamily: acp
+  executable: vibe-acp
+  args: []
+  versionArgs: ["--version"]

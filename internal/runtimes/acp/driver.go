@@ -32,6 +32,7 @@ type Spec struct {
 	VersionArgs    []string
 	Source         string // "builtin" or "manifest"
 	EnvAllowlist   []string
+	DisableMCP     bool
 	SupportsResume bool
 	SupportsSteer  bool
 	Attribution    agentdv1.AttributionTier
@@ -121,6 +122,7 @@ func SpecFromManifest(m config.RuntimeManifest) Spec {
 		VersionArgs:    vArgs,
 		Source:         "manifest",
 		EnvAllowlist:   append([]string(nil), m.Spec.EnvAllowlist...),
+		DisableMCP:     m.Spec.Capabilities.DisableMCP,
 		SupportsResume: m.Spec.Capabilities.SupportsResume,
 		SupportsSteer:  m.Spec.Capabilities.SupportsSteer,
 		Attribution:    tier,
@@ -197,6 +199,15 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	}
 	if req.Spec.GetUserConfigurationMode() == "exclude" {
 		return nil, unsupportedSelection(refuseUserConfigExclude)
+	}
+	if d.spec.DisableMCP && len(req.Spec.GetMcpServers()) > 0 {
+		for _, server := range req.Spec.GetMcpServers() {
+			if !server.GetOptional() {
+				return nil, unsupportedSelection("MCP disabled by runtime manifest")
+			}
+		}
+		req.Spec = proto.CloneOf(req.Spec)
+		req.Spec.McpServers = nil
 	}
 	servers, err := mcpServers(req)
 	if err != nil {
@@ -387,8 +398,8 @@ func (d *Driver) capabilities() *agentdv1.RuntimeCapabilities {
 		DurableNativeQueue:     false,
 		SupportsCompact:        false,
 		SupportsUserQuestions:  false,
-		SupportsMcpHttp:        true,
-		SupportsMcpStdio:       true,
+		SupportsMcpHttp:        !d.spec.DisableMCP,
+		SupportsMcpStdio:       !d.spec.DisableMCP,
 		AttributionTier:        d.spec.Attribution,
 		RefusedOptions: map[string]string{
 			"user_configuration_exclude": refuseUserConfigExclude,

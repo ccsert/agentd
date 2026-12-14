@@ -32,6 +32,9 @@ const (
 	ProtocolFamily_PROTOCOL_FAMILY_PLUGIN      ProtocolFamily = 4
 	ProtocolFamily_PROTOCOL_FAMILY_PI          ProtocolFamily = 5
 	ProtocolFamily_PROTOCOL_FAMILY_CURSOR      ProtocolFamily = 6
+	ProtocolFamily_PROTOCOL_FAMILY_QWEN        ProtocolFamily = 7
+	ProtocolFamily_PROTOCOL_FAMILY_DSH         ProtocolFamily = 8
+	ProtocolFamily_PROTOCOL_FAMILY_KIMI        ProtocolFamily = 9
 )
 
 // Enum value maps for ProtocolFamily.
@@ -44,6 +47,9 @@ var (
 		4: "PROTOCOL_FAMILY_PLUGIN",
 		5: "PROTOCOL_FAMILY_PI",
 		6: "PROTOCOL_FAMILY_CURSOR",
+		7: "PROTOCOL_FAMILY_QWEN",
+		8: "PROTOCOL_FAMILY_DSH",
+		9: "PROTOCOL_FAMILY_KIMI",
 	}
 	ProtocolFamily_value = map[string]int32{
 		"PROTOCOL_FAMILY_UNSPECIFIED": 0,
@@ -53,6 +59,9 @@ var (
 		"PROTOCOL_FAMILY_PLUGIN":      4,
 		"PROTOCOL_FAMILY_PI":          5,
 		"PROTOCOL_FAMILY_CURSOR":      6,
+		"PROTOCOL_FAMILY_QWEN":        7,
+		"PROTOCOL_FAMILY_DSH":         8,
+		"PROTOCOL_FAMILY_KIMI":        9,
 	}
 )
 
@@ -6916,7 +6925,7 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\aoptions\x18\x0f \x03(\v2\x1c.agentd.v1.PluginOptionStateR\aoptions\x12\x1d\n" +
 	"\n" +
 	"last_error\x18\x10 \x01(\tR\tlastError\x127\n" +
-	"\tloaded_at\x18\x11 \x01(\v2\x1a.google.protobuf.TimestampR\bloadedAt*\xd1\x01\n" +
+	"\tloaded_at\x18\x11 \x01(\v2\x1a.google.protobuf.TimestampR\bloadedAt*\x9e\x02\n" +
 	"\x0eProtocolFamily\x12\x1f\n" +
 	"\x1bPROTOCOL_FAMILY_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13PROTOCOL_FAMILY_ACP\x10\x01\x12\x19\n" +
@@ -6924,7 +6933,10 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\x16PROTOCOL_FAMILY_CLAUDE\x10\x03\x12\x1a\n" +
 	"\x16PROTOCOL_FAMILY_PLUGIN\x10\x04\x12\x16\n" +
 	"\x12PROTOCOL_FAMILY_PI\x10\x05\x12\x1a\n" +
-	"\x16PROTOCOL_FAMILY_CURSOR\x10\x06*q\n" +
+	"\x16PROTOCOL_FAMILY_CURSOR\x10\x06\x12\x18\n" +
+	"\x14PROTOCOL_FAMILY_QWEN\x10\a\x12\x17\n" +
+	"\x13PROTOCOL_FAMILY_DSH\x10\b\x12\x18\n" +
+	"\x14PROTOCOL_FAMILY_KIMI\x10\t*q\n" +
 	"\n" +
 	"ProbeLevel\x12\x1b\n" +
 	"\x17PROBE_LEVEL_UNSPECIFIED\x10\x00\x12\x15\n" +

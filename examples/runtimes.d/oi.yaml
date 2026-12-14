@@ -1,0 +1,10 @@
+apiVersion: agentd.dev/v1
+kind: RuntimeManifest
+metadata:
+  id: oi
+  displayName: oi (ACP)
+spec:
+  protocolFamily: acp
+  executable: oi
+  args: ["rpc"]
+  versionArgs: ["--version"]

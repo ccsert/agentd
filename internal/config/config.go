@@ -89,6 +89,7 @@ type RuntimeManifest struct {
 		VersionArgs    []string `koanf:"versionArgs"`
 		EnvAllowlist   []string `koanf:"envAllowlist"`
 		Capabilities   struct {
+			DisableMCP      bool   `koanf:"disableMcp"`
 			SupportsResume  bool   `koanf:"supportsResume"`
 			SupportsSteer   bool   `koanf:"supportsSteer"`
 			AttributionTier string `koanf:"attributionTier"`

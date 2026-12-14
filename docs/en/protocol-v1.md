@@ -134,3 +134,7 @@ Locked tool-only HTTP MCP servers can use a per-session loopback bridge. The pro
 ## Publish one managed commit
 
 `DaemonService.PushRunWorkspace` requires local operator authentication. A Run token cannot invoke it. The request carries `run_id`, `expected_head_sha`, `target_ref`, and a Profile `repo_credentials_ref`. The daemon verifies the completed Run's retained workspace, original repository and commit. It pushes one explicit branch without forcing the update. Success returns `target_ref`, `head_sha` and an independently read `remote_sha`. If confirmation fails, check the remote before retrying. Review and merge remain control plane operations.
+
+## Native protocols
+
+ProtocolFamily adds QWEN (7), DSH (8) and KIMI (9). The original ACP IDs and the external Cursor SDK bridge report ACP. Preserve unknown enum values when forwarding messages.

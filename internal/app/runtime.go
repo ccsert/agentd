@@ -22,8 +22,11 @@ import (
 	"agentd.dev/agentd/internal/runtimes/claude"
 	"agentd.dev/agentd/internal/runtimes/codex"
 	"agentd.dev/agentd/internal/runtimes/cursor"
+	"agentd.dev/agentd/internal/runtimes/dsh"
+	"agentd.dev/agentd/internal/runtimes/kimi"
 	"agentd.dev/agentd/internal/runtimes/pi"
 	"agentd.dev/agentd/internal/runtimes/plugin"
+	"agentd.dev/agentd/internal/runtimes/qwen"
 	"agentd.dev/agentd/internal/spi"
 	"agentd.dev/agentd/internal/storage/localfs"
 	"agentd.dev/agentd/internal/store/sqlite"
@@ -103,6 +106,9 @@ func buildBuiltinRuntimes(cfg config.Config) *spi.RuntimeRegistry {
 	reg.MustRegister(claude.New("claude"))
 	reg.MustRegister(pi.NewWithSessionStore("pi", cfg.RuntimeSessionsDir()))
 	reg.MustRegister(cursor.New("cursor"))
+	reg.MustRegister(dsh.New("dsh"))
+	reg.MustRegister(kimi.New("kimi"))
+	reg.MustRegister(qwen.New("qwen"))
 	for _, preset := range acp.BuiltinPresets() {
 		reg.MustRegister(acp.New(preset))
 	}

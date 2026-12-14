@@ -390,3 +390,19 @@ func TestBuildWorkspacesDefaultMode(t *testing.T) {
 		}
 	}
 }
+
+func TestNativeAlternativesPreserveACPDefaults(t *testing.T) {
+	reg := buildBuiltinRuntimes(config.Config{DataDir: t.TempDir()})
+	for name, family := range map[string]agentdv1.ProtocolFamily{
+		"dsh":  agentdv1.ProtocolFamily_PROTOCOL_FAMILY_DSH,
+		"kimi": agentdv1.ProtocolFamily_PROTOCOL_FAMILY_KIMI,
+		"qwen": agentdv1.ProtocolFamily_PROTOCOL_FAMILY_QWEN,
+	} {
+		for id, want := range map[string]agentdv1.ProtocolFamily{name: agentdv1.ProtocolFamily_PROTOCOL_FAMILY_ACP, name + "-native": family} {
+			driver, ok := reg.Get(id)
+			if !ok || driver.Family() != want || driver.Source() != "builtin" {
+				t.Errorf("incorrect built-in binding %q, expected %v, got %v", id, want, driver)
+			}
+		}
+	}
+}

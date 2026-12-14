@@ -1,6 +1,6 @@
 # agentd Runtime Driver 开放扩展与协议族规范
 
-> 本文档定义 `agentd` 的三层 Runtime 接入体系：**5 大内置原生 Go 协议族（13 个内置 Runtime）** + **零代码声明式 ACP 清单** + **多语言 `hashicorp/go-plugin` 外置插件 SPI**（覆盖 Driver / Workspace / Lifecycle Hook 三类插件）。各 Runtime 与 OS 组合的实测状态请参阅 [Runtime 兼容性矩阵](runtime-compatibility.md)。
+> 本文档定义 `agentd` 的三层 Runtime 接入体系：**8 个内置 Go 协议族（16 个内置 Runtime ID）** + **零代码声明式 ACP 清单** + **多语言 `hashicorp/go-plugin` 外置插件 SPI**（覆盖 Driver / Workspace / Lifecycle Hook 三类插件）。各 Runtime 与 OS 组合的实测状态请参阅 [Runtime 兼容性矩阵](runtime-compatibility.md)。
 
 ---
 
@@ -20,7 +20,7 @@
 
 ---
 
-## 2. 内置 5 大纯 Go 协议族（Clean-Room 独立实现）
+## 2. 内置 8 个纯 Go 协议族（Clean-Room 独立实现）
 
 | 协议族 ID | 协议方式 | 底层成熟库 | 覆盖 Runtime | 能力特征 |
 |---|---|---|---|---|
@@ -29,6 +29,9 @@
 | **`claude`** | Claude Code `--output-format stream-json --input-format stream-json` | NDJSON 双向控制流（Clean-Room） | **Claude Code** | `--resume` / `--fork-session`、多模态内容块、`control_request: initialize` 账号/模型/effort 探测、`attributed` 归因、`steer`/取消/压缩、权限回调 |
 | **`pi`** | Pi Coding Agent `--mode rpc` JSON-RPC over stdio | 标准 JSON-RPC 封装（Clean-Room） | **Pi CLI** | `get_state`、`get_available_models` 与离线 `auth check` 探测，支持多模态输入、插话、取消、压缩、原生分叉与会话列举，保留无损 `NativeFrame` |
 | **`cursor`** | Cursor Agent CLI `-p --output-format stream-json --stream-partial-output` | NDJSON 流式封装（Clean-Room） | **Cursor Agent CLI**（`cursor-agent`） | `--resume` 会话续接、`--model`、流式增量文本与工具调用投影、无损 `NativeFrame` 保留与 `procgroup` 进程树回收 |
+| **`dsh`** | SDK stdio | JSON-RPC | [`dsh-native`](dsh.md) | 官方 SDK profile |
+| **`qwen`** | SDK stream-json | NDJSON | [`qwen-native`](qwen.md) | 双向会话 |
+| **`kimi`** | KAP | HTTP / WebSocket | [`kimi-native`](kimi.md) | 隔离的本机服务 |
 
 ### 进程复用红线（Security-First）
 - **首版强制一 Session 一独立子进程**（绝不盲目开启 ACP shared process），直至某 Runtime 被实测证明不存在进程级 `HOME` / `cwd` / MCP 交叉污染。
@@ -223,3 +226,9 @@ MCP 注册、运行时可见、服务器调用和结果投递分别验证。通�
 ## 17. 在线调整
 
 可选 spi.EffortSession 通过 SetReasoningEffort(ctx, level) 修改空闲会话的档位。驱动负责串行设置和独立读取，无法确认时拒绝，禁止通过重开另一会话模拟切换。由守护进程处理命令重放与超时。
+
+## 18. 原生会话入口
+
+qwen-native 使用双向 stream-json SDK，dsh-native 使用 DSH SDK stdio，kimi-native 面向 KAP。原生入口不得静默改用另一个执行协议，显式要求的选项无法兑现时应返回不支持。Cursor 的可选 SDK 服务由宿主另行安装，使用声明式 ACP 清单，按会话隔离，仅向模型提供只读工具。因 SDK 未提供逐次操作的宿主授权回调，拒绝 MCP 与写入工具。不自动安装 CLI 或修改用户配置。
+
+清单可通过 `spec.capabilitiesOverride.disableMcp: true` 禁止注入 MCP。该开关同时收窄安装探测和握手结果，必需服务在启动前拒绝，可选服务跳过。
