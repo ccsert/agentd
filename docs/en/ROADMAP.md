@@ -2,7 +2,7 @@
 
 The [Chinese roadmap](../ROADMAP.md) tracks milestones and architectural boundaries. The [changelog](../../CHANGELOG.md) covers shipped changes. The project remains on pre-1.0 releases until GA is explicitly approved.
 
-The current stable release is [v0.20.0](https://github.com/ccsert/agentd/releases/tag/v0.20.0).
+The current stable release is [v0.21.0](https://github.com/ccsert/agentd/releases/tag/v0.21.0).
 
 ## Convergence before v1.0.0
 

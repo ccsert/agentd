@@ -49,6 +49,7 @@
 | **[`v0.18.2`](https://github.com/ccsert/agentd/releases/tag/v0.18.2)** | **Runtime Context Discovery & Probe Reliability** | **已发布** | 模型默认项、上下文窗口与 Codex 配额探测，双语 CLI 上下文占用与探测失败状态；隔离 Codex 探测子调用超时，心跳对瞬时失败和空目录去抖；补齐远程临时工作区、本地同步永久拒绝处理以及入网守护进程与 Profile 凭据隔离。 |
 | **[`v0.19.0`](https://github.com/ccsert/agentd/releases/tag/v0.19.0)** | **Native Runtime Discovery & Local Stream Recovery** | **已发布** | ACP 认证未知状态、原生只读目录与登录探测、DeepSeek Harness 内置预设、独立探测预算与本地流策略恢复，逐 Run 审批模式、ACP 恢复分类及终态结构化交接事实，以及热会话保活、平台工具审批和本机 Run 诊断。 |
 | **[`v0.20.0`](https://github.com/ccsert/agentd/releases/tag/v0.20.0)** | **Daemon Reliability & Workspace Delivery** | **已发布** | 分离模型目录与账号状态，隔离多轮审批和同步重试，恢复任务终态与命令回执，按授权推送工作区提交并回读远端结果。 |
+| **[`v0.21.0`](https://github.com/ccsert/agentd/releases/tag/v0.21.0)** | **Runtime Interoperability** | **已发布** | 隔离根会话用量，补齐子会话路径、工具收尾、MCP 回环与 SDK 观察接口。 |
 | **`v1.0.0`** | **GA 协议稳定版** | **锁定待确认** | `agentd.v1` 协议长期向后兼容承诺与生产级长期回归矩阵（**在人工明确确认前，版本号永久锁定在 Pre-1.0 `0.x.y`**） |
 
 [一键入网](integration-modes.md)包含 `ControlPlaneService.EnrollMachine`、`agentd connect` / `disconnect` 和第 35–36 组三语言黄金 Wire 夹具。控制面负责签发、消费一次性入网令牌和吊销机器凭据，CLI 负责建立或清除本机 Profile 绑定。入网使用所选探测级别上报运行时，并检测本地守护进程是否需要重启。模型探测向后兼容地追加可选默认模型信息。
