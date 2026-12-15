@@ -256,6 +256,9 @@ message McpServerSpec {
   bool locked = 9;
   bool optional = 10;
   repeated string target_runtimes = 11;
+  // Platform-only. A locked HTTP service requires a per-run token from
+  // BeforeStartRun. Do not configure a static bearer_token in this mode.
+  bool allow_ephemeral_bearer_token = 12;
 }
 
 message RuntimeCapabilities {

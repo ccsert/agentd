@@ -122,6 +122,9 @@ func (k *Kernel) beforeStartRun(ctx context.Context, spec *pb.RunSpec, origin pb
 		scrubHookMessage(r, req.ProtoReflect())
 		restoreProviderPlaceholderRefs(clean.GetModelProvider(), spec.GetModelProvider())
 		res, err := callHook(k, ctx, h, h.BeforeStartRun, req)
+		for _, token := range res.GetPatch().GetMcpBearerTokens() {
+			r.registerKnownSecret(token)
+		}
 		if err == nil && !res.GetAllow() {
 			registerNamedRedactions(r, res.GetPatch().GetNamedRedactions())
 		}
@@ -150,6 +153,11 @@ func (k *Kernel) beforeStartRun(ctx context.Context, spec *pb.RunSpec, origin pb
 	}
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	for _, server := range spec.GetMcpServers() {
+		if server.GetAllowEphemeralBearerToken() && server.GetBearerToken() == "" {
+			return policyRejected("locked MCP server requires an ephemeral bearer token")
+		}
 	}
 	return validateProviderCredentials(spec.GetModelProvider(), platformModelProvider(bundle, spec.GetRuntimeId()))
 }

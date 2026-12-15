@@ -99,6 +99,7 @@ spec:
 2. **轻量声明式 ProtoJSON stdio 钩子**：在 `~/.agentd/hooks.d/*.yaml` 声明可执行文件路径、参数数组（严禁经 `sh -c` 拼接）、触发切点、超时与失败策略；内核通过 `exec.CommandContext` + `internal/procgroup` 启动子进程，向 `stdin` 写入 ProtoJSON 请求并从 `stdout` 读取有界 ProtoJSON 响应。
 3. **5 大切点与护栏**：
    - `BeforeStartRun`（默认 `FAIL_CLOSED`）：准入校验与受控 `RunSpecPatch`，改写结果强制复验 `PolicyGuardrails`，新增凭据自动注册进 `Redactor`。
+     - 对生效的锁定 HTTP MCP 服务，可按 `allow_ephemeral_bearer_token` 在返回的补丁中填写 `{"mcpBearerTokens":{"tools":"<本次运行的令牌>"}}`。仅填写原始值，服务名与请求保持一致。不要经 `extra_mcp_servers` 覆盖同名服务。凭据不会出现在下一个 Hook 的请求中。
    - `AfterWorkspacePrepare`（默认 `FAIL_CLOSED`）：工作区就绪后预热与动态环境注入；若拒绝且工作区实现 `WorkspaceCleaner`，自动回滚清理。
    - `BeforeDeliverInput`（默认 `FAIL_CLOSED`）：后续投递前审核或改写。
    - `EvaluateInteraction`（默认 `FAIL_OPEN`）：在受控后台协程中评估 `InteractionRequest`，支持返回 `AUTO_ANSWER` 自动审批或 `PASS_THROUGH` 交给人/控制面，绝不阻塞主记录流。

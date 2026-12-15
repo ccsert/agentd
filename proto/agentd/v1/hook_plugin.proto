@@ -58,6 +58,8 @@ message RunSpecPatch {
   map<string, string> named_redactions = 11;
   ModelProviderConfig model_provider_override = 12;
   repeated SkillSpec extra_skills = 13;
+  // Raw per-run bearer tokens keyed by opted-in, locked HTTP MCP service name.
+  map<string, string> mcp_bearer_tokens = 14;
 }
 
 message PreparedWorkspaceInfo {

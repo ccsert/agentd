@@ -106,6 +106,9 @@ SQLite 迁移 `0009_local_stream_rejection_recovery.sql` 增加拒绝原因列�
 - **结构化多模态与文件上下文输入（`InputPart`）**：
   - `RunSpec` 追加 `repeated InputPart input_parts = 21`，`DeliverInputCommand` 追加 `repeated InputPart parts = 4`（支持 `text` / `image` / `file_ref`，与纯文本 `prompt`/`content` 完全兼容并经 `Redactor` 脱敏）。
 - **条件化 MCP 注入（`McpServerSpec`）**：
+  - 0.22.0-dev 增量：平台在锁定的 HTTP 服务上设置 `allow_ephemeral_bearer_token = true`，必须给定名称和端点，不得预置 `bearer_token`。同一 Runtime 下该服务名需唯一。发起方不得自行声明此选项。
+  - 对已选中的此类服务，受信 `BeforeStartRun` 通过 `RunSpecPatch.mcp_bearer_tokens` 按名称提供本次运行的原始令牌。每个目标只接收一次，拒绝空值、未匹配名称、同名服务覆盖和缺失凭据。未被选中的可选服务不要求令牌。未开启时保持原有静态凭据行为。
+  - 新协议先升级守护进程、再启用策略，旧版本可能忽略新增字段。注入不修改能力包，不复用进程。凭据的签发、有效期及撤销由外部服务管理。
   - 追加 `bool optional = 10` 与 `repeated string target_runtimes = 11`：当 `target_runtimes` 非空时仅匹配指定 Runtime；当 `optional = true` 且目标 Runtime 不支持对应 MCP 传输时跳过注入而非阻断运行，避免默认能力包误杀轻量插件。
 - **Git 工作区终态元数据采集**：通过可选 `spi.WorkspaceInspector` 在 Run 终态自动填充 `WorkspaceSummary.checkout_branch` / `head_sha` 与 `CompleteRunRequest.workspace_branch` / `workspace_head_sha`。
 

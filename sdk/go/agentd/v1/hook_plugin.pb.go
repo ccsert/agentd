@@ -301,8 +301,10 @@ type RunSpecPatch struct {
 	NamedRedactions       map[string]string    `protobuf:"bytes,11,rep,name=named_redactions,json=namedRedactions,proto3" json:"named_redactions,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	ModelProviderOverride *ModelProviderConfig `protobuf:"bytes,12,opt,name=model_provider_override,json=modelProviderOverride,proto3" json:"model_provider_override,omitempty"`
 	ExtraSkills           []*SkillSpec         `protobuf:"bytes,13,rep,name=extra_skills,json=extraSkills,proto3" json:"extra_skills,omitempty"`
-	unknownFields         protoimpl.UnknownFields
-	sizeCache             protoimpl.SizeCache
+	// Raw per-run bearer tokens keyed by opted-in, locked HTTP MCP service name.
+	McpBearerTokens map[string]string `protobuf:"bytes,14,rep,name=mcp_bearer_tokens,json=mcpBearerTokens,proto3" json:"mcp_bearer_tokens,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *RunSpecPatch) Reset() {
@@ -422,6 +424,13 @@ func (x *RunSpecPatch) GetModelProviderOverride() *ModelProviderConfig {
 func (x *RunSpecPatch) GetExtraSkills() []*SkillSpec {
 	if x != nil {
 		return x.ExtraSkills
+	}
+	return nil
+}
+
+func (x *RunSpecPatch) GetMcpBearerTokens() map[string]string {
+	if x != nil {
+		return x.McpBearerTokens
 	}
 	return nil
 }
@@ -1284,8 +1293,7 @@ const file_agentd_v1_hook_plugin_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a;\n" +
 	"\rMetadataEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x81\n" +
-	"\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x9f\v\n" +
 	"\fRunSpecPatch\x12B\n" +
 	"\textra_env\x18\x01 \x03(\v2%.agentd.v1.RunSpecPatch.ExtraEnvEntryR\bextraEnv\x12D\n" +
 	"\x11extra_mcp_servers\x18\x02 \x03(\v2\x18.agentd.v1.McpServerSpecR\x0fextraMcpServers\x12<\n" +
@@ -1300,7 +1308,8 @@ const file_agentd_v1_hook_plugin_proto_rawDesc = "" +
 	" \x01(\tR\x0epromptOverride\x12W\n" +
 	"\x10named_redactions\x18\v \x03(\v2,.agentd.v1.RunSpecPatch.NamedRedactionsEntryR\x0fnamedRedactions\x12V\n" +
 	"\x17model_provider_override\x18\f \x01(\v2\x1e.agentd.v1.ModelProviderConfigR\x15modelProviderOverride\x127\n" +
-	"\fextra_skills\x18\r \x03(\v2\x14.agentd.v1.SkillSpecR\vextraSkills\x1a;\n" +
+	"\fextra_skills\x18\r \x03(\v2\x14.agentd.v1.SkillSpecR\vextraSkills\x12X\n" +
+	"\x11mcp_bearer_tokens\x18\x0e \x03(\v2,.agentd.v1.RunSpecPatch.McpBearerTokensEntryR\x0fmcpBearerTokens\x1a;\n" +
 	"\rExtraEnvEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a@\n" +
@@ -1314,6 +1323,9 @@ const file_agentd_v1_hook_plugin_proto_rawDesc = "" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1aB\n" +
 	"\x14NamedRedactionsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1aB\n" +
+	"\x14McpBearerTokensEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xf1\x01\n" +
 	"\x15PreparedWorkspaceInfo\x12\x16\n" +
@@ -1437,7 +1449,7 @@ func file_agentd_v1_hook_plugin_proto_rawDescGZIP() []byte {
 }
 
 var file_agentd_v1_hook_plugin_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_agentd_v1_hook_plugin_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
+var file_agentd_v1_hook_plugin_proto_msgTypes = make([]protoimpl.MessageInfo, 29)
 var file_agentd_v1_hook_plugin_proto_goTypes = []any{
 	(HookPoint)(0),                        // 0: agentd.v1.HookPoint
 	(HookFailurePolicy)(0),                // 1: agentd.v1.HookFailurePolicy
@@ -1464,85 +1476,87 @@ var file_agentd_v1_hook_plugin_proto_goTypes = []any{
 	nil,                                   // 22: agentd.v1.RunSpecPatch.ExtraCorrelationRefEntry
 	nil,                                   // 23: agentd.v1.RunSpecPatch.ExtraRunCredentialsEntry
 	nil,                                   // 24: agentd.v1.RunSpecPatch.NamedRedactionsEntry
-	nil,                                   // 25: agentd.v1.AfterWorkspacePrepareResponse.ExtraEnvEntry
-	nil,                                   // 26: agentd.v1.AfterWorkspacePrepareResponse.ExtraMetadataEntry
-	nil,                                   // 27: agentd.v1.AfterWorkspacePrepareResponse.ExtraRunCredentialsEntry
-	nil,                                   // 28: agentd.v1.AfterWorkspacePrepareResponse.NamedRedactionsEntry
-	nil,                                   // 29: agentd.v1.BeforeDeliverInputResponse.NamedRedactionsEntry
-	nil,                                   // 30: agentd.v1.AfterRunCompletedResponse.ExtraMetadataEntry
-	(RunOrigin)(0),                        // 31: agentd.v1.RunOrigin
-	(CollaborationMode)(0),                // 32: agentd.v1.CollaborationMode
-	(LocalSyncMode)(0),                    // 33: agentd.v1.LocalSyncMode
-	(*McpServerSpec)(nil),                 // 34: agentd.v1.McpServerSpec
-	(*ModelProviderConfig)(nil),           // 35: agentd.v1.ModelProviderConfig
-	(*SkillSpec)(nil),                     // 36: agentd.v1.SkillSpec
-	(*PluginOptionSchema)(nil),            // 37: agentd.v1.PluginOptionSchema
-	(*RunSpec)(nil),                       // 38: agentd.v1.RunSpec
-	(*WorkspaceSpec)(nil),                 // 39: agentd.v1.WorkspaceSpec
-	(*ActorRef)(nil),                      // 40: agentd.v1.ActorRef
-	(*DeliverInputCommand)(nil),           // 41: agentd.v1.DeliverInputCommand
-	(*InteractionRequest)(nil),            // 42: agentd.v1.InteractionRequest
-	(*AnswerInteractionCommand)(nil),      // 43: agentd.v1.AnswerInteractionCommand
-	(*RunSummary)(nil),                    // 44: agentd.v1.RunSummary
+	nil,                                   // 25: agentd.v1.RunSpecPatch.McpBearerTokensEntry
+	nil,                                   // 26: agentd.v1.AfterWorkspacePrepareResponse.ExtraEnvEntry
+	nil,                                   // 27: agentd.v1.AfterWorkspacePrepareResponse.ExtraMetadataEntry
+	nil,                                   // 28: agentd.v1.AfterWorkspacePrepareResponse.ExtraRunCredentialsEntry
+	nil,                                   // 29: agentd.v1.AfterWorkspacePrepareResponse.NamedRedactionsEntry
+	nil,                                   // 30: agentd.v1.BeforeDeliverInputResponse.NamedRedactionsEntry
+	nil,                                   // 31: agentd.v1.AfterRunCompletedResponse.ExtraMetadataEntry
+	(RunOrigin)(0),                        // 32: agentd.v1.RunOrigin
+	(CollaborationMode)(0),                // 33: agentd.v1.CollaborationMode
+	(LocalSyncMode)(0),                    // 34: agentd.v1.LocalSyncMode
+	(*McpServerSpec)(nil),                 // 35: agentd.v1.McpServerSpec
+	(*ModelProviderConfig)(nil),           // 36: agentd.v1.ModelProviderConfig
+	(*SkillSpec)(nil),                     // 37: agentd.v1.SkillSpec
+	(*PluginOptionSchema)(nil),            // 38: agentd.v1.PluginOptionSchema
+	(*RunSpec)(nil),                       // 39: agentd.v1.RunSpec
+	(*WorkspaceSpec)(nil),                 // 40: agentd.v1.WorkspaceSpec
+	(*ActorRef)(nil),                      // 41: agentd.v1.ActorRef
+	(*DeliverInputCommand)(nil),           // 42: agentd.v1.DeliverInputCommand
+	(*InteractionRequest)(nil),            // 43: agentd.v1.InteractionRequest
+	(*AnswerInteractionCommand)(nil),      // 44: agentd.v1.AnswerInteractionCommand
+	(*RunSummary)(nil),                    // 45: agentd.v1.RunSummary
 }
 var file_agentd_v1_hook_plugin_proto_depIdxs = []int32{
-	31, // 0: agentd.v1.HookRunContext.origin:type_name -> agentd.v1.RunOrigin
-	32, // 1: agentd.v1.HookRunContext.collaboration_mode:type_name -> agentd.v1.CollaborationMode
-	33, // 2: agentd.v1.HookRunContext.local_sync_mode:type_name -> agentd.v1.LocalSyncMode
+	32, // 0: agentd.v1.HookRunContext.origin:type_name -> agentd.v1.RunOrigin
+	33, // 1: agentd.v1.HookRunContext.collaboration_mode:type_name -> agentd.v1.CollaborationMode
+	34, // 2: agentd.v1.HookRunContext.local_sync_mode:type_name -> agentd.v1.LocalSyncMode
 	18, // 3: agentd.v1.HookRunContext.correlation_ref:type_name -> agentd.v1.HookRunContext.CorrelationRefEntry
 	19, // 4: agentd.v1.HookRunContext.metadata:type_name -> agentd.v1.HookRunContext.MetadataEntry
 	20, // 5: agentd.v1.RunSpecPatch.extra_env:type_name -> agentd.v1.RunSpecPatch.ExtraEnvEntry
-	34, // 6: agentd.v1.RunSpecPatch.extra_mcp_servers:type_name -> agentd.v1.McpServerSpec
+	35, // 6: agentd.v1.RunSpecPatch.extra_mcp_servers:type_name -> agentd.v1.McpServerSpec
 	21, // 7: agentd.v1.RunSpecPatch.extra_metadata:type_name -> agentd.v1.RunSpecPatch.ExtraMetadataEntry
 	22, // 8: agentd.v1.RunSpecPatch.extra_correlation_ref:type_name -> agentd.v1.RunSpecPatch.ExtraCorrelationRefEntry
 	23, // 9: agentd.v1.RunSpecPatch.extra_run_credentials:type_name -> agentd.v1.RunSpecPatch.ExtraRunCredentialsEntry
 	24, // 10: agentd.v1.RunSpecPatch.named_redactions:type_name -> agentd.v1.RunSpecPatch.NamedRedactionsEntry
-	35, // 11: agentd.v1.RunSpecPatch.model_provider_override:type_name -> agentd.v1.ModelProviderConfig
-	36, // 12: agentd.v1.RunSpecPatch.extra_skills:type_name -> agentd.v1.SkillSpec
-	0,  // 13: agentd.v1.GetHookPluginManifestResponse.hook_points:type_name -> agentd.v1.HookPoint
-	1,  // 14: agentd.v1.GetHookPluginManifestResponse.default_failure_policy:type_name -> agentd.v1.HookFailurePolicy
-	37, // 15: agentd.v1.GetHookPluginManifestResponse.option_schemas:type_name -> agentd.v1.PluginOptionSchema
-	3,  // 16: agentd.v1.BeforeStartRunRequest.context:type_name -> agentd.v1.HookRunContext
-	38, // 17: agentd.v1.BeforeStartRunRequest.spec:type_name -> agentd.v1.RunSpec
-	4,  // 18: agentd.v1.BeforeStartRunResponse.patch:type_name -> agentd.v1.RunSpecPatch
-	3,  // 19: agentd.v1.AfterWorkspacePrepareRequest.context:type_name -> agentd.v1.HookRunContext
-	39, // 20: agentd.v1.AfterWorkspacePrepareRequest.spec:type_name -> agentd.v1.WorkspaceSpec
-	5,  // 21: agentd.v1.AfterWorkspacePrepareRequest.prepared:type_name -> agentd.v1.PreparedWorkspaceInfo
-	25, // 22: agentd.v1.AfterWorkspacePrepareResponse.extra_env:type_name -> agentd.v1.AfterWorkspacePrepareResponse.ExtraEnvEntry
-	26, // 23: agentd.v1.AfterWorkspacePrepareResponse.extra_metadata:type_name -> agentd.v1.AfterWorkspacePrepareResponse.ExtraMetadataEntry
-	27, // 24: agentd.v1.AfterWorkspacePrepareResponse.extra_run_credentials:type_name -> agentd.v1.AfterWorkspacePrepareResponse.ExtraRunCredentialsEntry
-	28, // 25: agentd.v1.AfterWorkspacePrepareResponse.named_redactions:type_name -> agentd.v1.AfterWorkspacePrepareResponse.NamedRedactionsEntry
-	3,  // 26: agentd.v1.BeforeDeliverInputRequest.context:type_name -> agentd.v1.HookRunContext
-	40, // 27: agentd.v1.BeforeDeliverInputRequest.sender:type_name -> agentd.v1.ActorRef
-	41, // 28: agentd.v1.BeforeDeliverInputRequest.input:type_name -> agentd.v1.DeliverInputCommand
-	41, // 29: agentd.v1.BeforeDeliverInputResponse.mutated_input:type_name -> agentd.v1.DeliverInputCommand
-	29, // 30: agentd.v1.BeforeDeliverInputResponse.named_redactions:type_name -> agentd.v1.BeforeDeliverInputResponse.NamedRedactionsEntry
-	3,  // 31: agentd.v1.EvaluateInteractionRequest.context:type_name -> agentd.v1.HookRunContext
-	42, // 32: agentd.v1.EvaluateInteractionRequest.request:type_name -> agentd.v1.InteractionRequest
-	2,  // 33: agentd.v1.EvaluateInteractionResponse.action:type_name -> agentd.v1.InteractionHookAction
-	43, // 34: agentd.v1.EvaluateInteractionResponse.answer:type_name -> agentd.v1.AnswerInteractionCommand
-	40, // 35: agentd.v1.EvaluateInteractionResponse.responder:type_name -> agentd.v1.ActorRef
-	3,  // 36: agentd.v1.AfterRunCompletedRequest.context:type_name -> agentd.v1.HookRunContext
-	44, // 37: agentd.v1.AfterRunCompletedRequest.summary:type_name -> agentd.v1.RunSummary
-	5,  // 38: agentd.v1.AfterRunCompletedRequest.prepared_workspace:type_name -> agentd.v1.PreparedWorkspaceInfo
-	30, // 39: agentd.v1.AfterRunCompletedResponse.extra_metadata:type_name -> agentd.v1.AfterRunCompletedResponse.ExtraMetadataEntry
-	6,  // 40: agentd.v1.HookPluginService.GetHookPluginManifest:input_type -> agentd.v1.GetHookPluginManifestRequest
-	8,  // 41: agentd.v1.HookPluginService.BeforeStartRun:input_type -> agentd.v1.BeforeStartRunRequest
-	10, // 42: agentd.v1.HookPluginService.AfterWorkspacePrepare:input_type -> agentd.v1.AfterWorkspacePrepareRequest
-	12, // 43: agentd.v1.HookPluginService.BeforeDeliverInput:input_type -> agentd.v1.BeforeDeliverInputRequest
-	14, // 44: agentd.v1.HookPluginService.EvaluateInteraction:input_type -> agentd.v1.EvaluateInteractionRequest
-	16, // 45: agentd.v1.HookPluginService.AfterRunCompleted:input_type -> agentd.v1.AfterRunCompletedRequest
-	7,  // 46: agentd.v1.HookPluginService.GetHookPluginManifest:output_type -> agentd.v1.GetHookPluginManifestResponse
-	9,  // 47: agentd.v1.HookPluginService.BeforeStartRun:output_type -> agentd.v1.BeforeStartRunResponse
-	11, // 48: agentd.v1.HookPluginService.AfterWorkspacePrepare:output_type -> agentd.v1.AfterWorkspacePrepareResponse
-	13, // 49: agentd.v1.HookPluginService.BeforeDeliverInput:output_type -> agentd.v1.BeforeDeliverInputResponse
-	15, // 50: agentd.v1.HookPluginService.EvaluateInteraction:output_type -> agentd.v1.EvaluateInteractionResponse
-	17, // 51: agentd.v1.HookPluginService.AfterRunCompleted:output_type -> agentd.v1.AfterRunCompletedResponse
-	46, // [46:52] is the sub-list for method output_type
-	40, // [40:46] is the sub-list for method input_type
-	40, // [40:40] is the sub-list for extension type_name
-	40, // [40:40] is the sub-list for extension extendee
-	0,  // [0:40] is the sub-list for field type_name
+	36, // 11: agentd.v1.RunSpecPatch.model_provider_override:type_name -> agentd.v1.ModelProviderConfig
+	37, // 12: agentd.v1.RunSpecPatch.extra_skills:type_name -> agentd.v1.SkillSpec
+	25, // 13: agentd.v1.RunSpecPatch.mcp_bearer_tokens:type_name -> agentd.v1.RunSpecPatch.McpBearerTokensEntry
+	0,  // 14: agentd.v1.GetHookPluginManifestResponse.hook_points:type_name -> agentd.v1.HookPoint
+	1,  // 15: agentd.v1.GetHookPluginManifestResponse.default_failure_policy:type_name -> agentd.v1.HookFailurePolicy
+	38, // 16: agentd.v1.GetHookPluginManifestResponse.option_schemas:type_name -> agentd.v1.PluginOptionSchema
+	3,  // 17: agentd.v1.BeforeStartRunRequest.context:type_name -> agentd.v1.HookRunContext
+	39, // 18: agentd.v1.BeforeStartRunRequest.spec:type_name -> agentd.v1.RunSpec
+	4,  // 19: agentd.v1.BeforeStartRunResponse.patch:type_name -> agentd.v1.RunSpecPatch
+	3,  // 20: agentd.v1.AfterWorkspacePrepareRequest.context:type_name -> agentd.v1.HookRunContext
+	40, // 21: agentd.v1.AfterWorkspacePrepareRequest.spec:type_name -> agentd.v1.WorkspaceSpec
+	5,  // 22: agentd.v1.AfterWorkspacePrepareRequest.prepared:type_name -> agentd.v1.PreparedWorkspaceInfo
+	26, // 23: agentd.v1.AfterWorkspacePrepareResponse.extra_env:type_name -> agentd.v1.AfterWorkspacePrepareResponse.ExtraEnvEntry
+	27, // 24: agentd.v1.AfterWorkspacePrepareResponse.extra_metadata:type_name -> agentd.v1.AfterWorkspacePrepareResponse.ExtraMetadataEntry
+	28, // 25: agentd.v1.AfterWorkspacePrepareResponse.extra_run_credentials:type_name -> agentd.v1.AfterWorkspacePrepareResponse.ExtraRunCredentialsEntry
+	29, // 26: agentd.v1.AfterWorkspacePrepareResponse.named_redactions:type_name -> agentd.v1.AfterWorkspacePrepareResponse.NamedRedactionsEntry
+	3,  // 27: agentd.v1.BeforeDeliverInputRequest.context:type_name -> agentd.v1.HookRunContext
+	41, // 28: agentd.v1.BeforeDeliverInputRequest.sender:type_name -> agentd.v1.ActorRef
+	42, // 29: agentd.v1.BeforeDeliverInputRequest.input:type_name -> agentd.v1.DeliverInputCommand
+	42, // 30: agentd.v1.BeforeDeliverInputResponse.mutated_input:type_name -> agentd.v1.DeliverInputCommand
+	30, // 31: agentd.v1.BeforeDeliverInputResponse.named_redactions:type_name -> agentd.v1.BeforeDeliverInputResponse.NamedRedactionsEntry
+	3,  // 32: agentd.v1.EvaluateInteractionRequest.context:type_name -> agentd.v1.HookRunContext
+	43, // 33: agentd.v1.EvaluateInteractionRequest.request:type_name -> agentd.v1.InteractionRequest
+	2,  // 34: agentd.v1.EvaluateInteractionResponse.action:type_name -> agentd.v1.InteractionHookAction
+	44, // 35: agentd.v1.EvaluateInteractionResponse.answer:type_name -> agentd.v1.AnswerInteractionCommand
+	41, // 36: agentd.v1.EvaluateInteractionResponse.responder:type_name -> agentd.v1.ActorRef
+	3,  // 37: agentd.v1.AfterRunCompletedRequest.context:type_name -> agentd.v1.HookRunContext
+	45, // 38: agentd.v1.AfterRunCompletedRequest.summary:type_name -> agentd.v1.RunSummary
+	5,  // 39: agentd.v1.AfterRunCompletedRequest.prepared_workspace:type_name -> agentd.v1.PreparedWorkspaceInfo
+	31, // 40: agentd.v1.AfterRunCompletedResponse.extra_metadata:type_name -> agentd.v1.AfterRunCompletedResponse.ExtraMetadataEntry
+	6,  // 41: agentd.v1.HookPluginService.GetHookPluginManifest:input_type -> agentd.v1.GetHookPluginManifestRequest
+	8,  // 42: agentd.v1.HookPluginService.BeforeStartRun:input_type -> agentd.v1.BeforeStartRunRequest
+	10, // 43: agentd.v1.HookPluginService.AfterWorkspacePrepare:input_type -> agentd.v1.AfterWorkspacePrepareRequest
+	12, // 44: agentd.v1.HookPluginService.BeforeDeliverInput:input_type -> agentd.v1.BeforeDeliverInputRequest
+	14, // 45: agentd.v1.HookPluginService.EvaluateInteraction:input_type -> agentd.v1.EvaluateInteractionRequest
+	16, // 46: agentd.v1.HookPluginService.AfterRunCompleted:input_type -> agentd.v1.AfterRunCompletedRequest
+	7,  // 47: agentd.v1.HookPluginService.GetHookPluginManifest:output_type -> agentd.v1.GetHookPluginManifestResponse
+	9,  // 48: agentd.v1.HookPluginService.BeforeStartRun:output_type -> agentd.v1.BeforeStartRunResponse
+	11, // 49: agentd.v1.HookPluginService.AfterWorkspacePrepare:output_type -> agentd.v1.AfterWorkspacePrepareResponse
+	13, // 50: agentd.v1.HookPluginService.BeforeDeliverInput:output_type -> agentd.v1.BeforeDeliverInputResponse
+	15, // 51: agentd.v1.HookPluginService.EvaluateInteraction:output_type -> agentd.v1.EvaluateInteractionResponse
+	17, // 52: agentd.v1.HookPluginService.AfterRunCompleted:output_type -> agentd.v1.AfterRunCompletedResponse
+	47, // [47:53] is the sub-list for method output_type
+	41, // [41:47] is the sub-list for method input_type
+	41, // [41:41] is the sub-list for extension type_name
+	41, // [41:41] is the sub-list for extension extendee
+	0,  // [0:41] is the sub-list for field type_name
 }
 
 func init() { file_agentd_v1_hook_plugin_proto_init() }
@@ -1558,7 +1572,7 @@ func file_agentd_v1_hook_plugin_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_agentd_v1_hook_plugin_proto_rawDesc), len(file_agentd_v1_hook_plugin_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   28,
+			NumMessages:   29,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

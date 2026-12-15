@@ -68,6 +68,9 @@ func applyHookPatch(spec *pb.RunSpec, bundle *pb.CapabilityBundle, patch *pb.Run
 		spec.Prompt = prompt
 	}
 	for _, server := range patch.GetExtraMcpServers() {
+		if server.GetAllowEphemeralBearerToken() {
+			return errors.New("hook cannot set MCP credential policy")
+		}
 		if server == nil || server.GetName() == "" {
 			return errors.New("hook MCP server requires a name")
 		}
@@ -88,6 +91,9 @@ func applyHookPatch(spec *pb.RunSpec, bundle *pb.CapabilityBundle, patch *pb.Run
 		for _, v := range server.GetEnv() {
 			r.registerKnownSecret(v)
 		}
+	}
+	if err := applyMCPBearerTokens(spec, patch.GetMcpBearerTokens()); err != nil {
+		return err
 	}
 	applyHookExtras(spec, patch.GetExtraEnv(), patch.GetExtraMetadata(), patch.GetExtraRunCredentials(), r)
 	spec.CorrelationRef = mergeHookLabels(spec.CorrelationRef, patch.GetExtraCorrelationRef())

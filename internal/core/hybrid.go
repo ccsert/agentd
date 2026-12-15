@@ -61,6 +61,9 @@ func (k *Kernel) LoadCachedCapabilityBundle(ctx context.Context) error {
 	}
 	bundle, found, err := k.store.GetCapabilityBundle(ctx, profile)
 	if err == nil && found {
+		if err := validateMCPDefaults(bundle.GetMcpServers()); err != nil {
+			return err
+		}
 		k.hybrid.bundle = proto.CloneOf(bundle)
 	}
 	return err
@@ -71,6 +74,9 @@ func (k *Kernel) ApplyCapabilityBundle(ctx context.Context, bundle *agentdv1.Cap
 		return errors.New("capability bundle is required")
 	}
 	bundle = proto.CloneOf(bundle)
+	if err := validateMCPDefaults(bundle.GetMcpServers()); err != nil {
+		return err
+	}
 	cached := capabilityBundleForCache(bundle)
 	k.hybrid.mu.Lock()
 	guard := bundle.GetPolicy()

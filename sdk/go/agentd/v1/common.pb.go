@@ -2434,8 +2434,11 @@ type McpServerSpec struct {
 	Locked         bool                   `protobuf:"varint,9,opt,name=locked,proto3" json:"locked,omitempty"`
 	Optional       bool                   `protobuf:"varint,10,opt,name=optional,proto3" json:"optional,omitempty"`
 	TargetRuntimes []string               `protobuf:"bytes,11,rep,name=target_runtimes,json=targetRuntimes,proto3" json:"target_runtimes,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Platform-only. A locked HTTP service requires a per-run token from
+	// BeforeStartRun. Do not configure a static bearer_token in this mode.
+	AllowEphemeralBearerToken bool `protobuf:"varint,12,opt,name=allow_ephemeral_bearer_token,json=allowEphemeralBearerToken,proto3" json:"allow_ephemeral_bearer_token,omitempty"`
+	unknownFields             protoimpl.UnknownFields
+	sizeCache                 protoimpl.SizeCache
 }
 
 func (x *McpServerSpec) Reset() {
@@ -2543,6 +2546,13 @@ func (x *McpServerSpec) GetTargetRuntimes() []string {
 		return x.TargetRuntimes
 	}
 	return nil
+}
+
+func (x *McpServerSpec) GetAllowEphemeralBearerToken() bool {
+	if x != nil {
+		return x.AllowEphemeralBearerToken
+	}
+	return false
 }
 
 type RuntimeCapabilities struct {
@@ -6480,7 +6490,7 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a@\n" +
 	"\x12PluginOptionsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x9d\x03\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xde\x03\n" +
 	"\rMcpServerSpec\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1c\n" +
 	"\ttransport\x18\x02 \x01(\tR\ttransport\x12\x1a\n" +
@@ -6493,7 +6503,8 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\x06locked\x18\t \x01(\bR\x06locked\x12\x1a\n" +
 	"\boptional\x18\n" +
 	" \x01(\bR\boptional\x12'\n" +
-	"\x0ftarget_runtimes\x18\v \x03(\tR\x0etargetRuntimes\x1a6\n" +
+	"\x0ftarget_runtimes\x18\v \x03(\tR\x0etargetRuntimes\x12?\n" +
+	"\x1callow_ephemeral_bearer_token\x18\f \x01(\bR\x19allowEphemeralBearerToken\x1a6\n" +
 	"\bEnvEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x8f\b\n" +

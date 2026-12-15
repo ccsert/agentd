@@ -167,6 +167,11 @@ func (k *Kernel) mergeRunCapabilities(ctx context.Context, spec *agentdv1.RunSpe
 			spec.LocalSyncMode = max(floor, min(spec.GetLocalSyncMode(), ceiling))
 		}
 	}
+	for _, server := range spec.GetMcpServers() {
+		if server.GetAllowEphemeralBearerToken() {
+			return policyRejected("only platform MCP defaults may request ephemeral credentials")
+		}
+	}
 	if bundle == nil {
 		return nil
 	}

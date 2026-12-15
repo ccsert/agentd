@@ -187,7 +187,7 @@ func warmEligible(spec *pb.RunSpec, driver spi.RuntimeDriver, req spi.OpenReques
 		return false
 	}
 	for _, server := range spec.GetMcpServers() {
-		if !server.GetLocked() || server.GetTransport() != "http" || server.GetOptional() {
+		if server.GetAllowEphemeralBearerToken() || !server.GetLocked() || server.GetTransport() != "http" || server.GetOptional() {
 			return false
 		}
 	}
