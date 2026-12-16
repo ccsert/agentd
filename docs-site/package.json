@@ -12,7 +12,7 @@
   },
   "devDependencies": {
     "lucide-vue-next": "0.577.0",
-    "parse5": "7.3.0",
+    "parse5": "8.1.1",
     "vitepress": "1.6.4",
     "vue": "3.5.31"
   },
