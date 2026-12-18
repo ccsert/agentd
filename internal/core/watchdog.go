@@ -52,6 +52,7 @@ type runWatchdog struct {
 }
 
 type interactionDeadline struct {
+	kind           string
 	at             time.Time
 	abortRun       bool
 	secret         bool
@@ -166,6 +167,7 @@ func (w *runWatchdog) prepareInteraction(req *pb.InteractionRequest, now time.Ti
 	fresh := pending == nil
 	if fresh {
 		pending = &interactionDeadline{
+			kind:     req.GetKind(),
 			abortRun: strings.EqualFold(req.GetTimeoutAction(), "abort_run"),
 			secret:   req.GetKind() == spi.InteractionKindSecret,
 		}

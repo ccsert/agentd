@@ -12,6 +12,7 @@ import (
 
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
 	"agentd.dev/agentd/sdk/go/local"
+	"connectrpc.com/connect"
 	"github.com/coder/acp-go-sdk"
 )
 
@@ -121,6 +122,10 @@ func readTurn(t *testing.T, ctx context.Context, s *local.Session, want string, 
 		}
 		reply += e.Text
 		if e.Interaction != nil {
+			activity, err := s.Activity(ctx)
+			if err != nil || activity.GetPhase() != pb.SessionPhase_SESSION_PHASE_WAITING_APPROVAL {
+				t.Fatalf("approval state %v %v", activity, err)
+			}
 			saved := s.Cursor()
 			pending, err := s.PendingInteractions(ctx)
 			if err != nil || len(pending) != 1 || pending[0].RequestId != e.Interaction.RequestId || pending[0].Prompt == "" || saved != s.Cursor() {
@@ -170,6 +175,13 @@ func TestDesktopSession(t *testing.T) {
 	status, err := s.Status(ctx)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !status.GetActivity().GetCanSend() || status.Activity.GetIsGenerating() || status.Activity.GetCanInterrupt() || status.Activity.GetPhase() != pb.SessionPhase_SESSION_PHASE_IDLE || status.State != pb.RunState_RUN_STATE_RUNNING {
+		t.Fatalf("idle conversation %v", status)
+	}
+	list, err := host.Client.ListRuns(ctx, connect.NewRequest(&pb.ListRunsRequest{SessionId: status.SessionId}))
+	if err != nil || len(list.Msg.Runs) != 1 || list.Msg.Runs[0].GetActivity().GetPhase() != status.Activity.Phase {
+		t.Fatalf("list inconsistent with detail: %v %v", list, err)
 	}
 	path, _ := filepath.EvalSymlinks(opts.Directory)
 	if status.ResolvedWorkdir != path {

@@ -25,7 +25,8 @@ func (k *Kernel) GetRun(ctx context.Context, runID string) (*agentdv1.GetRunResp
 	}
 	return &agentdv1.GetRunResponse{
 		RunId: run.RunId, SessionId: run.SessionId, RuntimeId: run.RuntimeId, StreamId: run.StreamId,
-		State: run.State, CleanupState: run.CleanupState, NativeSessionHandle: run.NativeSessionHandle,
+		Activity: run.Activity,
+		State:    run.State, CleanupState: run.CleanupState, NativeSessionHandle: run.NativeSessionHandle,
 		LatestSeq: run.LatestSeq, Usage: run.Usage, Failure: run.Failure,
 		Origin: run.Origin, CollaborationMode: run.CollaborationMode, LocalSyncMode: run.LocalSyncMode,
 		Model: run.Model, WorkspaceSummary: run.WorkspaceSummary, ResolvedWorkdir: rec.Workdir,
@@ -85,6 +86,7 @@ func (k *Kernel) runSummary(ctx context.Context, rec spi.RunRecord, meta spi.Run
 }
 
 func (k *Kernel) populateTerminalSummary(ctx context.Context, run *agentdv1.RunSummary) error {
+	run.Activity = k.sessionActivity(run)
 	rec := spi.RunRecord{StreamID: run.GetStreamId(), State: run.GetState()}
 	terminal, err := k.terminalEvent(ctx, rec, run.GetLatestSeq())
 	run.Usage, run.Failure = terminal.GetUsage(), terminal.GetFailure()

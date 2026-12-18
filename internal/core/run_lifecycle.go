@@ -44,7 +44,7 @@ type activeRun struct {
 	warmTurn       bool
 	parked         bool
 	closeAfterTurn bool
-	turnIdle       bool
+	turn           turnProgress
 	pendingTurns   int
 	delivering     bool
 
@@ -135,7 +135,7 @@ func (ar *activeRun) retireQueuedTurns(count int) {
 }
 
 func (ar *activeRun) closeIfIdleLocked() {
-	if ar.closeAfterTurn && ar.turnIdle && !ar.delivering && ar.pendingTurns == 0 {
+	if ar.closeAfterTurn && ar.turn == turnIdle && !ar.delivering && ar.pendingTurns == 0 {
 		ar.requestStopLocked(runStop{reason: "turn completed"})
 	}
 }
@@ -143,7 +143,7 @@ func (ar *activeRun) closeIfIdleLocked() {
 func (ar *activeRun) hasWarmTurn() bool {
 	ar.stopMu.Lock()
 	defer ar.stopMu.Unlock()
-	return ar.warmTurn && ar.turnIdle && ar.pendingTurns == 0
+	return ar.warmTurn && ar.turn == turnIdle && ar.pendingTurns == 0
 }
 
 func (ar *activeRun) closeSession() {

@@ -252,8 +252,8 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 		ar.deadline = started.Add(time.Duration(duration) * time.Second)
 	}
 	input := inputWALRecord(spec.GetInputId(), spec.GetSender(), spec.GetPrompt(), spec.GetInputParts())
-	hasInitialInput := input != nil
-	if hasInitialInput {
+	if input != nil {
+		ar.turn = turnOpening
 		ar.inputs.expect(input, spec.GetPrompt() == "").accepted = true
 	}
 
@@ -281,7 +281,7 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 
 	ownsWorkspace = false
 	ownsScope = false
-	k.wg.Go(func() { k.consumeSession(ar, hasInitialInput) })
+	k.wg.Go(func() { k.consumeSession(ar) })
 
 	return &agentdv1.StartRunResponse{
 		RunId:     spec.GetRunId(),

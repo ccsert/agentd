@@ -19,7 +19,7 @@ const (
 	recordBatchWindow = 10 * time.Millisecond
 )
 
-func (k *Kernel) consumeSession(ar *activeRun, openingTurn bool) {
+func (k *Kernel) consumeSession(ar *activeRun) {
 	defer func() {
 		k.mu.Lock()
 		delete(k.pumps, ar)
@@ -133,37 +133,13 @@ func (k *Kernel) consumeSession(ar *activeRun, openingTurn bool) {
 				writeFailed(err)
 			} else {
 				seq = rec.GetSeq()
+				ar.observeTurn(rec)
 				ar.watchdog.recordPersisted(semanticKind, toolCallID)
 				if fresh {
 					k.watchInteraction(interactionCtx, ar, requestID, pending)
 					k.queueInteraction(interactionCtx, ar, rec.GetControlEvent().GetInteraction(), requestID, pending)
 				}
 				k.publishRecord(bg, ar, rec)
-			}
-		}
-		if len(rec.GetAgentPath()) == 0 {
-			switch rec.GetControlEvent().GetKind() {
-			case agentdv1.ControlEventKind_CONTROL_EVENT_KIND_TURN_STARTED:
-				ar.stopMu.Lock()
-				ar.turnIdle = false
-				// Only a prompt supplied at startup is outside the command
-				// queue. An empty session can start with DeliverInput.
-				if !openingTurn && ar.pendingTurns > 0 {
-					ar.pendingTurns--
-				}
-				ar.stopMu.Unlock()
-				openingTurn = false
-			case agentdv1.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED:
-				openingTurn = false
-				ar.stopMu.Lock()
-				ar.turnIdle = true
-				ar.warmTurn = rec.GetControlEvent().GetRunState() == agentdv1.RunState_RUN_STATE_SUCCEEDED
-				ar.closeIfIdleLocked()
-				ar.stopMu.Unlock()
-			case agentdv1.ControlEventKind_CONTROL_EVENT_KIND_RUNTIME_ENDED:
-				if runtimeTerminalState(rec.GetControlEvent().GetRunState()) {
-					ar.requestStop(runStop{})
-				}
 			}
 		}
 	}

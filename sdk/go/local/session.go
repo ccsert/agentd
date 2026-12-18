@@ -279,3 +279,17 @@ func (s *Session) activeRun() (string, error) {
 	}
 	return s.cursor.RunID, nil
 }
+
+// Activity returns the daemon's current root turn and action hints.
+// An older daemon cannot distinguish an idle run from a generating one.
+func (s *Session) Activity(ctx context.Context) (*pb.SessionActivity, error) {
+	status, err := s.Status(ctx)
+	if err != nil {
+		return nil, err
+	}
+	activity := status.GetActivity()
+	if activity.GetPhase() == pb.SessionPhase_SESSION_PHASE_UNSPECIFIED {
+		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("daemon does not report session activity"))
+	}
+	return activity, nil
+}

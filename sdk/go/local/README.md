@@ -90,3 +90,7 @@ for event, err := range session.Events(ctx) {
 - 临时连接故障触发最多五次退避重连。SDK 只续读事件，绝不重发提示。游标在交付事件前推进，应用应在成功处理后再持久化。保存完整的 `RunID`、`StreamID` 和 `AfterSeq`。如处理失败，使用上次持久化的游标调用 `host.Resume(ctx, cursor)`。流不匹配或序号跳跃时返回 `ErrStreamMismatch`。
 - 窗口重开时先恢复订阅。若之前收到问题但尚未回答，`session.PendingInteractions(ctx)` 从日志回读完整提示并复核未决状态，不推进当前游标。按请求 ID 合并显示，原有截止时间不变。
 - 对已经结束的任务，`Resume` 可以回放历史。需要继续原生模型上下文时，使用 `NewSession` 指定 `ContinueRunID`、相同的运行时和原本的本机项目目录。SDK 检查原生会话句柄，并建立新任务和事件流。能否续接取决于驱动和上游是否仍保留原生会话。
+
+## 显示会话状态
+
+用 `session.Activity(ctx)` 直接获取当前阶段和按钮提示。若已经请求 `session.Status(ctx)` 或 `ListRuns`，直接读返回值的 `GetActivity()` 即可，无需追加 RPC。对于持续会话，`RUNNING` 与 `SESSION_PHASE_IDLE` 可以同时成立。此时 `CanSend` 为真，`CanInterrupt` 和 `IsGenerating` 为假。渲染发送按钮并在草稿为空时禁用。等待交互时优先显示审批或问答面板。旧节点缺少此字段时，`Activity` 返回 Unimplemented，调用方可用根轮次事件降级判断。

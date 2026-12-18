@@ -693,6 +693,27 @@ message CapabilityBundle {
   repeated SkillSpec skills = 9;
 }
 
+enum SessionPhase {
+  SESSION_PHASE_UNSPECIFIED = 0;
+  SESSION_PHASE_STARTING = 1;
+  SESSION_PHASE_GENERATING = 2;
+  SESSION_PHASE_IDLE = 3;
+  SESSION_PHASE_WAITING_APPROVAL = 4;
+  SESSION_PHASE_WAITING_INPUT = 5;
+  SESSION_PHASE_STOPPING = 6;
+  SESSION_PHASE_RECOVERING = 7;
+  SESSION_PHASE_FAILED = 8;
+  SESSION_PHASE_CLOSED = 9;
+}
+
+// Presentation hints for the current root turn, independent of RunState.
+message SessionActivity {
+  SessionPhase phase = 1;
+  bool can_send = 2;
+  bool can_interrupt = 3;
+  bool is_generating = 4;
+}
+
 message RunSummary {
   string run_id = 1;
   string session_id = 2;
@@ -719,6 +740,7 @@ message RunSummary {
   repeated SkillReceipt applied_skills = 23;
   StructuredOutputResult structured_output = 24;
   RecoveryHandoff recovery_handoff = 25;
+  SessionActivity activity = 26;
 }
 
 message RuntimeSessionInfo {

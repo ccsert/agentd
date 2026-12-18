@@ -135,6 +135,7 @@ message GetRunResponse {
   repeated InteractionRequest pending_interactions = 20;
   bool pending_interactions_truncated = 21;
   RunInteractionPolicy interaction_policy = 22;
+  SessionActivity activity = 23;
 }
 
 message RunInteractionPolicy {

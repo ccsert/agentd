@@ -410,3 +410,17 @@ ProtocolFamily 增加 QWEN（7）、DSH（8）、KIMI（9）。这些值描述�
 GetStatus 的 process_id 用于在私有端点核对新启动的子进程。停止时只向宿主持有的进程句柄发信号，绝不按返回的 PID 杀进程。daemon run --wait-for-lock 可显式指定等待 Profile 锁的时长，默认保持快速失败。探测缓存最多复用 60 秒，未安装和失败结果不缓存。
 
 StartRun 通过准入检查后，若 runtime_id 为空或全为空白则返回 InvalidArgument。收到目录拒绝时，客户端仅在用户明确选择该目录且本机服务已启用授权后发起 GrantWorkspaceAccess。其他启动错误不得触发自动授权。Git 的本机 repo_url、file URL 与显式复用目录也执行本地源校验，动态授权不允许向任意路径创建工作树。
+
+## 会话与轮次
+
+GetRunResponse 与 RunSummary 增加可选消息 activity。旧服务未返回时，客户端可从当前事件流的根轮次记录降级推导。RUNNING 只说明任务存活。持续会话收到根 TURN_ENDED 且没有排队输入时进入 IDLE，保留原 Run 接收追问。若已有后续轮次排队，进入 STARTING。一次性任务自动关闭期间为 STOPPING，直到持久化终态。
+
+| SessionPhase | can_send | can_interrupt | is_generating |
+| --- | --- | --- | --- |
+| IDLE | 是 | 否 | 否 |
+| STARTING | 否 | 否 | 否 |
+| GENERATING | 否 | 是 | 是 |
+| WAITING_APPROVAL、WAITING_INPUT | 否 | 否 | 否 |
+| STOPPING、RECOVERING、FAILED、CLOSED | 否 | 否 | 否 |
+
+这些字段给出常规对话按钮建议。运行中排队、插话和取消仍通过各自的命令和能力检查。等待用户回答与授权请求同时存在时，优先提示用户回答。停止优先于交互，已落盘的终态优先于内存活动。SUCCEEDED 和 CANCELLED 均为 CLOSED，具体结果保留在 RunState。UNKNOWN_RECONCILING 对应 RECOVERING。
