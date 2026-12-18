@@ -100,7 +100,7 @@ func (p *Provider) Prepare(ctx context.Context, sessionID string, spec *agentdv1
 		if err != nil {
 			return spi.PreparedWorkspace{}, err
 		}
-		if err := p.checkAllowed(source); err != nil {
+		if err := p.checkSource(ctx, source); err != nil {
 			return spi.PreparedWorkspace{}, err
 		}
 	}
@@ -109,7 +109,7 @@ func (p *Provider) Prepare(ctx context.Context, sessionID string, spec *agentdv1
 		if err != nil {
 			return spi.PreparedWorkspace{}, err
 		}
-		if err := p.checkAllowed(requestedDir); err != nil {
+		if err := p.checkDestination(ctx, requestedDir, spec.GetReuseExistingWorktree()); err != nil {
 			return spi.PreparedWorkspace{}, err
 		}
 	}

@@ -16,6 +16,8 @@
 
 ## 2. 本机直连快速接入（`DaemonService`）
 
+Go 桌面应用可从 [本机会话 SDK](../sdk/go/local/README.md) 和 [最小对话客户端](../examples/go-local-chat/main.go) 开始。SDK 按 Profile 连接私有端点，负责本机凭据、项目准入、输入投递和事件续读。使用该入口时可以跳过下文的 TCP 监听和手动凭据配置。
+
 先启动本机守护进程（若需使用 TypeScript/Java TCP 客户端，请绑定回环地址）：
 
 ```bash

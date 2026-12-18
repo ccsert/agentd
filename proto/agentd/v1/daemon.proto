@@ -3,6 +3,7 @@ syntax = "proto3";
 package agentd.v1;
 
 import "agentd/v1/common.proto";
+import "agentd/v1/local_host.proto";
 import "agentd/v1/record.proto";
 import "google/protobuf/timestamp.proto";
 
@@ -26,11 +27,14 @@ message GetStatusResponse {
   // Effective heartbeat policy loaded by this process. Present UNSPECIFIED
   // means disabled. Absence means the daemon did not report the policy.
   optional ProbeLevel heartbeat_probe_level = 8;
+  bool workspace_grants_enabled = 9;
+  int64 process_id = 10;
 }
 
 message ProbeRuntimesRequest {
   ProbeLevel level = 1;
   repeated string runtime_ids = 2;
+  uint32 max_age_seconds = 3;
 }
 
 message ProbeRuntimesResponse {
@@ -543,6 +547,11 @@ message ImportWorkspaceSnapshotResponse {
 }
 
 service DaemonService {
+  rpc CheckWorkspaceAccess(CheckWorkspaceAccessRequest) returns (CheckWorkspaceAccessResponse);
+  rpc GrantWorkspaceAccess(GrantWorkspaceAccessRequest) returns (GrantWorkspaceAccessResponse);
+  rpc RevokeWorkspaceAccess(RevokeWorkspaceAccessRequest) returns (RevokeWorkspaceAccessResponse);
+  rpc ListWorkspaceGrants(ListWorkspaceGrantsRequest) returns (ListWorkspaceGrantsResponse);
+  rpc StreamRuntimeProbes(StreamRuntimeProbesRequest) returns (stream StreamRuntimeProbesResponse);
   rpc ListPlugins(ListPluginsRequest) returns (ListPluginsResponse);
   rpc ReloadPlugins(ReloadPluginsRequest) returns (ReloadPluginsResponse);
   rpc ApplyWorkspaceMerge(ApplyWorkspaceMergeRequest) returns (ApplyWorkspaceMergeResponse);

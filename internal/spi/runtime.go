@@ -92,12 +92,17 @@ type RuntimeRegistry struct {
 	mu         sync.RWMutex
 	drivers    map[string]RuntimeDriver
 	probeSlots chan struct{}
+	localSlots chan struct{}
+	cache      map[probeKey]probeEntry
+	generation uint64
 }
 
 func NewRuntimeRegistry() *RuntimeRegistry {
 	return &RuntimeRegistry{
 		drivers:    make(map[string]RuntimeDriver),
 		probeSlots: make(chan struct{}, runtimeProbeParallelism),
+		localSlots: make(chan struct{}, runtimeProbeParallelism),
+		cache:      make(map[probeKey]probeEntry),
 	}
 }
 
@@ -114,6 +119,7 @@ func (r *RuntimeRegistry) Unregister(runtimeID string) bool {
 	defer r.mu.Unlock()
 	_, exists := r.drivers[runtimeID]
 	delete(r.drivers, runtimeID)
+	r.invalidateProbes(runtimeID)
 	return exists
 }
 
@@ -127,6 +133,7 @@ func (r *RuntimeRegistry) register(d RuntimeDriver, replace bool) error {
 		return fmt.Errorf("duplicate runtime driver ID %q", d.ID())
 	}
 	r.drivers[d.ID()] = d
+	r.invalidateProbes(d.ID())
 	return nil
 }
 
@@ -169,49 +176,7 @@ func (r *RuntimeRegistry) ProbeHeartbeat(ctx context.Context, level agentdv1.Pro
 }
 
 func (r *RuntimeRegistry) probeAll(ctx context.Context, level agentdv1.ProbeLevel, filterIDs []string, budget time.Duration) ([]*agentdv1.RuntimeDescriptor, error) {
-	if level == agentdv1.ProbeLevel_PROBE_LEVEL_UNSPECIFIED {
-		level = agentdv1.ProbeLevel_PROBE_LEVEL_LOCAL
-	}
-	targetIDs := filterIDs
-	if len(targetIDs) == 0 {
-		targetIDs = r.IDs()
-	}
-
-	type target struct {
-		id     string
-		driver RuntimeDriver
-	}
-	targets := make([]target, 0, len(targetIDs))
-	for _, id := range targetIDs {
-		if d, ok := r.Get(id); ok {
-			targets = append(targets, target{id: id, driver: d})
-		}
-	}
-
-	out := make([]*agentdv1.RuntimeDescriptor, len(targets))
-	var wg sync.WaitGroup
-schedule:
-	for i, item := range targets {
-		select {
-		case <-ctx.Done():
-			break schedule
-		case r.probeSlots <- struct{}{}:
-		}
-		wg.Go(func() {
-			defer func() { <-r.probeSlots }()
-			if ctx.Err() != nil {
-				return
-			}
-			probeCtx, cancel := context.WithTimeout(ctx, budget)
-			defer cancel()
-			out[i] = probeDriver(probeCtx, item.id, item.driver, level)
-		})
-	}
-	wg.Wait()
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	return out, nil
+	return r.runProbes(ctx, level, filterIDs, budget, 0, nil)
 }
 
 func probeDriver(ctx context.Context, id string, d RuntimeDriver, level agentdv1.ProbeLevel) *agentdv1.RuntimeDescriptor {

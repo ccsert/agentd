@@ -82,3 +82,22 @@ func TestComposeReleasesProfileLockOnSQLiteOpenFailure(t *testing.T) {
 	}
 	t.Cleanup(application.Close)
 }
+
+func TestWaitProfileLockDuringDrain(t *testing.T) {
+	cfg := config.Config{Profile: "lock-test", DataDir: t.TempDir()}
+	first, err := acquireProfileLock(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+	if _, err := waitProfileLock(t.Context(), cfg, 25*time.Millisecond); !errors.Is(err, errProfileLocked) {
+		t.Fatalf("lost lock diagnostic %v", err)
+	}
+	timer := time.AfterFunc(60*time.Millisecond, func() { _ = first.Close() })
+	defer timer.Stop()
+	next, err := waitProfileLock(t.Context(), cfg, 2*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next.Close()
+}

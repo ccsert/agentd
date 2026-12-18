@@ -523,28 +523,29 @@ func (WorkspaceMode) EnumDescriptor() ([]byte, []int) {
 type FailureCode int32
 
 const (
-	FailureCode_FAILURE_CODE_UNSPECIFIED            FailureCode = 0
-	FailureCode_FAILURE_CODE_RUNTIME_NOT_INSTALLED  FailureCode = 1
-	FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION     FailureCode = 2
-	FailureCode_FAILURE_CODE_AUTH_EXPIRED           FailureCode = 3
-	FailureCode_FAILURE_CODE_RATE_LIMITED           FailureCode = 4
-	FailureCode_FAILURE_CODE_RESUME_REJECTED        FailureCode = 5
-	FailureCode_FAILURE_CODE_RESUME_UNSAFE          FailureCode = 6
-	FailureCode_FAILURE_CODE_LEASE_EXPIRED          FailureCode = 7
-	FailureCode_FAILURE_CODE_FENCING_REJECTED       FailureCode = 8
-	FailureCode_FAILURE_CODE_WORKSPACE_ERROR        FailureCode = 9
-	FailureCode_FAILURE_CODE_CANCELLED              FailureCode = 10
-	FailureCode_FAILURE_CODE_TIMEOUT                FailureCode = 11
-	FailureCode_FAILURE_CODE_PROCESS_CRASHED        FailureCode = 12
-	FailureCode_FAILURE_CODE_INTERNAL               FailureCode = 13
-	FailureCode_FAILURE_CODE_COLLABORATION_DISABLED FailureCode = 14
-	FailureCode_FAILURE_CODE_POLICY_REJECTED        FailureCode = 15
-	FailureCode_FAILURE_CODE_HOOK_REJECTED          FailureCode = 16
-	FailureCode_FAILURE_CODE_BUDGET_EXCEEDED        FailureCode = 17
-	FailureCode_FAILURE_CODE_WORKSPACE_BUSY         FailureCode = 18
-	FailureCode_FAILURE_CODE_IDLE_TIMEOUT           FailureCode = 19
-	FailureCode_FAILURE_CODE_INTERACTION_TIMEOUT    FailureCode = 20
-	FailureCode_FAILURE_CODE_OUTPUT_SCHEMA_INVALID  FailureCode = 21
+	FailureCode_FAILURE_CODE_UNSPECIFIED             FailureCode = 0
+	FailureCode_FAILURE_CODE_RUNTIME_NOT_INSTALLED   FailureCode = 1
+	FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION      FailureCode = 2
+	FailureCode_FAILURE_CODE_AUTH_EXPIRED            FailureCode = 3
+	FailureCode_FAILURE_CODE_RATE_LIMITED            FailureCode = 4
+	FailureCode_FAILURE_CODE_RESUME_REJECTED         FailureCode = 5
+	FailureCode_FAILURE_CODE_RESUME_UNSAFE           FailureCode = 6
+	FailureCode_FAILURE_CODE_LEASE_EXPIRED           FailureCode = 7
+	FailureCode_FAILURE_CODE_FENCING_REJECTED        FailureCode = 8
+	FailureCode_FAILURE_CODE_WORKSPACE_ERROR         FailureCode = 9
+	FailureCode_FAILURE_CODE_CANCELLED               FailureCode = 10
+	FailureCode_FAILURE_CODE_TIMEOUT                 FailureCode = 11
+	FailureCode_FAILURE_CODE_PROCESS_CRASHED         FailureCode = 12
+	FailureCode_FAILURE_CODE_INTERNAL                FailureCode = 13
+	FailureCode_FAILURE_CODE_COLLABORATION_DISABLED  FailureCode = 14
+	FailureCode_FAILURE_CODE_POLICY_REJECTED         FailureCode = 15
+	FailureCode_FAILURE_CODE_HOOK_REJECTED           FailureCode = 16
+	FailureCode_FAILURE_CODE_BUDGET_EXCEEDED         FailureCode = 17
+	FailureCode_FAILURE_CODE_WORKSPACE_BUSY          FailureCode = 18
+	FailureCode_FAILURE_CODE_IDLE_TIMEOUT            FailureCode = 19
+	FailureCode_FAILURE_CODE_INTERACTION_TIMEOUT     FailureCode = 20
+	FailureCode_FAILURE_CODE_OUTPUT_SCHEMA_INVALID   FailureCode = 21
+	FailureCode_FAILURE_CODE_WORKSPACE_ACCESS_DENIED FailureCode = 22
 )
 
 // Enum value maps for FailureCode.
@@ -572,30 +573,32 @@ var (
 		19: "FAILURE_CODE_IDLE_TIMEOUT",
 		20: "FAILURE_CODE_INTERACTION_TIMEOUT",
 		21: "FAILURE_CODE_OUTPUT_SCHEMA_INVALID",
+		22: "FAILURE_CODE_WORKSPACE_ACCESS_DENIED",
 	}
 	FailureCode_value = map[string]int32{
-		"FAILURE_CODE_UNSPECIFIED":            0,
-		"FAILURE_CODE_RUNTIME_NOT_INSTALLED":  1,
-		"FAILURE_CODE_UNSUPPORTED_OPTION":     2,
-		"FAILURE_CODE_AUTH_EXPIRED":           3,
-		"FAILURE_CODE_RATE_LIMITED":           4,
-		"FAILURE_CODE_RESUME_REJECTED":        5,
-		"FAILURE_CODE_RESUME_UNSAFE":          6,
-		"FAILURE_CODE_LEASE_EXPIRED":          7,
-		"FAILURE_CODE_FENCING_REJECTED":       8,
-		"FAILURE_CODE_WORKSPACE_ERROR":        9,
-		"FAILURE_CODE_CANCELLED":              10,
-		"FAILURE_CODE_TIMEOUT":                11,
-		"FAILURE_CODE_PROCESS_CRASHED":        12,
-		"FAILURE_CODE_INTERNAL":               13,
-		"FAILURE_CODE_COLLABORATION_DISABLED": 14,
-		"FAILURE_CODE_POLICY_REJECTED":        15,
-		"FAILURE_CODE_HOOK_REJECTED":          16,
-		"FAILURE_CODE_BUDGET_EXCEEDED":        17,
-		"FAILURE_CODE_WORKSPACE_BUSY":         18,
-		"FAILURE_CODE_IDLE_TIMEOUT":           19,
-		"FAILURE_CODE_INTERACTION_TIMEOUT":    20,
-		"FAILURE_CODE_OUTPUT_SCHEMA_INVALID":  21,
+		"FAILURE_CODE_UNSPECIFIED":             0,
+		"FAILURE_CODE_RUNTIME_NOT_INSTALLED":   1,
+		"FAILURE_CODE_UNSUPPORTED_OPTION":      2,
+		"FAILURE_CODE_AUTH_EXPIRED":            3,
+		"FAILURE_CODE_RATE_LIMITED":            4,
+		"FAILURE_CODE_RESUME_REJECTED":         5,
+		"FAILURE_CODE_RESUME_UNSAFE":           6,
+		"FAILURE_CODE_LEASE_EXPIRED":           7,
+		"FAILURE_CODE_FENCING_REJECTED":        8,
+		"FAILURE_CODE_WORKSPACE_ERROR":         9,
+		"FAILURE_CODE_CANCELLED":               10,
+		"FAILURE_CODE_TIMEOUT":                 11,
+		"FAILURE_CODE_PROCESS_CRASHED":         12,
+		"FAILURE_CODE_INTERNAL":                13,
+		"FAILURE_CODE_COLLABORATION_DISABLED":  14,
+		"FAILURE_CODE_POLICY_REJECTED":         15,
+		"FAILURE_CODE_HOOK_REJECTED":           16,
+		"FAILURE_CODE_BUDGET_EXCEEDED":         17,
+		"FAILURE_CODE_WORKSPACE_BUSY":          18,
+		"FAILURE_CODE_IDLE_TIMEOUT":            19,
+		"FAILURE_CODE_INTERACTION_TIMEOUT":     20,
+		"FAILURE_CODE_OUTPUT_SCHEMA_INVALID":   21,
+		"FAILURE_CODE_WORKSPACE_ACCESS_DENIED": 22,
 	}
 )
 
@@ -7028,7 +7031,7 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\x18WORKSPACE_MODE_LOCAL_DIR\x10\x02\x12\x19\n" +
 	"\x15WORKSPACE_MODE_DOCKER\x10\x03\x12\x19\n" +
 	"\x15WORKSPACE_MODE_PLUGIN\x10\x04\x12\x1c\n" +
-	"\x18WORKSPACE_MODE_EPHEMERAL\x10\x05*\xeb\x05\n" +
+	"\x18WORKSPACE_MODE_EPHEMERAL\x10\x05*\x95\x06\n" +
 	"\vFailureCode\x12\x1c\n" +
 	"\x18FAILURE_CODE_UNSPECIFIED\x10\x00\x12&\n" +
 	"\"FAILURE_CODE_RUNTIME_NOT_INSTALLED\x10\x01\x12#\n" +
@@ -7052,7 +7055,8 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\x1bFAILURE_CODE_WORKSPACE_BUSY\x10\x12\x12\x1d\n" +
 	"\x19FAILURE_CODE_IDLE_TIMEOUT\x10\x13\x12$\n" +
 	" FAILURE_CODE_INTERACTION_TIMEOUT\x10\x14\x12&\n" +
-	"\"FAILURE_CODE_OUTPUT_SCHEMA_INVALID\x10\x15*`\n" +
+	"\"FAILURE_CODE_OUTPUT_SCHEMA_INVALID\x10\x15\x12(\n" +
+	"$FAILURE_CODE_WORKSPACE_ACCESS_DENIED\x10\x16*`\n" +
 	"\tTrustTier\x12\x1a\n" +
 	"\x16TRUST_TIER_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13TRUST_TIER_PERSONAL\x10\x01\x12\x1e\n" +

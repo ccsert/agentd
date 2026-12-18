@@ -231,3 +231,24 @@ func (p *Provider) legacyManagedPath(dir string) bool {
 	root, err := canonicalDir(p.worktreesDir)
 	return err == nil && filepath.Dir(dir) == root && managedDirName(filepath.Base(dir))
 }
+
+func (p *Provider) checkSource(ctx context.Context, path string) error {
+	configured := len(p.allowedRoots) > 0
+	return spi.CheckWorkspaceSource(ctx, path, configured, configured && p.checkAllowed(path) == nil)
+}
+
+func (p *Provider) checkDestination(ctx context.Context, path string, reuse bool) error {
+	if !spi.HasWorkspaceSourcePolicy(ctx) {
+		return p.checkAllowed(path)
+	}
+	if root, err := canonicalDestination(p.worktreesDir); err == nil && inside(root, path) {
+		return nil
+	}
+	if reuse {
+		return p.checkSource(ctx, path)
+	}
+	if len(p.allowedRoots) > 0 {
+		return p.checkAllowed(path)
+	}
+	return errors.New("explicit worktree destination requires a configured workspace root")
+}

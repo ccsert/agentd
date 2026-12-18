@@ -33,6 +33,21 @@ const (
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
+	// DaemonServiceCheckWorkspaceAccessProcedure is the fully-qualified name of the DaemonService's
+	// CheckWorkspaceAccess RPC.
+	DaemonServiceCheckWorkspaceAccessProcedure = "/agentd.v1.DaemonService/CheckWorkspaceAccess"
+	// DaemonServiceGrantWorkspaceAccessProcedure is the fully-qualified name of the DaemonService's
+	// GrantWorkspaceAccess RPC.
+	DaemonServiceGrantWorkspaceAccessProcedure = "/agentd.v1.DaemonService/GrantWorkspaceAccess"
+	// DaemonServiceRevokeWorkspaceAccessProcedure is the fully-qualified name of the DaemonService's
+	// RevokeWorkspaceAccess RPC.
+	DaemonServiceRevokeWorkspaceAccessProcedure = "/agentd.v1.DaemonService/RevokeWorkspaceAccess"
+	// DaemonServiceListWorkspaceGrantsProcedure is the fully-qualified name of the DaemonService's
+	// ListWorkspaceGrants RPC.
+	DaemonServiceListWorkspaceGrantsProcedure = "/agentd.v1.DaemonService/ListWorkspaceGrants"
+	// DaemonServiceStreamRuntimeProbesProcedure is the fully-qualified name of the DaemonService's
+	// StreamRuntimeProbes RPC.
+	DaemonServiceStreamRuntimeProbesProcedure = "/agentd.v1.DaemonService/StreamRuntimeProbes"
 	// DaemonServiceListPluginsProcedure is the fully-qualified name of the DaemonService's ListPlugins
 	// RPC.
 	DaemonServiceListPluginsProcedure = "/agentd.v1.DaemonService/ListPlugins"
@@ -131,6 +146,11 @@ const (
 
 // DaemonServiceClient is a client for the agentd.v1.DaemonService service.
 type DaemonServiceClient interface {
+	CheckWorkspaceAccess(context.Context, *connect.Request[v1.CheckWorkspaceAccessRequest]) (*connect.Response[v1.CheckWorkspaceAccessResponse], error)
+	GrantWorkspaceAccess(context.Context, *connect.Request[v1.GrantWorkspaceAccessRequest]) (*connect.Response[v1.GrantWorkspaceAccessResponse], error)
+	RevokeWorkspaceAccess(context.Context, *connect.Request[v1.RevokeWorkspaceAccessRequest]) (*connect.Response[v1.RevokeWorkspaceAccessResponse], error)
+	ListWorkspaceGrants(context.Context, *connect.Request[v1.ListWorkspaceGrantsRequest]) (*connect.Response[v1.ListWorkspaceGrantsResponse], error)
+	StreamRuntimeProbes(context.Context, *connect.Request[v1.StreamRuntimeProbesRequest]) (*connect.ServerStreamForClient[v1.StreamRuntimeProbesResponse], error)
 	ListPlugins(context.Context, *connect.Request[v1.ListPluginsRequest]) (*connect.Response[v1.ListPluginsResponse], error)
 	ReloadPlugins(context.Context, *connect.Request[v1.ReloadPluginsRequest]) (*connect.Response[v1.ReloadPluginsResponse], error)
 	ApplyWorkspaceMerge(context.Context, *connect.Request[v1.ApplyWorkspaceMergeRequest]) (*connect.Response[v1.ApplyWorkspaceMergeResponse], error)
@@ -178,6 +198,36 @@ func NewDaemonServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 	baseURL = strings.TrimRight(baseURL, "/")
 	daemonServiceMethods := v1.File_agentd_v1_daemon_proto.Services().ByName("DaemonService").Methods()
 	return &daemonServiceClient{
+		checkWorkspaceAccess: connect.NewClient[v1.CheckWorkspaceAccessRequest, v1.CheckWorkspaceAccessResponse](
+			httpClient,
+			baseURL+DaemonServiceCheckWorkspaceAccessProcedure,
+			connect.WithSchema(daemonServiceMethods.ByName("CheckWorkspaceAccess")),
+			connect.WithClientOptions(opts...),
+		),
+		grantWorkspaceAccess: connect.NewClient[v1.GrantWorkspaceAccessRequest, v1.GrantWorkspaceAccessResponse](
+			httpClient,
+			baseURL+DaemonServiceGrantWorkspaceAccessProcedure,
+			connect.WithSchema(daemonServiceMethods.ByName("GrantWorkspaceAccess")),
+			connect.WithClientOptions(opts...),
+		),
+		revokeWorkspaceAccess: connect.NewClient[v1.RevokeWorkspaceAccessRequest, v1.RevokeWorkspaceAccessResponse](
+			httpClient,
+			baseURL+DaemonServiceRevokeWorkspaceAccessProcedure,
+			connect.WithSchema(daemonServiceMethods.ByName("RevokeWorkspaceAccess")),
+			connect.WithClientOptions(opts...),
+		),
+		listWorkspaceGrants: connect.NewClient[v1.ListWorkspaceGrantsRequest, v1.ListWorkspaceGrantsResponse](
+			httpClient,
+			baseURL+DaemonServiceListWorkspaceGrantsProcedure,
+			connect.WithSchema(daemonServiceMethods.ByName("ListWorkspaceGrants")),
+			connect.WithClientOptions(opts...),
+		),
+		streamRuntimeProbes: connect.NewClient[v1.StreamRuntimeProbesRequest, v1.StreamRuntimeProbesResponse](
+			httpClient,
+			baseURL+DaemonServiceStreamRuntimeProbesProcedure,
+			connect.WithSchema(daemonServiceMethods.ByName("StreamRuntimeProbes")),
+			connect.WithClientOptions(opts...),
+		),
 		listPlugins: connect.NewClient[v1.ListPluginsRequest, v1.ListPluginsResponse](
 			httpClient,
 			baseURL+DaemonServiceListPluginsProcedure,
@@ -387,6 +437,11 @@ func NewDaemonServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 
 // daemonServiceClient implements DaemonServiceClient.
 type daemonServiceClient struct {
+	checkWorkspaceAccess     *connect.Client[v1.CheckWorkspaceAccessRequest, v1.CheckWorkspaceAccessResponse]
+	grantWorkspaceAccess     *connect.Client[v1.GrantWorkspaceAccessRequest, v1.GrantWorkspaceAccessResponse]
+	revokeWorkspaceAccess    *connect.Client[v1.RevokeWorkspaceAccessRequest, v1.RevokeWorkspaceAccessResponse]
+	listWorkspaceGrants      *connect.Client[v1.ListWorkspaceGrantsRequest, v1.ListWorkspaceGrantsResponse]
+	streamRuntimeProbes      *connect.Client[v1.StreamRuntimeProbesRequest, v1.StreamRuntimeProbesResponse]
 	listPlugins              *connect.Client[v1.ListPluginsRequest, v1.ListPluginsResponse]
 	reloadPlugins            *connect.Client[v1.ReloadPluginsRequest, v1.ReloadPluginsResponse]
 	applyWorkspaceMerge      *connect.Client[v1.ApplyWorkspaceMergeRequest, v1.ApplyWorkspaceMergeResponse]
@@ -421,6 +476,31 @@ type daemonServiceClient struct {
 	listWorkspaceSnapshots   *connect.Client[v1.ListWorkspaceSnapshotsRequest, v1.ListWorkspaceSnapshotsResponse]
 	exportWorkspaceSnapshot  *connect.Client[v1.ExportWorkspaceSnapshotRequest, v1.ExportWorkspaceSnapshotResponse]
 	importWorkspaceSnapshot  *connect.Client[v1.ImportWorkspaceSnapshotRequest, v1.ImportWorkspaceSnapshotResponse]
+}
+
+// CheckWorkspaceAccess calls agentd.v1.DaemonService.CheckWorkspaceAccess.
+func (c *daemonServiceClient) CheckWorkspaceAccess(ctx context.Context, req *connect.Request[v1.CheckWorkspaceAccessRequest]) (*connect.Response[v1.CheckWorkspaceAccessResponse], error) {
+	return c.checkWorkspaceAccess.CallUnary(ctx, req)
+}
+
+// GrantWorkspaceAccess calls agentd.v1.DaemonService.GrantWorkspaceAccess.
+func (c *daemonServiceClient) GrantWorkspaceAccess(ctx context.Context, req *connect.Request[v1.GrantWorkspaceAccessRequest]) (*connect.Response[v1.GrantWorkspaceAccessResponse], error) {
+	return c.grantWorkspaceAccess.CallUnary(ctx, req)
+}
+
+// RevokeWorkspaceAccess calls agentd.v1.DaemonService.RevokeWorkspaceAccess.
+func (c *daemonServiceClient) RevokeWorkspaceAccess(ctx context.Context, req *connect.Request[v1.RevokeWorkspaceAccessRequest]) (*connect.Response[v1.RevokeWorkspaceAccessResponse], error) {
+	return c.revokeWorkspaceAccess.CallUnary(ctx, req)
+}
+
+// ListWorkspaceGrants calls agentd.v1.DaemonService.ListWorkspaceGrants.
+func (c *daemonServiceClient) ListWorkspaceGrants(ctx context.Context, req *connect.Request[v1.ListWorkspaceGrantsRequest]) (*connect.Response[v1.ListWorkspaceGrantsResponse], error) {
+	return c.listWorkspaceGrants.CallUnary(ctx, req)
+}
+
+// StreamRuntimeProbes calls agentd.v1.DaemonService.StreamRuntimeProbes.
+func (c *daemonServiceClient) StreamRuntimeProbes(ctx context.Context, req *connect.Request[v1.StreamRuntimeProbesRequest]) (*connect.ServerStreamForClient[v1.StreamRuntimeProbesResponse], error) {
+	return c.streamRuntimeProbes.CallServerStream(ctx, req)
 }
 
 // ListPlugins calls agentd.v1.DaemonService.ListPlugins.
@@ -595,6 +675,11 @@ func (c *daemonServiceClient) ImportWorkspaceSnapshot(ctx context.Context, req *
 
 // DaemonServiceHandler is an implementation of the agentd.v1.DaemonService service.
 type DaemonServiceHandler interface {
+	CheckWorkspaceAccess(context.Context, *connect.Request[v1.CheckWorkspaceAccessRequest]) (*connect.Response[v1.CheckWorkspaceAccessResponse], error)
+	GrantWorkspaceAccess(context.Context, *connect.Request[v1.GrantWorkspaceAccessRequest]) (*connect.Response[v1.GrantWorkspaceAccessResponse], error)
+	RevokeWorkspaceAccess(context.Context, *connect.Request[v1.RevokeWorkspaceAccessRequest]) (*connect.Response[v1.RevokeWorkspaceAccessResponse], error)
+	ListWorkspaceGrants(context.Context, *connect.Request[v1.ListWorkspaceGrantsRequest]) (*connect.Response[v1.ListWorkspaceGrantsResponse], error)
+	StreamRuntimeProbes(context.Context, *connect.Request[v1.StreamRuntimeProbesRequest], *connect.ServerStream[v1.StreamRuntimeProbesResponse]) error
 	ListPlugins(context.Context, *connect.Request[v1.ListPluginsRequest]) (*connect.Response[v1.ListPluginsResponse], error)
 	ReloadPlugins(context.Context, *connect.Request[v1.ReloadPluginsRequest]) (*connect.Response[v1.ReloadPluginsResponse], error)
 	ApplyWorkspaceMerge(context.Context, *connect.Request[v1.ApplyWorkspaceMergeRequest]) (*connect.Response[v1.ApplyWorkspaceMergeResponse], error)
@@ -638,6 +723,36 @@ type DaemonServiceHandler interface {
 // and JSON codecs. They also support gzip compression.
 func NewDaemonServiceHandler(svc DaemonServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
 	daemonServiceMethods := v1.File_agentd_v1_daemon_proto.Services().ByName("DaemonService").Methods()
+	daemonServiceCheckWorkspaceAccessHandler := connect.NewUnaryHandler(
+		DaemonServiceCheckWorkspaceAccessProcedure,
+		svc.CheckWorkspaceAccess,
+		connect.WithSchema(daemonServiceMethods.ByName("CheckWorkspaceAccess")),
+		connect.WithHandlerOptions(opts...),
+	)
+	daemonServiceGrantWorkspaceAccessHandler := connect.NewUnaryHandler(
+		DaemonServiceGrantWorkspaceAccessProcedure,
+		svc.GrantWorkspaceAccess,
+		connect.WithSchema(daemonServiceMethods.ByName("GrantWorkspaceAccess")),
+		connect.WithHandlerOptions(opts...),
+	)
+	daemonServiceRevokeWorkspaceAccessHandler := connect.NewUnaryHandler(
+		DaemonServiceRevokeWorkspaceAccessProcedure,
+		svc.RevokeWorkspaceAccess,
+		connect.WithSchema(daemonServiceMethods.ByName("RevokeWorkspaceAccess")),
+		connect.WithHandlerOptions(opts...),
+	)
+	daemonServiceListWorkspaceGrantsHandler := connect.NewUnaryHandler(
+		DaemonServiceListWorkspaceGrantsProcedure,
+		svc.ListWorkspaceGrants,
+		connect.WithSchema(daemonServiceMethods.ByName("ListWorkspaceGrants")),
+		connect.WithHandlerOptions(opts...),
+	)
+	daemonServiceStreamRuntimeProbesHandler := connect.NewServerStreamHandler(
+		DaemonServiceStreamRuntimeProbesProcedure,
+		svc.StreamRuntimeProbes,
+		connect.WithSchema(daemonServiceMethods.ByName("StreamRuntimeProbes")),
+		connect.WithHandlerOptions(opts...),
+	)
 	daemonServiceListPluginsHandler := connect.NewUnaryHandler(
 		DaemonServiceListPluginsProcedure,
 		svc.ListPlugins,
@@ -844,6 +959,16 @@ func NewDaemonServiceHandler(svc DaemonServiceHandler, opts ...connect.HandlerOp
 	)
 	return "/agentd.v1.DaemonService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case DaemonServiceCheckWorkspaceAccessProcedure:
+			daemonServiceCheckWorkspaceAccessHandler.ServeHTTP(w, r)
+		case DaemonServiceGrantWorkspaceAccessProcedure:
+			daemonServiceGrantWorkspaceAccessHandler.ServeHTTP(w, r)
+		case DaemonServiceRevokeWorkspaceAccessProcedure:
+			daemonServiceRevokeWorkspaceAccessHandler.ServeHTTP(w, r)
+		case DaemonServiceListWorkspaceGrantsProcedure:
+			daemonServiceListWorkspaceGrantsHandler.ServeHTTP(w, r)
+		case DaemonServiceStreamRuntimeProbesProcedure:
+			daemonServiceStreamRuntimeProbesHandler.ServeHTTP(w, r)
 		case DaemonServiceListPluginsProcedure:
 			daemonServiceListPluginsHandler.ServeHTTP(w, r)
 		case DaemonServiceReloadPluginsProcedure:
@@ -920,6 +1045,26 @@ func NewDaemonServiceHandler(svc DaemonServiceHandler, opts ...connect.HandlerOp
 
 // UnimplementedDaemonServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedDaemonServiceHandler struct{}
+
+func (UnimplementedDaemonServiceHandler) CheckWorkspaceAccess(context.Context, *connect.Request[v1.CheckWorkspaceAccessRequest]) (*connect.Response[v1.CheckWorkspaceAccessResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.DaemonService.CheckWorkspaceAccess is not implemented"))
+}
+
+func (UnimplementedDaemonServiceHandler) GrantWorkspaceAccess(context.Context, *connect.Request[v1.GrantWorkspaceAccessRequest]) (*connect.Response[v1.GrantWorkspaceAccessResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.DaemonService.GrantWorkspaceAccess is not implemented"))
+}
+
+func (UnimplementedDaemonServiceHandler) RevokeWorkspaceAccess(context.Context, *connect.Request[v1.RevokeWorkspaceAccessRequest]) (*connect.Response[v1.RevokeWorkspaceAccessResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.DaemonService.RevokeWorkspaceAccess is not implemented"))
+}
+
+func (UnimplementedDaemonServiceHandler) ListWorkspaceGrants(context.Context, *connect.Request[v1.ListWorkspaceGrantsRequest]) (*connect.Response[v1.ListWorkspaceGrantsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.DaemonService.ListWorkspaceGrants is not implemented"))
+}
+
+func (UnimplementedDaemonServiceHandler) StreamRuntimeProbes(context.Context, *connect.Request[v1.StreamRuntimeProbesRequest], *connect.ServerStream[v1.StreamRuntimeProbesResponse]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.DaemonService.StreamRuntimeProbes is not implemented"))
+}
 
 func (UnimplementedDaemonServiceHandler) ListPlugins(context.Context, *connect.Request[v1.ListPluginsRequest]) (*connect.Response[v1.ListPluginsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.DaemonService.ListPlugins is not implemented"))

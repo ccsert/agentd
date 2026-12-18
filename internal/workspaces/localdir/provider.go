@@ -59,13 +59,13 @@ func resolvePath(path string, allowUnresolved bool) (string, error) {
 	return realPath, nil
 }
 
-func (p *Provider) Prepare(_ context.Context, _ string, spec *agentdv1.WorkspaceSpec) (spi.PreparedWorkspace, error) {
+func (p *Provider) Prepare(ctx context.Context, _ string, spec *agentdv1.WorkspaceSpec) (spi.PreparedWorkspace, error) {
 	realPath, err := resolvePath(spec.GetLocalPath(), false)
 	if err != nil {
 		return spi.PreparedWorkspace{}, err
 	}
-	if len(p.allowedRoots) > 0 && !p.isAllowed(realPath) {
-		return spi.PreparedWorkspace{}, fmt.Errorf("workspace path %s is outside configured allowed_workspace_roots", realPath)
+	if err := spi.CheckWorkspaceSource(ctx, realPath, len(p.allowedRoots) > 0, p.isAllowed(realPath)); err != nil {
+		return spi.PreparedWorkspace{}, err
 	}
 	return spi.PreparedWorkspace{
 		Driver:           p.Name(),

@@ -19,6 +19,11 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
+	DaemonService_CheckWorkspaceAccess_FullMethodName     = "/agentd.v1.DaemonService/CheckWorkspaceAccess"
+	DaemonService_GrantWorkspaceAccess_FullMethodName     = "/agentd.v1.DaemonService/GrantWorkspaceAccess"
+	DaemonService_RevokeWorkspaceAccess_FullMethodName    = "/agentd.v1.DaemonService/RevokeWorkspaceAccess"
+	DaemonService_ListWorkspaceGrants_FullMethodName      = "/agentd.v1.DaemonService/ListWorkspaceGrants"
+	DaemonService_StreamRuntimeProbes_FullMethodName      = "/agentd.v1.DaemonService/StreamRuntimeProbes"
 	DaemonService_ListPlugins_FullMethodName              = "/agentd.v1.DaemonService/ListPlugins"
 	DaemonService_ReloadPlugins_FullMethodName            = "/agentd.v1.DaemonService/ReloadPlugins"
 	DaemonService_ApplyWorkspaceMerge_FullMethodName      = "/agentd.v1.DaemonService/ApplyWorkspaceMerge"
@@ -59,6 +64,11 @@ const (
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type DaemonServiceClient interface {
+	CheckWorkspaceAccess(ctx context.Context, in *CheckWorkspaceAccessRequest, opts ...grpc.CallOption) (*CheckWorkspaceAccessResponse, error)
+	GrantWorkspaceAccess(ctx context.Context, in *GrantWorkspaceAccessRequest, opts ...grpc.CallOption) (*GrantWorkspaceAccessResponse, error)
+	RevokeWorkspaceAccess(ctx context.Context, in *RevokeWorkspaceAccessRequest, opts ...grpc.CallOption) (*RevokeWorkspaceAccessResponse, error)
+	ListWorkspaceGrants(ctx context.Context, in *ListWorkspaceGrantsRequest, opts ...grpc.CallOption) (*ListWorkspaceGrantsResponse, error)
+	StreamRuntimeProbes(ctx context.Context, in *StreamRuntimeProbesRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[StreamRuntimeProbesResponse], error)
 	ListPlugins(ctx context.Context, in *ListPluginsRequest, opts ...grpc.CallOption) (*ListPluginsResponse, error)
 	ReloadPlugins(ctx context.Context, in *ReloadPluginsRequest, opts ...grpc.CallOption) (*ReloadPluginsResponse, error)
 	ApplyWorkspaceMerge(ctx context.Context, in *ApplyWorkspaceMergeRequest, opts ...grpc.CallOption) (*ApplyWorkspaceMergeResponse, error)
@@ -102,6 +112,65 @@ type daemonServiceClient struct {
 func NewDaemonServiceClient(cc grpc.ClientConnInterface) DaemonServiceClient {
 	return &daemonServiceClient{cc}
 }
+
+func (c *daemonServiceClient) CheckWorkspaceAccess(ctx context.Context, in *CheckWorkspaceAccessRequest, opts ...grpc.CallOption) (*CheckWorkspaceAccessResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CheckWorkspaceAccessResponse)
+	err := c.cc.Invoke(ctx, DaemonService_CheckWorkspaceAccess_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *daemonServiceClient) GrantWorkspaceAccess(ctx context.Context, in *GrantWorkspaceAccessRequest, opts ...grpc.CallOption) (*GrantWorkspaceAccessResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GrantWorkspaceAccessResponse)
+	err := c.cc.Invoke(ctx, DaemonService_GrantWorkspaceAccess_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *daemonServiceClient) RevokeWorkspaceAccess(ctx context.Context, in *RevokeWorkspaceAccessRequest, opts ...grpc.CallOption) (*RevokeWorkspaceAccessResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RevokeWorkspaceAccessResponse)
+	err := c.cc.Invoke(ctx, DaemonService_RevokeWorkspaceAccess_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *daemonServiceClient) ListWorkspaceGrants(ctx context.Context, in *ListWorkspaceGrantsRequest, opts ...grpc.CallOption) (*ListWorkspaceGrantsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListWorkspaceGrantsResponse)
+	err := c.cc.Invoke(ctx, DaemonService_ListWorkspaceGrants_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *daemonServiceClient) StreamRuntimeProbes(ctx context.Context, in *StreamRuntimeProbesRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[StreamRuntimeProbesResponse], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &DaemonService_ServiceDesc.Streams[0], DaemonService_StreamRuntimeProbes_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[StreamRuntimeProbesRequest, StreamRuntimeProbesResponse]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type DaemonService_StreamRuntimeProbesClient = grpc.ServerStreamingClient[StreamRuntimeProbesResponse]
 
 func (c *daemonServiceClient) ListPlugins(ctx context.Context, in *ListPluginsRequest, opts ...grpc.CallOption) (*ListPluginsResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
@@ -255,7 +324,7 @@ func (c *daemonServiceClient) PushRunWorkspace(ctx context.Context, in *PushRunW
 
 func (c *daemonServiceClient) SubscribeEvents(ctx context.Context, in *SubscribeEventsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[SubscribeEventsResponse], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	stream, err := c.cc.NewStream(ctx, &DaemonService_ServiceDesc.Streams[0], DaemonService_SubscribeEvents_FullMethodName, cOpts...)
+	stream, err := c.cc.NewStream(ctx, &DaemonService_ServiceDesc.Streams[1], DaemonService_SubscribeEvents_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -284,7 +353,7 @@ func (c *daemonServiceClient) ListRuns(ctx context.Context, in *ListRunsRequest,
 
 func (c *daemonServiceClient) WatchDaemonEvents(ctx context.Context, in *WatchDaemonEventsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[WatchDaemonEventsResponse], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	stream, err := c.cc.NewStream(ctx, &DaemonService_ServiceDesc.Streams[1], DaemonService_WatchDaemonEvents_FullMethodName, cOpts...)
+	stream, err := c.cc.NewStream(ctx, &DaemonService_ServiceDesc.Streams[2], DaemonService_WatchDaemonEvents_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -443,7 +512,7 @@ func (c *daemonServiceClient) ListWorkspaceSnapshots(ctx context.Context, in *Li
 
 func (c *daemonServiceClient) ExportWorkspaceSnapshot(ctx context.Context, in *ExportWorkspaceSnapshotRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[ExportWorkspaceSnapshotResponse], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	stream, err := c.cc.NewStream(ctx, &DaemonService_ServiceDesc.Streams[2], DaemonService_ExportWorkspaceSnapshot_FullMethodName, cOpts...)
+	stream, err := c.cc.NewStream(ctx, &DaemonService_ServiceDesc.Streams[3], DaemonService_ExportWorkspaceSnapshot_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -474,6 +543,11 @@ func (c *daemonServiceClient) ImportWorkspaceSnapshot(ctx context.Context, in *I
 // All implementations must embed UnimplementedDaemonServiceServer
 // for forward compatibility.
 type DaemonServiceServer interface {
+	CheckWorkspaceAccess(context.Context, *CheckWorkspaceAccessRequest) (*CheckWorkspaceAccessResponse, error)
+	GrantWorkspaceAccess(context.Context, *GrantWorkspaceAccessRequest) (*GrantWorkspaceAccessResponse, error)
+	RevokeWorkspaceAccess(context.Context, *RevokeWorkspaceAccessRequest) (*RevokeWorkspaceAccessResponse, error)
+	ListWorkspaceGrants(context.Context, *ListWorkspaceGrantsRequest) (*ListWorkspaceGrantsResponse, error)
+	StreamRuntimeProbes(*StreamRuntimeProbesRequest, grpc.ServerStreamingServer[StreamRuntimeProbesResponse]) error
 	ListPlugins(context.Context, *ListPluginsRequest) (*ListPluginsResponse, error)
 	ReloadPlugins(context.Context, *ReloadPluginsRequest) (*ReloadPluginsResponse, error)
 	ApplyWorkspaceMerge(context.Context, *ApplyWorkspaceMergeRequest) (*ApplyWorkspaceMergeResponse, error)
@@ -518,6 +592,21 @@ type DaemonServiceServer interface {
 // pointer dereference when methods are called.
 type UnimplementedDaemonServiceServer struct{}
 
+func (UnimplementedDaemonServiceServer) CheckWorkspaceAccess(context.Context, *CheckWorkspaceAccessRequest) (*CheckWorkspaceAccessResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CheckWorkspaceAccess not implemented")
+}
+func (UnimplementedDaemonServiceServer) GrantWorkspaceAccess(context.Context, *GrantWorkspaceAccessRequest) (*GrantWorkspaceAccessResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GrantWorkspaceAccess not implemented")
+}
+func (UnimplementedDaemonServiceServer) RevokeWorkspaceAccess(context.Context, *RevokeWorkspaceAccessRequest) (*RevokeWorkspaceAccessResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RevokeWorkspaceAccess not implemented")
+}
+func (UnimplementedDaemonServiceServer) ListWorkspaceGrants(context.Context, *ListWorkspaceGrantsRequest) (*ListWorkspaceGrantsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListWorkspaceGrants not implemented")
+}
+func (UnimplementedDaemonServiceServer) StreamRuntimeProbes(*StreamRuntimeProbesRequest, grpc.ServerStreamingServer[StreamRuntimeProbesResponse]) error {
+	return status.Error(codes.Unimplemented, "method StreamRuntimeProbes not implemented")
+}
 func (UnimplementedDaemonServiceServer) ListPlugins(context.Context, *ListPluginsRequest) (*ListPluginsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListPlugins not implemented")
 }
@@ -640,6 +729,89 @@ func RegisterDaemonServiceServer(s grpc.ServiceRegistrar, srv DaemonServiceServe
 	}
 	s.RegisterService(&DaemonService_ServiceDesc, srv)
 }
+
+func _DaemonService_CheckWorkspaceAccess_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CheckWorkspaceAccessRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DaemonServiceServer).CheckWorkspaceAccess(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DaemonService_CheckWorkspaceAccess_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DaemonServiceServer).CheckWorkspaceAccess(ctx, req.(*CheckWorkspaceAccessRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _DaemonService_GrantWorkspaceAccess_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GrantWorkspaceAccessRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DaemonServiceServer).GrantWorkspaceAccess(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DaemonService_GrantWorkspaceAccess_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DaemonServiceServer).GrantWorkspaceAccess(ctx, req.(*GrantWorkspaceAccessRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _DaemonService_RevokeWorkspaceAccess_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RevokeWorkspaceAccessRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DaemonServiceServer).RevokeWorkspaceAccess(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DaemonService_RevokeWorkspaceAccess_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DaemonServiceServer).RevokeWorkspaceAccess(ctx, req.(*RevokeWorkspaceAccessRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _DaemonService_ListWorkspaceGrants_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListWorkspaceGrantsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DaemonServiceServer).ListWorkspaceGrants(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DaemonService_ListWorkspaceGrants_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DaemonServiceServer).ListWorkspaceGrants(ctx, req.(*ListWorkspaceGrantsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _DaemonService_StreamRuntimeProbes_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(StreamRuntimeProbesRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(DaemonServiceServer).StreamRuntimeProbes(m, &grpc.GenericServerStream[StreamRuntimeProbesRequest, StreamRuntimeProbesResponse]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type DaemonService_StreamRuntimeProbesServer = grpc.ServerStreamingServer[StreamRuntimeProbesResponse]
 
 func _DaemonService_ListPlugins_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ListPluginsRequest)
@@ -1240,6 +1412,22 @@ var DaemonService_ServiceDesc = grpc.ServiceDesc{
 	HandlerType: (*DaemonServiceServer)(nil),
 	Methods: []grpc.MethodDesc{
 		{
+			MethodName: "CheckWorkspaceAccess",
+			Handler:    _DaemonService_CheckWorkspaceAccess_Handler,
+		},
+		{
+			MethodName: "GrantWorkspaceAccess",
+			Handler:    _DaemonService_GrantWorkspaceAccess_Handler,
+		},
+		{
+			MethodName: "RevokeWorkspaceAccess",
+			Handler:    _DaemonService_RevokeWorkspaceAccess_Handler,
+		},
+		{
+			MethodName: "ListWorkspaceGrants",
+			Handler:    _DaemonService_ListWorkspaceGrants_Handler,
+		},
+		{
 			MethodName: "ListPlugins",
 			Handler:    _DaemonService_ListPlugins_Handler,
 		},
@@ -1365,6 +1553,11 @@ var DaemonService_ServiceDesc = grpc.ServiceDesc{
 		},
 	},
 	Streams: []grpc.StreamDesc{
+		{
+			StreamName:    "StreamRuntimeProbes",
+			Handler:       _DaemonService_StreamRuntimeProbes_Handler,
+			ServerStreams: true,
+		},
 		{
 			StreamName:    "SubscribeEvents",
 			Handler:       _DaemonService_SubscribeEvents_Handler,

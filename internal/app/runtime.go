@@ -50,21 +50,22 @@ import (
 // Application is the single composition root wiring registries, built-in and
 // external plugins, micro-kernel, store, and phased graceful drain on SIGTERM.
 type Application struct {
-	profileLock      *os.File
-	Config           config.Config
-	MachineID        string
-	Store            spi.Store
-	Bus              *events.Bus
-	Telemetry        *telemetry.Provider
-	Runtimes         *spi.RuntimeRegistry
-	Workspace        *spi.WorkspaceRegistry
-	Kernel           *core.Kernel
-	Plugins          []*plugin.LoadedPlugin
-	Logger           *slog.Logger
-	PluginSupervisor *PluginSupervisor
-	WorkspacePlugins []*wsplugin.LoadedPlugin
-	HookPlugins      []*hooks.LoadedPlugin
-	Hooks            []spi.LifecycleHook
+	WorkspaceGrantsEnabled bool
+	profileLock            *os.File
+	Config                 config.Config
+	MachineID              string
+	Store                  spi.Store
+	Bus                    *events.Bus
+	Telemetry              *telemetry.Provider
+	Runtimes               *spi.RuntimeRegistry
+	Workspace              *spi.WorkspaceRegistry
+	Kernel                 *core.Kernel
+	Plugins                []*plugin.LoadedPlugin
+	Logger                 *slog.Logger
+	PluginSupervisor       *PluginSupervisor
+	WorkspacePlugins       []*wsplugin.LoadedPlugin
+	HookPlugins            []*hooks.LoadedPlugin
+	Hooks                  []spi.LifecycleHook
 }
 
 // BuildRuntimes composes the runtime registry (built-in protocol families +
@@ -149,7 +150,12 @@ func BuildWorkspaces(cfg config.Config) *spi.WorkspaceRegistry {
 
 // Compose initializes the complete agentd micro-kernel application for a profile.
 func Compose(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Application, error) {
-	lock, err := acquireProfileLock(cfg)
+	return ComposeWithLockWait(ctx, cfg, logger, 0)
+}
+
+// ComposeWithLockWait waits only on contention, never on invalid configuration.
+func ComposeWithLockWait(ctx context.Context, cfg config.Config, logger *slog.Logger, wait time.Duration) (*Application, error) {
+	lock, err := waitProfileLock(ctx, cfg, wait)
 	if err != nil {
 		return nil, err
 	}
@@ -286,6 +292,11 @@ func (a *Application) Run(ctx context.Context, localOnly bool) (runErr error) {
 		a.closeResources(resourceCtx)
 	}()
 
+	if a.WorkspaceGrantsEnabled {
+		if err := a.Config.ValidateWorkspaceGrants(localOnly); err != nil {
+			return err
+		}
+	}
 	addr := a.Config.ListenAddr
 	if strings.TrimSpace(addr) == "auto" {
 		addr = a.Config.DefaultLocalSocketAddr()
@@ -307,6 +318,12 @@ func (a *Application) Run(ctx context.Context, localOnly bool) (runErr error) {
 			return fmt.Errorf("enable local daemon authentication: %w", err)
 		}
 		daemonSrv.WithLocalAuthToken(token)
+		if a.WorkspaceGrantsEnabled {
+			store, _ := a.Store.(spi.WorkspaceGrantStore)
+			if err := daemonSrv.EnableWorkspaceGrants(ctx, store); err != nil {
+				return err
+			}
+		}
 		a.Logger.Info("local daemon bearer authentication active")
 	}
 

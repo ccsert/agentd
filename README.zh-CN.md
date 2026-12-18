@@ -62,7 +62,7 @@ Go、TypeScript 和 Java SDK 共享 [`agentd.v1` Protobuf 契约](proto/agentd/v
 
 | 接入方式 | 参考入口 |
 | --- | --- |
-| Go | [Go SDK](sdk/go/agentd/v1) · [轮询控制面套件](sdk/go/cpkit/README.md) · [最小控制面示例](examples/minimal-control-plane/README.md) |
+| Go | [本机会话 SDK](sdk/go/local/README.md) · [最小对话客户端](examples/go-local-chat/main.go) · [生成的 RPC 类型](sdk/go/agentd/v1) · [轮询控制面套件](sdk/go/cpkit/README.md) · [最小控制面示例](examples/minimal-control-plane/README.md) |
 | TypeScript | [TypeScript SDK](sdk/ts) · [直连客户端示例](examples/ts-direct-client/README.md) |
 | Java 17+ | [Java SDK](sdk/java) · [直连客户端示例](examples/java-direct-client/README.md) |
 | 插件 | [插件示例](examples/plugins/README.md) · [Secret Vault 钩子](cmd/agentd-hook-secret-vault/README.md) |

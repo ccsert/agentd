@@ -144,6 +144,11 @@ type TerminalOutbox struct {
 	UpdatedAt     string `json:"updated_at"`
 }
 
+type WorkspaceGrant struct {
+	Profile string `json:"profile"`
+	Root    string `json:"root"`
+}
+
 type WorkspaceMergeReceipt struct {
 	RequestKey         string `json:"request_key"`
 	RequestFingerprint string `json:"request_fingerprint"`

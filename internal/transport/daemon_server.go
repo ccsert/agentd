@@ -32,6 +32,7 @@ type DaemonServer struct {
 	kernel         *core.Kernel
 	startedAt      time.Time
 	localAuthToken string
+	grants         *workspaceGrants
 	listenEndpoint string
 	events         daemonEvents
 	pluginManager  spi.PluginManager
@@ -164,20 +165,35 @@ func (s *DaemonServer) GetStatus(ctx context.Context, req *connect.Request[agent
 		ActiveRunCount:          int32(s.kernel.ActiveRunCount()),
 		StartedAt:               timestamppb.New(s.startedAt),
 		ListenEndpoint:          s.listenEndpoint,
+		ProcessId:               int64(os.Getpid()),
+		WorkspaceGrantsEnabled:  s.grants != nil,
 		LocalAuthEnabled:        new(s.localAuthToken != ""),
 		HeartbeatProbeLevel:     heartbeatProbeLevel(s.cfg).Enum(),
 	}), nil
 }
 
 func (s *DaemonServer) ProbeRuntimes(ctx context.Context, req *connect.Request[agentdv1.ProbeRuntimesRequest]) (*connect.Response[agentdv1.ProbeRuntimesResponse], error) {
-	runtimes, err := s.kernel.Runtimes().ProbeAll(ctx, req.Msg.GetLevel(), req.Msg.GetRuntimeIds())
+	runtimes, err := s.kernel.Runtimes().ProbeWithCache(ctx, req.Msg.GetLevel(), req.Msg.GetRuntimeIds(), req.Msg.GetMaxAgeSeconds(), nil)
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	return connect.NewResponse(&agentdv1.ProbeRuntimesResponse{Runtimes: runtimes}), nil
 }
 
+func (s *DaemonServer) StreamRuntimeProbes(ctx context.Context, req *connect.Request[agentdv1.StreamRuntimeProbesRequest], stream *connect.ServerStream[agentdv1.StreamRuntimeProbesResponse]) error {
+	_, err := s.kernel.Runtimes().ProbeWithCache(ctx, req.Msg.GetLevel(), req.Msg.GetRuntimeIds(), req.Msg.GetMaxAgeSeconds(), func(desc *agentdv1.RuntimeDescriptor, cached bool) error {
+		return stream.Send(&agentdv1.StreamRuntimeProbesResponse{Runtime: desc, Cached: cached})
+	})
+	return err
+}
+
 func (s *DaemonServer) StartRun(ctx context.Context, req *connect.Request[agentdv1.StartRunRequest]) (*connect.Response[agentdv1.StartRunResponse], error) {
+	if s.grants != nil {
+		ctx = spi.WithWorkspaceSourcePolicy(ctx, s.grants.allowed)
+	}
 	resp, err := s.kernel.StartRun(ctx, req.Msg.GetSpec(), 0, req.Msg.GetIdempotencyKey())
 	if err != nil {
 		var policy *core.PolicyError
@@ -185,20 +201,22 @@ func (s *DaemonServer) StartRun(ctx context.Context, req *connect.Request[agentd
 		switch {
 		case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 			return nil, err
+		case errors.Is(err, core.ErrRuntimeNotRegistered) && strings.TrimSpace(req.Msg.GetSpec().GetRuntimeId()) == "":
+			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("runtime_id is required"))
 		case errors.Is(err, core.ErrInvalidSessionRequest):
 			return nil, connect.NewError(connect.CodeInvalidArgument, err)
 		case errors.Is(err, core.ErrForkRunIDInUse), errors.Is(err, core.ErrIdempotencyConflict):
 			return nil, connect.NewError(connect.CodeAlreadyExists, err)
 		case errors.Is(err, spi.ErrWorkspaceBusy), errors.As(err, &policy) && policy.Code == agentdv1.FailureCode_FAILURE_CODE_WORKSPACE_BUSY:
 			return nil, connect.NewError(connect.CodeResourceExhausted, err)
-		case errors.Is(err, core.ErrKernelStopping), errors.Is(err, core.ErrWorkspaceMaintenance), errors.Is(err, core.ErrRuntimeNotRegistered), errors.Is(err, core.ErrWorkspacePrecondition):
-			return nil, connect.NewError(connect.CodeFailedPrecondition, err)
-		case errors.As(err, &startup) && startup.Code == agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION:
+		case errors.As(err, &startup) && (startup.Code == agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION || startup.Code == agentdv1.FailureCode_FAILURE_CODE_WORKSPACE_ACCESS_DENIED):
 			failure := connect.NewError(connect.CodeFailedPrecondition, err)
 			if detail, detailErr := connect.NewErrorDetail(&agentdv1.FailureDetail{Code: startup.Code, Message: startup.Message}); detailErr == nil {
 				failure.AddDetail(detail)
 			}
 			return nil, failure
+		case errors.Is(err, core.ErrKernelStopping), errors.Is(err, core.ErrWorkspaceMaintenance), errors.Is(err, core.ErrRuntimeNotRegistered), errors.Is(err, core.ErrWorkspacePrecondition):
+			return nil, connect.NewError(connect.CodeFailedPrecondition, err)
 		case errors.As(err, &policy):
 			if policy.Code == agentdv1.FailureCode_FAILURE_CODE_HOOK_REJECTED || policy.Code == agentdv1.FailureCode_FAILURE_CODE_POLICY_REJECTED {
 				return nil, connect.NewError(connect.CodePermissionDenied, err)

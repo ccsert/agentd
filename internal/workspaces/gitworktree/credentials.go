@@ -56,11 +56,27 @@ func (p *Provider) prepareRepoAccess(ctx context.Context, ref string, req spi.Re
 	}
 	if ref == "" && (filepath.IsAbs(req.RemoteURL) || strings.HasPrefix(req.RemoteURL, "file://")) {
 		// Local transports must not become network transports via Git config.
+		path := req.RemoteURL
 		if strings.HasPrefix(req.RemoteURL, "file://") {
 			u, err := url.Parse(req.RemoteURL)
 			if err != nil || (u.Host != "" && u.Host != "localhost") || u.User != nil || !strings.HasPrefix(u.Path, "/") || u.RawQuery != "" || u.Fragment != "" {
 				return repoAuth{}, noop, spi.ErrRepoCredentialScope
 			}
+
+			path = filepath.FromSlash(u.Path)
+			if filepath.Separator == '\\' && len(path) > 2 && path[2] == ':' {
+				path = path[1:]
+			}
+		}
+		if spi.HasWorkspaceSourcePolicy(ctx) {
+			source, err := canonicalDir(path)
+			if err != nil {
+				return repoAuth{}, noop, err
+			}
+			if err := p.checkSource(ctx, source); err != nil {
+				return repoAuth{}, noop, err
+			}
+			req.RemoteURL = source
 		}
 		return repoAuth{request: req}, noop, nil
 	}

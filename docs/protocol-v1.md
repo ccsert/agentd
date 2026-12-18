@@ -399,3 +399,14 @@ DaemonService.SetReasoningEffort 接受 run_id、command_id 和 reasoning_effort
 ProtocolFamily 增加 QWEN（7）、DSH（8）、KIMI（9）。这些值描述原生执行通道。旧 ACP 驱动继续报告 ACP。外部 Cursor SDK 适配器由宿主以标准 ACP 连接，因此仍报告 ACP。旧客户端应保留未知协议族的数值。
 
 追加 ProtocolFamily 枚举 BOTTEGA（10）、MUSE（11）、DROID（12）、QODER（13）。现有编号与接口不变。
+
+## 桌面宿主接口
+
+- GetStatus 增加 workspace_grants_enabled。仅在 daemon run --local --local-auth --listen auto --workspace-grants 下开启，要求 personal。普通模式保持原有权限。启用后，静态根列表为空时本机工作目录和 Git 本地源仍需显式授权。服务不改写 YAML。
+- CheckWorkspaceAccess 返回规范路径、有效权限和命中的根。GrantWorkspaceAccess 接受已确认的本机绝对目录，默认随 daemon 退出失效，persistent 请求保存到本 Profile。ListWorkspaceGrants 列出动态授权。RevokeWorkspaceAccess 按精确登记路径撤销，不改写父目录和静态授权。所有接口均要求本机管理员凭据，不能用 Run Token 调用。
+- StartRun 拒绝目录时返回 FailedPrecondition 和 FailureDetail，code 为 FAILURE_CODE_WORKSPACE_ACCESS_DENIED。保留原错误文本供旧客户端诊断。
+- ProbeRuntimes 可传 max_age_seconds 复用该级别未过期的成功结果，0 表示强制刷新。StreamRuntimeProbes 按完成顺序逐个返回描述符。支持按 runtime_ids 限定目标，LOCAL 与深探测分开排队。探测超时、认证失败、空目录及未探测保持不同含义。取消不会回滚此前已送达的结果。
+
+GetStatus 的 process_id 用于在私有端点核对新启动的子进程。停止时只向宿主持有的进程句柄发信号，绝不按返回的 PID 杀进程。daemon run --wait-for-lock 可显式指定等待 Profile 锁的时长，默认保持快速失败。探测缓存最多复用 60 秒，未安装和失败结果不缓存。
+
+StartRun 通过准入检查后，若 runtime_id 为空或全为空白则返回 InvalidArgument。收到目录拒绝时，客户端仅在用户明确选择该目录且本机服务已启用授权后发起 GrantWorkspaceAccess。其他启动错误不得触发自动授权。Git 的本机 repo_url、file URL 与显式复用目录也执行本地源校验，动态授权不允许向任意路径创建工作树。

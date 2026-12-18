@@ -62,7 +62,7 @@ Go, TypeScript, and Java SDKs share the [`agentd.v1` Protobuf contract](proto/ag
 
 | Integration | Start here |
 | --- | --- |
-| Go | [Go SDK](sdk/go/agentd/v1) · [Polling control-plane kit](sdk/go/cpkit/README.md) · [Minimal control plane example](examples/minimal-control-plane/README.md) |
+| Go | [Local session SDK](sdk/go/local/README.md) · [Minimal chat client](examples/go-local-chat/main.go) · [Generated RPC types](sdk/go/agentd/v1) · [Polling control-plane kit](sdk/go/cpkit/README.md) · [Minimal control plane example](examples/minimal-control-plane/README.md) |
 | TypeScript | [TypeScript SDK](sdk/ts) · [Direct client example](examples/ts-direct-client/README.md) |
 | Java 17+ | [Java SDK](sdk/java) · [Direct client example](examples/java-direct-client/README.md) |
 | Plugins | [Plugin examples](examples/plugins/README.md) · [Secret Vault hook](cmd/agentd-hook-secret-vault/README.md) |

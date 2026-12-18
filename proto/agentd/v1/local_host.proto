@@ -1,0 +1,60 @@
+syntax = "proto3";
+
+package agentd.v1;
+
+import "agentd/v1/common.proto";
+
+option go_package = "agentd.dev/agentd/sdk/go/agentd/v1;agentdv1";
+option java_multiple_files = true;
+option java_outer_classname = "LocalHostProto";
+option java_package = "dev.agentd.v1";
+
+message WorkspaceGrant {
+  string root = 1;
+  bool persistent = 2;
+}
+
+message CheckWorkspaceAccessRequest {
+  string path = 1;
+}
+
+message CheckWorkspaceAccessResponse {
+  string path = 1;
+  bool allowed = 2;
+  string matched_root = 3;
+  bool configured = 4;
+}
+
+message GrantWorkspaceAccessRequest {
+  string path = 1;
+  bool persistent = 2;
+}
+
+message GrantWorkspaceAccessResponse {
+  WorkspaceGrant grant = 1;
+}
+
+message RevokeWorkspaceAccessRequest {
+  string root = 1;
+}
+
+message RevokeWorkspaceAccessResponse {
+  bool removed = 1;
+}
+
+message ListWorkspaceGrantsRequest {}
+
+message ListWorkspaceGrantsResponse {
+  repeated WorkspaceGrant grants = 1;
+}
+
+message StreamRuntimeProbesRequest {
+  ProbeLevel level = 1;
+  repeated string runtime_ids = 2;
+  uint32 max_age_seconds = 3;
+}
+
+message StreamRuntimeProbesResponse {
+  RuntimeDescriptor runtime = 1;
+  bool cached = 2;
+}

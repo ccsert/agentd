@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 
 	"agentd.dev/agentd/internal/app"
 	"agentd.dev/agentd/internal/config"
@@ -21,6 +22,8 @@ import (
 )
 
 type globalFlags struct {
+	workspaceGrants   bool
+	lockWait          time.Duration
 	profile           string
 	configPath        string
 	addr              string
@@ -129,6 +132,8 @@ func newDaemonCmd(flags *globalFlags) *cobra.Command {
 	}
 	runCmd.Flags().BoolVar(&localOnly, "local", false, "disable outbound control-plane tunnel and serve local API only")
 	runCmd.Flags().StringVar(&listen, "listen", "", "listen endpoint (host:port, unix://, npipe://, or auto for the profile socket)")
+	runCmd.Flags().DurationVar(&flags.lockWait, "wait-for-lock", 0, "wait for a draining daemon to release the profile lock")
+	runCmd.Flags().BoolVar(&flags.workspaceGrants, "workspace-grants", false, "enable workspace grants for personal --local --local-auth --listen auto")
 	runCmd.Flags().BoolVar(&localAuth, "local-auth", false, "require the profile's local Bearer token")
 
 	installCmd := &cobra.Command{
@@ -310,6 +315,12 @@ func runDaemon(ctx context.Context, flags *globalFlags, localOnly bool, listen s
 	if listen != "" {
 		cfg.ListenAddr = listen
 	}
+	cfg.LocalAuth = cfg.LocalAuth || localAuth
+	if flags.workspaceGrants {
+		if err := cfg.ValidateWorkspaceGrants(localOnly); err != nil {
+			return err
+		}
+	}
 	logPath := cfg.EffectiveLogFilePath()
 	logWriter, logErr := newRotatingLogWriter(logPath, daemonLogMaxBytes)
 	if logErr == nil {
@@ -320,11 +331,11 @@ func runDaemon(ctx context.Context, flags *globalFlags, localOnly bool, listen s
 	if logErr != nil {
 		logger.Warn("could not open daemon log file", "path", logPath, "error", logErr)
 	}
-	cfg.LocalAuth = cfg.LocalAuth || localAuth
-	application, err := app.Compose(ctx, cfg, logger)
+	application, err := app.ComposeWithLockWait(ctx, cfg, logger, flags.lockWait)
 	if err != nil {
 		return err
 	}
+	application.WorkspaceGrantsEnabled = flags.workspaceGrants
 	return application.Run(ctx, localOnly)
 }
 
