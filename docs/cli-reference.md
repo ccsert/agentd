@@ -121,6 +121,7 @@
 |---|---|
 | `--trust-tier` | `personal`、`shared_isolated` |
 | `--local-sync` | `off`、`metadata_usage`、`full_redacted` |
+| `--heartbeat-only` | 仅注册、心跳及双方支持的能力包同步，要求控制面确认，禁止跳过验证 |
 | `--remote-dispatch` | `disabled`、`isolated_only`、`allow_all` |
 | `--probe-level` | `none`、`local`、`account`、`models`。首次入网且配置文件尚未指定时保存为 `models`。 |
 | `--install-service` | 安装并启动系统后台服务，或重启已有服务以加载新绑定。 |

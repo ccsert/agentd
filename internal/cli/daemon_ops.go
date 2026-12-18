@@ -239,6 +239,7 @@ type daemonStatusReport struct {
 	StartedAt               string `json:"started_at"`
 	ConnectedToControlPlane bool   `json:"connected_to_control_plane"`
 	ControlPlaneEndpoint    string `json:"control_plane_endpoint"`
+	HeartbeatOnly           bool   `json:"heartbeat_only,omitempty"`
 	HeartbeatProbeLevel     string `json:"heartbeat_probe_level,omitempty"`
 	ActiveRunCount          int32  `json:"active_run_count"`
 	Error                   string `json:"error"`
@@ -272,6 +273,9 @@ func newDaemonStatusCmd(flags *globalFlags) *cobra.Command {
 				t.field(ui.text("Started at", "启动时间"), ui.paint(dim, textCell(report.StartedAt)))
 				t.field(ui.text("Connected to control plane", "已连接控制面"), ui.connection(report.ConnectedToControlPlane))
 				t.field(ui.text("Control plane endpoint", "控制面地址"), textCell(report.ControlPlaneEndpoint))
+				if report.HeartbeatOnly {
+					t.field(ui.text("Connection mode", "连接模式"), "heartbeat_only")
+				}
 				if report.HeartbeatProbeLevel != "" {
 					t.field(ui.text("Heartbeat probe level", "心跳探测级别"), report.HeartbeatProbeLevel)
 				}
@@ -329,6 +333,7 @@ func probeDaemonStatus(ctx context.Context, flags *globalFlags, cfg config.Confi
 			report.ActiveRunCount = resp.Msg.GetActiveRunCount()
 			report.ConnectedToControlPlane = resp.Msg.GetConnectedToControlPlane()
 			report.ControlPlaneEndpoint = resp.Msg.GetControlPlaneEndpoint()
+			report.HeartbeatOnly = resp.Msg.GetMachine().GetHeartbeatOnly()
 			report.HeartbeatProbeLevel = liveHeartbeatProbeLevel(resp.Msg)
 			if started := resp.Msg.GetStartedAt(); started != nil {
 				report.StartedAt = started.AsTime().Format(time.RFC3339Nano)

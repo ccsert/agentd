@@ -16,6 +16,7 @@ import (
 
 // ControlPlaneBinding contains the non-secret profile fields written by connect.
 type ControlPlaneBinding struct {
+	HeartbeatOnly        bool
 	ControlPlaneEndpoint string
 	TrustTier            string
 	LocalSyncMode        string
@@ -97,7 +98,12 @@ func PrepareControlPlaneBinding(profile, configPath string, binding ControlPlane
 		return nil, err
 	}
 	update := &ControlPlaneConfigUpdate{path: path, candidate: candidate}
-	if _, err := Load(profile, candidate); err != nil {
+	loaded, err := Load(profile, candidate)
+	if err == nil && binding.ControlPlaneEndpoint != "" && (binding.HeartbeatOnly || loaded.HeartbeatOnly) &&
+		(loaded.HeartbeatOnly != binding.HeartbeatOnly || loaded.ControlPlaneEndpoint != binding.ControlPlaneEndpoint) {
+		err = errors.New("environment overrides heartbeat_only or control_plane_endpoint")
+	}
+	if err != nil {
 		update.Close()
 		return nil, fmt.Errorf("validate candidate config for %s: %w", configPath, err)
 	}
@@ -132,7 +138,7 @@ func (b *ControlPlaneBinding) Validate() error {
 	}
 	b.LocalSyncMode = strings.TrimSpace(b.LocalSyncMode)
 	b.RemoteDispatchMode = strings.TrimSpace(b.RemoteDispatchMode)
-	modes := Config{LocalSyncMode: b.LocalSyncMode, RemoteDispatchMode: b.RemoteDispatchMode}
+	modes := Config{HeartbeatOnly: b.HeartbeatOnly, LocalSyncMode: b.LocalSyncMode, RemoteDispatchMode: b.RemoteDispatchMode}
 	if err := modes.validateHybridModes(); err != nil {
 		return err
 	}
@@ -171,6 +177,11 @@ func (b ControlPlaneBinding) apply(doc map[string]any) {
 			merged[strings.TrimSpace(k)] = v
 		}
 		doc["labels"] = merged
+	}
+	if b.HeartbeatOnly {
+		doc["heartbeat_only"] = true
+	} else {
+		delete(doc, "heartbeat_only")
 	}
 	delete(doc, "control_plane_token")
 }

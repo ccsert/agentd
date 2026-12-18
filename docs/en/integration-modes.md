@@ -19,6 +19,17 @@ Use this guide when connecting an orchestration service, desktop IDE, or local C
 4. The CLI stores the token in the OS credential store or the Profile's local credential file, atomically replaces `config.yaml`, and saves the machine binding and any versioned initial capability bundle in `state.db`.
 5. Run `agentd daemon run --profile work` to connect outbound, or use `--install-service` to register the OS background service. Restart a running daemon to load binding changes.
 
+### Heartbeat-only connections
+
+Use a separate Profile for inventory. Leave an existing orchestrator connected and have it forward state if needed.
+
+```bash
+agentd connect https://cp.example.com/rpc --profile inventory --heartbeat-only --enroll-token "<once>"
+agentd daemon run --profile inventory
+```
+
+Check mode and connectivity with `agentd status --profile inventory`. Local sync is off and remote dispatch is disabled. Verification is required. New bindings default to local inventory probes unless configured otherwise. Use the canonical endpoint. Server overrides and environment changes to the saved binding are rejected. Stop and disconnect before changing the mode or endpoint, or use a new Profile. An older server may consume a token before negotiation fails.
+
 ### Commands
 
 ```bash
@@ -51,7 +62,7 @@ agentd disconnect --profile work
 ## Control plane integration checklist
 
 - **Authentication.** Validate and consume the one-time token in `EnrollMachine`. Authenticate the other 12 RPCs with `Authorization: Bearer <control_plane_token>` and bind calls to the machine identity. The [minimal control plane example](../../examples/minimal-control-plane) is for local development. Implement real token issuance, validation, and revocation in production.
-- **Transport.** Support bidirectional HTTP/2 `Attach` and HTTP/1.1 fallback through `ClaimRuns`, `PushEvents`, `PollCommands`, and `Heartbeat`.
+- **Full tunnel transport.** Support bidirectional HTTP/2 `Attach` and HTTP/1.1 fallback through `ClaimRuns`, `PushEvents`, `PollCommands`, and `Heartbeat`.
 - **Remote Runs.** Enforce the current `lease_epoch` on `PushEvents`, `RenewLease`, `AckCommand`, and `CompleteRun`. Deduplicate events by `(stream_id, seq)`.
 - **Local Runs.** Correlate `SyncLocalRun` and `PushLocalEvents` with platform records through `correlation_ref`. Send collaboration commands only for shared Runs when policy allows. A changed `HeartbeatResponse.capability_bundle_version` triggers a pull through `SyncCapabilityBundle`.
 

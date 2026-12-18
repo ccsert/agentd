@@ -20,7 +20,7 @@ The local server accepts Connect, gRPC, and gRPC-Web. External plugin services u
 
 Response field 3, `control_plane_endpoint`, is an optional override. If omitted, empty, or blank after trimming, the CLI keeps the command-line URL it validated and normalized before calling `EnrollMachine`. A non-empty value must be an HTTP(S) base URL with a host. It may include a path and must be free of user information, query strings, fragments, and embedded whitespace. A valid URL overrides the original endpoint after trailing slashes are removed. An invalid non-empty value makes the CLI reject the response before writing the new credential, publishing the Profile configuration, or saving the machine binding.
 
-The response can recommend `recommended_local_sync_mode` and `recommended_remote_dispatch_mode`. Explicit CLI flags take precedence. The CLI can cache a versioned initial `capability_bundle`. The response also carries `heartbeat_interval_seconds`, `lease_ttl_seconds`, and `server_capabilities`, which the current CLI enrollment flow does not apply. See [integration modes and machine enrollment](integration-modes.md).
+The response can recommend `recommended_local_sync_mode` and `recommended_remote_dispatch_mode`. Explicit CLI flags take precedence. The CLI can cache a versioned initial `capability_bundle`. The daemon uses the heartbeat interval and lease TTL from registration. Heartbeat-only enrollment requires explicit server confirmation. See [integration modes and machine enrollment](integration-modes.md).
 
 ## Unified RecordEnvelope stream
 
@@ -140,3 +140,9 @@ Locked tool-only HTTP MCP servers can use a per-session loopback bridge. The pro
 ProtocolFamily adds QWEN (7), DSH (8) and KIMI (9). The original ACP IDs and the external Cursor SDK bridge report ACP. Preserve unknown enum values when forwarding messages.
 
 ProtocolFamily adds BOTTEGA (10), MUSE (11), DROID (12), and QODER (13). Existing wire numbers are unchanged.
+
+## Heartbeat-only registration
+
+A client requesting this mode sets `MachineDescriptor.heartbeat_only` (field 11) at enrollment and every registration. Both responses must include `heartbeat_only` in `server_capabilities`. Reject missing confirmation before saving credentials or starting a tunnel. Servers must check the mode before consuming a token and reject dispatch for these machines. The default remains false. A server advertisement alone never changes the client mode. Heartbeat-only connections require a machine credential and reject endpoint changes and HTTP redirects.
+
+Only unary heartbeats with machine inventory and aggregate occupancy are sent. No held Run IDs, Attach, task sync, command polling or lease traffic are allowed. An additional `sync_capability_bundle` capability enables initial bundle delivery at enrollment or bundle sync at registration. Re-registration repeats negotiation. `GetStatus.machine` reports the active mode.

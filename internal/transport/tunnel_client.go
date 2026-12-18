@@ -54,6 +54,7 @@ type registration struct {
 	heartbeat  time.Duration
 	leaseTTL   time.Duration
 	pollOnly   bool
+	syncBundle bool
 	draining   atomic.Bool
 	capRefresh chan struct{}
 	claims     *claimPool
@@ -63,6 +64,16 @@ func NewTunnelClient(cfg config.Config, machineID, token string, kernel *core.Ke
 	unaryHTTP, attachHTTP := controlPlaneHTTP(false), controlPlaneHTTP(true)
 	if len(custom) > 0 && custom[0] != nil {
 		unaryHTTP, attachHTTP = custom[0], custom[0]
+	}
+	if cfg.HeartbeatOnly {
+		// Follow neither cross-host nor same-host redirects with a machine
+		// credential scoped to the enrolled endpoint.
+		noRedirect := func(c *http.Client) *http.Client {
+			clone := *c
+			clone.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+			return &clone
+		}
+		unaryHTTP, attachHTTP = noRedirect(unaryHTTP), noRedirect(attachHTTP)
 	}
 	opts := connect.WithInterceptors(bearerAuthInterceptor(token))
 	if logger == nil {
@@ -102,8 +113,13 @@ func (c statusHTTPClient) Do(req *http.Request) (*http.Response, error) {
 }
 
 func (t *TunnelClient) RunLoop(ctx context.Context) error {
+	if t.cfg.HeartbeatOnly && t.token == "" {
+		return errors.New("heartbeat_only requires a machine credential: reconnect this profile")
+	}
 	group, ctx := errgroup.WithContext(ctx)
-	group.Go(func() error { return runPeriodic(ctx, syncInterval, t.expireLeases) })
+	if !t.cfg.HeartbeatOnly {
+		group.Go(func() error { return runPeriodic(ctx, syncInterval, t.expireLeases) })
+	}
 	group.Go(func() error { return t.connectLoop(ctx) })
 	err := group.Wait()
 	t.runtimeProbes.wg.Wait()
@@ -169,7 +185,8 @@ func (t *TunnelClient) register(ctx context.Context) (*registration, error) {
 		trust = agentdv1.TrustTier_TRUST_TIER_SHARED_ISOLATED
 	}
 	machine := &agentdv1.MachineDescriptor{
-		MachineId: t.machineID, ProfileName: t.cfg.Profile, Hostname: host, Os: runtime.GOOS, Arch: runtime.GOARCH,
+		HeartbeatOnly: t.cfg.HeartbeatOnly,
+		MachineId:     t.machineID, ProfileName: t.cfg.Profile, Hostname: host, Os: runtime.GOOS, Arch: runtime.GOARCH,
 		AgentdVersion: version.Version, TrustTier: trust, Labels: t.cfg.Labels, Runtimes: runtimes,
 		MaxConcurrentRuns: int32(t.cfg.MaxConcurrentRuns),
 	}
@@ -191,6 +208,10 @@ func (t *TunnelClient) register(ctx context.Context) (*registration, error) {
 	if err != nil {
 		return nil, err
 	}
+	capabilities := resp.Msg.GetServerCapabilities()
+	if t.cfg.HeartbeatOnly && !slices.Contains(capabilities, "heartbeat_only") {
+		return nil, errors.New("control plane did not confirm heartbeat_only registration")
+	}
 	machineID := resp.Msg.GetMachineId()
 	if machineID == "" {
 		machineID = machine.GetMachineId()
@@ -205,16 +226,24 @@ func (t *TunnelClient) register(ctx context.Context) (*registration, error) {
 		client: client, machineID: machineID,
 		heartbeat:  intervalSeconds(resp.Msg.GetHeartbeatIntervalSeconds(), 15*time.Second),
 		leaseTTL:   intervalSeconds(resp.Msg.GetLeaseTtlSeconds(), 60*time.Second),
-		pollOnly:   slices.Contains(resp.Msg.GetServerCapabilities(), "poll_only"),
+		pollOnly:   t.cfg.HeartbeatOnly || slices.Contains(capabilities, "poll_only"),
+		syncBundle: slices.Contains(capabilities, "sync_capability_bundle"),
 		capRefresh: make(chan struct{}, 1),
 	}
 	return reg, nil
 }
 
 func (t *TunnelClient) heartbeat(ctx context.Context, reg *registration) (*agentdv1.HeartbeatRequest, error) {
-	ids, active, _, err := t.runOccupancy(ctx, reg.claims, 0)
-	if err != nil {
-		return nil, err
+	var ids []string
+	var active int
+	if t.cfg.HeartbeatOnly {
+		active = t.kernel.ActiveRunCount()
+	} else {
+		var err error
+		ids, active, _, err = t.runOccupancy(ctx, reg.claims, 0)
+		if err != nil {
+			return nil, err
+		}
 	}
 	return &agentdv1.HeartbeatRequest{
 		MachineId: reg.machineID, HeldRunIds: ids, Labels: t.cfg.Labels,
@@ -227,8 +256,10 @@ func (t *TunnelClient) applyHeartbeat(reg *registration, resp *agentdv1.Heartbea
 	if resp.GetReRegisterRequired() {
 		return errReRegister
 	}
-	reg.draining.Store(resp.GetDrainRequested())
-	t.kernel.SetRemoteWarmDrain(resp.GetDrainRequested())
+	if !t.cfg.HeartbeatOnly {
+		reg.draining.Store(resp.GetDrainRequested())
+		t.kernel.SetRemoteWarmDrain(resp.GetDrainRequested())
+	}
 	if version := resp.GetCapabilityBundleVersion(); version != "" && version != t.kernel.CapabilityBundleVersion() {
 		select {
 		case reg.capRefresh <- struct{}{}:

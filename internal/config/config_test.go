@@ -13,6 +13,21 @@ import (
 	"agentd.dev/agentd/internal/localnet"
 )
 
+func TestHeartbeatOnlyEnvironmentCannotSwitchBinding(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(path, []byte("heartbeat_only: true\ncontrol_plane_endpoint: https://cp.test\nremote_dispatch_mode: disabled\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for key, value := range map[string]string{"AGENTD_HEARTBEAT_ONLY": "false", "AGENTD_CONTROL_PLANE_ENDPOINT": "https://other.test", "AGENTD_LOCAL_SYNC_MODE": "metadata_usage", "AGENTD_REMOTE_DISPATCH_MODE": "allow_all"} {
+		t.Run(key, func(t *testing.T) {
+			t.Setenv(key, value)
+			if _, err := config.Load("inventory", path); err == nil || !strings.Contains(err.Error(), "heartbeat_only") {
+				t.Fatalf("unsafe override %s: %v", key, err)
+			}
+		})
+	}
+}
+
 func TestDefaultHybridConfig(t *testing.T) {
 	cfg, err := config.DefaultConfig("work")
 	if err != nil {

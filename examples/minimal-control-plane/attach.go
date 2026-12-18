@@ -41,7 +41,7 @@ func (m *minimalCP) Attach(ctx context.Context, stream *connect.BidiStream[pb.At
 	conn := &attachment{heartbeat: make(chan *pb.HeartbeatResponse, 1), reply: make(chan *pb.AttachResponse)}
 	m.mu.Lock()
 	peer := m.machines[id]
-	if peer == nil || peer.attached != nil {
+	if peer == nil || peer.descriptor.GetHeartbeatOnly() || peer.attached != nil {
 		m.mu.Unlock()
 		return connect.NewError(connect.CodeFailedPrecondition, errors.New("Attach requires a registered machine without an active stream"))
 	}

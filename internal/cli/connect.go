@@ -14,6 +14,7 @@ func newConnectCmd(flags *globalFlags) *cobra.Command {
 	var (
 		enrollToken        string
 		machineToken       string
+		heartbeatOnly      bool
 		skipVerify         bool
 		displayName        string
 		trustTier          string
@@ -49,6 +50,7 @@ func newConnectCmd(flags *globalFlags) *cobra.Command {
 				EnrollToken:        enrollToken,
 				MachineToken:       machineToken,
 				SkipVerify:         skipVerify,
+				HeartbeatOnly:      heartbeatOnly,
 				DisplayName:        displayName,
 				TrustTier:          trustTier,
 				LocalSyncMode:      localSyncMode,
@@ -92,6 +94,9 @@ func newConnectCmd(flags *globalFlags) *cobra.Command {
 			t.field(ui.text("config:", "配置文件"), textCell(res.ConfigPath))
 			t.field(ui.text("local_sync_mode:", "本地同步模式"), textCell(res.LocalSyncMode))
 			t.field(ui.text("remote_dispatch_mode:", "远程派发模式"), textCell(res.RemoteDispatchMode))
+			if res.HeartbeatOnly {
+				t.field(ui.text("Connection mode", "连接模式"), "heartbeat_only")
+			}
 			if report.HeartbeatProbeLevel != "" {
 				t.field(ui.text("Profile heartbeat probe", "配置档心跳探测级别"), report.HeartbeatProbeLevel)
 			}
@@ -121,6 +126,7 @@ func newConnectCmd(flags *globalFlags) *cobra.Command {
 
 	cmd.Flags().StringVar(&enrollToken, "enroll-token", "", "one-time enrollment token issued by the control plane")
 	cmd.Flags().StringVar(&machineToken, "machine-token", "", "pre-issued long-lived control-plane machine Bearer token")
+	cmd.Flags().BoolVar(&heartbeatOnly, "heartbeat-only", false, "require registration and heartbeats without dispatch or Run uploads")
 	cmd.Flags().BoolVar(&skipVerify, "skip-verify", false, "bind --machine-token offline without verifying it with the control plane")
 	cmd.Flags().StringVar(&displayName, "name", "", "human-friendly machine display name sent during enrollment")
 	cmd.Flags().StringVar(&trustTier, "trust-tier", "", "trust tier override: personal | shared_isolated")

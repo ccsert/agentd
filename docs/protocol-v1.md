@@ -261,7 +261,13 @@ SQLite 迁移 `0009_local_stream_rejection_recovery.sql` 增加拒绝原因列�
 
 响应中的 `control_plane_endpoint`（字段 3）是可选覆盖。字段省略、为空字符串或去除首尾空白后为空时，CLI 沿用调用 `EnrollMachine` 前已校验并规范化的命令行地址。非空值须是带主机的 HTTP(S) 基地址，可含路径，不得含用户信息、查询参数、片段或内部空白。通过校验的地址去除尾部斜杠后覆盖原地址。非法的非空值导致 CLI 拒绝响应，在写入新凭据、发布 Profile 配置或保存机器绑定前退出。
 
-响应可建议 `recommended_local_sync_mode` 和 `recommended_remote_dispatch_mode`，显式 CLI 选项优先。带版本号的初始 `capability_bundle` 可在入网时缓存。`heartbeat_interval_seconds`、`lease_ttl_seconds` 与 `server_capabilities` 由协议保留供服务端传达，当前 CLI 入网流程不应用这三个字段。参见[接入模式与一键入网](integration-modes.md)。
+响应可建议 `recommended_local_sync_mode` 和 `recommended_remote_dispatch_mode`，显式 CLI 选项优先。带版本号的初始 `capability_bundle` 可在入网时缓存。心跳间隔与租期以守护进程实际注册响应为准。
+
+### 轻量直连
+
+`MachineDescriptor.heartbeat_only`（字段 11，默认 false）由客户端在入网、机器令牌验证和每次注册时声明，`GetStatus.machine` 回显进程配置。启用时，`EnrollMachineResponse` 和每次 `RegisterMachineResponse` 的 `server_capabilities` 必须明确包含 `heartbeat_only`。服务端应在消费令牌前校验模式，对绑定为轻量模式的机器拒绝普通注册和调度 RPC。缺少确认时客户端拒绝发布绑定，守护进程断开并退避重试，不回退到完整隧道。普通客户端忽略这项能力。轻量模式要求使用规范化后的原地址，拒绝改写端点或 HTTP 重定向，缺少机器凭据时不发起注册。
+
+轻量连接仅发送一元心跳，包含机器 ID、标签、Runtime、活跃任务总数及当前能力版本，不含任务 ID。不启动 Attach、派单、命令、租约和任务上传。首次心跳成功后才标为已连接，`re_register_required` 触发重新协商。仅当响应另含 `sync_capability_bundle` 时接收初始能力包或启用对应连接的能力同步。心跳不续期任务。参见[接入模式与一键入网](integration-modes.md)。
 
 <a id="215-托管工作树终态补丁预览"></a>
 

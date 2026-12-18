@@ -28,6 +28,7 @@ const previousBinding = "# preserve the existing file\ncontrol_plane_endpoint: h
 
 type fakeEnrollControlPlane struct {
 	agentdv1connect.UnimplementedControlPlaneServiceHandler
+	caps           []string
 	enrollCalls    atomic.Int32
 	registerCalls  atomic.Int32
 	enrollRequests chan *agentdv1.EnrollMachineRequest
@@ -43,6 +44,7 @@ func (f *fakeEnrollControlPlane) EnrollMachine(_ context.Context, req *connect.R
 		f.enrollRequests <- req.Msg
 	}
 	return connect.NewResponse(&agentdv1.EnrollMachineResponse{
+		ServerCapabilities:            f.caps,
 		MachineId:                     "machine-enrolled-1",
 		ControlPlaneToken:             "issued-secret-token-xyz",
 		ControlPlaneEndpoint:          f.endpoint,
@@ -65,7 +67,76 @@ func (f *fakeEnrollControlPlane) RegisterMachine(_ context.Context, req *connect
 			return nil, connect.NewError(connect.CodeInternal, err)
 		}
 	}
-	return connect.NewResponse(&agentdv1.RegisterMachineResponse{MachineId: "registered-machine"}), nil
+	return connect.NewResponse(&agentdv1.RegisterMachineResponse{MachineId: "registered-machine", ServerCapabilities: f.caps}), nil
+}
+
+func TestHeartbeatOnlyConnect(t *testing.T) {
+	for _, syncBundle := range []bool{false, true} {
+		t.Run(fmt.Sprintf("bundle=%t", syncBundle), func(t *testing.T) {
+			writeBindingProfile(t, "")
+			cp := &fakeEnrollControlPlane{caps: []string{"heartbeat_only"}, dispatch: "allow_all", bundleVersion: "v1", enrollRequests: make(chan *agentdv1.EnrollMachineRequest, 1)}
+			wantBundle := ""
+			if syncBundle {
+				cp.caps = append(cp.caps, "sync_capability_bundle")
+				wantBundle = "v1"
+			}
+			srv := serveBindingControlPlane(t, cp)
+			report := connectResult(t, srv.URL, "--heartbeat-only", "--enroll-token", "once")
+			cfg := loadBindingProfile(t)
+			if !(<-cp.enrollRequests).GetMachine().GetHeartbeatOnly() || !report.HeartbeatOnly || !cfg.HeartbeatOnly ||
+				cfg.HeartbeatProbeLevel != "local" || cfg.LocalSyncMode != "off" || cfg.RemoteDispatchMode != "disabled" || report.BundleVersion != wantBundle {
+				t.Fatalf("unexpected heartbeat binding: %+v", report)
+			}
+			checkBindingCredential(t, cfg, "issued-secret-token-xyz")
+			if _, err := executeBindingCLI("connect", srv.URL, "--machine-token", "valid-machine-token"); err == nil {
+				t.Fatal("silently downgraded to full tunnel")
+			}
+			if _, err := executeBindingCLI("connect", srv.URL+"/other", "--machine-token", "valid-machine-token", "--heartbeat-only"); err == nil {
+				t.Fatal("changed endpoint")
+			}
+			if cp.registerCalls.Load() != 0 {
+				t.Fatal("contacted another endpoint or changed mode")
+			}
+			direct := connectResult(t, srv.URL, "--machine-token", "valid-machine-token", "--heartbeat-only")
+			if !direct.HeartbeatOnly || direct.MachineID != "registered-machine" {
+				t.Fatal("direct binding lost mode")
+			}
+			if _, err := executeBindingCLI("disconnect"); err != nil {
+				t.Fatal(err)
+			}
+			if loadBindingProfile(t).HeartbeatOnly {
+				t.Fatal("mode survived disconnect")
+			}
+		})
+	}
+}
+
+func TestHeartbeatOnlyRejectsUnsafeBinding(t *testing.T) {
+	for _, tc := range []struct {
+		name, initial string
+		args          []string
+		wantRPC       int32
+	}{
+		{"old enrollment", "", []string{"--enroll-token", "once"}, 1},
+		{"old verifier", "", []string{"--machine-token", "valid-machine-token"}, 1},
+		{"skip verification", "", []string{"--machine-token", "valid-machine-token", "--skip-verify"}, 0},
+		{"existing orchestrator", previousBinding, []string{"--enroll-token", "once"}, 0},
+		{"dispatch", "", []string{"--enroll-token", "once", "--remote-dispatch", "allow_all"}, 0},
+		{"upload", "", []string{"--enroll-token", "once", "--local-sync", "metadata_usage"}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			initial := tc.initial + "log_level: info\n"
+			path := writeBindingProfile(t, initial)
+			cp := &fakeEnrollControlPlane{}
+			srv := serveBindingControlPlane(t, cp)
+			_, err := executeBindingCLI(append([]string{"connect", srv.URL, "--heartbeat-only"}, tc.args...)...)
+			if err == nil || !strings.Contains(err.Error(), "heartbeat") || cp.enrollCalls.Load()+cp.registerCalls.Load() != tc.wantRPC {
+				t.Fatalf("wrong negotiation failure: %v", err)
+			}
+			checkBindingFile(t, path, initial)
+			checkBindingCredential(t, loadBindingProfile(t), "")
+		})
+	}
 }
 
 func TestConnectAndDisconnectCLI(t *testing.T) {

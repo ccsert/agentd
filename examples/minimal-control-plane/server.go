@@ -36,6 +36,7 @@ type minimalCP struct {
 
 type machine struct {
 	descriptor              *pb.MachineDescriptor
+	activeRunCount          int32
 	lastSeen                time.Time
 	attached                *attachment
 	capabilityBundleVersion string
@@ -106,6 +107,10 @@ func (m *minimalCP) EnrollMachine(_ context.Context, req *connect.Request[pb.Enr
 	if m.machines[id] == nil {
 		m.machines[id] = &machine{}
 	}
+	if prior := m.machines[id].descriptor; prior != nil && prior.GetHeartbeatOnly() != desc.GetHeartbeatOnly() {
+		m.mu.Unlock()
+		return nil, invalid("connection mode differs from machine binding")
+	}
 	if desc != nil {
 		cloned := proto.CloneOf(desc)
 		cloned.MachineId = id
@@ -113,18 +118,29 @@ func (m *minimalCP) EnrollMachine(_ context.Context, req *connect.Request[pb.Enr
 	} else {
 		m.machines[id].descriptor = &pb.MachineDescriptor{MachineId: id}
 	}
-	m.machines[id].lastSeen = time.Now()
+	if desc.GetHeartbeatOnly() {
+		m.machines[id].lastSeen = time.Time{}
+	} else {
+		m.machines[id].lastSeen = time.Now()
+	}
 	bundle := proto.CloneOf(m.bundle)
 	m.notify()
 	m.mu.Unlock()
 
+	syncMode, dispatch := pb.LocalSyncMode_LOCAL_SYNC_MODE_FULL_REDACTED, "isolated_only"
+	var capabilities []string
+	if desc.GetHeartbeatOnly() {
+		syncMode, dispatch = pb.LocalSyncMode_LOCAL_SYNC_MODE_OFF, "disabled"
+		capabilities = []string{"heartbeat_only", "sync_capability_bundle"}
+	}
 	m.logger.Info("machine enrolled", "machine_id", id, "display_name", req.Msg.GetDisplayName())
 	return connect.NewResponse(&pb.EnrollMachineResponse{
 		MachineId:                     id,
+		ServerCapabilities:            capabilities,
 		ControlPlaneToken:             "minimal-cp-token-" + id,
 		ControlPlaneEndpoint:          m.endpoint,
-		RecommendedLocalSyncMode:      pb.LocalSyncMode_LOCAL_SYNC_MODE_FULL_REDACTED,
-		RecommendedRemoteDispatchMode: "isolated_only",
+		RecommendedLocalSyncMode:      syncMode,
+		RecommendedRemoteDispatchMode: dispatch,
 		CapabilityBundle:              bundle,
 	}), nil
 }
@@ -139,14 +155,23 @@ func (m *minimalCP) RegisterMachine(_ context.Context, req *connect.Request[pb.R
 	if m.machines[id] == nil {
 		m.machines[id] = &machine{}
 	}
+	if previous := m.machines[id].descriptor; previous != nil && previous.GetHeartbeatOnly() != desc.GetHeartbeatOnly() {
+		m.mu.Unlock()
+		return nil, invalid("connection mode differs from machine binding")
+	}
 	m.machines[id].descriptor = desc
-	m.machines[id].lastSeen = time.Now()
+	if !desc.GetHeartbeatOnly() {
+		m.machines[id].lastSeen = time.Now()
+	}
 	m.notify()
 	m.mu.Unlock()
 
 	capabilities := []string{"attach", "claim_recovery", "fencing"}
 	if m.pollOnly {
 		capabilities = []string{"poll_only"}
+	}
+	if desc.GetHeartbeatOnly() {
+		capabilities = []string{"heartbeat_only", "sync_capability_bundle"}
 	}
 	m.logger.Info("machine registered", "machine_id", id, "runtimes", len(desc.GetRuntimes()))
 	return connect.NewResponse(&pb.RegisterMachineResponse{
@@ -173,12 +198,15 @@ func (m *minimalCP) heartbeat(id string, req *pb.HeartbeatRequest) *pb.Heartbeat
 	}
 	peer.lastSeen = now
 	peer.capabilityBundleVersion = req.GetCapabilityBundleVersion()
+	peer.activeRunCount = req.GetActiveRunCount()
 	if req.GetRuntimes() != nil {
 		desc := proto.CloneOf(peer.descriptor)
 		desc.Runtimes = req.GetRuntimes()
 		peer.descriptor = desc
 	}
-	m.reconcile(id, req.GetHeldRunIds(), now)
+	if !peer.descriptor.GetHeartbeatOnly() {
+		m.reconcile(id, req.GetHeldRunIds(), now)
+	}
 	return resp
 }
 
@@ -201,7 +229,7 @@ func (m *minimalCP) ClaimRuns(ctx context.Context, req *connect.Request[pb.Claim
 	for {
 		m.mu.Lock()
 		peer := m.machines[id]
-		if peer == nil {
+		if peer == nil || peer.descriptor.GetHeartbeatOnly() {
 			m.mu.Unlock()
 			return nil, notFound("machine")
 		}

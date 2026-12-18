@@ -37,6 +37,7 @@ type dispatchResponse struct {
 type machineView struct {
 	*pb.MachineDescriptor
 	Mode                    string    `json:"mode"`
+	ActiveRunCount          int32     `json:"active_run_count"`
 	LastSeen                time.Time `json:"last_seen"`
 	Online                  bool      `json:"online"`
 	CapabilityBundleVersion string    `json:"capability_bundle_version,omitempty"`
@@ -103,11 +104,13 @@ func (m *minimalCP) machineViews() []machineView {
 	result := make([]machineView, 0, len(m.machines))
 	for _, peer := range m.machines {
 		mode := "poll"
-		if peer.attached != nil {
+		if peer.descriptor.GetHeartbeatOnly() {
+			mode = "heartbeat_only"
+		} else if peer.attached != nil {
 			mode = "attach"
 		}
 		result = append(result, machineView{
-			MachineDescriptor: peer.descriptor, Mode: mode, LastSeen: peer.lastSeen,
+			MachineDescriptor: peer.descriptor, Mode: mode, LastSeen: peer.lastSeen, ActiveRunCount: peer.activeRunCount,
 			Online:                  peer.attached != nil || time.Since(peer.lastSeen) < 15*time.Second,
 			CapabilityBundleVersion: peer.capabilityBundleVersion,
 		})

@@ -3096,8 +3096,10 @@ type MachineDescriptor struct {
 	Labels            map[string]string      `protobuf:"bytes,8,rep,name=labels,proto3" json:"labels,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	Runtimes          []*RuntimeDescriptor   `protobuf:"bytes,9,rep,name=runtimes,proto3" json:"runtimes,omitempty"`
 	MaxConcurrentRuns int32                  `protobuf:"varint,10,opt,name=max_concurrent_runs,json=maxConcurrentRuns,proto3" json:"max_concurrent_runs,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// Require heartbeat_only in enrollment and registration server_capabilities.
+	HeartbeatOnly bool `protobuf:"varint,11,opt,name=heartbeat_only,json=heartbeatOnly,proto3" json:"heartbeat_only,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *MachineDescriptor) Reset() {
@@ -3198,6 +3200,13 @@ func (x *MachineDescriptor) GetMaxConcurrentRuns() int32 {
 		return x.MaxConcurrentRuns
 	}
 	return 0
+}
+
+func (x *MachineDescriptor) GetHeartbeatOnly() bool {
+	if x != nil {
+		return x.HeartbeatOnly
+	}
+	return false
 }
 
 type LeaseRef struct {
@@ -6568,7 +6577,7 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\rquota_windows\x18\x0f \x03(\v2\x1d.agentd.v1.RuntimeQuotaWindowR\fquotaWindows\x12#\n" +
 	"\rdefault_model\x18\x10 \x01(\tR\fdefaultModel\x12L\n" +
 	"\x13model_catalog_state\x18\x11 \x01(\x0e2\x1c.agentd.v1.ModelCatalogStateR\x11modelCatalogState\x12L\n" +
-	"\x13model_catalog_issue\x18\x12 \x01(\x0e2\x1c.agentd.v1.ModelCatalogIssueR\x11modelCatalogIssue\"\xd8\x03\n" +
+	"\x13model_catalog_issue\x18\x12 \x01(\x0e2\x1c.agentd.v1.ModelCatalogIssueR\x11modelCatalogIssue\"\xff\x03\n" +
 	"\x11MachineDescriptor\x12\x1d\n" +
 	"\n" +
 	"machine_id\x18\x01 \x01(\tR\tmachineId\x12!\n" +
@@ -6582,7 +6591,8 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\x06labels\x18\b \x03(\v2(.agentd.v1.MachineDescriptor.LabelsEntryR\x06labels\x128\n" +
 	"\bruntimes\x18\t \x03(\v2\x1c.agentd.v1.RuntimeDescriptorR\bruntimes\x12.\n" +
 	"\x13max_concurrent_runs\x18\n" +
-	" \x01(\x05R\x11maxConcurrentRuns\x1a9\n" +
+	" \x01(\x05R\x11maxConcurrentRuns\x12%\n" +
+	"\x0eheartbeat_only\x18\v \x01(\bR\rheartbeatOnly\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"}\n" +

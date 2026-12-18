@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -34,6 +35,7 @@ type ConnectOptions struct {
 	EnrollToken        string
 	MachineToken       string
 	SkipVerify         bool
+	HeartbeatOnly      bool
 	DisplayName        string
 	TrustTier          string
 	LocalSyncMode      string
@@ -51,6 +53,7 @@ type ConnectResult struct {
 	ConfigPath         string `json:"config_path"`
 	LocalSyncMode      string `json:"local_sync_mode"`
 	RemoteDispatchMode string `json:"remote_dispatch_mode"`
+	HeartbeatOnly      bool   `json:"heartbeat_only,omitempty"`
 	EnrolledViaRPC     bool   `json:"enrolled_via_rpc"`
 	BundleVersion      string `json:"capability_bundle_version,omitempty"`
 	CredentialsChanged bool   `json:"-"`
@@ -85,11 +88,27 @@ func ConnectProfile(ctx context.Context, cfg config.Config, opts ConnectOptions)
 	maps.Copy(labels, opts.Labels)
 	localSync := strings.TrimSpace(opts.LocalSyncMode)
 	dispatch := strings.TrimSpace(opts.RemoteDispatchMode)
+	if cfg.ControlPlaneEndpoint != "" && (opts.HeartbeatOnly || cfg.HeartbeatOnly) &&
+		(cfg.HeartbeatOnly != opts.HeartbeatOnly || strings.TrimRight(cfg.ControlPlaneEndpoint, "/") != endpoint) {
+		return ConnectResult{}, errors.New("cannot replace a bound profile in heartbeat-only mode: use a separate profile or disconnect first")
+	}
+	if opts.HeartbeatOnly {
+		if opts.SkipVerify {
+			return ConnectResult{}, errors.New("--heartbeat-only requires verification")
+		}
+		localSync = cmp.Or(localSync, config.LocalSyncModeOff)
+		dispatch = cmp.Or(dispatch, config.RemoteDispatchModeDisabled)
+	}
 	probeLevel := strings.ToLower(strings.TrimSpace(opts.ProbeLevel))
-	if probeLevel == "" && enrollToken != "" && cfg.ControlPlaneEndpoint == "" && !cfg.HasFileHeartbeatProbeLevel() {
-		probeLevel = config.HeartbeatProbeLevelModels
+	if probeLevel == "" && cfg.ControlPlaneEndpoint == "" && !cfg.HasFileHeartbeatProbeLevel() {
+		if opts.HeartbeatOnly {
+			probeLevel = config.HeartbeatProbeLevelLocal
+		} else if enrollToken != "" {
+			probeLevel = config.HeartbeatProbeLevelModels
+		}
 	}
 	binding := config.ControlPlaneBinding{
+		HeartbeatOnly:        opts.HeartbeatOnly,
 		HeartbeatProbeLevel:  probeLevel,
 		ControlPlaneEndpoint: endpoint,
 		TrustTier:            cmp.Or(strings.TrimSpace(opts.TrustTier), strings.TrimSpace(cfg.TrustTier), "personal"),
@@ -132,6 +151,9 @@ func ConnectProfile(ctx context.Context, cfg config.Config, opts ConnectOptions)
 		if err != nil {
 			return ConnectResult{}, err
 		}
+		if opts.HeartbeatOnly && !slices.Contains(resp.GetServerCapabilities(), "heartbeat_only") {
+			return ConnectResult{}, errors.New("control plane did not confirm heartbeat_only enrollment")
+		}
 		machineID = cmp.Or(strings.TrimSpace(resp.GetMachineId()), machineID)
 		machineToken = strings.TrimSpace(resp.GetControlPlaneToken())
 		if machineToken == "" {
@@ -143,9 +165,13 @@ func ConnectProfile(ctx context.Context, cfg config.Config, opts ConnectOptions)
 				return ConnectResult{}, fmt.Errorf("invalid enrollment response control_plane_endpoint: %w", err)
 			}
 		}
+		if opts.HeartbeatOnly && binding.ControlPlaneEndpoint != endpoint {
+			return ConnectResult{}, errors.New("heartbeat_only requires enrollment at the canonical endpoint")
+		}
 		binding.LocalSyncMode = cmp.Or(localSync, syncModeToConfig(resp.GetRecommendedLocalSyncMode()), binding.LocalSyncMode)
 		binding.RemoteDispatchMode = cmp.Or(dispatch, strings.TrimSpace(resp.GetRecommendedRemoteDispatchMode()), binding.RemoteDispatchMode)
-		if returned := resp.GetCapabilityBundle(); strings.TrimSpace(returned.GetBundleVersion()) != "" {
+		if returned := resp.GetCapabilityBundle(); strings.TrimSpace(returned.GetBundleVersion()) != "" &&
+			(!opts.HeartbeatOnly || slices.Contains(resp.GetServerCapabilities(), "sync_capability_bundle")) {
 			bundle = returned
 		}
 		update.Close()
@@ -180,6 +206,7 @@ func ConnectProfile(ctx context.Context, cfg config.Config, opts ConnectOptions)
 		ConfigPath:         configPath,
 		LocalSyncMode:      binding.LocalSyncMode,
 		RemoteDispatchMode: binding.RemoteDispatchMode,
+		HeartbeatOnly:      binding.HeartbeatOnly,
 		EnrolledViaRPC:     enrolled,
 		BundleVersion:      bundle.GetBundleVersion(),
 		CredentialsChanged: previousToken != machineToken,
@@ -263,6 +290,7 @@ func machineDescriptor(cfg config.Config, binding config.ControlPlaneBinding, ma
 	}
 	return &agentdv1.MachineDescriptor{
 		MachineId:         machineID,
+		HeartbeatOnly:     binding.HeartbeatOnly,
 		ProfileName:       cfg.Profile,
 		Hostname:          host,
 		Os:                runtime.GOOS,
@@ -297,6 +325,9 @@ func verifyMachineToken(ctx context.Context, client *http.Client, endpoint, toke
 	resp, err := newBindingClient(client, endpoint).RegisterMachine(ctx, req)
 	if err != nil {
 		return "", fmt.Errorf("verify machine token with control plane %s: %w", endpoint, err)
+	}
+	if machine.GetHeartbeatOnly() && !slices.Contains(resp.Msg.GetServerCapabilities(), "heartbeat_only") {
+		return "", errors.New("control plane did not confirm heartbeat_only registration")
 	}
 	return cmp.Or(strings.TrimSpace(resp.Msg.GetMachineId()), machine.GetMachineId()), nil
 }

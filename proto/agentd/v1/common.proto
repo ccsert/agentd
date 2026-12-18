@@ -368,6 +368,8 @@ message MachineDescriptor {
   map<string, string> labels = 8;
   repeated RuntimeDescriptor runtimes = 9;
   int32 max_concurrent_runs = 10;
+  // Require heartbeat_only in enrollment and registration server_capabilities.
+  bool heartbeat_only = 11;
 }
 
 message LeaseRef {

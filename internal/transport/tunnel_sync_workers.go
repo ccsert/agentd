@@ -94,12 +94,14 @@ func (t *TunnelClient) startSyncWorkers(group *errgroup.Group, ctx context.Conte
 		})
 	})
 	start(func(ctx context.Context) error { return t.runLeaseRenewals(ctx, reg) })
-	start(func(ctx context.Context) error {
-		return t.runSyncBatches(ctx, 30*time.Second, 30*time.Second, reg.capRefresh, func(ctx context.Context) (syncBatch, error) {
-			return syncBatch{}, t.syncCapabilities(ctx, reg)
-		})
-	})
+	start(func(ctx context.Context) error { return t.runBundleSync(ctx, reg) })
 	return stop
+}
+
+func (t *TunnelClient) runBundleSync(ctx context.Context, reg *registration) error {
+	return t.runSyncBatches(ctx, 30*time.Second, 30*time.Second, reg.capRefresh, func(ctx context.Context) (syncBatch, error) {
+		return syncBatch{}, t.syncCapabilities(ctx, reg)
+	})
 }
 
 type syncBatch struct {

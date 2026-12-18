@@ -96,6 +96,7 @@ Common `run` flags include `--workdir`, `--local-worktree`, `--shadow-git`, `--w
 |---|---|
 | `--trust-tier` | `personal`, `shared_isolated` |
 | `--local-sync` | `off`, `metadata_usage`, `full_redacted` |
+| `--heartbeat-only` | Require negotiated registration and heartbeats, with optional capability sync and no dispatch or Run upload |
 | `--remote-dispatch` | `disabled`, `isolated_only`, `allow_all` |
 | `--install-service` | Register the OS background service |
 

@@ -55,6 +55,9 @@ func (c Config) Validate() error {
 }
 
 func (c Config) validateHybridModes() error {
+	if c.HeartbeatOnly && (c.EffectiveLocalSyncMode() != LocalSyncModeOff || c.EffectiveRemoteDispatchMode() != RemoteDispatchModeDisabled) {
+		return fmt.Errorf("heartbeat_only requires local_sync_mode=off and remote_dispatch_mode=disabled")
+	}
 	switch mode := c.EffectiveLocalSyncMode(); mode {
 	case LocalSyncModeOff, LocalSyncModeMetadataUsage, LocalSyncModeFullRedacted:
 	default:

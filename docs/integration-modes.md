@@ -23,6 +23,17 @@
 4. CLI 将机器令牌存入系统凭据存储或 Profile 本地凭据文件，原子替换 `config.yaml`，随后在 `state.db` 写入机器绑定与带版本号的初始能力包。
 5. 运行 `agentd daemon run --profile work` 启用出站连接，或通过 `--install-service` 注册系统后台服务。已运行的守护进程需重启以加载变更。
 
+### 轻量直连
+
+只需节点在线状态与运行时清单时，选用独立 Profile。已有业务控制面的 Profile 保持原连接，由原控制面向需要状态的平台同步。
+
+```bash
+agentd connect https://cp.example.com/rpc --profile inventory --heartbeat-only --enroll-token "<once>"
+agentd daemon run --profile inventory
+```
+
+`--heartbeat-only` 固定本地同步为 `off`、派单为 `disabled`，禁止跳过验证。新绑定默认探测本机安装清单（`local`），已有或显式指定的探测设置优先。请使用最终接入地址，轻量模式拒绝服务端改写地址或环境变量切换绑定。启动后用 `agentd status --profile inventory` 分别检查模式与连接状态。切换模式或控制面前先停止守护进程并解除绑定，或使用新 Profile。旧服务端可能已消费令牌，协商失败后确认服务端版本并重新签发。旧客户端不能用于轻量接入。
+
 ### 常用命令
 
 ```bash
@@ -57,7 +68,7 @@ agentd disconnect --profile work
 
 无论使用 **Go (`connect-go`)**、**Java 17+ (`grpc-java`)** 还是 **TypeScript (`connect-es`)** 实现 `ControlPlaneService`：
 1. **入网与鉴权**：`EnrollMachine` 校验一次性入网令牌。其余 12 个 RPC 校验 `Authorization: Bearer <control_plane_token>`，并按凭据关联机器身份。[最小控制面示例](../examples/minimal-control-plane)仅供本地联调，生产控制面须实现真实令牌签发、校验和吊销。
-2. **双传输兼容**：支持 HTTP/2 `Attach` 双向流（Go 1.26 原生 `http.Protocols` 支持 h2c/TLS），同时实现 `ClaimRuns`/`PushEvents`/`PollCommands`/`Heartbeat` 保障受限代理下的 HTTP/1.1 降级。
+2. **完整隧道双传输兼容**：支持 HTTP/2 `Attach` 双向流（Go 1.26 原生 `http.Protocols` 支持 h2c/TLS），同时实现 `ClaimRuns`/`PushEvents`/`PollCommands`/`Heartbeat` 保障受限代理下的 HTTP/1.1 降级。
 3. **分布式不变量**：
    - 模式 1（`lease_epoch > 0`）：`PushEvents`、`RenewLease`、`AckCommand`、`CompleteRun` 严格执行 `lease_epoch` 围栏拒绝与 `(stream_id, seq)` 幂等去重；
    - 模式 2（`RUN_ORIGIN_LOCAL`）：`SyncLocalRun` / `PushLocalEvents` 无 Lease Fencing 干扰，通过 `correlation_ref` 关联业务对象，仅当本地开启 `COLLABORATION_MODE_SHARED` 且策略允许时才下发协作命令；

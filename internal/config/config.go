@@ -23,6 +23,7 @@ type Config struct {
 	DataDir               string            `koanf:"data_dir"`
 	ListenAddr            string            `koanf:"listen_addr"`
 	LocalAuth             bool              `koanf:"local_auth"`
+	HeartbeatOnly         bool              `koanf:"heartbeat_only"`
 	ControlPlaneEndpoint  string            `koanf:"control_plane_endpoint"`
 	TrustTier             string            `koanf:"trust_tier"` // "personal" or "shared_isolated"
 	MaxConcurrentRuns     int               `koanf:"max_concurrent_runs"`
@@ -172,6 +173,7 @@ func loadConfig(profile, configPath string, explain bool) (Config, []ProvenanceE
 	}
 
 	fileProbeLevel := k.String("heartbeat_probe_level")
+	fileHeartbeatOnly, fileEndpoint := k.Bool("heartbeat_only"), k.String("control_plane_endpoint")
 	envProvider := env.Provider("AGENTD_", ".", func(name string) string {
 		key := strings.ToLower(strings.TrimPrefix(name, "AGENTD_"))
 		if explain {
@@ -189,6 +191,11 @@ func loadConfig(profile, configPath string, explain bool) (Config, []ProvenanceE
 	var cfg Config
 	if err := k.Unmarshal("", &cfg); err != nil {
 		return Config{}, nil, fmt.Errorf("unmarshal config: %w", err)
+	}
+	// Never route a saved inventory credential into a full tunnel or a
+	// different server through an inherited environment override.
+	if fileHeartbeatOnly && (!cfg.HeartbeatOnly || cfg.ControlPlaneEndpoint != fileEndpoint) {
+		return Config{}, nil, errors.New("environment cannot override a heartbeat_only binding")
 	}
 	if cfg.MaxConcurrentRuns <= 0 {
 		cfg.MaxConcurrentRuns = 1

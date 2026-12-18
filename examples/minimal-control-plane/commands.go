@@ -40,7 +40,7 @@ func (m *minimalCP) PollCommands(ctx context.Context, req *connect.Request[pb.Po
 	for {
 		m.mu.Lock()
 		peer := m.machines[id]
-		if peer == nil {
+		if peer == nil || peer.descriptor.GetHeartbeatOnly() {
 			m.mu.Unlock()
 			return nil, notFound("machine")
 		}

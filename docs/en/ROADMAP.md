@@ -4,6 +4,8 @@ The [Chinese roadmap](../ROADMAP.md) tracks milestones and architectural boundar
 
 The current stable release is [v0.21.0](https://github.com/ccsert/agentd/releases/tag/v0.21.0).
 
+The development branch supports opt-in [heartbeat-only connections](integration-modes.md) for inventory and optional capability sync without remote dispatch.
+
 ## Convergence before v1.0.0
 
 1. **Daemon service boundaries.** The current `DaemonService` has 34 RPCs. Evaluate `RunService` for runs and event streams, `WorkspaceService` for diffs, merges, and cleanup, `PluginService` for plugin operations, and `StorageService` for inventory, snapshots, and GC. Assign shared entry points such as status and probes during the review. GA preserves existing `agentd.v1.DaemonService` paths, fields, and semantics, using the `v0.18.2` contract and older clients for compatibility checks. If the split warrants a new API, evaluate additive services sharing existing handlers or introduce a separate `v2` with a migration path. Migrate new callers from `CheckMergeWorkspacesRequest.apply_to_local_path` to a check followed by explicit `ApplyWorkspaceMerge` with `expected_merged_tree_sha` and an idempotency key. Preserve the legacy field in v1, evaluate marking it deprecated, and reserve its number and name if it is removed in the next major version.

@@ -148,6 +148,7 @@ func (s *DaemonServer) GetStatus(ctx context.Context, req *connect.Request[agent
 	return connect.NewResponse(&agentdv1.GetStatusResponse{
 		Machine: &agentdv1.MachineDescriptor{
 			MachineId:         s.machineID,
+			HeartbeatOnly:     s.cfg.HeartbeatOnly,
 			ProfileName:       s.cfg.Profile,
 			Hostname:          host,
 			Os:                runtime.GOOS,

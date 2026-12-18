@@ -53,6 +53,9 @@ func newStatusCmd(flags *globalFlags) *cobra.Command {
 			t.field(ui.text("Profile", "配置档"), textCell(machine.GetProfileName()))
 			t.field(ui.text("Version", "版本"), textCell(machine.GetAgentdVersion()))
 			t.field(ui.text("Control plane", "控制面"), connection)
+			if machine.GetHeartbeatOnly() {
+				t.field(ui.text("Connection mode", "连接模式"), "heartbeat_only")
+			}
 			if level := liveHeartbeatProbeLevel(resp.Msg); level != "" {
 				t.field(ui.text("Heartbeat probe level", "心跳探测级别"), level)
 			}

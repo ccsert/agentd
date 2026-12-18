@@ -21,10 +21,22 @@ func (t *TunnelClient) servePolling(ctx context.Context, reg *registration, unti
 		defer cancel()
 	}
 	group, pollCtx := errgroup.WithContext(ctx)
-	reg.claims = t.startClaimPool(pollCtx, reg)
-	defer reg.claims.wg.Wait()
-	stopSync := t.startSyncWorkers(group, pollCtx, reg, nil)
-	defer stopSync()
+	// Keep inventory connections on an explicit allowlist. Disabling claims
+	// alone would still start command, lease and WAL workers.
+	if t.cfg.HeartbeatOnly {
+		if reg.syncBundle {
+			group.Go(func() error { return t.runBundleSync(pollCtx, reg) })
+		}
+	} else {
+		reg.claims = t.startClaimPool(pollCtx, reg)
+		defer reg.claims.wg.Wait()
+		stopSync := t.startSyncWorkers(group, pollCtx, reg, nil)
+		defer stopSync()
+		group.Go(func() error {
+			return runPeriodic(pollCtx, syncInterval, func(ctx context.Context) error { return t.claimRuns(ctx, reg) })
+		})
+		group.Go(func() error { return t.pollCommands(pollCtx, reg) })
+	}
 	group.Go(func() error {
 		return runPeriodic(pollCtx, reg.heartbeat, func(ctx context.Context) error {
 			hb, err := t.heartbeat(ctx, reg)
@@ -43,12 +55,6 @@ func (t *TunnelClient) servePolling(ctx context.Context, reg *registration, unti
 			t.setConnected(ctx, true)
 			return nil
 		})
-	})
-	group.Go(func() error {
-		return runPeriodic(pollCtx, syncInterval, func(ctx context.Context) error { return t.claimRuns(ctx, reg) })
-	})
-	group.Go(func() error {
-		return t.pollCommands(pollCtx, reg)
 	})
 	err := group.Wait()
 	if !until.IsZero() && errors.Is(ctx.Err(), context.DeadlineExceeded) {

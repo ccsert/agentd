@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
@@ -17,6 +18,45 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 )
+
+func TestHeartbeatOnlyControlPlane(t *testing.T) {
+	ctx, srv, c := hybridPlane(t)
+	desc := &pb.MachineDescriptor{MachineId: "inventory", HeartbeatOnly: true}
+	en, err := c.EnrollMachine(ctx, connect.NewRequest(&pb.EnrollMachineRequest{Machine: desc, EnrollmentToken: "test"}))
+	if err != nil || !slices.Contains(en.Msg.GetServerCapabilities(), "heartbeat_only") {
+		t.Fatalf("enrollment: %v, %v", en, err)
+	}
+	reg, err := c.RegisterMachine(ctx, connect.NewRequest(&pb.RegisterMachineRequest{Machine: desc}))
+	if err != nil || !slices.Contains(reg.Msg.GetServerCapabilities(), "heartbeat_only") {
+		t.Fatalf("registration: %v, %v", reg, err)
+	}
+	view := func() machineView {
+		rows := adminJSON[[]machineView](t, ctx, srv.URL, "GET", "/admin/machines", "", http.StatusOK)
+		if len(rows) != 1 {
+			t.Fatalf("machine count %d", len(rows))
+		}
+		return rows[0]
+	}
+	if v := view(); v.Online || v.Mode != "heartbeat_only" {
+		t.Fatal("unexpected initial state", v)
+	}
+	if _, err := c.Heartbeat(ctx, connect.NewRequest(&pb.HeartbeatRequest{MachineId: "inventory", ActiveRunCount: 2})); err != nil {
+		t.Fatal(err)
+	}
+	if v := view(); !v.Online || v.ActiveRunCount != 2 {
+		t.Fatal("missing heartbeat", v)
+	}
+	if _, err := c.ClaimRuns(ctx, connect.NewRequest(&pb.ClaimRunsRequest{MachineId: "inventory", MaxClaims: 1})); err == nil {
+		t.Fatal("dispatch accepted")
+	}
+	if _, err := c.PollCommands(ctx, connect.NewRequest(&pb.PollCommandsRequest{MachineId: "inventory"})); err == nil {
+		t.Fatal("poll accepted")
+	}
+	desc.HeartbeatOnly = false
+	if _, err := c.RegisterMachine(ctx, connect.NewRequest(&pb.RegisterMachineRequest{Machine: desc})); err == nil {
+		t.Fatal("silent downgrade")
+	}
+}
 
 func TestCapabilityBundle(t *testing.T) {
 	ctx, server, client := hybridPlane(t)

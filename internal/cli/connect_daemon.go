@@ -62,7 +62,7 @@ func inspectConnectedDaemon(ctx context.Context, flags *globalFlags, cfg config.
 			// invocation is observable in that case.
 			previous := cmp.Or(report.DaemonHeartbeatProbeLevel, cfg.EffectiveHeartbeatProbeLevel())
 			report.DaemonRestartRequired = !status.statusRead || report.DaemonEndpoint != res.Endpoint ||
-				status.MachineID != res.MachineID || res.CredentialsChanged || previous != report.HeartbeatProbeLevel
+				status.MachineID != res.MachineID || status.HeartbeatOnly != res.HeartbeatOnly || res.CredentialsChanged || previous != report.HeartbeatProbeLevel
 		}
 	}
 	if !report.DaemonRunning || report.DaemonRestartRequired {
