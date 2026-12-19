@@ -36,7 +36,7 @@ func (k *Kit) GetRun(runID string) (Run, error) {
 		return Run{}, missing("run")
 	}
 	k.expireLocked(r, time.Now())
-	result := Run{ID: runID, MachineID: r.machine, State: r.state, Completion: proto.CloneOf(r.completion)}
+	result := Run{ID: runID, MachineID: r.machine, State: r.state, Completion: proto.CloneOf(r.completion), CompletionReady: r.walDone}
 	keys := make([]interactionKey, 0, len(r.interactions))
 	for key := range r.interactions {
 		keys = append(keys, key)

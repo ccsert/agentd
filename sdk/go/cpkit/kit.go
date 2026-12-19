@@ -51,6 +51,8 @@ type Run struct {
 	State         pb.RunState
 	Pending       []*pb.InteractionRequest
 	Completion    *pb.CompleteRunRequest
+	// CompletionReady is true once WatchRun can deliver OnComplete.
+	CompletionReady bool
 }
 
 type run struct {

@@ -179,13 +179,14 @@ func TestPollingRunLifecycle(t *testing.T) {
 		t.Fatalf("premature terminal ack: %d", ack)
 	}
 	push("first", epoch, record(6, requested, "late"))
-	k.mu.Lock()
-	childClosed := k.runs["run"].walDone
-	k.mu.Unlock()
-	if childClosed {
-		t.Fatal("child terminal closed the root stream")
+	snapshot, err := k.GetRun("run")
+	if err != nil || snapshot.Completion == nil || snapshot.CompletionReady {
+		t.Fatalf("receipt and child terminal must wait for root WAL: %+v %v", snapshot, err)
 	}
 	push("first", epoch, last)
+	if snapshot, err = k.GetRun("run"); err != nil || !snapshot.CompletionReady {
+		t.Fatalf("root WAL did not release completion: %+v %v", snapshot, err)
+	}
 	checkRun(t, k, succeeded, 0)
 
 	var seq []uint64
