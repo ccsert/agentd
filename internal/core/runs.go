@@ -9,6 +9,7 @@ import (
 
 	"agentd.dev/agentd/internal/spi"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -90,6 +91,15 @@ func (k *Kernel) populateTerminalSummary(ctx context.Context, run *agentdv1.RunS
 	rec := spi.RunRecord{StreamID: run.GetStreamId(), State: run.GetState()}
 	terminal, err := k.terminalEvent(ctx, rec, run.GetLatestSeq())
 	run.Usage, run.Failure = terminal.GetUsage(), terminal.GetFailure()
+	if terminal == nil && (run.State == agentdv1.RunState_RUN_STATE_RUNNING || run.State == agentdv1.RunState_RUN_STATE_WAITING_INTERACTION) {
+		if ar := k.activeRun(run.RunId); ar != nil && ar.streamID == run.StreamId {
+			ar.stopMu.Lock()
+			if ar.usageSeq <= run.LatestSeq {
+				run.Usage = proto.CloneOf(ar.usageSnapshot)
+			}
+			ar.stopMu.Unlock()
+		}
+	}
 	return err
 }
 

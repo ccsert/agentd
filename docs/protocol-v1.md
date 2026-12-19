@@ -428,3 +428,5 @@ GetRunResponse 与 RunSummary 增加可选消息 activity。旧服务未返回�
 
 ### 可选服务档位
 RuntimeCapabilities.supports_priority 标记驱动可传递优先服务请求，ModelDescriptor.supports_priority 标记模型目录的声明。调用方同时检查二者。RunSpec.service_tier 留空沿用运行时设置，priority 显式请求优先服务。未支持的值及驱动拒绝请求。GetRun.interaction_policy.service_tier 回读请求档位，不能用作计费或实际速度的凭证。复用会话须匹配该参数。
+
+活动会话的 GetRun 和 ListRuns 返回当前流已持久化的最近根级用量快照，包括运行时上报的 context_used_tokens 和 context_window_tokens。忽略子代理独立报告，未上报时保持未知。终态使用终态事件。

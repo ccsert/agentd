@@ -46,6 +46,8 @@ type activeRun struct {
 	closeAfterTurn bool
 	turn           turnProgress
 	pendingTurns   int
+	usageSeq       uint64
+	usageSnapshot  *agentdv1.UsageMetrics
 	delivering     bool
 
 	commandGate   chan struct{}

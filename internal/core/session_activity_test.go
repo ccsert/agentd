@@ -55,3 +55,21 @@ func TestSessionActivityTracksRootTurn(t *testing.T) {
 	run.StreamId = "old"
 	expect(pb.SessionPhase_SESSION_PHASE_RECOVERING)
 }
+
+func TestActiveUsageIsIsolatedByStreamAndCursor(t *testing.T) {
+	ar := &activeRun{streamID: "stream", stop: make(chan struct{}), usageSeq: 5, usageSnapshot: &pb.UsageMetrics{ContextUsedTokens: 233, ContextWindowTokens: 1024}}
+	k := &Kernel{activeRuns: map[string]*activeRun{"run": ar}}
+	for _, tc := range []struct {
+		stream string
+		seq    uint64
+		want   int64
+	}{{"stream", 5, 233}, {"stream", 6, 233}, {"old", 6, 0}, {"stream", 4, 0}} {
+		run := &pb.RunSummary{RunId: "run", StreamId: tc.stream, LatestSeq: tc.seq, State: pb.RunState_RUN_STATE_RUNNING}
+		if err := k.populateTerminalSummary(t.Context(), run); err != nil || run.GetUsage().GetContextUsedTokens() != tc.want {
+			t.Fatalf("snapshot %v %v", run, err)
+		}
+		if run.Usage != nil {
+			run.Usage.ContextUsedTokens = 1
+		}
+	}
+}

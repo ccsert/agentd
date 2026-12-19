@@ -133,6 +133,11 @@ func (k *Kernel) consumeSession(ar *activeRun) {
 				writeFailed(err)
 			} else {
 				seq = rec.GetSeq()
+				if len(rec.GetAgentPath()) == 0 && rec.GetControlEvent().GetUsage() != nil {
+					ar.stopMu.Lock()
+					ar.usageSnapshot, ar.usageSeq = proto.CloneOf(outcome.usage), seq
+					ar.stopMu.Unlock()
+				}
 				ar.observeTurn(rec)
 				ar.watchdog.recordPersisted(semanticKind, toolCallID)
 				if fresh {
