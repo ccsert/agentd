@@ -59,6 +59,9 @@ const (
 	DaemonServiceApplyWorkspaceMergeProcedure = "/agentd.v1.DaemonService/ApplyWorkspaceMerge"
 	// DaemonServiceRunGCProcedure is the fully-qualified name of the DaemonService's RunGC RPC.
 	DaemonServiceRunGCProcedure = "/agentd.v1.DaemonService/RunGC"
+	// DaemonServiceSetLocalConcurrencyProcedure is the fully-qualified name of the DaemonService's
+	// SetLocalConcurrency RPC.
+	DaemonServiceSetLocalConcurrencyProcedure = "/agentd.v1.DaemonService/SetLocalConcurrency"
 	// DaemonServiceGetStatusProcedure is the fully-qualified name of the DaemonService's GetStatus RPC.
 	DaemonServiceGetStatusProcedure = "/agentd.v1.DaemonService/GetStatus"
 	// DaemonServiceProbeRuntimesProcedure is the fully-qualified name of the DaemonService's
@@ -167,6 +170,7 @@ type DaemonServiceClient interface {
 	ReloadPlugins(context.Context, *connect.Request[v1.ReloadPluginsRequest]) (*connect.Response[v1.ReloadPluginsResponse], error)
 	ApplyWorkspaceMerge(context.Context, *connect.Request[v1.ApplyWorkspaceMergeRequest]) (*connect.Response[v1.ApplyWorkspaceMergeResponse], error)
 	RunGC(context.Context, *connect.Request[v1.RunGCRequest]) (*connect.Response[v1.RunGCResponse], error)
+	SetLocalConcurrency(context.Context, *connect.Request[v1.SetLocalConcurrencyRequest]) (*connect.Response[v1.SetLocalConcurrencyResponse], error)
 	GetStatus(context.Context, *connect.Request[v1.GetStatusRequest]) (*connect.Response[v1.GetStatusResponse], error)
 	ProbeRuntimes(context.Context, *connect.Request[v1.ProbeRuntimesRequest]) (*connect.Response[v1.ProbeRuntimesResponse], error)
 	StartRun(context.Context, *connect.Request[v1.StartRunRequest]) (*connect.Response[v1.StartRunResponse], error)
@@ -266,6 +270,12 @@ func NewDaemonServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			httpClient,
 			baseURL+DaemonServiceRunGCProcedure,
 			connect.WithSchema(daemonServiceMethods.ByName("RunGC")),
+			connect.WithClientOptions(opts...),
+		),
+		setLocalConcurrency: connect.NewClient[v1.SetLocalConcurrencyRequest, v1.SetLocalConcurrencyResponse](
+			httpClient,
+			baseURL+DaemonServiceSetLocalConcurrencyProcedure,
+			connect.WithSchema(daemonServiceMethods.ByName("SetLocalConcurrency")),
 			connect.WithClientOptions(opts...),
 		),
 		getStatus: connect.NewClient[v1.GetStatusRequest, v1.GetStatusResponse](
@@ -486,6 +496,7 @@ type daemonServiceClient struct {
 	reloadPlugins            *connect.Client[v1.ReloadPluginsRequest, v1.ReloadPluginsResponse]
 	applyWorkspaceMerge      *connect.Client[v1.ApplyWorkspaceMergeRequest, v1.ApplyWorkspaceMergeResponse]
 	runGC                    *connect.Client[v1.RunGCRequest, v1.RunGCResponse]
+	setLocalConcurrency      *connect.Client[v1.SetLocalConcurrencyRequest, v1.SetLocalConcurrencyResponse]
 	getStatus                *connect.Client[v1.GetStatusRequest, v1.GetStatusResponse]
 	probeRuntimes            *connect.Client[v1.ProbeRuntimesRequest, v1.ProbeRuntimesResponse]
 	startRun                 *connect.Client[v1.StartRunRequest, v1.StartRunResponse]
@@ -565,6 +576,11 @@ func (c *daemonServiceClient) ApplyWorkspaceMerge(ctx context.Context, req *conn
 // RunGC calls agentd.v1.DaemonService.RunGC.
 func (c *daemonServiceClient) RunGC(ctx context.Context, req *connect.Request[v1.RunGCRequest]) (*connect.Response[v1.RunGCResponse], error) {
 	return c.runGC.CallUnary(ctx, req)
+}
+
+// SetLocalConcurrency calls agentd.v1.DaemonService.SetLocalConcurrency.
+func (c *daemonServiceClient) SetLocalConcurrency(ctx context.Context, req *connect.Request[v1.SetLocalConcurrencyRequest]) (*connect.Response[v1.SetLocalConcurrencyResponse], error) {
+	return c.setLocalConcurrency.CallUnary(ctx, req)
 }
 
 // GetStatus calls agentd.v1.DaemonService.GetStatus.
@@ -748,6 +764,7 @@ type DaemonServiceHandler interface {
 	ReloadPlugins(context.Context, *connect.Request[v1.ReloadPluginsRequest]) (*connect.Response[v1.ReloadPluginsResponse], error)
 	ApplyWorkspaceMerge(context.Context, *connect.Request[v1.ApplyWorkspaceMergeRequest]) (*connect.Response[v1.ApplyWorkspaceMergeResponse], error)
 	RunGC(context.Context, *connect.Request[v1.RunGCRequest]) (*connect.Response[v1.RunGCResponse], error)
+	SetLocalConcurrency(context.Context, *connect.Request[v1.SetLocalConcurrencyRequest]) (*connect.Response[v1.SetLocalConcurrencyResponse], error)
 	GetStatus(context.Context, *connect.Request[v1.GetStatusRequest]) (*connect.Response[v1.GetStatusResponse], error)
 	ProbeRuntimes(context.Context, *connect.Request[v1.ProbeRuntimesRequest]) (*connect.Response[v1.ProbeRuntimesResponse], error)
 	StartRun(context.Context, *connect.Request[v1.StartRunRequest]) (*connect.Response[v1.StartRunResponse], error)
@@ -843,6 +860,12 @@ func NewDaemonServiceHandler(svc DaemonServiceHandler, opts ...connect.HandlerOp
 		DaemonServiceRunGCProcedure,
 		svc.RunGC,
 		connect.WithSchema(daemonServiceMethods.ByName("RunGC")),
+		connect.WithHandlerOptions(opts...),
+	)
+	daemonServiceSetLocalConcurrencyHandler := connect.NewUnaryHandler(
+		DaemonServiceSetLocalConcurrencyProcedure,
+		svc.SetLocalConcurrency,
+		connect.WithSchema(daemonServiceMethods.ByName("SetLocalConcurrency")),
 		connect.WithHandlerOptions(opts...),
 	)
 	daemonServiceGetStatusHandler := connect.NewUnaryHandler(
@@ -1069,6 +1092,8 @@ func NewDaemonServiceHandler(svc DaemonServiceHandler, opts ...connect.HandlerOp
 			daemonServiceApplyWorkspaceMergeHandler.ServeHTTP(w, r)
 		case DaemonServiceRunGCProcedure:
 			daemonServiceRunGCHandler.ServeHTTP(w, r)
+		case DaemonServiceSetLocalConcurrencyProcedure:
+			daemonServiceSetLocalConcurrencyHandler.ServeHTTP(w, r)
 		case DaemonServiceGetStatusProcedure:
 			daemonServiceGetStatusHandler.ServeHTTP(w, r)
 		case DaemonServiceProbeRuntimesProcedure:
@@ -1180,6 +1205,10 @@ func (UnimplementedDaemonServiceHandler) ApplyWorkspaceMerge(context.Context, *c
 
 func (UnimplementedDaemonServiceHandler) RunGC(context.Context, *connect.Request[v1.RunGCRequest]) (*connect.Response[v1.RunGCResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.DaemonService.RunGC is not implemented"))
+}
+
+func (UnimplementedDaemonServiceHandler) SetLocalConcurrency(context.Context, *connect.Request[v1.SetLocalConcurrencyRequest]) (*connect.Response[v1.SetLocalConcurrencyResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.DaemonService.SetLocalConcurrency is not implemented"))
 }
 
 func (UnimplementedDaemonServiceHandler) GetStatus(context.Context, *connect.Request[v1.GetStatusRequest]) (*connect.Response[v1.GetStatusResponse], error) {

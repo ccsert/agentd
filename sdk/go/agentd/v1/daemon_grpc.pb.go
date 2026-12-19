@@ -28,6 +28,7 @@ const (
 	DaemonService_ReloadPlugins_FullMethodName            = "/agentd.v1.DaemonService/ReloadPlugins"
 	DaemonService_ApplyWorkspaceMerge_FullMethodName      = "/agentd.v1.DaemonService/ApplyWorkspaceMerge"
 	DaemonService_RunGC_FullMethodName                    = "/agentd.v1.DaemonService/RunGC"
+	DaemonService_SetLocalConcurrency_FullMethodName      = "/agentd.v1.DaemonService/SetLocalConcurrency"
 	DaemonService_GetStatus_FullMethodName                = "/agentd.v1.DaemonService/GetStatus"
 	DaemonService_ProbeRuntimes_FullMethodName            = "/agentd.v1.DaemonService/ProbeRuntimes"
 	DaemonService_StartRun_FullMethodName                 = "/agentd.v1.DaemonService/StartRun"
@@ -77,6 +78,7 @@ type DaemonServiceClient interface {
 	ReloadPlugins(ctx context.Context, in *ReloadPluginsRequest, opts ...grpc.CallOption) (*ReloadPluginsResponse, error)
 	ApplyWorkspaceMerge(ctx context.Context, in *ApplyWorkspaceMergeRequest, opts ...grpc.CallOption) (*ApplyWorkspaceMergeResponse, error)
 	RunGC(ctx context.Context, in *RunGCRequest, opts ...grpc.CallOption) (*RunGCResponse, error)
+	SetLocalConcurrency(ctx context.Context, in *SetLocalConcurrencyRequest, opts ...grpc.CallOption) (*SetLocalConcurrencyResponse, error)
 	GetStatus(ctx context.Context, in *GetStatusRequest, opts ...grpc.CallOption) (*GetStatusResponse, error)
 	ProbeRuntimes(ctx context.Context, in *ProbeRuntimesRequest, opts ...grpc.CallOption) (*ProbeRuntimesResponse, error)
 	StartRun(ctx context.Context, in *StartRunRequest, opts ...grpc.CallOption) (*StartRunResponse, error)
@@ -214,6 +216,16 @@ func (c *daemonServiceClient) RunGC(ctx context.Context, in *RunGCRequest, opts 
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(RunGCResponse)
 	err := c.cc.Invoke(ctx, DaemonService_RunGC_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *daemonServiceClient) SetLocalConcurrency(ctx context.Context, in *SetLocalConcurrencyRequest, opts ...grpc.CallOption) (*SetLocalConcurrencyResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SetLocalConcurrencyResponse)
+	err := c.cc.Invoke(ctx, DaemonService_SetLocalConcurrency_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -600,6 +612,7 @@ type DaemonServiceServer interface {
 	ReloadPlugins(context.Context, *ReloadPluginsRequest) (*ReloadPluginsResponse, error)
 	ApplyWorkspaceMerge(context.Context, *ApplyWorkspaceMergeRequest) (*ApplyWorkspaceMergeResponse, error)
 	RunGC(context.Context, *RunGCRequest) (*RunGCResponse, error)
+	SetLocalConcurrency(context.Context, *SetLocalConcurrencyRequest) (*SetLocalConcurrencyResponse, error)
 	GetStatus(context.Context, *GetStatusRequest) (*GetStatusResponse, error)
 	ProbeRuntimes(context.Context, *ProbeRuntimesRequest) (*ProbeRuntimesResponse, error)
 	StartRun(context.Context, *StartRunRequest) (*StartRunResponse, error)
@@ -670,6 +683,9 @@ func (UnimplementedDaemonServiceServer) ApplyWorkspaceMerge(context.Context, *Ap
 }
 func (UnimplementedDaemonServiceServer) RunGC(context.Context, *RunGCRequest) (*RunGCResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method RunGC not implemented")
+}
+func (UnimplementedDaemonServiceServer) SetLocalConcurrency(context.Context, *SetLocalConcurrencyRequest) (*SetLocalConcurrencyResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SetLocalConcurrency not implemented")
 }
 func (UnimplementedDaemonServiceServer) GetStatus(context.Context, *GetStatusRequest) (*GetStatusResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetStatus not implemented")
@@ -945,6 +961,24 @@ func _DaemonService_RunGC_Handler(srv interface{}, ctx context.Context, dec func
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(DaemonServiceServer).RunGC(ctx, req.(*RunGCRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _DaemonService_SetLocalConcurrency_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SetLocalConcurrencyRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DaemonServiceServer).SetLocalConcurrency(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DaemonService_SetLocalConcurrency_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DaemonServiceServer).SetLocalConcurrency(ctx, req.(*SetLocalConcurrencyRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -1578,6 +1612,10 @@ var DaemonService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "RunGC",
 			Handler:    _DaemonService_RunGC_Handler,
+		},
+		{
+			MethodName: "SetLocalConcurrency",
+			Handler:    _DaemonService_SetLocalConcurrency_Handler,
 		},
 		{
 			MethodName: "GetStatus",

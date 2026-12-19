@@ -29,6 +29,17 @@ message GetStatusResponse {
   optional ProbeLevel heartbeat_probe_level = 8;
   bool workspace_grants_enabled = 9;
   int64 process_id = 10;
+  bool can_set_local_concurrency = 11;
+}
+
+message SetLocalConcurrencyRequest {
+  int32 max_concurrent_runs = 1;
+  int32 expected_max_concurrent_runs = 2;
+}
+
+message SetLocalConcurrencyResponse {
+  int32 max_concurrent_runs = 1;
+  int32 active_run_count = 2;
 }
 
 message ProbeRuntimesRequest {
@@ -642,6 +653,7 @@ service DaemonService {
   rpc ReloadPlugins(ReloadPluginsRequest) returns (ReloadPluginsResponse);
   rpc ApplyWorkspaceMerge(ApplyWorkspaceMergeRequest) returns (ApplyWorkspaceMergeResponse);
   rpc RunGC(RunGCRequest) returns (RunGCResponse);
+  rpc SetLocalConcurrency(SetLocalConcurrencyRequest) returns (SetLocalConcurrencyResponse);
   rpc GetStatus(GetStatusRequest) returns (GetStatusResponse);
   rpc ProbeRuntimes(ProbeRuntimesRequest) returns (ProbeRuntimesResponse);
   rpc StartRun(StartRunRequest) returns (StartRunResponse);

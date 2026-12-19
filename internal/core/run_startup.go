@@ -18,7 +18,7 @@ func (k *Kernel) launchRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpo
 			lease.release()
 		}
 	}()
-	if err := k.reserveRun(ctx, spec.GetRunId(), originForEpoch(leaseEpoch), policy); err != nil {
+	if err := k.reserveRun(ctx, spec.GetRunId(), originForEpoch(leaseEpoch)); err != nil {
 		return nil, err
 	}
 	defer func() {

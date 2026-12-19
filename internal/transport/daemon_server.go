@@ -9,6 +9,7 @@ import (
 	"os"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"agentd.dev/agentd/internal/config"
@@ -27,6 +28,7 @@ import (
 // HTTP endpoint and delegates exclusively to the plugin-agnostic core.Kernel.
 type DaemonServer struct {
 	agentdv1connect.UnimplementedDaemonServiceHandler
+	concurrencyMu  sync.Mutex
 	cfg            config.Config
 	machineID      string
 	kernel         *core.Kernel
@@ -158,11 +160,12 @@ func (s *DaemonServer) GetStatus(ctx context.Context, req *connect.Request[agent
 			TrustTier:         trust,
 			Labels:            s.cfg.Labels,
 			Runtimes:          runtimes,
-			MaxConcurrentRuns: int32(s.cfg.MaxConcurrentRuns),
+			MaxConcurrentRuns: int32(s.currentConcurrency()),
 		},
 		ConnectedToControlPlane: s.connectedToControlPlane(),
 		ControlPlaneEndpoint:    s.cfg.ControlPlaneEndpoint,
 		ActiveRunCount:          int32(s.kernel.ActiveRunCount()),
+		CanSetLocalConcurrency:  s.canSetLocalConcurrency(ctx),
 		StartedAt:               timestamppb.New(s.startedAt),
 		ListenEndpoint:          s.listenEndpoint,
 		ProcessId:               int64(os.Getpid()),

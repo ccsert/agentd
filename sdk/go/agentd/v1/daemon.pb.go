@@ -254,6 +254,7 @@ type GetStatusResponse struct {
 	HeartbeatProbeLevel    *ProbeLevel `protobuf:"varint,8,opt,name=heartbeat_probe_level,json=heartbeatProbeLevel,proto3,enum=agentd.v1.ProbeLevel,oneof" json:"heartbeat_probe_level,omitempty"`
 	WorkspaceGrantsEnabled bool        `protobuf:"varint,9,opt,name=workspace_grants_enabled,json=workspaceGrantsEnabled,proto3" json:"workspace_grants_enabled,omitempty"`
 	ProcessId              int64       `protobuf:"varint,10,opt,name=process_id,json=processId,proto3" json:"process_id,omitempty"`
+	CanSetLocalConcurrency bool        `protobuf:"varint,11,opt,name=can_set_local_concurrency,json=canSetLocalConcurrency,proto3" json:"can_set_local_concurrency,omitempty"`
 	unknownFields          protoimpl.UnknownFields
 	sizeCache              protoimpl.SizeCache
 }
@@ -358,6 +359,117 @@ func (x *GetStatusResponse) GetProcessId() int64 {
 	return 0
 }
 
+func (x *GetStatusResponse) GetCanSetLocalConcurrency() bool {
+	if x != nil {
+		return x.CanSetLocalConcurrency
+	}
+	return false
+}
+
+type SetLocalConcurrencyRequest struct {
+	state                     protoimpl.MessageState `protogen:"open.v1"`
+	MaxConcurrentRuns         int32                  `protobuf:"varint,1,opt,name=max_concurrent_runs,json=maxConcurrentRuns,proto3" json:"max_concurrent_runs,omitempty"`
+	ExpectedMaxConcurrentRuns int32                  `protobuf:"varint,2,opt,name=expected_max_concurrent_runs,json=expectedMaxConcurrentRuns,proto3" json:"expected_max_concurrent_runs,omitempty"`
+	unknownFields             protoimpl.UnknownFields
+	sizeCache                 protoimpl.SizeCache
+}
+
+func (x *SetLocalConcurrencyRequest) Reset() {
+	*x = SetLocalConcurrencyRequest{}
+	mi := &file_agentd_v1_daemon_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetLocalConcurrencyRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetLocalConcurrencyRequest) ProtoMessage() {}
+
+func (x *SetLocalConcurrencyRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agentd_v1_daemon_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetLocalConcurrencyRequest.ProtoReflect.Descriptor instead.
+func (*SetLocalConcurrencyRequest) Descriptor() ([]byte, []int) {
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *SetLocalConcurrencyRequest) GetMaxConcurrentRuns() int32 {
+	if x != nil {
+		return x.MaxConcurrentRuns
+	}
+	return 0
+}
+
+func (x *SetLocalConcurrencyRequest) GetExpectedMaxConcurrentRuns() int32 {
+	if x != nil {
+		return x.ExpectedMaxConcurrentRuns
+	}
+	return 0
+}
+
+type SetLocalConcurrencyResponse struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	MaxConcurrentRuns int32                  `protobuf:"varint,1,opt,name=max_concurrent_runs,json=maxConcurrentRuns,proto3" json:"max_concurrent_runs,omitempty"`
+	ActiveRunCount    int32                  `protobuf:"varint,2,opt,name=active_run_count,json=activeRunCount,proto3" json:"active_run_count,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *SetLocalConcurrencyResponse) Reset() {
+	*x = SetLocalConcurrencyResponse{}
+	mi := &file_agentd_v1_daemon_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetLocalConcurrencyResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetLocalConcurrencyResponse) ProtoMessage() {}
+
+func (x *SetLocalConcurrencyResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agentd_v1_daemon_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetLocalConcurrencyResponse.ProtoReflect.Descriptor instead.
+func (*SetLocalConcurrencyResponse) Descriptor() ([]byte, []int) {
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *SetLocalConcurrencyResponse) GetMaxConcurrentRuns() int32 {
+	if x != nil {
+		return x.MaxConcurrentRuns
+	}
+	return 0
+}
+
+func (x *SetLocalConcurrencyResponse) GetActiveRunCount() int32 {
+	if x != nil {
+		return x.ActiveRunCount
+	}
+	return 0
+}
+
 type ProbeRuntimesRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Level         ProbeLevel             `protobuf:"varint,1,opt,name=level,proto3,enum=agentd.v1.ProbeLevel" json:"level,omitempty"`
@@ -373,7 +485,7 @@ type ProbeRuntimesRequest struct {
 
 func (x *ProbeRuntimesRequest) Reset() {
 	*x = ProbeRuntimesRequest{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[2]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -385,7 +497,7 @@ func (x *ProbeRuntimesRequest) String() string {
 func (*ProbeRuntimesRequest) ProtoMessage() {}
 
 func (x *ProbeRuntimesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[2]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -398,7 +510,7 @@ func (x *ProbeRuntimesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProbeRuntimesRequest.ProtoReflect.Descriptor instead.
 func (*ProbeRuntimesRequest) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{2}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *ProbeRuntimesRequest) GetLevel() ProbeLevel {
@@ -438,7 +550,7 @@ type ProbeRuntimesResponse struct {
 
 func (x *ProbeRuntimesResponse) Reset() {
 	*x = ProbeRuntimesResponse{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[3]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -450,7 +562,7 @@ func (x *ProbeRuntimesResponse) String() string {
 func (*ProbeRuntimesResponse) ProtoMessage() {}
 
 func (x *ProbeRuntimesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[3]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -463,7 +575,7 @@ func (x *ProbeRuntimesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProbeRuntimesResponse.ProtoReflect.Descriptor instead.
 func (*ProbeRuntimesResponse) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{3}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *ProbeRuntimesResponse) GetRuntimes() []*RuntimeDescriptor {
@@ -484,7 +596,7 @@ type StartRunRequest struct {
 
 func (x *StartRunRequest) Reset() {
 	*x = StartRunRequest{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[4]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -496,7 +608,7 @@ func (x *StartRunRequest) String() string {
 func (*StartRunRequest) ProtoMessage() {}
 
 func (x *StartRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[4]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -509,7 +621,7 @@ func (x *StartRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartRunRequest.ProtoReflect.Descriptor instead.
 func (*StartRunRequest) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{4}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *StartRunRequest) GetSpec() *RunSpec {
@@ -546,7 +658,7 @@ type StartRunResponse struct {
 
 func (x *StartRunResponse) Reset() {
 	*x = StartRunResponse{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[5]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -558,7 +670,7 @@ func (x *StartRunResponse) String() string {
 func (*StartRunResponse) ProtoMessage() {}
 
 func (x *StartRunResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[5]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -571,7 +683,7 @@ func (x *StartRunResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartRunResponse.ProtoReflect.Descriptor instead.
 func (*StartRunResponse) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{5}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *StartRunResponse) GetRunId() string {
@@ -621,7 +733,7 @@ type DeliverInputRequest struct {
 
 func (x *DeliverInputRequest) Reset() {
 	*x = DeliverInputRequest{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[6]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -633,7 +745,7 @@ func (x *DeliverInputRequest) String() string {
 func (*DeliverInputRequest) ProtoMessage() {}
 
 func (x *DeliverInputRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[6]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -646,7 +758,7 @@ func (x *DeliverInputRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeliverInputRequest.ProtoReflect.Descriptor instead.
 func (*DeliverInputRequest) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{6}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *DeliverInputRequest) GetRunId() string {
@@ -686,7 +798,7 @@ type DeliverInputResponse struct {
 
 func (x *DeliverInputResponse) Reset() {
 	*x = DeliverInputResponse{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[7]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -698,7 +810,7 @@ func (x *DeliverInputResponse) String() string {
 func (*DeliverInputResponse) ProtoMessage() {}
 
 func (x *DeliverInputResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[7]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -711,7 +823,7 @@ func (x *DeliverInputResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeliverInputResponse.ProtoReflect.Descriptor instead.
 func (*DeliverInputResponse) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{7}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *DeliverInputResponse) GetResult() *CommandResult {
@@ -734,7 +846,7 @@ type DeliverModelInputRequest struct {
 
 func (x *DeliverModelInputRequest) Reset() {
 	*x = DeliverModelInputRequest{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[8]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -746,7 +858,7 @@ func (x *DeliverModelInputRequest) String() string {
 func (*DeliverModelInputRequest) ProtoMessage() {}
 
 func (x *DeliverModelInputRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[8]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -759,7 +871,7 @@ func (x *DeliverModelInputRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeliverModelInputRequest.ProtoReflect.Descriptor instead.
 func (*DeliverModelInputRequest) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{8}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *DeliverModelInputRequest) GetRunId() string {
@@ -806,7 +918,7 @@ type DeliverModelInputResponse struct {
 
 func (x *DeliverModelInputResponse) Reset() {
 	*x = DeliverModelInputResponse{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[9]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -818,7 +930,7 @@ func (x *DeliverModelInputResponse) String() string {
 func (*DeliverModelInputResponse) ProtoMessage() {}
 
 func (x *DeliverModelInputResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[9]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -831,7 +943,7 @@ func (x *DeliverModelInputResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeliverModelInputResponse.ProtoReflect.Descriptor instead.
 func (*DeliverModelInputResponse) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{9}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *DeliverModelInputResponse) GetResult() *CommandResult {
@@ -852,7 +964,7 @@ type AbortRunRequest struct {
 
 func (x *AbortRunRequest) Reset() {
 	*x = AbortRunRequest{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[10]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -864,7 +976,7 @@ func (x *AbortRunRequest) String() string {
 func (*AbortRunRequest) ProtoMessage() {}
 
 func (x *AbortRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[10]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -877,7 +989,7 @@ func (x *AbortRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AbortRunRequest.ProtoReflect.Descriptor instead.
 func (*AbortRunRequest) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{10}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *AbortRunRequest) GetRunId() string {
@@ -910,7 +1022,7 @@ type AbortRunResponse struct {
 
 func (x *AbortRunResponse) Reset() {
 	*x = AbortRunResponse{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[11]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -922,7 +1034,7 @@ func (x *AbortRunResponse) String() string {
 func (*AbortRunResponse) ProtoMessage() {}
 
 func (x *AbortRunResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[11]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -935,7 +1047,7 @@ func (x *AbortRunResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AbortRunResponse.ProtoReflect.Descriptor instead.
 func (*AbortRunResponse) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{11}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *AbortRunResponse) GetResult() *CommandResult {
@@ -958,7 +1070,7 @@ type CancelRunRequest struct {
 
 func (x *CancelRunRequest) Reset() {
 	*x = CancelRunRequest{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[12]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -970,7 +1082,7 @@ func (x *CancelRunRequest) String() string {
 func (*CancelRunRequest) ProtoMessage() {}
 
 func (x *CancelRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[12]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -983,7 +1095,7 @@ func (x *CancelRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelRunRequest.ProtoReflect.Descriptor instead.
 func (*CancelRunRequest) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{12}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *CancelRunRequest) GetRunId() string {
@@ -1030,7 +1142,7 @@ type CancelRunResponse struct {
 
 func (x *CancelRunResponse) Reset() {
 	*x = CancelRunResponse{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[13]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1042,7 +1154,7 @@ func (x *CancelRunResponse) String() string {
 func (*CancelRunResponse) ProtoMessage() {}
 
 func (x *CancelRunResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[13]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1055,7 +1167,7 @@ func (x *CancelRunResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelRunResponse.ProtoReflect.Descriptor instead.
 func (*CancelRunResponse) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{13}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *CancelRunResponse) GetResult() *CommandResult {
@@ -1076,7 +1188,7 @@ type WithdrawInputRequest struct {
 
 func (x *WithdrawInputRequest) Reset() {
 	*x = WithdrawInputRequest{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[14]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1088,7 +1200,7 @@ func (x *WithdrawInputRequest) String() string {
 func (*WithdrawInputRequest) ProtoMessage() {}
 
 func (x *WithdrawInputRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[14]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1101,7 +1213,7 @@ func (x *WithdrawInputRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WithdrawInputRequest.ProtoReflect.Descriptor instead.
 func (*WithdrawInputRequest) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{14}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *WithdrawInputRequest) GetRunId() string {
@@ -1134,7 +1246,7 @@ type WithdrawInputResponse struct {
 
 func (x *WithdrawInputResponse) Reset() {
 	*x = WithdrawInputResponse{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[15]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1146,7 +1258,7 @@ func (x *WithdrawInputResponse) String() string {
 func (*WithdrawInputResponse) ProtoMessage() {}
 
 func (x *WithdrawInputResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[15]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1159,7 +1271,7 @@ func (x *WithdrawInputResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WithdrawInputResponse.ProtoReflect.Descriptor instead.
 func (*WithdrawInputResponse) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{15}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *WithdrawInputResponse) GetResult() *CommandResult {
@@ -1181,7 +1293,7 @@ type AnswerInteractionRequest struct {
 
 func (x *AnswerInteractionRequest) Reset() {
 	*x = AnswerInteractionRequest{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[16]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1193,7 +1305,7 @@ func (x *AnswerInteractionRequest) String() string {
 func (*AnswerInteractionRequest) ProtoMessage() {}
 
 func (x *AnswerInteractionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[16]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1206,7 +1318,7 @@ func (x *AnswerInteractionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AnswerInteractionRequest.ProtoReflect.Descriptor instead.
 func (*AnswerInteractionRequest) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{16}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *AnswerInteractionRequest) GetRunId() string {
@@ -1246,7 +1358,7 @@ type AnswerInteractionResponse struct {
 
 func (x *AnswerInteractionResponse) Reset() {
 	*x = AnswerInteractionResponse{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[17]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1258,7 +1370,7 @@ func (x *AnswerInteractionResponse) String() string {
 func (*AnswerInteractionResponse) ProtoMessage() {}
 
 func (x *AnswerInteractionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[17]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1271,7 +1383,7 @@ func (x *AnswerInteractionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AnswerInteractionResponse.ProtoReflect.Descriptor instead.
 func (*AnswerInteractionResponse) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{17}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *AnswerInteractionResponse) GetResult() *CommandResult {
@@ -1293,7 +1405,7 @@ type GetRunRequest struct {
 
 func (x *GetRunRequest) Reset() {
 	*x = GetRunRequest{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[18]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1305,7 +1417,7 @@ func (x *GetRunRequest) String() string {
 func (*GetRunRequest) ProtoMessage() {}
 
 func (x *GetRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[18]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1318,7 +1430,7 @@ func (x *GetRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetRunRequest.ProtoReflect.Descriptor instead.
 func (*GetRunRequest) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{18}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *GetRunRequest) GetRunId() string {
@@ -1380,7 +1492,7 @@ type GetRunResponse struct {
 
 func (x *GetRunResponse) Reset() {
 	*x = GetRunResponse{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[19]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1392,7 +1504,7 @@ func (x *GetRunResponse) String() string {
 func (*GetRunResponse) ProtoMessage() {}
 
 func (x *GetRunResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[19]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1405,7 +1517,7 @@ func (x *GetRunResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetRunResponse.ProtoReflect.Descriptor instead.
 func (*GetRunResponse) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{19}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *GetRunResponse) GetRunId() string {
@@ -1615,7 +1727,7 @@ type QueuedInput struct {
 
 func (x *QueuedInput) Reset() {
 	*x = QueuedInput{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[20]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1627,7 +1739,7 @@ func (x *QueuedInput) String() string {
 func (*QueuedInput) ProtoMessage() {}
 
 func (x *QueuedInput) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[20]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1640,7 +1752,7 @@ func (x *QueuedInput) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QueuedInput.ProtoReflect.Descriptor instead.
 func (*QueuedInput) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{20}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *QueuedInput) GetInputId() string {
@@ -1674,7 +1786,7 @@ type InputQueueSnapshot struct {
 
 func (x *InputQueueSnapshot) Reset() {
 	*x = InputQueueSnapshot{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[21]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1686,7 +1798,7 @@ func (x *InputQueueSnapshot) String() string {
 func (*InputQueueSnapshot) ProtoMessage() {}
 
 func (x *InputQueueSnapshot) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[21]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1699,7 +1811,7 @@ func (x *InputQueueSnapshot) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InputQueueSnapshot.ProtoReflect.Descriptor instead.
 func (*InputQueueSnapshot) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{21}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *InputQueueSnapshot) GetRevision() string {
@@ -1730,7 +1842,7 @@ type UpdateQueuedInputRequest struct {
 
 func (x *UpdateQueuedInputRequest) Reset() {
 	*x = UpdateQueuedInputRequest{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[22]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1742,7 +1854,7 @@ func (x *UpdateQueuedInputRequest) String() string {
 func (*UpdateQueuedInputRequest) ProtoMessage() {}
 
 func (x *UpdateQueuedInputRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[22]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1755,7 +1867,7 @@ func (x *UpdateQueuedInputRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateQueuedInputRequest.ProtoReflect.Descriptor instead.
 func (*UpdateQueuedInputRequest) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{22}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *UpdateQueuedInputRequest) GetRunId() string {
@@ -1809,7 +1921,7 @@ type UpdateQueuedInputResponse struct {
 
 func (x *UpdateQueuedInputResponse) Reset() {
 	*x = UpdateQueuedInputResponse{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[23]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1821,7 +1933,7 @@ func (x *UpdateQueuedInputResponse) String() string {
 func (*UpdateQueuedInputResponse) ProtoMessage() {}
 
 func (x *UpdateQueuedInputResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[23]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1834,7 +1946,7 @@ func (x *UpdateQueuedInputResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateQueuedInputResponse.ProtoReflect.Descriptor instead.
 func (*UpdateQueuedInputResponse) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{23}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *UpdateQueuedInputResponse) GetResult() *CommandResult {
@@ -1859,7 +1971,7 @@ type RunInteractionPolicy struct {
 
 func (x *RunInteractionPolicy) Reset() {
 	*x = RunInteractionPolicy{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[24]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1871,7 +1983,7 @@ func (x *RunInteractionPolicy) String() string {
 func (*RunInteractionPolicy) ProtoMessage() {}
 
 func (x *RunInteractionPolicy) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[24]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1884,7 +1996,7 @@ func (x *RunInteractionPolicy) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunInteractionPolicy.ProtoReflect.Descriptor instead.
 func (*RunInteractionPolicy) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{24}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *RunInteractionPolicy) GetApprovalMode() string {
@@ -1943,7 +2055,7 @@ type PushRunWorkspaceRequest struct {
 
 func (x *PushRunWorkspaceRequest) Reset() {
 	*x = PushRunWorkspaceRequest{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[25]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1955,7 +2067,7 @@ func (x *PushRunWorkspaceRequest) String() string {
 func (*PushRunWorkspaceRequest) ProtoMessage() {}
 
 func (x *PushRunWorkspaceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[25]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1968,7 +2080,7 @@ func (x *PushRunWorkspaceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PushRunWorkspaceRequest.ProtoReflect.Descriptor instead.
 func (*PushRunWorkspaceRequest) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{25}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *PushRunWorkspaceRequest) GetRunId() string {
@@ -2011,7 +2123,7 @@ type PushRunWorkspaceResponse struct {
 
 func (x *PushRunWorkspaceResponse) Reset() {
 	*x = PushRunWorkspaceResponse{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[26]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2023,7 +2135,7 @@ func (x *PushRunWorkspaceResponse) String() string {
 func (*PushRunWorkspaceResponse) ProtoMessage() {}
 
 func (x *PushRunWorkspaceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[26]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2036,7 +2148,7 @@ func (x *PushRunWorkspaceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PushRunWorkspaceResponse.ProtoReflect.Descriptor instead.
 func (*PushRunWorkspaceResponse) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{26}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *PushRunWorkspaceResponse) GetTargetRef() string {
@@ -2075,7 +2187,7 @@ type CleanupRunWorkspaceRequest struct {
 
 func (x *CleanupRunWorkspaceRequest) Reset() {
 	*x = CleanupRunWorkspaceRequest{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[27]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2087,7 +2199,7 @@ func (x *CleanupRunWorkspaceRequest) String() string {
 func (*CleanupRunWorkspaceRequest) ProtoMessage() {}
 
 func (x *CleanupRunWorkspaceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[27]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2100,7 +2212,7 @@ func (x *CleanupRunWorkspaceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CleanupRunWorkspaceRequest.ProtoReflect.Descriptor instead.
 func (*CleanupRunWorkspaceRequest) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{27}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *CleanupRunWorkspaceRequest) GetRunId() string {
@@ -2164,7 +2276,7 @@ type CleanupRunWorkspaceResponse struct {
 
 func (x *CleanupRunWorkspaceResponse) Reset() {
 	*x = CleanupRunWorkspaceResponse{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[28]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2176,7 +2288,7 @@ func (x *CleanupRunWorkspaceResponse) String() string {
 func (*CleanupRunWorkspaceResponse) ProtoMessage() {}
 
 func (x *CleanupRunWorkspaceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[28]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2189,7 +2301,7 @@ func (x *CleanupRunWorkspaceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CleanupRunWorkspaceResponse.ProtoReflect.Descriptor instead.
 func (*CleanupRunWorkspaceResponse) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{28}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *CleanupRunWorkspaceResponse) GetCleaned() bool {
@@ -2234,7 +2346,7 @@ type SubscribeEventsRequest struct {
 
 func (x *SubscribeEventsRequest) Reset() {
 	*x = SubscribeEventsRequest{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[29]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2246,7 +2358,7 @@ func (x *SubscribeEventsRequest) String() string {
 func (*SubscribeEventsRequest) ProtoMessage() {}
 
 func (x *SubscribeEventsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[29]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2259,7 +2371,7 @@ func (x *SubscribeEventsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SubscribeEventsRequest.ProtoReflect.Descriptor instead.
 func (*SubscribeEventsRequest) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{29}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *SubscribeEventsRequest) GetRunId() string {
@@ -2306,7 +2418,7 @@ type SubscribeEventsResponse struct {
 
 func (x *SubscribeEventsResponse) Reset() {
 	*x = SubscribeEventsResponse{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[30]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2318,7 +2430,7 @@ func (x *SubscribeEventsResponse) String() string {
 func (*SubscribeEventsResponse) ProtoMessage() {}
 
 func (x *SubscribeEventsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[30]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2331,7 +2443,7 @@ func (x *SubscribeEventsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SubscribeEventsResponse.ProtoReflect.Descriptor instead.
 func (*SubscribeEventsResponse) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{30}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *SubscribeEventsResponse) GetRecord() *RecordEnvelope {
@@ -2355,7 +2467,7 @@ type ListRunsRequest struct {
 
 func (x *ListRunsRequest) Reset() {
 	*x = ListRunsRequest{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[31]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2367,7 +2479,7 @@ func (x *ListRunsRequest) String() string {
 func (*ListRunsRequest) ProtoMessage() {}
 
 func (x *ListRunsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[31]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2380,7 +2492,7 @@ func (x *ListRunsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRunsRequest.ProtoReflect.Descriptor instead.
 func (*ListRunsRequest) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{31}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *ListRunsRequest) GetOrigin() RunOrigin {
@@ -2435,7 +2547,7 @@ type ListRunsResponse struct {
 
 func (x *ListRunsResponse) Reset() {
 	*x = ListRunsResponse{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[32]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2447,7 +2559,7 @@ func (x *ListRunsResponse) String() string {
 func (*ListRunsResponse) ProtoMessage() {}
 
 func (x *ListRunsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[32]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2460,7 +2572,7 @@ func (x *ListRunsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRunsResponse.ProtoReflect.Descriptor instead.
 func (*ListRunsResponse) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{32}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *ListRunsResponse) GetRuns() []*RunSummary {
@@ -2487,7 +2599,7 @@ type SetRunCollaborationRequest struct {
 
 func (x *SetRunCollaborationRequest) Reset() {
 	*x = SetRunCollaborationRequest{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[33]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2499,7 +2611,7 @@ func (x *SetRunCollaborationRequest) String() string {
 func (*SetRunCollaborationRequest) ProtoMessage() {}
 
 func (x *SetRunCollaborationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[33]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2512,7 +2624,7 @@ func (x *SetRunCollaborationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetRunCollaborationRequest.ProtoReflect.Descriptor instead.
 func (*SetRunCollaborationRequest) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{33}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *SetRunCollaborationRequest) GetRunId() string {
@@ -2538,7 +2650,7 @@ type SetRunCollaborationResponse struct {
 
 func (x *SetRunCollaborationResponse) Reset() {
 	*x = SetRunCollaborationResponse{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[34]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2550,7 +2662,7 @@ func (x *SetRunCollaborationResponse) String() string {
 func (*SetRunCollaborationResponse) ProtoMessage() {}
 
 func (x *SetRunCollaborationResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[34]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2563,7 +2675,7 @@ func (x *SetRunCollaborationResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetRunCollaborationResponse.ProtoReflect.Descriptor instead.
 func (*SetRunCollaborationResponse) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{34}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *SetRunCollaborationResponse) GetRun() *RunSummary {
@@ -2581,7 +2693,7 @@ type GetEffectiveCapabilitiesRequest struct {
 
 func (x *GetEffectiveCapabilitiesRequest) Reset() {
 	*x = GetEffectiveCapabilitiesRequest{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[35]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2593,7 +2705,7 @@ func (x *GetEffectiveCapabilitiesRequest) String() string {
 func (*GetEffectiveCapabilitiesRequest) ProtoMessage() {}
 
 func (x *GetEffectiveCapabilitiesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[35]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2606,7 +2718,7 @@ func (x *GetEffectiveCapabilitiesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetEffectiveCapabilitiesRequest.ProtoReflect.Descriptor instead.
 func (*GetEffectiveCapabilitiesRequest) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{35}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{37}
 }
 
 type GetEffectiveCapabilitiesResponse struct {
@@ -2621,7 +2733,7 @@ type GetEffectiveCapabilitiesResponse struct {
 
 func (x *GetEffectiveCapabilitiesResponse) Reset() {
 	*x = GetEffectiveCapabilitiesResponse{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[36]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2633,7 +2745,7 @@ func (x *GetEffectiveCapabilitiesResponse) String() string {
 func (*GetEffectiveCapabilitiesResponse) ProtoMessage() {}
 
 func (x *GetEffectiveCapabilitiesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[36]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2646,7 +2758,7 @@ func (x *GetEffectiveCapabilitiesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetEffectiveCapabilitiesResponse.ProtoReflect.Descriptor instead.
 func (*GetEffectiveCapabilitiesResponse) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{36}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *GetEffectiveCapabilitiesResponse) GetActiveBundle() *CapabilityBundle {
@@ -2692,7 +2804,7 @@ type DaemonEvent struct {
 
 func (x *DaemonEvent) Reset() {
 	*x = DaemonEvent{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[37]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2704,7 +2816,7 @@ func (x *DaemonEvent) String() string {
 func (*DaemonEvent) ProtoMessage() {}
 
 func (x *DaemonEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[37]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2717,7 +2829,7 @@ func (x *DaemonEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DaemonEvent.ProtoReflect.Descriptor instead.
 func (*DaemonEvent) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{37}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *DaemonEvent) GetKind() DaemonEventKind {
@@ -2778,7 +2890,7 @@ type WatchDaemonEventsRequest struct {
 
 func (x *WatchDaemonEventsRequest) Reset() {
 	*x = WatchDaemonEventsRequest{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[38]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2790,7 +2902,7 @@ func (x *WatchDaemonEventsRequest) String() string {
 func (*WatchDaemonEventsRequest) ProtoMessage() {}
 
 func (x *WatchDaemonEventsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[38]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2803,7 +2915,7 @@ func (x *WatchDaemonEventsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchDaemonEventsRequest.ProtoReflect.Descriptor instead.
 func (*WatchDaemonEventsRequest) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{38}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *WatchDaemonEventsRequest) GetAfterSeq() uint64 {
@@ -2822,7 +2934,7 @@ type WatchDaemonEventsResponse struct {
 
 func (x *WatchDaemonEventsResponse) Reset() {
 	*x = WatchDaemonEventsResponse{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[39]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2834,7 +2946,7 @@ func (x *WatchDaemonEventsResponse) String() string {
 func (*WatchDaemonEventsResponse) ProtoMessage() {}
 
 func (x *WatchDaemonEventsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[39]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2847,7 +2959,7 @@ func (x *WatchDaemonEventsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchDaemonEventsResponse.ProtoReflect.Descriptor instead.
 func (*WatchDaemonEventsResponse) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{39}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *WatchDaemonEventsResponse) GetEvent() *DaemonEvent {
@@ -2868,7 +2980,7 @@ type SetReasoningEffortRequest struct {
 
 func (x *SetReasoningEffortRequest) Reset() {
 	*x = SetReasoningEffortRequest{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[40]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2880,7 +2992,7 @@ func (x *SetReasoningEffortRequest) String() string {
 func (*SetReasoningEffortRequest) ProtoMessage() {}
 
 func (x *SetReasoningEffortRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[40]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2893,7 +3005,7 @@ func (x *SetReasoningEffortRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetReasoningEffortRequest.ProtoReflect.Descriptor instead.
 func (*SetReasoningEffortRequest) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{40}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *SetReasoningEffortRequest) GetRunId() string {
@@ -2926,7 +3038,7 @@ type SetReasoningEffortResponse struct {
 
 func (x *SetReasoningEffortResponse) Reset() {
 	*x = SetReasoningEffortResponse{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[41]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2938,7 +3050,7 @@ func (x *SetReasoningEffortResponse) String() string {
 func (*SetReasoningEffortResponse) ProtoMessage() {}
 
 func (x *SetReasoningEffortResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[41]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2951,7 +3063,7 @@ func (x *SetReasoningEffortResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetReasoningEffortResponse.ProtoReflect.Descriptor instead.
 func (*SetReasoningEffortResponse) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{41}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *SetReasoningEffortResponse) GetResult() *CommandResult {
@@ -2972,7 +3084,7 @@ type CompactRunRequest struct {
 
 func (x *CompactRunRequest) Reset() {
 	*x = CompactRunRequest{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[42]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2984,7 +3096,7 @@ func (x *CompactRunRequest) String() string {
 func (*CompactRunRequest) ProtoMessage() {}
 
 func (x *CompactRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[42]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2997,7 +3109,7 @@ func (x *CompactRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CompactRunRequest.ProtoReflect.Descriptor instead.
 func (*CompactRunRequest) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{42}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *CompactRunRequest) GetRunId() string {
@@ -3030,7 +3142,7 @@ type CompactRunResponse struct {
 
 func (x *CompactRunResponse) Reset() {
 	*x = CompactRunResponse{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[43]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3042,7 +3154,7 @@ func (x *CompactRunResponse) String() string {
 func (*CompactRunResponse) ProtoMessage() {}
 
 func (x *CompactRunResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[43]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3055,7 +3167,7 @@ func (x *CompactRunResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CompactRunResponse.ProtoReflect.Descriptor instead.
 func (*CompactRunResponse) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{43}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *CompactRunResponse) GetResult() *CommandResult {
@@ -3076,7 +3188,7 @@ type InventoryEntry struct {
 
 func (x *InventoryEntry) Reset() {
 	*x = InventoryEntry{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[44]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3088,7 +3200,7 @@ func (x *InventoryEntry) String() string {
 func (*InventoryEntry) ProtoMessage() {}
 
 func (x *InventoryEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[44]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3101,7 +3213,7 @@ func (x *InventoryEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InventoryEntry.ProtoReflect.Descriptor instead.
 func (*InventoryEntry) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{44}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *InventoryEntry) GetName() string {
@@ -3135,7 +3247,7 @@ type InventorySection struct {
 
 func (x *InventorySection) Reset() {
 	*x = InventorySection{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[45]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3147,7 +3259,7 @@ func (x *InventorySection) String() string {
 func (*InventorySection) ProtoMessage() {}
 
 func (x *InventorySection) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[45]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3160,7 +3272,7 @@ func (x *InventorySection) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InventorySection.ProtoReflect.Descriptor instead.
 func (*InventorySection) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{45}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *InventorySection) GetState() InventoryState {
@@ -3190,7 +3302,7 @@ type RuntimeInventory struct {
 
 func (x *RuntimeInventory) Reset() {
 	*x = RuntimeInventory{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[46]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3202,7 +3314,7 @@ func (x *RuntimeInventory) String() string {
 func (*RuntimeInventory) ProtoMessage() {}
 
 func (x *RuntimeInventory) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[46]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3215,7 +3327,7 @@ func (x *RuntimeInventory) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RuntimeInventory.ProtoReflect.Descriptor instead.
 func (*RuntimeInventory) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{46}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *RuntimeInventory) GetRuntimeId() string {
@@ -3263,7 +3375,7 @@ type GetRuntimeInventoryRequest struct {
 
 func (x *GetRuntimeInventoryRequest) Reset() {
 	*x = GetRuntimeInventoryRequest{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[47]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3275,7 +3387,7 @@ func (x *GetRuntimeInventoryRequest) String() string {
 func (*GetRuntimeInventoryRequest) ProtoMessage() {}
 
 func (x *GetRuntimeInventoryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[47]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3288,7 +3400,7 @@ func (x *GetRuntimeInventoryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetRuntimeInventoryRequest.ProtoReflect.Descriptor instead.
 func (*GetRuntimeInventoryRequest) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{47}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *GetRuntimeInventoryRequest) GetRuntimeId() string {
@@ -3314,7 +3426,7 @@ type GetRuntimeInventoryResponse struct {
 
 func (x *GetRuntimeInventoryResponse) Reset() {
 	*x = GetRuntimeInventoryResponse{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[48]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3326,7 +3438,7 @@ func (x *GetRuntimeInventoryResponse) String() string {
 func (*GetRuntimeInventoryResponse) ProtoMessage() {}
 
 func (x *GetRuntimeInventoryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[48]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3339,7 +3451,7 @@ func (x *GetRuntimeInventoryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetRuntimeInventoryResponse.ProtoReflect.Descriptor instead.
 func (*GetRuntimeInventoryResponse) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{48}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *GetRuntimeInventoryResponse) GetInventory() *RuntimeInventory {
@@ -3361,7 +3473,7 @@ type ListRuntimeSessionsRequest struct {
 
 func (x *ListRuntimeSessionsRequest) Reset() {
 	*x = ListRuntimeSessionsRequest{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[49]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3373,7 +3485,7 @@ func (x *ListRuntimeSessionsRequest) String() string {
 func (*ListRuntimeSessionsRequest) ProtoMessage() {}
 
 func (x *ListRuntimeSessionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[49]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3386,7 +3498,7 @@ func (x *ListRuntimeSessionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRuntimeSessionsRequest.ProtoReflect.Descriptor instead.
 func (*ListRuntimeSessionsRequest) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{49}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *ListRuntimeSessionsRequest) GetRuntimeId() string {
@@ -3427,7 +3539,7 @@ type ListRuntimeSessionsResponse struct {
 
 func (x *ListRuntimeSessionsResponse) Reset() {
 	*x = ListRuntimeSessionsResponse{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[50]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3439,7 +3551,7 @@ func (x *ListRuntimeSessionsResponse) String() string {
 func (*ListRuntimeSessionsResponse) ProtoMessage() {}
 
 func (x *ListRuntimeSessionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[50]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3452,7 +3564,7 @@ func (x *ListRuntimeSessionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRuntimeSessionsResponse.ProtoReflect.Descriptor instead.
 func (*ListRuntimeSessionsResponse) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{50}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *ListRuntimeSessionsResponse) GetSessions() []*RuntimeSessionInfo {
@@ -3480,7 +3592,7 @@ type ForkRunRequest struct {
 
 func (x *ForkRunRequest) Reset() {
 	*x = ForkRunRequest{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[51]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3492,7 +3604,7 @@ func (x *ForkRunRequest) String() string {
 func (*ForkRunRequest) ProtoMessage() {}
 
 func (x *ForkRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[51]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3505,7 +3617,7 @@ func (x *ForkRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ForkRunRequest.ProtoReflect.Descriptor instead.
 func (*ForkRunRequest) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{51}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *ForkRunRequest) GetSourceRunId() string {
@@ -3542,7 +3654,7 @@ type ForkRunResponse struct {
 
 func (x *ForkRunResponse) Reset() {
 	*x = ForkRunResponse{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[52]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3554,7 +3666,7 @@ func (x *ForkRunResponse) String() string {
 func (*ForkRunResponse) ProtoMessage() {}
 
 func (x *ForkRunResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[52]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3567,7 +3679,7 @@ func (x *ForkRunResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ForkRunResponse.ProtoReflect.Descriptor instead.
 func (*ForkRunResponse) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{52}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *ForkRunResponse) GetRunId() string {
@@ -3619,7 +3731,7 @@ type ChangedFile struct {
 
 func (x *ChangedFile) Reset() {
 	*x = ChangedFile{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[53]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3631,7 +3743,7 @@ func (x *ChangedFile) String() string {
 func (*ChangedFile) ProtoMessage() {}
 
 func (x *ChangedFile) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[53]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3644,7 +3756,7 @@ func (x *ChangedFile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChangedFile.ProtoReflect.Descriptor instead.
 func (*ChangedFile) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{53}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *ChangedFile) GetPath() string {
@@ -3686,7 +3798,7 @@ type GetRunDiffRequest struct {
 
 func (x *GetRunDiffRequest) Reset() {
 	*x = GetRunDiffRequest{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[54]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3698,7 +3810,7 @@ func (x *GetRunDiffRequest) String() string {
 func (*GetRunDiffRequest) ProtoMessage() {}
 
 func (x *GetRunDiffRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[54]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3711,7 +3823,7 @@ func (x *GetRunDiffRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetRunDiffRequest.ProtoReflect.Descriptor instead.
 func (*GetRunDiffRequest) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{54}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *GetRunDiffRequest) GetRunId() string {
@@ -3753,7 +3865,7 @@ type GetRunDiffResponse struct {
 
 func (x *GetRunDiffResponse) Reset() {
 	*x = GetRunDiffResponse{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[55]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3765,7 +3877,7 @@ func (x *GetRunDiffResponse) String() string {
 func (*GetRunDiffResponse) ProtoMessage() {}
 
 func (x *GetRunDiffResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[55]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3778,7 +3890,7 @@ func (x *GetRunDiffResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetRunDiffResponse.ProtoReflect.Descriptor instead.
 func (*GetRunDiffResponse) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{55}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *GetRunDiffResponse) GetRunId() string {
@@ -3861,7 +3973,7 @@ type MergeConflictDetail struct {
 
 func (x *MergeConflictDetail) Reset() {
 	*x = MergeConflictDetail{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[56]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3873,7 +3985,7 @@ func (x *MergeConflictDetail) String() string {
 func (*MergeConflictDetail) ProtoMessage() {}
 
 func (x *MergeConflictDetail) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[56]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3886,7 +3998,7 @@ func (x *MergeConflictDetail) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MergeConflictDetail.ProtoReflect.Descriptor instead.
 func (*MergeConflictDetail) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{56}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *MergeConflictDetail) GetPath() string {
@@ -3914,7 +4026,7 @@ type CheckMergeWorkspacesRequest struct {
 
 func (x *CheckMergeWorkspacesRequest) Reset() {
 	*x = CheckMergeWorkspacesRequest{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[57]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3926,7 +4038,7 @@ func (x *CheckMergeWorkspacesRequest) String() string {
 func (*CheckMergeWorkspacesRequest) ProtoMessage() {}
 
 func (x *CheckMergeWorkspacesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[57]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3939,7 +4051,7 @@ func (x *CheckMergeWorkspacesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckMergeWorkspacesRequest.ProtoReflect.Descriptor instead.
 func (*CheckMergeWorkspacesRequest) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{57}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *CheckMergeWorkspacesRequest) GetRunIds() []string {
@@ -3978,7 +4090,7 @@ type CheckMergeWorkspacesResponse struct {
 
 func (x *CheckMergeWorkspacesResponse) Reset() {
 	*x = CheckMergeWorkspacesResponse{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[58]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3990,7 +4102,7 @@ func (x *CheckMergeWorkspacesResponse) String() string {
 func (*CheckMergeWorkspacesResponse) ProtoMessage() {}
 
 func (x *CheckMergeWorkspacesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[58]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4003,7 +4115,7 @@ func (x *CheckMergeWorkspacesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckMergeWorkspacesResponse.ProtoReflect.Descriptor instead.
 func (*CheckMergeWorkspacesResponse) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{58}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *CheckMergeWorkspacesResponse) GetClean() bool {
@@ -4077,7 +4189,7 @@ type SiblingRunInfo struct {
 
 func (x *SiblingRunInfo) Reset() {
 	*x = SiblingRunInfo{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[59]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4089,7 +4201,7 @@ func (x *SiblingRunInfo) String() string {
 func (*SiblingRunInfo) ProtoMessage() {}
 
 func (x *SiblingRunInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[59]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4102,7 +4214,7 @@ func (x *SiblingRunInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SiblingRunInfo.ProtoReflect.Descriptor instead.
 func (*SiblingRunInfo) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{59}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *SiblingRunInfo) GetRunId() string {
@@ -4215,7 +4327,7 @@ type ListSiblingRunsRequest struct {
 
 func (x *ListSiblingRunsRequest) Reset() {
 	*x = ListSiblingRunsRequest{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[60]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4227,7 +4339,7 @@ func (x *ListSiblingRunsRequest) String() string {
 func (*ListSiblingRunsRequest) ProtoMessage() {}
 
 func (x *ListSiblingRunsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[60]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4240,7 +4352,7 @@ func (x *ListSiblingRunsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSiblingRunsRequest.ProtoReflect.Descriptor instead.
 func (*ListSiblingRunsRequest) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{60}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *ListSiblingRunsRequest) GetRunId() string {
@@ -4283,7 +4395,7 @@ type ListSiblingRunsResponse struct {
 
 func (x *ListSiblingRunsResponse) Reset() {
 	*x = ListSiblingRunsResponse{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[61]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4295,7 +4407,7 @@ func (x *ListSiblingRunsResponse) String() string {
 func (*ListSiblingRunsResponse) ProtoMessage() {}
 
 func (x *ListSiblingRunsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[61]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4308,7 +4420,7 @@ func (x *ListSiblingRunsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSiblingRunsResponse.ProtoReflect.Descriptor instead.
 func (*ListSiblingRunsResponse) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{61}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *ListSiblingRunsResponse) GetWorkspaceGroup() string {
@@ -4351,7 +4463,7 @@ type ApplyWorkspaceMergeRequest struct {
 
 func (x *ApplyWorkspaceMergeRequest) Reset() {
 	*x = ApplyWorkspaceMergeRequest{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[62]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4363,7 +4475,7 @@ func (x *ApplyWorkspaceMergeRequest) String() string {
 func (*ApplyWorkspaceMergeRequest) ProtoMessage() {}
 
 func (x *ApplyWorkspaceMergeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[62]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4376,7 +4488,7 @@ func (x *ApplyWorkspaceMergeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApplyWorkspaceMergeRequest.ProtoReflect.Descriptor instead.
 func (*ApplyWorkspaceMergeRequest) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{62}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *ApplyWorkspaceMergeRequest) GetRunIds() []string {
@@ -4421,7 +4533,7 @@ type ApplyWorkspaceMergeResponse struct {
 
 func (x *ApplyWorkspaceMergeResponse) Reset() {
 	*x = ApplyWorkspaceMergeResponse{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[63]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4433,7 +4545,7 @@ func (x *ApplyWorkspaceMergeResponse) String() string {
 func (*ApplyWorkspaceMergeResponse) ProtoMessage() {}
 
 func (x *ApplyWorkspaceMergeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[63]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4446,7 +4558,7 @@ func (x *ApplyWorkspaceMergeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApplyWorkspaceMergeResponse.ProtoReflect.Descriptor instead.
 func (*ApplyWorkspaceMergeResponse) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{63}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *ApplyWorkspaceMergeResponse) GetApplied() bool {
@@ -4502,7 +4614,7 @@ type RunGCRequest struct {
 
 func (x *RunGCRequest) Reset() {
 	*x = RunGCRequest{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[64]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4514,7 +4626,7 @@ func (x *RunGCRequest) String() string {
 func (*RunGCRequest) ProtoMessage() {}
 
 func (x *RunGCRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[64]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4527,7 +4639,7 @@ func (x *RunGCRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunGCRequest.ProtoReflect.Descriptor instead.
 func (*RunGCRequest) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{64}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{66}
 }
 
 func (x *RunGCRequest) GetOlderThanSeconds() int64 {
@@ -4566,7 +4678,7 @@ type RunGCResponse struct {
 
 func (x *RunGCResponse) Reset() {
 	*x = RunGCResponse{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[65]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4578,7 +4690,7 @@ func (x *RunGCResponse) String() string {
 func (*RunGCResponse) ProtoMessage() {}
 
 func (x *RunGCResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[65]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4591,7 +4703,7 @@ func (x *RunGCResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunGCResponse.ProtoReflect.Descriptor instead.
 func (*RunGCResponse) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{65}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{67}
 }
 
 func (x *RunGCResponse) GetDeletedRuns() int64 {
@@ -4651,7 +4763,7 @@ type ListPluginsRequest struct {
 
 func (x *ListPluginsRequest) Reset() {
 	*x = ListPluginsRequest{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[66]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4663,7 +4775,7 @@ func (x *ListPluginsRequest) String() string {
 func (*ListPluginsRequest) ProtoMessage() {}
 
 func (x *ListPluginsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[66]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4676,7 +4788,7 @@ func (x *ListPluginsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPluginsRequest.ProtoReflect.Descriptor instead.
 func (*ListPluginsRequest) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{66}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{68}
 }
 
 type ListPluginsResponse struct {
@@ -4688,7 +4800,7 @@ type ListPluginsResponse struct {
 
 func (x *ListPluginsResponse) Reset() {
 	*x = ListPluginsResponse{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[67]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[69]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4700,7 +4812,7 @@ func (x *ListPluginsResponse) String() string {
 func (*ListPluginsResponse) ProtoMessage() {}
 
 func (x *ListPluginsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[67]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[69]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4713,7 +4825,7 @@ func (x *ListPluginsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPluginsResponse.ProtoReflect.Descriptor instead.
 func (*ListPluginsResponse) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{67}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{69}
 }
 
 func (x *ListPluginsResponse) GetPlugins() []*PluginRuntimeStatus {
@@ -4733,7 +4845,7 @@ type ReloadPluginsRequest struct {
 
 func (x *ReloadPluginsRequest) Reset() {
 	*x = ReloadPluginsRequest{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[68]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[70]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4745,7 +4857,7 @@ func (x *ReloadPluginsRequest) String() string {
 func (*ReloadPluginsRequest) ProtoMessage() {}
 
 func (x *ReloadPluginsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[68]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[70]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4758,7 +4870,7 @@ func (x *ReloadPluginsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReloadPluginsRequest.ProtoReflect.Descriptor instead.
 func (*ReloadPluginsRequest) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{68}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{70}
 }
 
 func (x *ReloadPluginsRequest) GetPluginNames() []string {
@@ -4787,7 +4899,7 @@ type ReloadPluginsResponse struct {
 
 func (x *ReloadPluginsResponse) Reset() {
 	*x = ReloadPluginsResponse{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[69]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[71]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4799,7 +4911,7 @@ func (x *ReloadPluginsResponse) String() string {
 func (*ReloadPluginsResponse) ProtoMessage() {}
 
 func (x *ReloadPluginsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[69]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[71]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4812,7 +4924,7 @@ func (x *ReloadPluginsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReloadPluginsResponse.ProtoReflect.Descriptor instead.
 func (*ReloadPluginsResponse) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{69}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{71}
 }
 
 func (x *ReloadPluginsResponse) GetPlugins() []*PluginRuntimeStatus {
@@ -4856,7 +4968,7 @@ type ListManagedArtifactsRequest struct {
 
 func (x *ListManagedArtifactsRequest) Reset() {
 	*x = ListManagedArtifactsRequest{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[70]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[72]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4868,7 +4980,7 @@ func (x *ListManagedArtifactsRequest) String() string {
 func (*ListManagedArtifactsRequest) ProtoMessage() {}
 
 func (x *ListManagedArtifactsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[70]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[72]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4881,7 +4993,7 @@ func (x *ListManagedArtifactsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListManagedArtifactsRequest.ProtoReflect.Descriptor instead.
 func (*ListManagedArtifactsRequest) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{70}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{72}
 }
 
 func (x *ListManagedArtifactsRequest) GetKind() ManagedArtifactKind {
@@ -4932,7 +5044,7 @@ type ListManagedArtifactsResponse struct {
 
 func (x *ListManagedArtifactsResponse) Reset() {
 	*x = ListManagedArtifactsResponse{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[71]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[73]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4944,7 +5056,7 @@ func (x *ListManagedArtifactsResponse) String() string {
 func (*ListManagedArtifactsResponse) ProtoMessage() {}
 
 func (x *ListManagedArtifactsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[71]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[73]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4957,7 +5069,7 @@ func (x *ListManagedArtifactsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListManagedArtifactsResponse.ProtoReflect.Descriptor instead.
 func (*ListManagedArtifactsResponse) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{71}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{73}
 }
 
 func (x *ListManagedArtifactsResponse) GetArtifacts() []*ManagedArtifact {
@@ -5007,7 +5119,7 @@ type CreateWorkspaceSnapshotRequest struct {
 
 func (x *CreateWorkspaceSnapshotRequest) Reset() {
 	*x = CreateWorkspaceSnapshotRequest{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[72]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[74]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5019,7 +5131,7 @@ func (x *CreateWorkspaceSnapshotRequest) String() string {
 func (*CreateWorkspaceSnapshotRequest) ProtoMessage() {}
 
 func (x *CreateWorkspaceSnapshotRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[72]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[74]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5032,7 +5144,7 @@ func (x *CreateWorkspaceSnapshotRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateWorkspaceSnapshotRequest.ProtoReflect.Descriptor instead.
 func (*CreateWorkspaceSnapshotRequest) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{72}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{74}
 }
 
 func (x *CreateWorkspaceSnapshotRequest) GetRunId() string {
@@ -5072,7 +5184,7 @@ type CreateWorkspaceSnapshotResponse struct {
 
 func (x *CreateWorkspaceSnapshotResponse) Reset() {
 	*x = CreateWorkspaceSnapshotResponse{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[73]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[75]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5084,7 +5196,7 @@ func (x *CreateWorkspaceSnapshotResponse) String() string {
 func (*CreateWorkspaceSnapshotResponse) ProtoMessage() {}
 
 func (x *CreateWorkspaceSnapshotResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[73]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[75]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5097,7 +5209,7 @@ func (x *CreateWorkspaceSnapshotResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateWorkspaceSnapshotResponse.ProtoReflect.Descriptor instead.
 func (*CreateWorkspaceSnapshotResponse) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{73}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{75}
 }
 
 func (x *CreateWorkspaceSnapshotResponse) GetSnapshot() *WorkspaceSnapshotRef {
@@ -5121,7 +5233,7 @@ type RestoreWorkspaceSnapshotRequest struct {
 
 func (x *RestoreWorkspaceSnapshotRequest) Reset() {
 	*x = RestoreWorkspaceSnapshotRequest{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[74]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[76]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5133,7 +5245,7 @@ func (x *RestoreWorkspaceSnapshotRequest) String() string {
 func (*RestoreWorkspaceSnapshotRequest) ProtoMessage() {}
 
 func (x *RestoreWorkspaceSnapshotRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[74]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[76]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5146,7 +5258,7 @@ func (x *RestoreWorkspaceSnapshotRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RestoreWorkspaceSnapshotRequest.ProtoReflect.Descriptor instead.
 func (*RestoreWorkspaceSnapshotRequest) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{74}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{76}
 }
 
 func (x *RestoreWorkspaceSnapshotRequest) GetSnapshotId() string {
@@ -5202,7 +5314,7 @@ type RestoreWorkspaceSnapshotResponse struct {
 
 func (x *RestoreWorkspaceSnapshotResponse) Reset() {
 	*x = RestoreWorkspaceSnapshotResponse{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[75]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[77]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5214,7 +5326,7 @@ func (x *RestoreWorkspaceSnapshotResponse) String() string {
 func (*RestoreWorkspaceSnapshotResponse) ProtoMessage() {}
 
 func (x *RestoreWorkspaceSnapshotResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[75]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[77]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5227,7 +5339,7 @@ func (x *RestoreWorkspaceSnapshotResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RestoreWorkspaceSnapshotResponse.ProtoReflect.Descriptor instead.
 func (*RestoreWorkspaceSnapshotResponse) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{75}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{77}
 }
 
 func (x *RestoreWorkspaceSnapshotResponse) GetResolvedWorkdir() string {
@@ -5261,7 +5373,7 @@ type ListWorkspaceSnapshotsRequest struct {
 
 func (x *ListWorkspaceSnapshotsRequest) Reset() {
 	*x = ListWorkspaceSnapshotsRequest{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[76]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[78]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5273,7 +5385,7 @@ func (x *ListWorkspaceSnapshotsRequest) String() string {
 func (*ListWorkspaceSnapshotsRequest) ProtoMessage() {}
 
 func (x *ListWorkspaceSnapshotsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[76]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[78]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5286,7 +5398,7 @@ func (x *ListWorkspaceSnapshotsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListWorkspaceSnapshotsRequest.ProtoReflect.Descriptor instead.
 func (*ListWorkspaceSnapshotsRequest) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{76}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{78}
 }
 
 func (x *ListWorkspaceSnapshotsRequest) GetRunId() string {
@@ -5312,7 +5424,7 @@ type ListWorkspaceSnapshotsResponse struct {
 
 func (x *ListWorkspaceSnapshotsResponse) Reset() {
 	*x = ListWorkspaceSnapshotsResponse{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[77]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[79]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5324,7 +5436,7 @@ func (x *ListWorkspaceSnapshotsResponse) String() string {
 func (*ListWorkspaceSnapshotsResponse) ProtoMessage() {}
 
 func (x *ListWorkspaceSnapshotsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[77]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[79]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5337,7 +5449,7 @@ func (x *ListWorkspaceSnapshotsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListWorkspaceSnapshotsResponse.ProtoReflect.Descriptor instead.
 func (*ListWorkspaceSnapshotsResponse) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{77}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{79}
 }
 
 func (x *ListWorkspaceSnapshotsResponse) GetSnapshots() []*WorkspaceSnapshotRef {
@@ -5359,7 +5471,7 @@ type ExportWorkspaceSnapshotRequest struct {
 
 func (x *ExportWorkspaceSnapshotRequest) Reset() {
 	*x = ExportWorkspaceSnapshotRequest{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[78]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[80]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5371,7 +5483,7 @@ func (x *ExportWorkspaceSnapshotRequest) String() string {
 func (*ExportWorkspaceSnapshotRequest) ProtoMessage() {}
 
 func (x *ExportWorkspaceSnapshotRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[78]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[80]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5384,7 +5496,7 @@ func (x *ExportWorkspaceSnapshotRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExportWorkspaceSnapshotRequest.ProtoReflect.Descriptor instead.
 func (*ExportWorkspaceSnapshotRequest) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{78}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{80}
 }
 
 func (x *ExportWorkspaceSnapshotRequest) GetSnapshotId() string {
@@ -5421,7 +5533,7 @@ type ExportWorkspaceSnapshotResponse struct {
 
 func (x *ExportWorkspaceSnapshotResponse) Reset() {
 	*x = ExportWorkspaceSnapshotResponse{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[79]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[81]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5433,7 +5545,7 @@ func (x *ExportWorkspaceSnapshotResponse) String() string {
 func (*ExportWorkspaceSnapshotResponse) ProtoMessage() {}
 
 func (x *ExportWorkspaceSnapshotResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[79]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[81]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5446,7 +5558,7 @@ func (x *ExportWorkspaceSnapshotResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExportWorkspaceSnapshotResponse.ProtoReflect.Descriptor instead.
 func (*ExportWorkspaceSnapshotResponse) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{79}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{81}
 }
 
 func (x *ExportWorkspaceSnapshotResponse) GetSnapshot() *WorkspaceSnapshotRef {
@@ -5495,7 +5607,7 @@ type ImportWorkspaceSnapshotRequest struct {
 
 func (x *ImportWorkspaceSnapshotRequest) Reset() {
 	*x = ImportWorkspaceSnapshotRequest{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[80]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[82]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5507,7 +5619,7 @@ func (x *ImportWorkspaceSnapshotRequest) String() string {
 func (*ImportWorkspaceSnapshotRequest) ProtoMessage() {}
 
 func (x *ImportWorkspaceSnapshotRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[80]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[82]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5520,7 +5632,7 @@ func (x *ImportWorkspaceSnapshotRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportWorkspaceSnapshotRequest.ProtoReflect.Descriptor instead.
 func (*ImportWorkspaceSnapshotRequest) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{80}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{82}
 }
 
 func (x *ImportWorkspaceSnapshotRequest) GetUploadId() string {
@@ -5598,7 +5710,7 @@ type ImportWorkspaceSnapshotResponse struct {
 
 func (x *ImportWorkspaceSnapshotResponse) Reset() {
 	*x = ImportWorkspaceSnapshotResponse{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[81]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[83]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5610,7 +5722,7 @@ func (x *ImportWorkspaceSnapshotResponse) String() string {
 func (*ImportWorkspaceSnapshotResponse) ProtoMessage() {}
 
 func (x *ImportWorkspaceSnapshotResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[81]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[83]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5623,7 +5735,7 @@ func (x *ImportWorkspaceSnapshotResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportWorkspaceSnapshotResponse.ProtoReflect.Descriptor instead.
 func (*ImportWorkspaceSnapshotResponse) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{81}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{83}
 }
 
 func (x *ImportWorkspaceSnapshotResponse) GetUploadId() string {
@@ -5667,7 +5779,7 @@ type InterruptTurnRequest struct {
 
 func (x *InterruptTurnRequest) Reset() {
 	*x = InterruptTurnRequest{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[82]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[84]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5679,7 +5791,7 @@ func (x *InterruptTurnRequest) String() string {
 func (*InterruptTurnRequest) ProtoMessage() {}
 
 func (x *InterruptTurnRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[82]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[84]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5692,7 +5804,7 @@ func (x *InterruptTurnRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InterruptTurnRequest.ProtoReflect.Descriptor instead.
 func (*InterruptTurnRequest) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{82}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{84}
 }
 
 func (x *InterruptTurnRequest) GetRunId() string {
@@ -5732,7 +5844,7 @@ type InterruptTurnResponse struct {
 
 func (x *InterruptTurnResponse) Reset() {
 	*x = InterruptTurnResponse{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[83]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[85]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5744,7 +5856,7 @@ func (x *InterruptTurnResponse) String() string {
 func (*InterruptTurnResponse) ProtoMessage() {}
 
 func (x *InterruptTurnResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[83]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[85]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5757,7 +5869,7 @@ func (x *InterruptTurnResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InterruptTurnResponse.ProtoReflect.Descriptor instead.
 func (*InterruptTurnResponse) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{83}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{85}
 }
 
 func (x *InterruptTurnResponse) GetResult() *CommandResult {
@@ -5776,7 +5888,7 @@ type PrepareRuntimeRequest struct {
 
 func (x *PrepareRuntimeRequest) Reset() {
 	*x = PrepareRuntimeRequest{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[84]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[86]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5788,7 +5900,7 @@ func (x *PrepareRuntimeRequest) String() string {
 func (*PrepareRuntimeRequest) ProtoMessage() {}
 
 func (x *PrepareRuntimeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[84]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[86]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5801,7 +5913,7 @@ func (x *PrepareRuntimeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PrepareRuntimeRequest.ProtoReflect.Descriptor instead.
 func (*PrepareRuntimeRequest) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{84}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{86}
 }
 
 func (x *PrepareRuntimeRequest) GetRuntimeId() string {
@@ -5820,7 +5932,7 @@ type PrepareRuntimeResponse struct {
 
 func (x *PrepareRuntimeResponse) Reset() {
 	*x = PrepareRuntimeResponse{}
-	mi := &file_agentd_v1_daemon_proto_msgTypes[85]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[87]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5832,7 +5944,7 @@ func (x *PrepareRuntimeResponse) String() string {
 func (*PrepareRuntimeResponse) ProtoMessage() {}
 
 func (x *PrepareRuntimeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentd_v1_daemon_proto_msgTypes[85]
+	mi := &file_agentd_v1_daemon_proto_msgTypes[87]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5845,7 +5957,7 @@ func (x *PrepareRuntimeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PrepareRuntimeResponse.ProtoReflect.Descriptor instead.
 func (*PrepareRuntimeResponse) Descriptor() ([]byte, []int) {
-	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{85}
+	return file_agentd_v1_daemon_proto_rawDescGZIP(), []int{87}
 }
 
 func (x *PrepareRuntimeResponse) GetAccepted() bool {
@@ -5861,7 +5973,7 @@ const file_agentd_v1_daemon_proto_rawDesc = "" +
 	"\n" +
 	"\x16agentd/v1/daemon.proto\x12\tagentd.v1\x1a\x16agentd/v1/common.proto\x1a\x1aagentd/v1/local_host.proto\x1a\x16agentd/v1/record.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"@\n" +
 	"\x10GetStatusRequest\x12,\n" +
-	"\x12skip_runtime_probe\x18\x01 \x01(\bR\x10skipRuntimeProbe\"\xd9\x04\n" +
+	"\x12skip_runtime_probe\x18\x01 \x01(\bR\x10skipRuntimeProbe\"\x94\x05\n" +
 	"\x11GetStatusResponse\x126\n" +
 	"\amachine\x18\x01 \x01(\v2\x1c.agentd.v1.MachineDescriptorR\amachine\x12;\n" +
 	"\x1aconnected_to_control_plane\x18\x02 \x01(\bR\x17connectedToControlPlane\x124\n" +
@@ -5875,9 +5987,16 @@ const file_agentd_v1_daemon_proto_rawDesc = "" +
 	"\x18workspace_grants_enabled\x18\t \x01(\bR\x16workspaceGrantsEnabled\x12\x1d\n" +
 	"\n" +
 	"process_id\x18\n" +
-	" \x01(\x03R\tprocessIdB\x15\n" +
+	" \x01(\x03R\tprocessId\x129\n" +
+	"\x19can_set_local_concurrency\x18\v \x01(\bR\x16canSetLocalConcurrencyB\x15\n" +
 	"\x13_local_auth_enabledB\x18\n" +
-	"\x16_heartbeat_probe_level\"\xaf\x01\n" +
+	"\x16_heartbeat_probe_level\"\x8d\x01\n" +
+	"\x1aSetLocalConcurrencyRequest\x12.\n" +
+	"\x13max_concurrent_runs\x18\x01 \x01(\x05R\x11maxConcurrentRuns\x12?\n" +
+	"\x1cexpected_max_concurrent_runs\x18\x02 \x01(\x05R\x19expectedMaxConcurrentRuns\"w\n" +
+	"\x1bSetLocalConcurrencyResponse\x12.\n" +
+	"\x13max_concurrent_runs\x18\x01 \x01(\x05R\x11maxConcurrentRuns\x12(\n" +
+	"\x10active_run_count\x18\x02 \x01(\x05R\x0eactiveRunCount\"\xaf\x01\n" +
 	"\x14ProbeRuntimesRequest\x12+\n" +
 	"\x05level\x18\x01 \x01(\x0e2\x15.agentd.v1.ProbeLevelR\x05level\x12\x1f\n" +
 	"\vruntime_ids\x18\x02 \x03(\tR\n" +
@@ -6347,7 +6466,7 @@ const file_agentd_v1_daemon_proto_rawDesc = "" +
 	"\x1bINVENTORY_STATE_UNSUPPORTED\x10\x01\x12\x1d\n" +
 	"\x19INVENTORY_STATE_AVAILABLE\x10\x02\x12\x1b\n" +
 	"\x17INVENTORY_STATE_PARTIAL\x10\x03\x12\x1a\n" +
-	"\x16INVENTORY_STATE_FAILED\x10\x042\x8c\x1f\n" +
+	"\x16INVENTORY_STATE_FAILED\x10\x042\xf2\x1f\n" +
 	"\rDaemonService\x12g\n" +
 	"\x14CheckWorkspaceAccess\x12&.agentd.v1.CheckWorkspaceAccessRequest\x1a'.agentd.v1.CheckWorkspaceAccessResponse\x12g\n" +
 	"\x14GrantWorkspaceAccess\x12&.agentd.v1.GrantWorkspaceAccessRequest\x1a'.agentd.v1.GrantWorkspaceAccessResponse\x12j\n" +
@@ -6357,7 +6476,8 @@ const file_agentd_v1_daemon_proto_rawDesc = "" +
 	"\vListPlugins\x12\x1d.agentd.v1.ListPluginsRequest\x1a\x1e.agentd.v1.ListPluginsResponse\x12R\n" +
 	"\rReloadPlugins\x12\x1f.agentd.v1.ReloadPluginsRequest\x1a .agentd.v1.ReloadPluginsResponse\x12d\n" +
 	"\x13ApplyWorkspaceMerge\x12%.agentd.v1.ApplyWorkspaceMergeRequest\x1a&.agentd.v1.ApplyWorkspaceMergeResponse\x12:\n" +
-	"\x05RunGC\x12\x17.agentd.v1.RunGCRequest\x1a\x18.agentd.v1.RunGCResponse\x12F\n" +
+	"\x05RunGC\x12\x17.agentd.v1.RunGCRequest\x1a\x18.agentd.v1.RunGCResponse\x12d\n" +
+	"\x13SetLocalConcurrency\x12%.agentd.v1.SetLocalConcurrencyRequest\x1a&.agentd.v1.SetLocalConcurrencyResponse\x12F\n" +
 	"\tGetStatus\x12\x1b.agentd.v1.GetStatusRequest\x1a\x1c.agentd.v1.GetStatusResponse\x12R\n" +
 	"\rProbeRuntimes\x12\x1f.agentd.v1.ProbeRuntimesRequest\x1a .agentd.v1.ProbeRuntimesResponse\x12C\n" +
 	"\bStartRun\x12\x1a.agentd.v1.StartRunRequest\x1a\x1b.agentd.v1.StartRunResponse\x12O\n" +
@@ -6409,320 +6529,324 @@ func file_agentd_v1_daemon_proto_rawDescGZIP() []byte {
 }
 
 var file_agentd_v1_daemon_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_agentd_v1_daemon_proto_msgTypes = make([]protoimpl.MessageInfo, 87)
+var file_agentd_v1_daemon_proto_msgTypes = make([]protoimpl.MessageInfo, 89)
 var file_agentd_v1_daemon_proto_goTypes = []any{
 	(InputQueueAction)(0),                    // 0: agentd.v1.InputQueueAction
 	(DaemonEventKind)(0),                     // 1: agentd.v1.DaemonEventKind
 	(InventoryState)(0),                      // 2: agentd.v1.InventoryState
 	(*GetStatusRequest)(nil),                 // 3: agentd.v1.GetStatusRequest
 	(*GetStatusResponse)(nil),                // 4: agentd.v1.GetStatusResponse
-	(*ProbeRuntimesRequest)(nil),             // 5: agentd.v1.ProbeRuntimesRequest
-	(*ProbeRuntimesResponse)(nil),            // 6: agentd.v1.ProbeRuntimesResponse
-	(*StartRunRequest)(nil),                  // 7: agentd.v1.StartRunRequest
-	(*StartRunResponse)(nil),                 // 8: agentd.v1.StartRunResponse
-	(*DeliverInputRequest)(nil),              // 9: agentd.v1.DeliverInputRequest
-	(*DeliverInputResponse)(nil),             // 10: agentd.v1.DeliverInputResponse
-	(*DeliverModelInputRequest)(nil),         // 11: agentd.v1.DeliverModelInputRequest
-	(*DeliverModelInputResponse)(nil),        // 12: agentd.v1.DeliverModelInputResponse
-	(*AbortRunRequest)(nil),                  // 13: agentd.v1.AbortRunRequest
-	(*AbortRunResponse)(nil),                 // 14: agentd.v1.AbortRunResponse
-	(*CancelRunRequest)(nil),                 // 15: agentd.v1.CancelRunRequest
-	(*CancelRunResponse)(nil),                // 16: agentd.v1.CancelRunResponse
-	(*WithdrawInputRequest)(nil),             // 17: agentd.v1.WithdrawInputRequest
-	(*WithdrawInputResponse)(nil),            // 18: agentd.v1.WithdrawInputResponse
-	(*AnswerInteractionRequest)(nil),         // 19: agentd.v1.AnswerInteractionRequest
-	(*AnswerInteractionResponse)(nil),        // 20: agentd.v1.AnswerInteractionResponse
-	(*GetRunRequest)(nil),                    // 21: agentd.v1.GetRunRequest
-	(*GetRunResponse)(nil),                   // 22: agentd.v1.GetRunResponse
-	(*QueuedInput)(nil),                      // 23: agentd.v1.QueuedInput
-	(*InputQueueSnapshot)(nil),               // 24: agentd.v1.InputQueueSnapshot
-	(*UpdateQueuedInputRequest)(nil),         // 25: agentd.v1.UpdateQueuedInputRequest
-	(*UpdateQueuedInputResponse)(nil),        // 26: agentd.v1.UpdateQueuedInputResponse
-	(*RunInteractionPolicy)(nil),             // 27: agentd.v1.RunInteractionPolicy
-	(*PushRunWorkspaceRequest)(nil),          // 28: agentd.v1.PushRunWorkspaceRequest
-	(*PushRunWorkspaceResponse)(nil),         // 29: agentd.v1.PushRunWorkspaceResponse
-	(*CleanupRunWorkspaceRequest)(nil),       // 30: agentd.v1.CleanupRunWorkspaceRequest
-	(*CleanupRunWorkspaceResponse)(nil),      // 31: agentd.v1.CleanupRunWorkspaceResponse
-	(*SubscribeEventsRequest)(nil),           // 32: agentd.v1.SubscribeEventsRequest
-	(*SubscribeEventsResponse)(nil),          // 33: agentd.v1.SubscribeEventsResponse
-	(*ListRunsRequest)(nil),                  // 34: agentd.v1.ListRunsRequest
-	(*ListRunsResponse)(nil),                 // 35: agentd.v1.ListRunsResponse
-	(*SetRunCollaborationRequest)(nil),       // 36: agentd.v1.SetRunCollaborationRequest
-	(*SetRunCollaborationResponse)(nil),      // 37: agentd.v1.SetRunCollaborationResponse
-	(*GetEffectiveCapabilitiesRequest)(nil),  // 38: agentd.v1.GetEffectiveCapabilitiesRequest
-	(*GetEffectiveCapabilitiesResponse)(nil), // 39: agentd.v1.GetEffectiveCapabilitiesResponse
-	(*DaemonEvent)(nil),                      // 40: agentd.v1.DaemonEvent
-	(*WatchDaemonEventsRequest)(nil),         // 41: agentd.v1.WatchDaemonEventsRequest
-	(*WatchDaemonEventsResponse)(nil),        // 42: agentd.v1.WatchDaemonEventsResponse
-	(*SetReasoningEffortRequest)(nil),        // 43: agentd.v1.SetReasoningEffortRequest
-	(*SetReasoningEffortResponse)(nil),       // 44: agentd.v1.SetReasoningEffortResponse
-	(*CompactRunRequest)(nil),                // 45: agentd.v1.CompactRunRequest
-	(*CompactRunResponse)(nil),               // 46: agentd.v1.CompactRunResponse
-	(*InventoryEntry)(nil),                   // 47: agentd.v1.InventoryEntry
-	(*InventorySection)(nil),                 // 48: agentd.v1.InventorySection
-	(*RuntimeInventory)(nil),                 // 49: agentd.v1.RuntimeInventory
-	(*GetRuntimeInventoryRequest)(nil),       // 50: agentd.v1.GetRuntimeInventoryRequest
-	(*GetRuntimeInventoryResponse)(nil),      // 51: agentd.v1.GetRuntimeInventoryResponse
-	(*ListRuntimeSessionsRequest)(nil),       // 52: agentd.v1.ListRuntimeSessionsRequest
-	(*ListRuntimeSessionsResponse)(nil),      // 53: agentd.v1.ListRuntimeSessionsResponse
-	(*ForkRunRequest)(nil),                   // 54: agentd.v1.ForkRunRequest
-	(*ForkRunResponse)(nil),                  // 55: agentd.v1.ForkRunResponse
-	(*ChangedFile)(nil),                      // 56: agentd.v1.ChangedFile
-	(*GetRunDiffRequest)(nil),                // 57: agentd.v1.GetRunDiffRequest
-	(*GetRunDiffResponse)(nil),               // 58: agentd.v1.GetRunDiffResponse
-	(*MergeConflictDetail)(nil),              // 59: agentd.v1.MergeConflictDetail
-	(*CheckMergeWorkspacesRequest)(nil),      // 60: agentd.v1.CheckMergeWorkspacesRequest
-	(*CheckMergeWorkspacesResponse)(nil),     // 61: agentd.v1.CheckMergeWorkspacesResponse
-	(*SiblingRunInfo)(nil),                   // 62: agentd.v1.SiblingRunInfo
-	(*ListSiblingRunsRequest)(nil),           // 63: agentd.v1.ListSiblingRunsRequest
-	(*ListSiblingRunsResponse)(nil),          // 64: agentd.v1.ListSiblingRunsResponse
-	(*ApplyWorkspaceMergeRequest)(nil),       // 65: agentd.v1.ApplyWorkspaceMergeRequest
-	(*ApplyWorkspaceMergeResponse)(nil),      // 66: agentd.v1.ApplyWorkspaceMergeResponse
-	(*RunGCRequest)(nil),                     // 67: agentd.v1.RunGCRequest
-	(*RunGCResponse)(nil),                    // 68: agentd.v1.RunGCResponse
-	(*ListPluginsRequest)(nil),               // 69: agentd.v1.ListPluginsRequest
-	(*ListPluginsResponse)(nil),              // 70: agentd.v1.ListPluginsResponse
-	(*ReloadPluginsRequest)(nil),             // 71: agentd.v1.ReloadPluginsRequest
-	(*ReloadPluginsResponse)(nil),            // 72: agentd.v1.ReloadPluginsResponse
-	(*ListManagedArtifactsRequest)(nil),      // 73: agentd.v1.ListManagedArtifactsRequest
-	(*ListManagedArtifactsResponse)(nil),     // 74: agentd.v1.ListManagedArtifactsResponse
-	(*CreateWorkspaceSnapshotRequest)(nil),   // 75: agentd.v1.CreateWorkspaceSnapshotRequest
-	(*CreateWorkspaceSnapshotResponse)(nil),  // 76: agentd.v1.CreateWorkspaceSnapshotResponse
-	(*RestoreWorkspaceSnapshotRequest)(nil),  // 77: agentd.v1.RestoreWorkspaceSnapshotRequest
-	(*RestoreWorkspaceSnapshotResponse)(nil), // 78: agentd.v1.RestoreWorkspaceSnapshotResponse
-	(*ListWorkspaceSnapshotsRequest)(nil),    // 79: agentd.v1.ListWorkspaceSnapshotsRequest
-	(*ListWorkspaceSnapshotsResponse)(nil),   // 80: agentd.v1.ListWorkspaceSnapshotsResponse
-	(*ExportWorkspaceSnapshotRequest)(nil),   // 81: agentd.v1.ExportWorkspaceSnapshotRequest
-	(*ExportWorkspaceSnapshotResponse)(nil),  // 82: agentd.v1.ExportWorkspaceSnapshotResponse
-	(*ImportWorkspaceSnapshotRequest)(nil),   // 83: agentd.v1.ImportWorkspaceSnapshotRequest
-	(*ImportWorkspaceSnapshotResponse)(nil),  // 84: agentd.v1.ImportWorkspaceSnapshotResponse
-	(*InterruptTurnRequest)(nil),             // 85: agentd.v1.InterruptTurnRequest
-	(*InterruptTurnResponse)(nil),            // 86: agentd.v1.InterruptTurnResponse
-	(*PrepareRuntimeRequest)(nil),            // 87: agentd.v1.PrepareRuntimeRequest
-	(*PrepareRuntimeResponse)(nil),           // 88: agentd.v1.PrepareRuntimeResponse
-	nil,                                      // 89: agentd.v1.SiblingRunInfo.MetadataEntry
-	(*MachineDescriptor)(nil),                // 90: agentd.v1.MachineDescriptor
-	(*timestamppb.Timestamp)(nil),            // 91: google.protobuf.Timestamp
-	(ProbeLevel)(0),                          // 92: agentd.v1.ProbeLevel
-	(*RuntimeDescriptor)(nil),                // 93: agentd.v1.RuntimeDescriptor
-	(*RunSpec)(nil),                          // 94: agentd.v1.RunSpec
-	(RunState)(0),                            // 95: agentd.v1.RunState
-	(*ActorRef)(nil),                         // 96: agentd.v1.ActorRef
-	(*DeliverInputCommand)(nil),              // 97: agentd.v1.DeliverInputCommand
-	(*CommandResult)(nil),                    // 98: agentd.v1.CommandResult
-	(*TurnModelOptions)(nil),                 // 99: agentd.v1.TurnModelOptions
-	(*AnswerInteractionCommand)(nil),         // 100: agentd.v1.AnswerInteractionCommand
-	(CleanupState)(0),                        // 101: agentd.v1.CleanupState
-	(*UsageMetrics)(nil),                     // 102: agentd.v1.UsageMetrics
-	(*FailureDetail)(nil),                    // 103: agentd.v1.FailureDetail
-	(RunOrigin)(0),                           // 104: agentd.v1.RunOrigin
-	(CollaborationMode)(0),                   // 105: agentd.v1.CollaborationMode
-	(LocalSyncMode)(0),                       // 106: agentd.v1.LocalSyncMode
-	(*WorkspaceSummary)(nil),                 // 107: agentd.v1.WorkspaceSummary
-	(*SkillReceipt)(nil),                     // 108: agentd.v1.SkillReceipt
-	(*StructuredOutputResult)(nil),           // 109: agentd.v1.StructuredOutputResult
-	(*RecoveryHandoff)(nil),                  // 110: agentd.v1.RecoveryHandoff
-	(*InteractionRequest)(nil),               // 111: agentd.v1.InteractionRequest
-	(*SessionActivity)(nil),                  // 112: agentd.v1.SessionActivity
-	(*ArtifactTransferTarget)(nil),           // 113: agentd.v1.ArtifactTransferTarget
-	(*WorkspaceSnapshotRef)(nil),             // 114: agentd.v1.WorkspaceSnapshotRef
-	(*RecordEnvelope)(nil),                   // 115: agentd.v1.RecordEnvelope
-	(*RunSummary)(nil),                       // 116: agentd.v1.RunSummary
-	(*CapabilityBundle)(nil),                 // 117: agentd.v1.CapabilityBundle
-	(*RuntimeSessionInfo)(nil),               // 118: agentd.v1.RuntimeSessionInfo
-	(*PluginRuntimeStatus)(nil),              // 119: agentd.v1.PluginRuntimeStatus
-	(ManagedArtifactKind)(0),                 // 120: agentd.v1.ManagedArtifactKind
-	(ManagedArtifactStatus)(0),               // 121: agentd.v1.ManagedArtifactStatus
-	(*ManagedArtifact)(nil),                  // 122: agentd.v1.ManagedArtifact
-	(*CheckWorkspaceAccessRequest)(nil),      // 123: agentd.v1.CheckWorkspaceAccessRequest
-	(*GrantWorkspaceAccessRequest)(nil),      // 124: agentd.v1.GrantWorkspaceAccessRequest
-	(*RevokeWorkspaceAccessRequest)(nil),     // 125: agentd.v1.RevokeWorkspaceAccessRequest
-	(*ListWorkspaceGrantsRequest)(nil),       // 126: agentd.v1.ListWorkspaceGrantsRequest
-	(*StreamRuntimeProbesRequest)(nil),       // 127: agentd.v1.StreamRuntimeProbesRequest
-	(*CheckWorkspaceAccessResponse)(nil),     // 128: agentd.v1.CheckWorkspaceAccessResponse
-	(*GrantWorkspaceAccessResponse)(nil),     // 129: agentd.v1.GrantWorkspaceAccessResponse
-	(*RevokeWorkspaceAccessResponse)(nil),    // 130: agentd.v1.RevokeWorkspaceAccessResponse
-	(*ListWorkspaceGrantsResponse)(nil),      // 131: agentd.v1.ListWorkspaceGrantsResponse
-	(*StreamRuntimeProbesResponse)(nil),      // 132: agentd.v1.StreamRuntimeProbesResponse
+	(*SetLocalConcurrencyRequest)(nil),       // 5: agentd.v1.SetLocalConcurrencyRequest
+	(*SetLocalConcurrencyResponse)(nil),      // 6: agentd.v1.SetLocalConcurrencyResponse
+	(*ProbeRuntimesRequest)(nil),             // 7: agentd.v1.ProbeRuntimesRequest
+	(*ProbeRuntimesResponse)(nil),            // 8: agentd.v1.ProbeRuntimesResponse
+	(*StartRunRequest)(nil),                  // 9: agentd.v1.StartRunRequest
+	(*StartRunResponse)(nil),                 // 10: agentd.v1.StartRunResponse
+	(*DeliverInputRequest)(nil),              // 11: agentd.v1.DeliverInputRequest
+	(*DeliverInputResponse)(nil),             // 12: agentd.v1.DeliverInputResponse
+	(*DeliverModelInputRequest)(nil),         // 13: agentd.v1.DeliverModelInputRequest
+	(*DeliverModelInputResponse)(nil),        // 14: agentd.v1.DeliverModelInputResponse
+	(*AbortRunRequest)(nil),                  // 15: agentd.v1.AbortRunRequest
+	(*AbortRunResponse)(nil),                 // 16: agentd.v1.AbortRunResponse
+	(*CancelRunRequest)(nil),                 // 17: agentd.v1.CancelRunRequest
+	(*CancelRunResponse)(nil),                // 18: agentd.v1.CancelRunResponse
+	(*WithdrawInputRequest)(nil),             // 19: agentd.v1.WithdrawInputRequest
+	(*WithdrawInputResponse)(nil),            // 20: agentd.v1.WithdrawInputResponse
+	(*AnswerInteractionRequest)(nil),         // 21: agentd.v1.AnswerInteractionRequest
+	(*AnswerInteractionResponse)(nil),        // 22: agentd.v1.AnswerInteractionResponse
+	(*GetRunRequest)(nil),                    // 23: agentd.v1.GetRunRequest
+	(*GetRunResponse)(nil),                   // 24: agentd.v1.GetRunResponse
+	(*QueuedInput)(nil),                      // 25: agentd.v1.QueuedInput
+	(*InputQueueSnapshot)(nil),               // 26: agentd.v1.InputQueueSnapshot
+	(*UpdateQueuedInputRequest)(nil),         // 27: agentd.v1.UpdateQueuedInputRequest
+	(*UpdateQueuedInputResponse)(nil),        // 28: agentd.v1.UpdateQueuedInputResponse
+	(*RunInteractionPolicy)(nil),             // 29: agentd.v1.RunInteractionPolicy
+	(*PushRunWorkspaceRequest)(nil),          // 30: agentd.v1.PushRunWorkspaceRequest
+	(*PushRunWorkspaceResponse)(nil),         // 31: agentd.v1.PushRunWorkspaceResponse
+	(*CleanupRunWorkspaceRequest)(nil),       // 32: agentd.v1.CleanupRunWorkspaceRequest
+	(*CleanupRunWorkspaceResponse)(nil),      // 33: agentd.v1.CleanupRunWorkspaceResponse
+	(*SubscribeEventsRequest)(nil),           // 34: agentd.v1.SubscribeEventsRequest
+	(*SubscribeEventsResponse)(nil),          // 35: agentd.v1.SubscribeEventsResponse
+	(*ListRunsRequest)(nil),                  // 36: agentd.v1.ListRunsRequest
+	(*ListRunsResponse)(nil),                 // 37: agentd.v1.ListRunsResponse
+	(*SetRunCollaborationRequest)(nil),       // 38: agentd.v1.SetRunCollaborationRequest
+	(*SetRunCollaborationResponse)(nil),      // 39: agentd.v1.SetRunCollaborationResponse
+	(*GetEffectiveCapabilitiesRequest)(nil),  // 40: agentd.v1.GetEffectiveCapabilitiesRequest
+	(*GetEffectiveCapabilitiesResponse)(nil), // 41: agentd.v1.GetEffectiveCapabilitiesResponse
+	(*DaemonEvent)(nil),                      // 42: agentd.v1.DaemonEvent
+	(*WatchDaemonEventsRequest)(nil),         // 43: agentd.v1.WatchDaemonEventsRequest
+	(*WatchDaemonEventsResponse)(nil),        // 44: agentd.v1.WatchDaemonEventsResponse
+	(*SetReasoningEffortRequest)(nil),        // 45: agentd.v1.SetReasoningEffortRequest
+	(*SetReasoningEffortResponse)(nil),       // 46: agentd.v1.SetReasoningEffortResponse
+	(*CompactRunRequest)(nil),                // 47: agentd.v1.CompactRunRequest
+	(*CompactRunResponse)(nil),               // 48: agentd.v1.CompactRunResponse
+	(*InventoryEntry)(nil),                   // 49: agentd.v1.InventoryEntry
+	(*InventorySection)(nil),                 // 50: agentd.v1.InventorySection
+	(*RuntimeInventory)(nil),                 // 51: agentd.v1.RuntimeInventory
+	(*GetRuntimeInventoryRequest)(nil),       // 52: agentd.v1.GetRuntimeInventoryRequest
+	(*GetRuntimeInventoryResponse)(nil),      // 53: agentd.v1.GetRuntimeInventoryResponse
+	(*ListRuntimeSessionsRequest)(nil),       // 54: agentd.v1.ListRuntimeSessionsRequest
+	(*ListRuntimeSessionsResponse)(nil),      // 55: agentd.v1.ListRuntimeSessionsResponse
+	(*ForkRunRequest)(nil),                   // 56: agentd.v1.ForkRunRequest
+	(*ForkRunResponse)(nil),                  // 57: agentd.v1.ForkRunResponse
+	(*ChangedFile)(nil),                      // 58: agentd.v1.ChangedFile
+	(*GetRunDiffRequest)(nil),                // 59: agentd.v1.GetRunDiffRequest
+	(*GetRunDiffResponse)(nil),               // 60: agentd.v1.GetRunDiffResponse
+	(*MergeConflictDetail)(nil),              // 61: agentd.v1.MergeConflictDetail
+	(*CheckMergeWorkspacesRequest)(nil),      // 62: agentd.v1.CheckMergeWorkspacesRequest
+	(*CheckMergeWorkspacesResponse)(nil),     // 63: agentd.v1.CheckMergeWorkspacesResponse
+	(*SiblingRunInfo)(nil),                   // 64: agentd.v1.SiblingRunInfo
+	(*ListSiblingRunsRequest)(nil),           // 65: agentd.v1.ListSiblingRunsRequest
+	(*ListSiblingRunsResponse)(nil),          // 66: agentd.v1.ListSiblingRunsResponse
+	(*ApplyWorkspaceMergeRequest)(nil),       // 67: agentd.v1.ApplyWorkspaceMergeRequest
+	(*ApplyWorkspaceMergeResponse)(nil),      // 68: agentd.v1.ApplyWorkspaceMergeResponse
+	(*RunGCRequest)(nil),                     // 69: agentd.v1.RunGCRequest
+	(*RunGCResponse)(nil),                    // 70: agentd.v1.RunGCResponse
+	(*ListPluginsRequest)(nil),               // 71: agentd.v1.ListPluginsRequest
+	(*ListPluginsResponse)(nil),              // 72: agentd.v1.ListPluginsResponse
+	(*ReloadPluginsRequest)(nil),             // 73: agentd.v1.ReloadPluginsRequest
+	(*ReloadPluginsResponse)(nil),            // 74: agentd.v1.ReloadPluginsResponse
+	(*ListManagedArtifactsRequest)(nil),      // 75: agentd.v1.ListManagedArtifactsRequest
+	(*ListManagedArtifactsResponse)(nil),     // 76: agentd.v1.ListManagedArtifactsResponse
+	(*CreateWorkspaceSnapshotRequest)(nil),   // 77: agentd.v1.CreateWorkspaceSnapshotRequest
+	(*CreateWorkspaceSnapshotResponse)(nil),  // 78: agentd.v1.CreateWorkspaceSnapshotResponse
+	(*RestoreWorkspaceSnapshotRequest)(nil),  // 79: agentd.v1.RestoreWorkspaceSnapshotRequest
+	(*RestoreWorkspaceSnapshotResponse)(nil), // 80: agentd.v1.RestoreWorkspaceSnapshotResponse
+	(*ListWorkspaceSnapshotsRequest)(nil),    // 81: agentd.v1.ListWorkspaceSnapshotsRequest
+	(*ListWorkspaceSnapshotsResponse)(nil),   // 82: agentd.v1.ListWorkspaceSnapshotsResponse
+	(*ExportWorkspaceSnapshotRequest)(nil),   // 83: agentd.v1.ExportWorkspaceSnapshotRequest
+	(*ExportWorkspaceSnapshotResponse)(nil),  // 84: agentd.v1.ExportWorkspaceSnapshotResponse
+	(*ImportWorkspaceSnapshotRequest)(nil),   // 85: agentd.v1.ImportWorkspaceSnapshotRequest
+	(*ImportWorkspaceSnapshotResponse)(nil),  // 86: agentd.v1.ImportWorkspaceSnapshotResponse
+	(*InterruptTurnRequest)(nil),             // 87: agentd.v1.InterruptTurnRequest
+	(*InterruptTurnResponse)(nil),            // 88: agentd.v1.InterruptTurnResponse
+	(*PrepareRuntimeRequest)(nil),            // 89: agentd.v1.PrepareRuntimeRequest
+	(*PrepareRuntimeResponse)(nil),           // 90: agentd.v1.PrepareRuntimeResponse
+	nil,                                      // 91: agentd.v1.SiblingRunInfo.MetadataEntry
+	(*MachineDescriptor)(nil),                // 92: agentd.v1.MachineDescriptor
+	(*timestamppb.Timestamp)(nil),            // 93: google.protobuf.Timestamp
+	(ProbeLevel)(0),                          // 94: agentd.v1.ProbeLevel
+	(*RuntimeDescriptor)(nil),                // 95: agentd.v1.RuntimeDescriptor
+	(*RunSpec)(nil),                          // 96: agentd.v1.RunSpec
+	(RunState)(0),                            // 97: agentd.v1.RunState
+	(*ActorRef)(nil),                         // 98: agentd.v1.ActorRef
+	(*DeliverInputCommand)(nil),              // 99: agentd.v1.DeliverInputCommand
+	(*CommandResult)(nil),                    // 100: agentd.v1.CommandResult
+	(*TurnModelOptions)(nil),                 // 101: agentd.v1.TurnModelOptions
+	(*AnswerInteractionCommand)(nil),         // 102: agentd.v1.AnswerInteractionCommand
+	(CleanupState)(0),                        // 103: agentd.v1.CleanupState
+	(*UsageMetrics)(nil),                     // 104: agentd.v1.UsageMetrics
+	(*FailureDetail)(nil),                    // 105: agentd.v1.FailureDetail
+	(RunOrigin)(0),                           // 106: agentd.v1.RunOrigin
+	(CollaborationMode)(0),                   // 107: agentd.v1.CollaborationMode
+	(LocalSyncMode)(0),                       // 108: agentd.v1.LocalSyncMode
+	(*WorkspaceSummary)(nil),                 // 109: agentd.v1.WorkspaceSummary
+	(*SkillReceipt)(nil),                     // 110: agentd.v1.SkillReceipt
+	(*StructuredOutputResult)(nil),           // 111: agentd.v1.StructuredOutputResult
+	(*RecoveryHandoff)(nil),                  // 112: agentd.v1.RecoveryHandoff
+	(*InteractionRequest)(nil),               // 113: agentd.v1.InteractionRequest
+	(*SessionActivity)(nil),                  // 114: agentd.v1.SessionActivity
+	(*ArtifactTransferTarget)(nil),           // 115: agentd.v1.ArtifactTransferTarget
+	(*WorkspaceSnapshotRef)(nil),             // 116: agentd.v1.WorkspaceSnapshotRef
+	(*RecordEnvelope)(nil),                   // 117: agentd.v1.RecordEnvelope
+	(*RunSummary)(nil),                       // 118: agentd.v1.RunSummary
+	(*CapabilityBundle)(nil),                 // 119: agentd.v1.CapabilityBundle
+	(*RuntimeSessionInfo)(nil),               // 120: agentd.v1.RuntimeSessionInfo
+	(*PluginRuntimeStatus)(nil),              // 121: agentd.v1.PluginRuntimeStatus
+	(ManagedArtifactKind)(0),                 // 122: agentd.v1.ManagedArtifactKind
+	(ManagedArtifactStatus)(0),               // 123: agentd.v1.ManagedArtifactStatus
+	(*ManagedArtifact)(nil),                  // 124: agentd.v1.ManagedArtifact
+	(*CheckWorkspaceAccessRequest)(nil),      // 125: agentd.v1.CheckWorkspaceAccessRequest
+	(*GrantWorkspaceAccessRequest)(nil),      // 126: agentd.v1.GrantWorkspaceAccessRequest
+	(*RevokeWorkspaceAccessRequest)(nil),     // 127: agentd.v1.RevokeWorkspaceAccessRequest
+	(*ListWorkspaceGrantsRequest)(nil),       // 128: agentd.v1.ListWorkspaceGrantsRequest
+	(*StreamRuntimeProbesRequest)(nil),       // 129: agentd.v1.StreamRuntimeProbesRequest
+	(*CheckWorkspaceAccessResponse)(nil),     // 130: agentd.v1.CheckWorkspaceAccessResponse
+	(*GrantWorkspaceAccessResponse)(nil),     // 131: agentd.v1.GrantWorkspaceAccessResponse
+	(*RevokeWorkspaceAccessResponse)(nil),    // 132: agentd.v1.RevokeWorkspaceAccessResponse
+	(*ListWorkspaceGrantsResponse)(nil),      // 133: agentd.v1.ListWorkspaceGrantsResponse
+	(*StreamRuntimeProbesResponse)(nil),      // 134: agentd.v1.StreamRuntimeProbesResponse
 }
 var file_agentd_v1_daemon_proto_depIdxs = []int32{
-	90,  // 0: agentd.v1.GetStatusResponse.machine:type_name -> agentd.v1.MachineDescriptor
-	91,  // 1: agentd.v1.GetStatusResponse.started_at:type_name -> google.protobuf.Timestamp
-	92,  // 2: agentd.v1.GetStatusResponse.heartbeat_probe_level:type_name -> agentd.v1.ProbeLevel
-	92,  // 3: agentd.v1.ProbeRuntimesRequest.level:type_name -> agentd.v1.ProbeLevel
-	93,  // 4: agentd.v1.ProbeRuntimesResponse.runtimes:type_name -> agentd.v1.RuntimeDescriptor
-	94,  // 5: agentd.v1.StartRunRequest.spec:type_name -> agentd.v1.RunSpec
-	95,  // 6: agentd.v1.StartRunResponse.state:type_name -> agentd.v1.RunState
-	96,  // 7: agentd.v1.DeliverInputRequest.sender:type_name -> agentd.v1.ActorRef
-	97,  // 8: agentd.v1.DeliverInputRequest.input:type_name -> agentd.v1.DeliverInputCommand
-	98,  // 9: agentd.v1.DeliverInputResponse.result:type_name -> agentd.v1.CommandResult
-	96,  // 10: agentd.v1.DeliverModelInputRequest.sender:type_name -> agentd.v1.ActorRef
-	97,  // 11: agentd.v1.DeliverModelInputRequest.input:type_name -> agentd.v1.DeliverInputCommand
-	99,  // 12: agentd.v1.DeliverModelInputRequest.turn_model:type_name -> agentd.v1.TurnModelOptions
-	98,  // 13: agentd.v1.DeliverModelInputResponse.result:type_name -> agentd.v1.CommandResult
-	98,  // 14: agentd.v1.AbortRunResponse.result:type_name -> agentd.v1.CommandResult
-	98,  // 15: agentd.v1.CancelRunResponse.result:type_name -> agentd.v1.CommandResult
-	98,  // 16: agentd.v1.WithdrawInputResponse.result:type_name -> agentd.v1.CommandResult
-	96,  // 17: agentd.v1.AnswerInteractionRequest.sender:type_name -> agentd.v1.ActorRef
-	100, // 18: agentd.v1.AnswerInteractionRequest.answer:type_name -> agentd.v1.AnswerInteractionCommand
-	98,  // 19: agentd.v1.AnswerInteractionResponse.result:type_name -> agentd.v1.CommandResult
-	95,  // 20: agentd.v1.GetRunResponse.state:type_name -> agentd.v1.RunState
-	101, // 21: agentd.v1.GetRunResponse.cleanup_state:type_name -> agentd.v1.CleanupState
-	102, // 22: agentd.v1.GetRunResponse.usage:type_name -> agentd.v1.UsageMetrics
-	103, // 23: agentd.v1.GetRunResponse.failure:type_name -> agentd.v1.FailureDetail
-	104, // 24: agentd.v1.GetRunResponse.origin:type_name -> agentd.v1.RunOrigin
-	105, // 25: agentd.v1.GetRunResponse.collaboration_mode:type_name -> agentd.v1.CollaborationMode
-	106, // 26: agentd.v1.GetRunResponse.local_sync_mode:type_name -> agentd.v1.LocalSyncMode
-	107, // 27: agentd.v1.GetRunResponse.workspace_summary:type_name -> agentd.v1.WorkspaceSummary
-	108, // 28: agentd.v1.GetRunResponse.applied_skills:type_name -> agentd.v1.SkillReceipt
-	109, // 29: agentd.v1.GetRunResponse.structured_output:type_name -> agentd.v1.StructuredOutputResult
-	110, // 30: agentd.v1.GetRunResponse.recovery_handoff:type_name -> agentd.v1.RecoveryHandoff
-	111, // 31: agentd.v1.GetRunResponse.pending_interactions:type_name -> agentd.v1.InteractionRequest
-	27,  // 32: agentd.v1.GetRunResponse.interaction_policy:type_name -> agentd.v1.RunInteractionPolicy
-	112, // 33: agentd.v1.GetRunResponse.activity:type_name -> agentd.v1.SessionActivity
-	24,  // 34: agentd.v1.GetRunResponse.input_queue:type_name -> agentd.v1.InputQueueSnapshot
-	23,  // 35: agentd.v1.InputQueueSnapshot.items:type_name -> agentd.v1.QueuedInput
+	92,  // 0: agentd.v1.GetStatusResponse.machine:type_name -> agentd.v1.MachineDescriptor
+	93,  // 1: agentd.v1.GetStatusResponse.started_at:type_name -> google.protobuf.Timestamp
+	94,  // 2: agentd.v1.GetStatusResponse.heartbeat_probe_level:type_name -> agentd.v1.ProbeLevel
+	94,  // 3: agentd.v1.ProbeRuntimesRequest.level:type_name -> agentd.v1.ProbeLevel
+	95,  // 4: agentd.v1.ProbeRuntimesResponse.runtimes:type_name -> agentd.v1.RuntimeDescriptor
+	96,  // 5: agentd.v1.StartRunRequest.spec:type_name -> agentd.v1.RunSpec
+	97,  // 6: agentd.v1.StartRunResponse.state:type_name -> agentd.v1.RunState
+	98,  // 7: agentd.v1.DeliverInputRequest.sender:type_name -> agentd.v1.ActorRef
+	99,  // 8: agentd.v1.DeliverInputRequest.input:type_name -> agentd.v1.DeliverInputCommand
+	100, // 9: agentd.v1.DeliverInputResponse.result:type_name -> agentd.v1.CommandResult
+	98,  // 10: agentd.v1.DeliverModelInputRequest.sender:type_name -> agentd.v1.ActorRef
+	99,  // 11: agentd.v1.DeliverModelInputRequest.input:type_name -> agentd.v1.DeliverInputCommand
+	101, // 12: agentd.v1.DeliverModelInputRequest.turn_model:type_name -> agentd.v1.TurnModelOptions
+	100, // 13: agentd.v1.DeliverModelInputResponse.result:type_name -> agentd.v1.CommandResult
+	100, // 14: agentd.v1.AbortRunResponse.result:type_name -> agentd.v1.CommandResult
+	100, // 15: agentd.v1.CancelRunResponse.result:type_name -> agentd.v1.CommandResult
+	100, // 16: agentd.v1.WithdrawInputResponse.result:type_name -> agentd.v1.CommandResult
+	98,  // 17: agentd.v1.AnswerInteractionRequest.sender:type_name -> agentd.v1.ActorRef
+	102, // 18: agentd.v1.AnswerInteractionRequest.answer:type_name -> agentd.v1.AnswerInteractionCommand
+	100, // 19: agentd.v1.AnswerInteractionResponse.result:type_name -> agentd.v1.CommandResult
+	97,  // 20: agentd.v1.GetRunResponse.state:type_name -> agentd.v1.RunState
+	103, // 21: agentd.v1.GetRunResponse.cleanup_state:type_name -> agentd.v1.CleanupState
+	104, // 22: agentd.v1.GetRunResponse.usage:type_name -> agentd.v1.UsageMetrics
+	105, // 23: agentd.v1.GetRunResponse.failure:type_name -> agentd.v1.FailureDetail
+	106, // 24: agentd.v1.GetRunResponse.origin:type_name -> agentd.v1.RunOrigin
+	107, // 25: agentd.v1.GetRunResponse.collaboration_mode:type_name -> agentd.v1.CollaborationMode
+	108, // 26: agentd.v1.GetRunResponse.local_sync_mode:type_name -> agentd.v1.LocalSyncMode
+	109, // 27: agentd.v1.GetRunResponse.workspace_summary:type_name -> agentd.v1.WorkspaceSummary
+	110, // 28: agentd.v1.GetRunResponse.applied_skills:type_name -> agentd.v1.SkillReceipt
+	111, // 29: agentd.v1.GetRunResponse.structured_output:type_name -> agentd.v1.StructuredOutputResult
+	112, // 30: agentd.v1.GetRunResponse.recovery_handoff:type_name -> agentd.v1.RecoveryHandoff
+	113, // 31: agentd.v1.GetRunResponse.pending_interactions:type_name -> agentd.v1.InteractionRequest
+	29,  // 32: agentd.v1.GetRunResponse.interaction_policy:type_name -> agentd.v1.RunInteractionPolicy
+	114, // 33: agentd.v1.GetRunResponse.activity:type_name -> agentd.v1.SessionActivity
+	26,  // 34: agentd.v1.GetRunResponse.input_queue:type_name -> agentd.v1.InputQueueSnapshot
+	25,  // 35: agentd.v1.InputQueueSnapshot.items:type_name -> agentd.v1.QueuedInput
 	0,   // 36: agentd.v1.UpdateQueuedInputRequest.action:type_name -> agentd.v1.InputQueueAction
-	98,  // 37: agentd.v1.UpdateQueuedInputResponse.result:type_name -> agentd.v1.CommandResult
-	99,  // 38: agentd.v1.RunInteractionPolicy.turn_model:type_name -> agentd.v1.TurnModelOptions
-	113, // 39: agentd.v1.CleanupRunWorkspaceRequest.snapshot_transfer:type_name -> agentd.v1.ArtifactTransferTarget
-	114, // 40: agentd.v1.CleanupRunWorkspaceResponse.snapshot:type_name -> agentd.v1.WorkspaceSnapshotRef
-	115, // 41: agentd.v1.SubscribeEventsResponse.record:type_name -> agentd.v1.RecordEnvelope
-	104, // 42: agentd.v1.ListRunsRequest.origin:type_name -> agentd.v1.RunOrigin
-	95,  // 43: agentd.v1.ListRunsRequest.states:type_name -> agentd.v1.RunState
-	116, // 44: agentd.v1.ListRunsResponse.runs:type_name -> agentd.v1.RunSummary
-	105, // 45: agentd.v1.SetRunCollaborationRequest.collaboration_mode:type_name -> agentd.v1.CollaborationMode
-	116, // 46: agentd.v1.SetRunCollaborationResponse.run:type_name -> agentd.v1.RunSummary
-	117, // 47: agentd.v1.GetEffectiveCapabilitiesResponse.active_bundle:type_name -> agentd.v1.CapabilityBundle
-	106, // 48: agentd.v1.GetEffectiveCapabilitiesResponse.effective_local_sync_mode:type_name -> agentd.v1.LocalSyncMode
+	100, // 37: agentd.v1.UpdateQueuedInputResponse.result:type_name -> agentd.v1.CommandResult
+	101, // 38: agentd.v1.RunInteractionPolicy.turn_model:type_name -> agentd.v1.TurnModelOptions
+	115, // 39: agentd.v1.CleanupRunWorkspaceRequest.snapshot_transfer:type_name -> agentd.v1.ArtifactTransferTarget
+	116, // 40: agentd.v1.CleanupRunWorkspaceResponse.snapshot:type_name -> agentd.v1.WorkspaceSnapshotRef
+	117, // 41: agentd.v1.SubscribeEventsResponse.record:type_name -> agentd.v1.RecordEnvelope
+	106, // 42: agentd.v1.ListRunsRequest.origin:type_name -> agentd.v1.RunOrigin
+	97,  // 43: agentd.v1.ListRunsRequest.states:type_name -> agentd.v1.RunState
+	118, // 44: agentd.v1.ListRunsResponse.runs:type_name -> agentd.v1.RunSummary
+	107, // 45: agentd.v1.SetRunCollaborationRequest.collaboration_mode:type_name -> agentd.v1.CollaborationMode
+	118, // 46: agentd.v1.SetRunCollaborationResponse.run:type_name -> agentd.v1.RunSummary
+	119, // 47: agentd.v1.GetEffectiveCapabilitiesResponse.active_bundle:type_name -> agentd.v1.CapabilityBundle
+	108, // 48: agentd.v1.GetEffectiveCapabilitiesResponse.effective_local_sync_mode:type_name -> agentd.v1.LocalSyncMode
 	1,   // 49: agentd.v1.DaemonEvent.kind:type_name -> agentd.v1.DaemonEventKind
-	91,  // 50: agentd.v1.DaemonEvent.occurred_at:type_name -> google.protobuf.Timestamp
-	116, // 51: agentd.v1.DaemonEvent.run:type_name -> agentd.v1.RunSummary
-	40,  // 52: agentd.v1.WatchDaemonEventsResponse.event:type_name -> agentd.v1.DaemonEvent
-	98,  // 53: agentd.v1.SetReasoningEffortResponse.result:type_name -> agentd.v1.CommandResult
-	98,  // 54: agentd.v1.CompactRunResponse.result:type_name -> agentd.v1.CommandResult
+	93,  // 50: agentd.v1.DaemonEvent.occurred_at:type_name -> google.protobuf.Timestamp
+	118, // 51: agentd.v1.DaemonEvent.run:type_name -> agentd.v1.RunSummary
+	42,  // 52: agentd.v1.WatchDaemonEventsResponse.event:type_name -> agentd.v1.DaemonEvent
+	100, // 53: agentd.v1.SetReasoningEffortResponse.result:type_name -> agentd.v1.CommandResult
+	100, // 54: agentd.v1.CompactRunResponse.result:type_name -> agentd.v1.CommandResult
 	2,   // 55: agentd.v1.InventorySection.state:type_name -> agentd.v1.InventoryState
-	47,  // 56: agentd.v1.InventorySection.entries:type_name -> agentd.v1.InventoryEntry
-	48,  // 57: agentd.v1.RuntimeInventory.skills:type_name -> agentd.v1.InventorySection
-	48,  // 58: agentd.v1.RuntimeInventory.commands:type_name -> agentd.v1.InventorySection
-	48,  // 59: agentd.v1.RuntimeInventory.mcp_servers:type_name -> agentd.v1.InventorySection
-	48,  // 60: agentd.v1.RuntimeInventory.tools:type_name -> agentd.v1.InventorySection
-	49,  // 61: agentd.v1.GetRuntimeInventoryResponse.inventory:type_name -> agentd.v1.RuntimeInventory
-	118, // 62: agentd.v1.ListRuntimeSessionsResponse.sessions:type_name -> agentd.v1.RuntimeSessionInfo
-	94,  // 63: agentd.v1.ForkRunRequest.override_spec:type_name -> agentd.v1.RunSpec
-	95,  // 64: agentd.v1.ForkRunResponse.state:type_name -> agentd.v1.RunState
-	56,  // 65: agentd.v1.GetRunDiffResponse.files:type_name -> agentd.v1.ChangedFile
-	59,  // 66: agentd.v1.CheckMergeWorkspacesResponse.conflicts:type_name -> agentd.v1.MergeConflictDetail
-	95,  // 67: agentd.v1.SiblingRunInfo.state:type_name -> agentd.v1.RunState
-	105, // 68: agentd.v1.SiblingRunInfo.collaboration_mode:type_name -> agentd.v1.CollaborationMode
-	91,  // 69: agentd.v1.SiblingRunInfo.started_at:type_name -> google.protobuf.Timestamp
-	91,  // 70: agentd.v1.SiblingRunInfo.updated_at:type_name -> google.protobuf.Timestamp
-	91,  // 71: agentd.v1.SiblingRunInfo.completed_at:type_name -> google.protobuf.Timestamp
-	89,  // 72: agentd.v1.SiblingRunInfo.metadata:type_name -> agentd.v1.SiblingRunInfo.MetadataEntry
-	62,  // 73: agentd.v1.ListSiblingRunsResponse.siblings:type_name -> agentd.v1.SiblingRunInfo
-	59,  // 74: agentd.v1.ApplyWorkspaceMergeResponse.conflicts:type_name -> agentd.v1.MergeConflictDetail
-	119, // 75: agentd.v1.ListPluginsResponse.plugins:type_name -> agentd.v1.PluginRuntimeStatus
-	119, // 76: agentd.v1.ReloadPluginsResponse.plugins:type_name -> agentd.v1.PluginRuntimeStatus
-	120, // 77: agentd.v1.ListManagedArtifactsRequest.kind:type_name -> agentd.v1.ManagedArtifactKind
-	121, // 78: agentd.v1.ListManagedArtifactsRequest.status:type_name -> agentd.v1.ManagedArtifactStatus
-	122, // 79: agentd.v1.ListManagedArtifactsResponse.artifacts:type_name -> agentd.v1.ManagedArtifact
-	113, // 80: agentd.v1.CreateWorkspaceSnapshotRequest.transfer:type_name -> agentd.v1.ArtifactTransferTarget
-	114, // 81: agentd.v1.CreateWorkspaceSnapshotResponse.snapshot:type_name -> agentd.v1.WorkspaceSnapshotRef
-	113, // 82: agentd.v1.RestoreWorkspaceSnapshotRequest.transfer:type_name -> agentd.v1.ArtifactTransferTarget
-	107, // 83: agentd.v1.RestoreWorkspaceSnapshotResponse.workspace_summary:type_name -> agentd.v1.WorkspaceSummary
-	114, // 84: agentd.v1.RestoreWorkspaceSnapshotResponse.snapshot:type_name -> agentd.v1.WorkspaceSnapshotRef
-	114, // 85: agentd.v1.ListWorkspaceSnapshotsResponse.snapshots:type_name -> agentd.v1.WorkspaceSnapshotRef
-	114, // 86: agentd.v1.ExportWorkspaceSnapshotResponse.snapshot:type_name -> agentd.v1.WorkspaceSnapshotRef
-	114, // 87: agentd.v1.ImportWorkspaceSnapshotResponse.snapshot:type_name -> agentd.v1.WorkspaceSnapshotRef
-	98,  // 88: agentd.v1.InterruptTurnResponse.result:type_name -> agentd.v1.CommandResult
-	123, // 89: agentd.v1.DaemonService.CheckWorkspaceAccess:input_type -> agentd.v1.CheckWorkspaceAccessRequest
-	124, // 90: agentd.v1.DaemonService.GrantWorkspaceAccess:input_type -> agentd.v1.GrantWorkspaceAccessRequest
-	125, // 91: agentd.v1.DaemonService.RevokeWorkspaceAccess:input_type -> agentd.v1.RevokeWorkspaceAccessRequest
-	126, // 92: agentd.v1.DaemonService.ListWorkspaceGrants:input_type -> agentd.v1.ListWorkspaceGrantsRequest
-	127, // 93: agentd.v1.DaemonService.StreamRuntimeProbes:input_type -> agentd.v1.StreamRuntimeProbesRequest
-	69,  // 94: agentd.v1.DaemonService.ListPlugins:input_type -> agentd.v1.ListPluginsRequest
-	71,  // 95: agentd.v1.DaemonService.ReloadPlugins:input_type -> agentd.v1.ReloadPluginsRequest
-	65,  // 96: agentd.v1.DaemonService.ApplyWorkspaceMerge:input_type -> agentd.v1.ApplyWorkspaceMergeRequest
-	67,  // 97: agentd.v1.DaemonService.RunGC:input_type -> agentd.v1.RunGCRequest
-	3,   // 98: agentd.v1.DaemonService.GetStatus:input_type -> agentd.v1.GetStatusRequest
-	5,   // 99: agentd.v1.DaemonService.ProbeRuntimes:input_type -> agentd.v1.ProbeRuntimesRequest
-	7,   // 100: agentd.v1.DaemonService.StartRun:input_type -> agentd.v1.StartRunRequest
-	9,   // 101: agentd.v1.DaemonService.DeliverInput:input_type -> agentd.v1.DeliverInputRequest
-	11,  // 102: agentd.v1.DaemonService.DeliverModelInput:input_type -> agentd.v1.DeliverModelInputRequest
-	13,  // 103: agentd.v1.DaemonService.AbortRun:input_type -> agentd.v1.AbortRunRequest
-	15,  // 104: agentd.v1.DaemonService.CancelRun:input_type -> agentd.v1.CancelRunRequest
-	25,  // 105: agentd.v1.DaemonService.UpdateQueuedInput:input_type -> agentd.v1.UpdateQueuedInputRequest
-	17,  // 106: agentd.v1.DaemonService.WithdrawInput:input_type -> agentd.v1.WithdrawInputRequest
-	19,  // 107: agentd.v1.DaemonService.AnswerInteraction:input_type -> agentd.v1.AnswerInteractionRequest
-	21,  // 108: agentd.v1.DaemonService.GetRun:input_type -> agentd.v1.GetRunRequest
-	30,  // 109: agentd.v1.DaemonService.CleanupRunWorkspace:input_type -> agentd.v1.CleanupRunWorkspaceRequest
-	28,  // 110: agentd.v1.DaemonService.PushRunWorkspace:input_type -> agentd.v1.PushRunWorkspaceRequest
-	32,  // 111: agentd.v1.DaemonService.SubscribeEvents:input_type -> agentd.v1.SubscribeEventsRequest
-	34,  // 112: agentd.v1.DaemonService.ListRuns:input_type -> agentd.v1.ListRunsRequest
-	41,  // 113: agentd.v1.DaemonService.WatchDaemonEvents:input_type -> agentd.v1.WatchDaemonEventsRequest
-	36,  // 114: agentd.v1.DaemonService.SetRunCollaboration:input_type -> agentd.v1.SetRunCollaborationRequest
-	38,  // 115: agentd.v1.DaemonService.GetEffectiveCapabilities:input_type -> agentd.v1.GetEffectiveCapabilitiesRequest
-	43,  // 116: agentd.v1.DaemonService.SetReasoningEffort:input_type -> agentd.v1.SetReasoningEffortRequest
-	45,  // 117: agentd.v1.DaemonService.CompactRun:input_type -> agentd.v1.CompactRunRequest
-	50,  // 118: agentd.v1.DaemonService.GetRuntimeInventory:input_type -> agentd.v1.GetRuntimeInventoryRequest
-	52,  // 119: agentd.v1.DaemonService.ListRuntimeSessions:input_type -> agentd.v1.ListRuntimeSessionsRequest
-	54,  // 120: agentd.v1.DaemonService.ForkRun:input_type -> agentd.v1.ForkRunRequest
-	57,  // 121: agentd.v1.DaemonService.GetRunDiff:input_type -> agentd.v1.GetRunDiffRequest
-	60,  // 122: agentd.v1.DaemonService.CheckMergeWorkspaces:input_type -> agentd.v1.CheckMergeWorkspacesRequest
-	63,  // 123: agentd.v1.DaemonService.ListSiblingRuns:input_type -> agentd.v1.ListSiblingRunsRequest
-	73,  // 124: agentd.v1.DaemonService.ListManagedArtifacts:input_type -> agentd.v1.ListManagedArtifactsRequest
-	75,  // 125: agentd.v1.DaemonService.CreateWorkspaceSnapshot:input_type -> agentd.v1.CreateWorkspaceSnapshotRequest
-	77,  // 126: agentd.v1.DaemonService.RestoreWorkspaceSnapshot:input_type -> agentd.v1.RestoreWorkspaceSnapshotRequest
-	79,  // 127: agentd.v1.DaemonService.ListWorkspaceSnapshots:input_type -> agentd.v1.ListWorkspaceSnapshotsRequest
-	81,  // 128: agentd.v1.DaemonService.ExportWorkspaceSnapshot:input_type -> agentd.v1.ExportWorkspaceSnapshotRequest
-	83,  // 129: agentd.v1.DaemonService.ImportWorkspaceSnapshot:input_type -> agentd.v1.ImportWorkspaceSnapshotRequest
-	85,  // 130: agentd.v1.DaemonService.InterruptTurn:input_type -> agentd.v1.InterruptTurnRequest
-	87,  // 131: agentd.v1.DaemonService.PrepareRuntime:input_type -> agentd.v1.PrepareRuntimeRequest
-	128, // 132: agentd.v1.DaemonService.CheckWorkspaceAccess:output_type -> agentd.v1.CheckWorkspaceAccessResponse
-	129, // 133: agentd.v1.DaemonService.GrantWorkspaceAccess:output_type -> agentd.v1.GrantWorkspaceAccessResponse
-	130, // 134: agentd.v1.DaemonService.RevokeWorkspaceAccess:output_type -> agentd.v1.RevokeWorkspaceAccessResponse
-	131, // 135: agentd.v1.DaemonService.ListWorkspaceGrants:output_type -> agentd.v1.ListWorkspaceGrantsResponse
-	132, // 136: agentd.v1.DaemonService.StreamRuntimeProbes:output_type -> agentd.v1.StreamRuntimeProbesResponse
-	70,  // 137: agentd.v1.DaemonService.ListPlugins:output_type -> agentd.v1.ListPluginsResponse
-	72,  // 138: agentd.v1.DaemonService.ReloadPlugins:output_type -> agentd.v1.ReloadPluginsResponse
-	66,  // 139: agentd.v1.DaemonService.ApplyWorkspaceMerge:output_type -> agentd.v1.ApplyWorkspaceMergeResponse
-	68,  // 140: agentd.v1.DaemonService.RunGC:output_type -> agentd.v1.RunGCResponse
-	4,   // 141: agentd.v1.DaemonService.GetStatus:output_type -> agentd.v1.GetStatusResponse
-	6,   // 142: agentd.v1.DaemonService.ProbeRuntimes:output_type -> agentd.v1.ProbeRuntimesResponse
-	8,   // 143: agentd.v1.DaemonService.StartRun:output_type -> agentd.v1.StartRunResponse
-	10,  // 144: agentd.v1.DaemonService.DeliverInput:output_type -> agentd.v1.DeliverInputResponse
-	12,  // 145: agentd.v1.DaemonService.DeliverModelInput:output_type -> agentd.v1.DeliverModelInputResponse
-	14,  // 146: agentd.v1.DaemonService.AbortRun:output_type -> agentd.v1.AbortRunResponse
-	16,  // 147: agentd.v1.DaemonService.CancelRun:output_type -> agentd.v1.CancelRunResponse
-	26,  // 148: agentd.v1.DaemonService.UpdateQueuedInput:output_type -> agentd.v1.UpdateQueuedInputResponse
-	18,  // 149: agentd.v1.DaemonService.WithdrawInput:output_type -> agentd.v1.WithdrawInputResponse
-	20,  // 150: agentd.v1.DaemonService.AnswerInteraction:output_type -> agentd.v1.AnswerInteractionResponse
-	22,  // 151: agentd.v1.DaemonService.GetRun:output_type -> agentd.v1.GetRunResponse
-	31,  // 152: agentd.v1.DaemonService.CleanupRunWorkspace:output_type -> agentd.v1.CleanupRunWorkspaceResponse
-	29,  // 153: agentd.v1.DaemonService.PushRunWorkspace:output_type -> agentd.v1.PushRunWorkspaceResponse
-	33,  // 154: agentd.v1.DaemonService.SubscribeEvents:output_type -> agentd.v1.SubscribeEventsResponse
-	35,  // 155: agentd.v1.DaemonService.ListRuns:output_type -> agentd.v1.ListRunsResponse
-	42,  // 156: agentd.v1.DaemonService.WatchDaemonEvents:output_type -> agentd.v1.WatchDaemonEventsResponse
-	37,  // 157: agentd.v1.DaemonService.SetRunCollaboration:output_type -> agentd.v1.SetRunCollaborationResponse
-	39,  // 158: agentd.v1.DaemonService.GetEffectiveCapabilities:output_type -> agentd.v1.GetEffectiveCapabilitiesResponse
-	44,  // 159: agentd.v1.DaemonService.SetReasoningEffort:output_type -> agentd.v1.SetReasoningEffortResponse
-	46,  // 160: agentd.v1.DaemonService.CompactRun:output_type -> agentd.v1.CompactRunResponse
-	51,  // 161: agentd.v1.DaemonService.GetRuntimeInventory:output_type -> agentd.v1.GetRuntimeInventoryResponse
-	53,  // 162: agentd.v1.DaemonService.ListRuntimeSessions:output_type -> agentd.v1.ListRuntimeSessionsResponse
-	55,  // 163: agentd.v1.DaemonService.ForkRun:output_type -> agentd.v1.ForkRunResponse
-	58,  // 164: agentd.v1.DaemonService.GetRunDiff:output_type -> agentd.v1.GetRunDiffResponse
-	61,  // 165: agentd.v1.DaemonService.CheckMergeWorkspaces:output_type -> agentd.v1.CheckMergeWorkspacesResponse
-	64,  // 166: agentd.v1.DaemonService.ListSiblingRuns:output_type -> agentd.v1.ListSiblingRunsResponse
-	74,  // 167: agentd.v1.DaemonService.ListManagedArtifacts:output_type -> agentd.v1.ListManagedArtifactsResponse
-	76,  // 168: agentd.v1.DaemonService.CreateWorkspaceSnapshot:output_type -> agentd.v1.CreateWorkspaceSnapshotResponse
-	78,  // 169: agentd.v1.DaemonService.RestoreWorkspaceSnapshot:output_type -> agentd.v1.RestoreWorkspaceSnapshotResponse
-	80,  // 170: agentd.v1.DaemonService.ListWorkspaceSnapshots:output_type -> agentd.v1.ListWorkspaceSnapshotsResponse
-	82,  // 171: agentd.v1.DaemonService.ExportWorkspaceSnapshot:output_type -> agentd.v1.ExportWorkspaceSnapshotResponse
-	84,  // 172: agentd.v1.DaemonService.ImportWorkspaceSnapshot:output_type -> agentd.v1.ImportWorkspaceSnapshotResponse
-	86,  // 173: agentd.v1.DaemonService.InterruptTurn:output_type -> agentd.v1.InterruptTurnResponse
-	88,  // 174: agentd.v1.DaemonService.PrepareRuntime:output_type -> agentd.v1.PrepareRuntimeResponse
-	132, // [132:175] is the sub-list for method output_type
-	89,  // [89:132] is the sub-list for method input_type
+	49,  // 56: agentd.v1.InventorySection.entries:type_name -> agentd.v1.InventoryEntry
+	50,  // 57: agentd.v1.RuntimeInventory.skills:type_name -> agentd.v1.InventorySection
+	50,  // 58: agentd.v1.RuntimeInventory.commands:type_name -> agentd.v1.InventorySection
+	50,  // 59: agentd.v1.RuntimeInventory.mcp_servers:type_name -> agentd.v1.InventorySection
+	50,  // 60: agentd.v1.RuntimeInventory.tools:type_name -> agentd.v1.InventorySection
+	51,  // 61: agentd.v1.GetRuntimeInventoryResponse.inventory:type_name -> agentd.v1.RuntimeInventory
+	120, // 62: agentd.v1.ListRuntimeSessionsResponse.sessions:type_name -> agentd.v1.RuntimeSessionInfo
+	96,  // 63: agentd.v1.ForkRunRequest.override_spec:type_name -> agentd.v1.RunSpec
+	97,  // 64: agentd.v1.ForkRunResponse.state:type_name -> agentd.v1.RunState
+	58,  // 65: agentd.v1.GetRunDiffResponse.files:type_name -> agentd.v1.ChangedFile
+	61,  // 66: agentd.v1.CheckMergeWorkspacesResponse.conflicts:type_name -> agentd.v1.MergeConflictDetail
+	97,  // 67: agentd.v1.SiblingRunInfo.state:type_name -> agentd.v1.RunState
+	107, // 68: agentd.v1.SiblingRunInfo.collaboration_mode:type_name -> agentd.v1.CollaborationMode
+	93,  // 69: agentd.v1.SiblingRunInfo.started_at:type_name -> google.protobuf.Timestamp
+	93,  // 70: agentd.v1.SiblingRunInfo.updated_at:type_name -> google.protobuf.Timestamp
+	93,  // 71: agentd.v1.SiblingRunInfo.completed_at:type_name -> google.protobuf.Timestamp
+	91,  // 72: agentd.v1.SiblingRunInfo.metadata:type_name -> agentd.v1.SiblingRunInfo.MetadataEntry
+	64,  // 73: agentd.v1.ListSiblingRunsResponse.siblings:type_name -> agentd.v1.SiblingRunInfo
+	61,  // 74: agentd.v1.ApplyWorkspaceMergeResponse.conflicts:type_name -> agentd.v1.MergeConflictDetail
+	121, // 75: agentd.v1.ListPluginsResponse.plugins:type_name -> agentd.v1.PluginRuntimeStatus
+	121, // 76: agentd.v1.ReloadPluginsResponse.plugins:type_name -> agentd.v1.PluginRuntimeStatus
+	122, // 77: agentd.v1.ListManagedArtifactsRequest.kind:type_name -> agentd.v1.ManagedArtifactKind
+	123, // 78: agentd.v1.ListManagedArtifactsRequest.status:type_name -> agentd.v1.ManagedArtifactStatus
+	124, // 79: agentd.v1.ListManagedArtifactsResponse.artifacts:type_name -> agentd.v1.ManagedArtifact
+	115, // 80: agentd.v1.CreateWorkspaceSnapshotRequest.transfer:type_name -> agentd.v1.ArtifactTransferTarget
+	116, // 81: agentd.v1.CreateWorkspaceSnapshotResponse.snapshot:type_name -> agentd.v1.WorkspaceSnapshotRef
+	115, // 82: agentd.v1.RestoreWorkspaceSnapshotRequest.transfer:type_name -> agentd.v1.ArtifactTransferTarget
+	109, // 83: agentd.v1.RestoreWorkspaceSnapshotResponse.workspace_summary:type_name -> agentd.v1.WorkspaceSummary
+	116, // 84: agentd.v1.RestoreWorkspaceSnapshotResponse.snapshot:type_name -> agentd.v1.WorkspaceSnapshotRef
+	116, // 85: agentd.v1.ListWorkspaceSnapshotsResponse.snapshots:type_name -> agentd.v1.WorkspaceSnapshotRef
+	116, // 86: agentd.v1.ExportWorkspaceSnapshotResponse.snapshot:type_name -> agentd.v1.WorkspaceSnapshotRef
+	116, // 87: agentd.v1.ImportWorkspaceSnapshotResponse.snapshot:type_name -> agentd.v1.WorkspaceSnapshotRef
+	100, // 88: agentd.v1.InterruptTurnResponse.result:type_name -> agentd.v1.CommandResult
+	125, // 89: agentd.v1.DaemonService.CheckWorkspaceAccess:input_type -> agentd.v1.CheckWorkspaceAccessRequest
+	126, // 90: agentd.v1.DaemonService.GrantWorkspaceAccess:input_type -> agentd.v1.GrantWorkspaceAccessRequest
+	127, // 91: agentd.v1.DaemonService.RevokeWorkspaceAccess:input_type -> agentd.v1.RevokeWorkspaceAccessRequest
+	128, // 92: agentd.v1.DaemonService.ListWorkspaceGrants:input_type -> agentd.v1.ListWorkspaceGrantsRequest
+	129, // 93: agentd.v1.DaemonService.StreamRuntimeProbes:input_type -> agentd.v1.StreamRuntimeProbesRequest
+	71,  // 94: agentd.v1.DaemonService.ListPlugins:input_type -> agentd.v1.ListPluginsRequest
+	73,  // 95: agentd.v1.DaemonService.ReloadPlugins:input_type -> agentd.v1.ReloadPluginsRequest
+	67,  // 96: agentd.v1.DaemonService.ApplyWorkspaceMerge:input_type -> agentd.v1.ApplyWorkspaceMergeRequest
+	69,  // 97: agentd.v1.DaemonService.RunGC:input_type -> agentd.v1.RunGCRequest
+	5,   // 98: agentd.v1.DaemonService.SetLocalConcurrency:input_type -> agentd.v1.SetLocalConcurrencyRequest
+	3,   // 99: agentd.v1.DaemonService.GetStatus:input_type -> agentd.v1.GetStatusRequest
+	7,   // 100: agentd.v1.DaemonService.ProbeRuntimes:input_type -> agentd.v1.ProbeRuntimesRequest
+	9,   // 101: agentd.v1.DaemonService.StartRun:input_type -> agentd.v1.StartRunRequest
+	11,  // 102: agentd.v1.DaemonService.DeliverInput:input_type -> agentd.v1.DeliverInputRequest
+	13,  // 103: agentd.v1.DaemonService.DeliverModelInput:input_type -> agentd.v1.DeliverModelInputRequest
+	15,  // 104: agentd.v1.DaemonService.AbortRun:input_type -> agentd.v1.AbortRunRequest
+	17,  // 105: agentd.v1.DaemonService.CancelRun:input_type -> agentd.v1.CancelRunRequest
+	27,  // 106: agentd.v1.DaemonService.UpdateQueuedInput:input_type -> agentd.v1.UpdateQueuedInputRequest
+	19,  // 107: agentd.v1.DaemonService.WithdrawInput:input_type -> agentd.v1.WithdrawInputRequest
+	21,  // 108: agentd.v1.DaemonService.AnswerInteraction:input_type -> agentd.v1.AnswerInteractionRequest
+	23,  // 109: agentd.v1.DaemonService.GetRun:input_type -> agentd.v1.GetRunRequest
+	32,  // 110: agentd.v1.DaemonService.CleanupRunWorkspace:input_type -> agentd.v1.CleanupRunWorkspaceRequest
+	30,  // 111: agentd.v1.DaemonService.PushRunWorkspace:input_type -> agentd.v1.PushRunWorkspaceRequest
+	34,  // 112: agentd.v1.DaemonService.SubscribeEvents:input_type -> agentd.v1.SubscribeEventsRequest
+	36,  // 113: agentd.v1.DaemonService.ListRuns:input_type -> agentd.v1.ListRunsRequest
+	43,  // 114: agentd.v1.DaemonService.WatchDaemonEvents:input_type -> agentd.v1.WatchDaemonEventsRequest
+	38,  // 115: agentd.v1.DaemonService.SetRunCollaboration:input_type -> agentd.v1.SetRunCollaborationRequest
+	40,  // 116: agentd.v1.DaemonService.GetEffectiveCapabilities:input_type -> agentd.v1.GetEffectiveCapabilitiesRequest
+	45,  // 117: agentd.v1.DaemonService.SetReasoningEffort:input_type -> agentd.v1.SetReasoningEffortRequest
+	47,  // 118: agentd.v1.DaemonService.CompactRun:input_type -> agentd.v1.CompactRunRequest
+	52,  // 119: agentd.v1.DaemonService.GetRuntimeInventory:input_type -> agentd.v1.GetRuntimeInventoryRequest
+	54,  // 120: agentd.v1.DaemonService.ListRuntimeSessions:input_type -> agentd.v1.ListRuntimeSessionsRequest
+	56,  // 121: agentd.v1.DaemonService.ForkRun:input_type -> agentd.v1.ForkRunRequest
+	59,  // 122: agentd.v1.DaemonService.GetRunDiff:input_type -> agentd.v1.GetRunDiffRequest
+	62,  // 123: agentd.v1.DaemonService.CheckMergeWorkspaces:input_type -> agentd.v1.CheckMergeWorkspacesRequest
+	65,  // 124: agentd.v1.DaemonService.ListSiblingRuns:input_type -> agentd.v1.ListSiblingRunsRequest
+	75,  // 125: agentd.v1.DaemonService.ListManagedArtifacts:input_type -> agentd.v1.ListManagedArtifactsRequest
+	77,  // 126: agentd.v1.DaemonService.CreateWorkspaceSnapshot:input_type -> agentd.v1.CreateWorkspaceSnapshotRequest
+	79,  // 127: agentd.v1.DaemonService.RestoreWorkspaceSnapshot:input_type -> agentd.v1.RestoreWorkspaceSnapshotRequest
+	81,  // 128: agentd.v1.DaemonService.ListWorkspaceSnapshots:input_type -> agentd.v1.ListWorkspaceSnapshotsRequest
+	83,  // 129: agentd.v1.DaemonService.ExportWorkspaceSnapshot:input_type -> agentd.v1.ExportWorkspaceSnapshotRequest
+	85,  // 130: agentd.v1.DaemonService.ImportWorkspaceSnapshot:input_type -> agentd.v1.ImportWorkspaceSnapshotRequest
+	87,  // 131: agentd.v1.DaemonService.InterruptTurn:input_type -> agentd.v1.InterruptTurnRequest
+	89,  // 132: agentd.v1.DaemonService.PrepareRuntime:input_type -> agentd.v1.PrepareRuntimeRequest
+	130, // 133: agentd.v1.DaemonService.CheckWorkspaceAccess:output_type -> agentd.v1.CheckWorkspaceAccessResponse
+	131, // 134: agentd.v1.DaemonService.GrantWorkspaceAccess:output_type -> agentd.v1.GrantWorkspaceAccessResponse
+	132, // 135: agentd.v1.DaemonService.RevokeWorkspaceAccess:output_type -> agentd.v1.RevokeWorkspaceAccessResponse
+	133, // 136: agentd.v1.DaemonService.ListWorkspaceGrants:output_type -> agentd.v1.ListWorkspaceGrantsResponse
+	134, // 137: agentd.v1.DaemonService.StreamRuntimeProbes:output_type -> agentd.v1.StreamRuntimeProbesResponse
+	72,  // 138: agentd.v1.DaemonService.ListPlugins:output_type -> agentd.v1.ListPluginsResponse
+	74,  // 139: agentd.v1.DaemonService.ReloadPlugins:output_type -> agentd.v1.ReloadPluginsResponse
+	68,  // 140: agentd.v1.DaemonService.ApplyWorkspaceMerge:output_type -> agentd.v1.ApplyWorkspaceMergeResponse
+	70,  // 141: agentd.v1.DaemonService.RunGC:output_type -> agentd.v1.RunGCResponse
+	6,   // 142: agentd.v1.DaemonService.SetLocalConcurrency:output_type -> agentd.v1.SetLocalConcurrencyResponse
+	4,   // 143: agentd.v1.DaemonService.GetStatus:output_type -> agentd.v1.GetStatusResponse
+	8,   // 144: agentd.v1.DaemonService.ProbeRuntimes:output_type -> agentd.v1.ProbeRuntimesResponse
+	10,  // 145: agentd.v1.DaemonService.StartRun:output_type -> agentd.v1.StartRunResponse
+	12,  // 146: agentd.v1.DaemonService.DeliverInput:output_type -> agentd.v1.DeliverInputResponse
+	14,  // 147: agentd.v1.DaemonService.DeliverModelInput:output_type -> agentd.v1.DeliverModelInputResponse
+	16,  // 148: agentd.v1.DaemonService.AbortRun:output_type -> agentd.v1.AbortRunResponse
+	18,  // 149: agentd.v1.DaemonService.CancelRun:output_type -> agentd.v1.CancelRunResponse
+	28,  // 150: agentd.v1.DaemonService.UpdateQueuedInput:output_type -> agentd.v1.UpdateQueuedInputResponse
+	20,  // 151: agentd.v1.DaemonService.WithdrawInput:output_type -> agentd.v1.WithdrawInputResponse
+	22,  // 152: agentd.v1.DaemonService.AnswerInteraction:output_type -> agentd.v1.AnswerInteractionResponse
+	24,  // 153: agentd.v1.DaemonService.GetRun:output_type -> agentd.v1.GetRunResponse
+	33,  // 154: agentd.v1.DaemonService.CleanupRunWorkspace:output_type -> agentd.v1.CleanupRunWorkspaceResponse
+	31,  // 155: agentd.v1.DaemonService.PushRunWorkspace:output_type -> agentd.v1.PushRunWorkspaceResponse
+	35,  // 156: agentd.v1.DaemonService.SubscribeEvents:output_type -> agentd.v1.SubscribeEventsResponse
+	37,  // 157: agentd.v1.DaemonService.ListRuns:output_type -> agentd.v1.ListRunsResponse
+	44,  // 158: agentd.v1.DaemonService.WatchDaemonEvents:output_type -> agentd.v1.WatchDaemonEventsResponse
+	39,  // 159: agentd.v1.DaemonService.SetRunCollaboration:output_type -> agentd.v1.SetRunCollaborationResponse
+	41,  // 160: agentd.v1.DaemonService.GetEffectiveCapabilities:output_type -> agentd.v1.GetEffectiveCapabilitiesResponse
+	46,  // 161: agentd.v1.DaemonService.SetReasoningEffort:output_type -> agentd.v1.SetReasoningEffortResponse
+	48,  // 162: agentd.v1.DaemonService.CompactRun:output_type -> agentd.v1.CompactRunResponse
+	53,  // 163: agentd.v1.DaemonService.GetRuntimeInventory:output_type -> agentd.v1.GetRuntimeInventoryResponse
+	55,  // 164: agentd.v1.DaemonService.ListRuntimeSessions:output_type -> agentd.v1.ListRuntimeSessionsResponse
+	57,  // 165: agentd.v1.DaemonService.ForkRun:output_type -> agentd.v1.ForkRunResponse
+	60,  // 166: agentd.v1.DaemonService.GetRunDiff:output_type -> agentd.v1.GetRunDiffResponse
+	63,  // 167: agentd.v1.DaemonService.CheckMergeWorkspaces:output_type -> agentd.v1.CheckMergeWorkspacesResponse
+	66,  // 168: agentd.v1.DaemonService.ListSiblingRuns:output_type -> agentd.v1.ListSiblingRunsResponse
+	76,  // 169: agentd.v1.DaemonService.ListManagedArtifacts:output_type -> agentd.v1.ListManagedArtifactsResponse
+	78,  // 170: agentd.v1.DaemonService.CreateWorkspaceSnapshot:output_type -> agentd.v1.CreateWorkspaceSnapshotResponse
+	80,  // 171: agentd.v1.DaemonService.RestoreWorkspaceSnapshot:output_type -> agentd.v1.RestoreWorkspaceSnapshotResponse
+	82,  // 172: agentd.v1.DaemonService.ListWorkspaceSnapshots:output_type -> agentd.v1.ListWorkspaceSnapshotsResponse
+	84,  // 173: agentd.v1.DaemonService.ExportWorkspaceSnapshot:output_type -> agentd.v1.ExportWorkspaceSnapshotResponse
+	86,  // 174: agentd.v1.DaemonService.ImportWorkspaceSnapshot:output_type -> agentd.v1.ImportWorkspaceSnapshotResponse
+	88,  // 175: agentd.v1.DaemonService.InterruptTurn:output_type -> agentd.v1.InterruptTurnResponse
+	90,  // 176: agentd.v1.DaemonService.PrepareRuntime:output_type -> agentd.v1.PrepareRuntimeResponse
+	133, // [133:177] is the sub-list for method output_type
+	89,  // [89:133] is the sub-list for method input_type
 	89,  // [89:89] is the sub-list for extension type_name
 	89,  // [89:89] is the sub-list for extension extendee
 	0,   // [0:89] is the sub-list for field type_name
@@ -6737,15 +6861,15 @@ func file_agentd_v1_daemon_proto_init() {
 	file_agentd_v1_local_host_proto_init()
 	file_agentd_v1_record_proto_init()
 	file_agentd_v1_daemon_proto_msgTypes[1].OneofWrappers = []any{}
-	file_agentd_v1_daemon_proto_msgTypes[29].OneofWrappers = []any{}
-	file_agentd_v1_daemon_proto_msgTypes[70].OneofWrappers = []any{}
+	file_agentd_v1_daemon_proto_msgTypes[31].OneofWrappers = []any{}
+	file_agentd_v1_daemon_proto_msgTypes[72].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_agentd_v1_daemon_proto_rawDesc), len(file_agentd_v1_daemon_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   87,
+			NumMessages:   89,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

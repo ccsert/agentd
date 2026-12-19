@@ -135,7 +135,25 @@ func (p HybridPolicy) remoteDispatchMode() string {
 	return p.RemoteDispatchMode
 }
 
-func (k *Kernel) reserveRun(ctx context.Context, runID string, origin agentdv1.RunOrigin, policy HybridPolicy) error {
+func (k *Kernel) MaxConcurrentRuns() int {
+	policy, _ := k.hybridSnapshot()
+	return policy.MaxConcurrentRuns
+}
+
+// SetMaxConcurrentRuns serializes publication with slot reservations.
+// Never cancel a resident run to satisfy a lowered limit.
+func (k *Kernel) SetMaxConcurrentRuns(limit int) {
+	if limit <= 0 {
+		return
+	}
+	k.admission.Lock()
+	defer k.admission.Unlock()
+	k.hybrid.mu.Lock()
+	k.hybrid.policy.MaxConcurrentRuns = limit
+	k.hybrid.mu.Unlock()
+}
+
+func (k *Kernel) reserveRun(ctx context.Context, runID string, origin agentdv1.RunOrigin) error {
 	k.admission.Lock()
 	defer k.admission.Unlock()
 	if k.stopping {
@@ -144,6 +162,8 @@ func (k *Kernel) reserveRun(ctx context.Context, runID string, origin agentdv1.R
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	// An earlier snapshot may predate a live settings change.
+	policy, _ := k.hybridSnapshot()
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if policy.MaxConcurrentRuns > 0 && len(k.activeRuns)+len(k.openingRuns) >= policy.MaxConcurrentRuns {
