@@ -218,6 +218,12 @@ func (w *runWatchdog) pendingInteraction(id string) *interactionDeadline {
 	return w.pending[id]
 }
 
+func (w *runWatchdog) hasActiveWork() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return len(w.pending) > 0 || w.tools.count() > 0
+}
+
 func (k *Kernel) watchInteraction(ctx context.Context, ar *activeRun, id string, pending *interactionDeadline) {
 	if pending.at.IsZero() || ctx.Err() != nil {
 		return

@@ -141,7 +141,9 @@ func (k *Kernel) Runtimes() *spi.RuntimeRegistry     { return k.runtimes }
 func (k *Kernel) Workspaces() *spi.WorkspaceRegistry { return k.workspaces }
 
 // ActiveRunCount includes runs that have reserved a slot but are still
-// preparing their workspace or opening a runtime session.
+// preparing their workspace or opening a runtime session. Resident sessions
+// whose latest turn is idle remain addressable for follow-ups but do not count
+// against the execution capacity.
 func (k *Kernel) ActiveRunCount() int {
 	return k.ActiveRunCountIncluding(nil)
 }
@@ -152,7 +154,12 @@ func (k *Kernel) ActiveRunCount() int {
 func (k *Kernel) ActiveRunCountIncluding(ids map[string]struct{}) int {
 	k.mu.RLock()
 	defer k.mu.RUnlock()
-	count := len(k.activeRuns) + len(k.openingRuns)
+	count := len(k.openingRuns)
+	for _, ar := range k.activeRuns {
+		if ar.occupiesSlot() {
+			count++
+		}
+	}
 	for id := range ids {
 		if _, opening := k.openingRuns[id]; !opening && k.activeRuns[id] == nil {
 			count++

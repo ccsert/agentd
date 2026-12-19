@@ -129,6 +129,12 @@ func (key inputIdentity) matches(other inputIdentity) bool {
 	return key.text == other.text && (key.actor == other.actor || key.actor == "" || other.actor == "")
 }
 
+func (q *inputQueue) hasPending() bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return len(q.pending) > 0 || len(q.changes) > 0
+}
+
 // Register before calling the driver: it can echo synchronously, before returning
 // the receipt. Only an accepted receipt makes an omitted echo eligible to flush.
 func (q *inputQueue) expect(record *agentdv1.RecordEnvelope, useSummary bool) *pendingInput {

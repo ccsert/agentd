@@ -21,10 +21,9 @@ func (k *Kernel) deliverInput(commandID string, sender *agentdv1.ActorRef, input
 	return func(ctx context.Context, ar *activeRun) (*agentdv1.CommandResult, error) {
 		// Reserve space before the driver can publish a whole turn, including
 		// its end, synchronously. A rejected or injected input needs no turn.
-		ar.stopMu.Lock()
-		ar.delivering = true
-		ar.pendingTurns++
-		ar.stopMu.Unlock()
+		if rejected, err := k.reserveDelivery(ctx, ar, false); rejected != nil || err != nil {
+			return rejected, err
+		}
 		return k.executeReservedDelivery(ctx, ar, commandID, sender, input, nil, func(ctx context.Context, mutated *agentdv1.DeliverInputCommand) (*agentdv1.CommandResult, error) {
 			return ar.session.Deliver(ctx, commandID, sender, mutated)
 		})
@@ -142,15 +141,15 @@ func (k *Kernel) CancelRun(ctx context.Context, runID, commandID, reason string,
 }
 
 func (k *Kernel) CloseRun(ctx context.Context, runID, commandID, reason string) (*agentdv1.CommandResult, error) {
-	return k.stopRun(ctx, runID, commandID, false, nil, runStop{reason: reason})
+	return k.stopRun(ctx, runID, commandID, false, nil, runStop{reason: reason}, true)
 }
 
 func (k *Kernel) cancelRun(ctx context.Context, runID, commandID string, remote bool, reason string, forceKill bool, delivery *CommandDelivery) (*agentdv1.CommandResult, error) {
-	return k.stopRun(ctx, runID, commandID, remote, delivery, runStop{abort: !forceKill, cancelled: true, reason: reason, force: forceKill})
+	return k.stopRun(ctx, runID, commandID, remote, delivery, runStop{abort: !forceKill, cancelled: true, reason: reason, force: forceKill}, false)
 }
 
-func (k *Kernel) stopRun(ctx context.Context, runID, commandID string, remote bool, delivery *CommandDelivery, intent runStop) (*agentdv1.CommandResult, error) {
-	action := &commandAction{stop: &intent}
+func (k *Kernel) stopRun(ctx context.Context, runID, commandID string, remote bool, delivery *CommandDelivery, intent runStop, completeIfIdle bool) (*agentdv1.CommandResult, error) {
+	action := &commandAction{stop: &intent, completeIfIdle: completeIfIdle}
 	res, err := k.executeTracked(ctx, runID, commandID, remote, delivery, action)
 	if err == nil && action.target != nil {
 		err = waitForRun(ctx, action.target)
@@ -329,13 +328,14 @@ func (k *Kernel) executeTracked(ctx context.Context, runID, commandID string, re
 // Stop commands follow normal deduplication, authorization and receipt
 // handling. Only an explicit cancellation can interrupt the current command.
 type commandAction struct {
-	queueDigest string
-	invoke      runCommand
-	stop        *runStop
-	target      *activeRun
-	streamID    string
-	turnModel   *agentdv1.TurnModelOptions
-	tmStore     spi.TurnModelCommandStore
+	queueDigest    string
+	invoke         runCommand
+	stop           *runStop
+	completeIfIdle bool
+	target         *activeRun
+	streamID       string
+	turnModel      *agentdv1.TurnModelOptions
+	tmStore        spi.TurnModelCommandStore
 }
 
 func (action *commandAction) invokeActive(ctx context.Context, ar *activeRun) (*agentdv1.CommandResult, func(), error) {
@@ -356,6 +356,9 @@ func (action *commandAction) invokeActive(ctx context.Context, ar *activeRun) (*
 		}
 	}
 	if action.stop != nil {
+		if action.completeIfIdle && ar.watchdog.hasActiveWork() {
+			return nil, release, policyRejected("run is not idle")
+		}
 		ar.stopMu.Lock()
 		defer ar.stopMu.Unlock()
 		if err := ctx.Err(); err != nil {
@@ -366,6 +369,9 @@ func (action *commandAction) invokeActive(ctx context.Context, ar *activeRun) (*
 			res, err := inactiveCommand()
 			return res, release, err
 		default:
+			if action.completeIfIdle && (ar.turn == turnOpening || ar.turn == turnGenerating || ar.pendingTurns > 0 || ar.delivering || len(ar.activeSubturns) > 0) {
+				return nil, release, policyRejected("run is not idle")
+			}
 			ar.requestStopLocked(*action.stop)
 			action.target = ar
 			return &agentdv1.CommandResult{Accepted: true}, release, nil

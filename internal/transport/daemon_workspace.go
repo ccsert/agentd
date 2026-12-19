@@ -37,6 +37,8 @@ func workspaceRPCError(err error) error {
 		return connect.NewError(connect.CodeDeadlineExceeded, err)
 	case errors.Is(err, core.ErrInvalidSessionRequest):
 		return connect.NewError(connect.CodeInvalidArgument, err)
+	case errors.Is(err, core.ErrMaxConcurrentRuns):
+		return connect.NewError(connect.CodeResourceExhausted, err)
 	case errors.As(err, &policy):
 		switch policy.Code {
 		case pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION:

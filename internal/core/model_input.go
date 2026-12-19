@@ -108,20 +108,9 @@ func (k *Kernel) deliverModelInput(commandID string, sender *pb.ActorRef, input 
 			}
 		}
 
-		ar.stopMu.Lock()
-		select {
-		case <-ar.stop:
-			ar.stopMu.Unlock()
-			return inactiveCommand()
-		default:
+		if rejected, err := k.reserveDelivery(ctx, ar, true); rejected != nil || err != nil {
+			return rejected, err
 		}
-		if ar.turn == turnOpening || ar.turn == turnGenerating || ar.pendingTurns > 0 || ar.delivering {
-			ar.stopMu.Unlock()
-			return rejectModelInput(pb.DeliveryStatus_DELIVERY_STATUS_REJECTED_BUSY, pb.FailureCode_FAILURE_CODE_INTERNAL, "session is not idle"), nil
-		}
-		ar.delivering = true
-		ar.pendingTurns++
-		ar.stopMu.Unlock()
 
 		cleanModel := proto.CloneOf(turnModel)
 		res, err := k.executeReservedDelivery(ctx, ar, commandID, sender, input, cleanModel, func(ctx context.Context, mutated *pb.DeliverInputCommand) (*pb.CommandResult, error) {

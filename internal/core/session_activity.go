@@ -1,6 +1,10 @@
 package core
 
-import pb "agentd.dev/agentd/sdk/go/agentd/v1"
+import (
+	"strings"
+
+	pb "agentd.dev/agentd/sdk/go/agentd/v1"
+)
 
 // The zero value is an empty session. Distinguish it from the end of a
 // completed turn so close_after_turn cannot trigger before the first input.
@@ -13,10 +17,18 @@ const (
 	turnIdle
 )
 
+func subagentKey(path []string) string {
+	return strings.Join(path, "\x00")
+}
+
 // observeTurn runs after persistence and before live subscribers are notified.
 func (ar *activeRun) observeTurn(rec *pb.RecordEnvelope) {
 	ctl := rec.GetControlEvent()
-	if len(rec.GetAgentPath()) != 0 || ctl == nil {
+	if ctl == nil {
+		return
+	}
+	if path := rec.GetAgentPath(); len(path) != 0 {
+		ar.observeChildTurn(path, ctl.Kind)
 		return
 	}
 	switch ctl.Kind {
@@ -40,6 +52,33 @@ func (ar *activeRun) observeTurn(rec *pb.RecordEnvelope) {
 		if runtimeTerminalState(ctl.GetRunState()) {
 			ar.requestStop(runStop{})
 		}
+	}
+}
+
+func (ar *activeRun) observeChildTurn(path []string, kind pb.ControlEventKind) {
+	key := subagentKey(path)
+	switch kind {
+	case pb.ControlEventKind_CONTROL_EVENT_KIND_TURN_STARTED:
+		ar.stopMu.Lock()
+		if ar.activeSubturns == nil {
+			ar.activeSubturns = make(map[string]struct{})
+		}
+		ar.activeSubturns[key] = struct{}{}
+		ar.stopMu.Unlock()
+	case pb.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED:
+		ar.stopMu.Lock()
+		delete(ar.activeSubturns, key)
+		ar.stopMu.Unlock()
+	case pb.ControlEventKind_CONTROL_EVENT_KIND_RUNTIME_ENDED:
+		ar.stopMu.Lock()
+		delete(ar.activeSubturns, key)
+		prefix := key + "\x00"
+		for active := range ar.activeSubturns {
+			if strings.HasPrefix(active, prefix) {
+				delete(ar.activeSubturns, active)
+			}
+		}
+		ar.stopMu.Unlock()
 	}
 }
 

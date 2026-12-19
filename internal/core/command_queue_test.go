@@ -316,9 +316,17 @@ func TestCloseRunWaitsForInFlightCommands(t *testing.T) {
 				}
 				return r.GetSemanticEvent().GetAttributes()["input_id"] == "later"
 			})
+			if !approval {
+				s.events <- &pb.RecordEnvelope{Payload: &pb.RecordEnvelope_ControlEvent{ControlEvent: &pb.ControlEvent{
+					Kind: pb.ControlEventKind_CONTROL_EVENT_KIND_TURN_STARTED,
+				}}}
+			}
 			s.events <- &pb.RecordEnvelope{Payload: &pb.RecordEnvelope_ControlEvent{ControlEvent: &pb.ControlEvent{
 				Kind: pb.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED, RunState: pb.RunState_RUN_STATE_SUCCEEDED,
 			}}}
+			waitWaveRecord(t, k, run, func(r *pb.RecordEnvelope) bool {
+				return r.GetControlEvent().GetKind() == pb.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED
+			})
 			if r, err := k.CloseRun(t.Context(), run.RunId, "close", "finish"); err != nil || !r.GetAccepted() {
 				t.Fatalf("normal close retry: %v, %v", r, err)
 			}

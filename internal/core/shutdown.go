@@ -48,7 +48,7 @@ func (k *Kernel) Shutdown(ctx context.Context) error {
 		runs := make([]*activeRun, 0, len(k.pumps))
 		for ar := range k.pumps {
 			runs = append(runs, ar)
-			ar.requestStop(runStop{abort: true, cancelled: true, reason: "daemon shutting down"})
+			ar.stopForShutdown()
 		}
 		k.mu.RUnlock()
 		go k.finishShutdown(runs)

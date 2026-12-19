@@ -27,8 +27,18 @@ type PolicyError struct {
 func (e *PolicyError) Error() string { return e.Message }
 func (e *PolicyError) Unwrap() error { return e.Err }
 
+var ErrMaxConcurrentRuns = errors.New("maximum concurrent runs reached")
+
 func policyRejected(message string) *PolicyError {
 	return &PolicyError{Code: agentdv1.FailureCode_FAILURE_CODE_POLICY_REJECTED, Message: message}
+}
+
+func concurrencyRejected(message string) *PolicyError {
+	return &PolicyError{
+		Code:    agentdv1.FailureCode_FAILURE_CODE_POLICY_REJECTED,
+		Message: message,
+		Err:     ErrMaxConcurrentRuns,
+	}
 }
 
 type hybridConfiguration struct {
@@ -153,6 +163,16 @@ func (k *Kernel) SetMaxConcurrentRuns(limit int) {
 	k.hybrid.mu.Unlock()
 }
 
+func (k *Kernel) occupiedSlotsLocked() int {
+	occupied := len(k.openingRuns)
+	for _, ar := range k.activeRuns {
+		if ar.occupiesSlot() {
+			occupied++
+		}
+	}
+	return occupied
+}
+
 func (k *Kernel) reserveRun(ctx context.Context, runID string, origin agentdv1.RunOrigin) error {
 	k.admission.Lock()
 	defer k.admission.Unlock()
@@ -166,8 +186,8 @@ func (k *Kernel) reserveRun(ctx context.Context, runID string, origin agentdv1.R
 	policy, _ := k.hybridSnapshot()
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	if policy.MaxConcurrentRuns > 0 && len(k.activeRuns)+len(k.openingRuns) >= policy.MaxConcurrentRuns {
-		return policyRejected("maximum concurrent runs reached")
+	if policy.MaxConcurrentRuns > 0 && k.occupiedSlotsLocked() >= policy.MaxConcurrentRuns {
+		return concurrencyRejected("maximum concurrent runs reached")
 	}
 	if origin == originRemote && policy.MaxRemoteConcurrentRuns > 0 {
 		count := 0
@@ -182,9 +202,49 @@ func (k *Kernel) reserveRun(ctx context.Context, runID string, origin agentdv1.R
 			}
 		}
 		if count >= policy.MaxRemoteConcurrentRuns {
-			return policyRejected("maximum concurrent remote runs reached")
+			return concurrencyRejected("maximum concurrent remote runs reached")
 		}
 	}
 	k.openingRuns[runID] = origin
 	return nil
+}
+
+// reserveDelivery atomically reserves a turn slot for ar under the same
+// admission lock as StartRun. Runs that already hold an execution slot may
+// queue or steer without consuming an extra slot. Waking an idle local run
+// enforces MaxConcurrentRuns and returns a PolicyError without persisting a
+// failure receipt so callers can retry the same command_id once capacity frees.
+func (k *Kernel) reserveDelivery(ctx context.Context, ar *activeRun, requireIdle bool) (*agentdv1.CommandResult, error) {
+	k.admission.Lock()
+	defer k.admission.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	policy, _ := k.hybridSnapshot()
+	k.mu.Lock()
+	defer k.mu.Unlock()
+
+	wasOccupied := ar.occupiesSlot()
+	if !wasOccupied {
+		if k.stopping {
+			return nil, ErrKernelStopping
+		}
+		if policy.MaxConcurrentRuns > 0 && k.occupiedSlotsLocked() >= policy.MaxConcurrentRuns {
+			return nil, concurrencyRejected("maximum concurrent runs reached")
+		}
+	}
+
+	ar.stopMu.Lock()
+	defer ar.stopMu.Unlock()
+	select {
+	case <-ar.stop:
+		return inactiveCommand()
+	default:
+	}
+	if requireIdle && (ar.turn == turnOpening || ar.turn == turnGenerating || ar.pendingTurns > 0 || ar.delivering) {
+		return rejectModelInput(agentdv1.DeliveryStatus_DELIVERY_STATUS_REJECTED_BUSY, agentdv1.FailureCode_FAILURE_CODE_INTERNAL, "session is not idle"), nil
+	}
+	ar.delivering = true
+	ar.pendingTurns++
+	return nil, nil
 }

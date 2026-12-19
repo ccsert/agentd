@@ -23,7 +23,7 @@ type activeRun struct {
 	sessionID             string
 	runtimeID             string
 	streamID              string
-	leaseEpoch            int64 // protected by the kernel's per-run lock
+	leaseEpoch            int64 // mutated under kernel per-run lock and stopMu; readable under either
 	origin                agentdv1.RunOrigin
 	record                spi.RunRecord
 	session               spi.RuntimeSession
@@ -52,6 +52,7 @@ type activeRun struct {
 	usageSeq         uint64
 	usageSnapshot    *agentdv1.UsageMetrics
 	delivering       bool
+	activeSubturns   map[string]struct{}
 
 	commandGate   chan struct{}
 	stopMu        sync.Mutex
@@ -61,6 +62,33 @@ type activeRun struct {
 	done          chan struct{}
 	cleanup       agentdv1.CleanupState
 	finishErr     error
+}
+
+// occupiesSlot reports whether this resident session is doing work that needs
+// an execution slot. Only a local, unleased session that has completed a turn
+// and has no active tools, interactions, subagent turns, or pending inputs can
+// release its slot while remaining addressable for follow-ups.
+func (ar *activeRun) occupiesSlot() bool {
+	if ar == nil {
+		return false
+	}
+	if ar.origin == originRemote {
+		return true
+	}
+	if ar.watchdog.hasActiveWork() || ar.inputs.hasPending() {
+		return true
+	}
+	ar.stopMu.Lock()
+	defer ar.stopMu.Unlock()
+	if ar.leaseEpoch > 0 {
+		return true
+	}
+	select {
+	case <-ar.stop:
+		return true
+	default:
+	}
+	return ar.turn != turnIdle || ar.pendingTurns > 0 || ar.delivering || len(ar.activeSubturns) > 0
 }
 
 type runStop struct {
@@ -81,6 +109,20 @@ func (ar *activeRun) requestStop(intent runStop) {
 	ar.stopMu.Lock()
 	defer ar.stopMu.Unlock()
 	ar.requestStopLocked(intent)
+}
+
+// stopForShutdown closes a cleanly completed local idle session without marking
+// it cancelled so its completed turn state and native handle survive shutdown.
+// Active, remote/leased, or unfinished sessions are aborted and cancelled.
+func (ar *activeRun) stopForShutdown() {
+	idle := ar.origin != originRemote && !ar.watchdog.hasActiveWork() && !ar.inputs.hasPending()
+	ar.stopMu.Lock()
+	defer ar.stopMu.Unlock()
+	if idle && ar.leaseEpoch == 0 && ar.turn == turnIdle && ar.pendingTurns == 0 && !ar.delivering && len(ar.activeSubturns) == 0 {
+		ar.requestStopLocked(runStop{reason: "daemon shutting down"})
+		return
+	}
+	ar.requestStopLocked(runStop{abort: true, cancelled: true, reason: "daemon shutting down"})
 }
 
 func (ar *activeRun) requestStopLocked(intent runStop) {
@@ -260,7 +302,9 @@ func (k *Kernel) UpdateLeaseEpoch(ctx context.Context, runID string, previous, c
 		return err
 	}
 	if ar != nil {
+		ar.stopMu.Lock()
 		ar.leaseEpoch = current
+		ar.stopMu.Unlock()
 		ar.record.LeaseEpoch = current
 	}
 	return nil

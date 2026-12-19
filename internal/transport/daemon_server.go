@@ -254,9 +254,32 @@ func (s *DaemonServer) DeliverInput(ctx context.Context, req *connect.Request[ag
 	}
 	res, err := s.kernel.DeliverInput(ctx, req.Msg.GetRunId(), req.Msg.GetCommandId(), req.Msg.GetSender(), req.Msg.GetInput())
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, deliveryRPCError(err)
 	}
 	return connect.NewResponse(&agentdv1.DeliverInputResponse{Result: res}), nil
+}
+
+func deliveryRPCError(err error) error {
+	var policy *core.PolicyError
+	switch {
+	case errors.Is(err, context.Canceled):
+		return connect.NewError(connect.CodeCanceled, err)
+	case errors.Is(err, context.DeadlineExceeded):
+		return connect.NewError(connect.CodeDeadlineExceeded, err)
+	case errors.Is(err, core.ErrInvalidSessionRequest):
+		return connect.NewError(connect.CodeInvalidArgument, err)
+	case errors.Is(err, core.ErrKernelStopping):
+		return connect.NewError(connect.CodeFailedPrecondition, err)
+	case errors.Is(err, core.ErrMaxConcurrentRuns):
+		return connect.NewError(connect.CodeResourceExhausted, err)
+	case errors.As(err, &policy):
+		if policy.Code == agentdv1.FailureCode_FAILURE_CODE_HOOK_REJECTED || policy.Code == agentdv1.FailureCode_FAILURE_CODE_POLICY_REJECTED {
+			return connect.NewError(connect.CodePermissionDenied, err)
+		}
+		return connect.NewError(connect.CodeFailedPrecondition, err)
+	default:
+		return connect.NewError(connect.CodeInternal, err)
+	}
 }
 
 func (s *DaemonServer) AbortRun(ctx context.Context, req *connect.Request[agentdv1.AbortRunRequest]) (*connect.Response[agentdv1.AbortRunResponse], error) {
@@ -278,7 +301,7 @@ func (s *DaemonServer) CancelRun(ctx context.Context, req *connect.Request[agent
 		res, err = s.kernel.CancelRun(ctx, req.Msg.GetRunId(), req.Msg.GetCommandId(), req.Msg.GetReason(), req.Msg.GetForceKill())
 	}
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, deliveryRPCError(err)
 	}
 	return connect.NewResponse(&agentdv1.CancelRunResponse{Result: res}), nil
 }
