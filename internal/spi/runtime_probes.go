@@ -15,9 +15,12 @@ type probeKey struct {
 	catalogOnly bool
 }
 
+const partialCatalogCacheTTL = 15 * time.Second
+
 type probeEntry struct {
-	at   time.Time
-	desc *pb.RuntimeDescriptor
+	at     time.Time
+	maxAge time.Duration
+	desc   *pb.RuntimeDescriptor
 }
 
 // Caller holds the registry write lock. In-flight probes from a replaced
@@ -41,14 +44,32 @@ func (r *RuntimeRegistry) remember(key probeKey, generation uint64, desc *pb.Run
 	if !desc.GetInstalled() || desc.GetProbeError() != "" || desc.AuthState == pb.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED || desc.AuthState == pb.RuntimeAuthState_RUNTIME_AUTH_STATE_UNAUTHENTICATED {
 		return
 	}
+	var maxAge time.Duration
 	if key.level == pb.ProbeLevel_PROBE_LEVEL_MODELS {
 		switch desc.ModelCatalogState {
 		case pb.ModelCatalogState_MODEL_CATALOG_STATE_AVAILABLE, pb.ModelCatalogState_MODEL_CATALOG_STATE_EMPTY, pb.ModelCatalogState_MODEL_CATALOG_STATE_UNSUPPORTED:
+		case pb.ModelCatalogState_MODEL_CATALOG_STATE_PARTIAL:
+			if !cacheablePartialCatalog(key, desc) {
+				return
+			}
+			maxAge = partialCatalogCacheTTL
 		default:
 			return
 		}
 	}
-	r.cache[key] = probeEntry{time.Now(), proto.CloneOf(desc)}
+	r.cache[key] = probeEntry{at: time.Now(), maxAge: maxAge, desc: proto.CloneOf(desc)}
+}
+
+func cacheablePartialCatalog(key probeKey, desc *pb.RuntimeDescriptor) bool {
+	if !key.catalogOnly || len(desc.GetModels()) == 0 || desc.GetModelCatalogIssue() != pb.ModelCatalogIssue_MODEL_CATALOG_ISSUE_UNSPECIFIED {
+		return false
+	}
+	switch desc.GetAuthState() {
+	case pb.RuntimeAuthState_RUNTIME_AUTH_STATE_NOT_PROBED, pb.RuntimeAuthState_RUNTIME_AUTH_STATE_UNKNOWN, pb.RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED:
+		return true
+	default:
+		return false
+	}
 }
 
 // ProbeWithCache always returns rows in request order. When supplied, emit
@@ -83,12 +104,18 @@ func (r *RuntimeRegistry) runProbes(ctx context.Context, level pb.ProbeLevel, id
 			continue
 		}
 		key := probeKey{id: id, level: level, catalogOnly: level == pb.ProbeLevel_PROBE_LEVEL_MODELS && CatalogOnly(ctx)}
-		if entry, ok := r.cache[key]; ok && age > 0 && time.Since(entry.at) < age {
-			out = append(out, proto.CloneOf(entry.desc))
-		} else {
-			jobs = append(jobs, job{len(out), key, d})
-			out = append(out, nil)
+		if entry, ok := r.cache[key]; ok && age > 0 {
+			limit := age
+			if entry.maxAge > 0 {
+				limit = min(limit, entry.maxAge)
+			}
+			if time.Since(entry.at) < limit {
+				out = append(out, proto.CloneOf(entry.desc))
+				continue
+			}
 		}
+		jobs = append(jobs, job{len(out), key, d})
+		out = append(out, nil)
 	}
 	r.mu.RUnlock()
 	if emit != nil {

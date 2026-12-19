@@ -70,7 +70,8 @@ func BuiltinPresets() []Spec {
 		{
 			ID: "dsh", DisplayName: "DeepSeek Harness (ACP)", Executable: "dsh",
 			Args: []string{"--profile", "acp"}, VersionArgs: []string{"--version"}, Source: "builtin",
-			discover: discoverDSH, Attribution: agentdv1.AttributionTier_ATTRIBUTION_TIER_OPAQUE,
+			discover: discoverDSH, catalog: func(probe nativeProbe) discovery { return discoverDSH(probe, true) },
+			Attribution: agentdv1.AttributionTier_ATTRIBUTION_TIER_OPAQUE,
 		},
 		{
 			ID: "devin", DisplayName: "Devin CLI (ACP)", Executable: "devin",

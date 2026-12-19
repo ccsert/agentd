@@ -108,6 +108,33 @@ func runNativeCatalogFixture(mode, pidFile string) int {
 		fmt.Println(`[{"connections":[{"type":"credential","id":"raw-secret"}]}]`)
 	case "--standalone debug config":
 		fmt.Println(`{"model":"p/a"}`)
+	case "--profile acp --dump-config":
+		if os.WriteFile(pidFile, []byte(strconv.Itoa(os.Getpid())), 0600) != nil {
+			return 2
+		}
+		switch mode {
+		case "dsh-config":
+			fmt.Println(`- name: "@deepseek-ai/dsh-llm-pi-ai"
+  config:
+    providers:
+      fixture:
+        apiKey: fixture-secret
+        models:
+          - id: custom/model
+            contextWindow: 65536
+            reasoningEfforts:
+              low: {}
+              high: 4096
+- name: "@deepseek-ai/dsh-acp"
+  config:
+    provider: deepseek-official
+    model: deepseek-v4-flash`)
+		case "dsh-empty":
+			fmt.Println(`[]`)
+		default:
+			fmt.Println("raw-secret")
+			return 2
+		}
 	default:
 		return 2
 	}
@@ -241,5 +268,81 @@ func TestCatalogOnlyUsesStandaloneListing(t *testing.T) {
 	}
 	if _, err := os.Stat(pid); !os.IsNotExist(err) {
 		t.Fatal("started a redundant handshake")
+	}
+}
+
+func TestDSHCatalogOnlyFastPathAndFallback(t *testing.T) {
+	const (
+		available   = pb.ModelCatalogState_MODEL_CATALOG_STATE_AVAILABLE
+		partial     = pb.ModelCatalogState_MODEL_CATALOG_STATE_PARTIAL
+		notProbed   = pb.RuntimeAuthState_RUNTIME_AUTH_STATE_NOT_PROBED
+		ready       = pb.RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED
+		requestFail = pb.ModelCatalogIssue_MODEL_CATALOG_ISSUE_REQUEST_FAILED
+		modelsLevel = pb.ProbeLevel_PROBE_LEVEL_MODELS
+		acctLevel   = pb.ProbeLevel_PROBE_LEVEL_ACCOUNT
+	)
+	specs := BuiltinPresets()
+	base := specs[slices.IndexFunc(specs, func(s Spec) bool { return s.ID == "dsh" })]
+	base.Executable = os.Args[0]
+	base.Args = []string{"--probe-stdio"}
+	base.VersionArgs = []string{"--probe-version"}
+
+	for _, tc := range []struct {
+		name, mode, result string
+		level              pb.ProbeLevel
+		catalogOnly        bool
+		wantHandshake      bool
+		wantDump           bool
+		wantAuth           pb.RuntimeAuthState
+		wantState          pb.ModelCatalogState
+		wantIssue          pb.ModelCatalogIssue
+		wantDefault        string
+		wantModels         int
+	}{
+		{"config hit skips handshake", "dsh-config", "", modelsLevel, true, false, true, notProbed, partial, 0, `["deepseek-official","deepseek-v4-flash"]`, 2},
+		{"empty config falls back", "dsh-empty", `{"protocolVersion":1,"authenticated":true,"models":[{"id":"peer"}]}`, modelsLevel, true, true, true, ready, available, 0, "", 1},
+		{"dump failure falls back", "dsh-fail", `{"protocolVersion":1,"authenticated":true,"models":[{"id":"peer"}]}`, modelsLevel, true, true, true, ready, partial, requestFail, "", 1},
+		{"full models probe unchanged", "dsh-config", `{"protocolVersion":1,"authenticated":true}`, modelsLevel, false, true, true, ready, partial, 0, `["deepseek-official","deepseek-v4-flash"]`, 2},
+		{"account probe unchanged", "dsh-config", `{"protocolVersion":1,"authenticated":true}`, acctLevel, true, true, false, ready, pb.ModelCatalogState_MODEL_CATALOG_STATE_NOT_PROBED, 0, "", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := setupDiscoveryHome(t)
+			t.Setenv("GORACE", "atexit_sleep_ms=0")
+			pid := filepath.Join(dir, "probe.pid")
+			t.Setenv(probeFixtureEnv, pid)
+			t.Setenv("AGENTD_TEST_ACP_PROBE_SCENARIO", "")
+			t.Setenv("AGENTD_TEST_ACP_PROBE_RESULT", tc.result)
+			t.Setenv("AGENTD_TEST_NATIVE_CATALOG", tc.mode)
+			ctx := t.Context()
+			if tc.catalogOnly {
+				ctx = spi.WithCatalogOnly(ctx)
+			}
+			ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+			defer cancel()
+			desc, err := New(base).Probe(ctx, tc.level)
+			if err != nil {
+				t.Fatalf("probe error: %v", err)
+			}
+			_, handshakeErr := os.Stat(pid)
+			if (handshakeErr == nil) != tc.wantHandshake {
+				t.Fatalf("handshake ran=%t want=%t (err=%v)", handshakeErr == nil, tc.wantHandshake, handshakeErr)
+			}
+			_, dumpErr := os.Stat(pid + ".native")
+			if (dumpErr == nil) != tc.wantDump {
+				t.Fatalf("dump-config ran=%t want=%t (err=%v)", dumpErr == nil, tc.wantDump, dumpErr)
+			}
+			if tc.wantHandshake {
+				assertProbeReaped(t, pid)
+			}
+			if tc.wantDump {
+				assertProbeReaped(t, pid+".native")
+			}
+			if desc.GetAuthState() != tc.wantAuth || desc.GetAuthenticated() != (tc.wantAuth == ready) ||
+				desc.GetModelCatalogState() != tc.wantState || desc.GetModelCatalogIssue() != tc.wantIssue ||
+				desc.GetDefaultModel() != tc.wantDefault || len(desc.GetModels()) != tc.wantModels ||
+				strings.Contains(desc.String(), "fixture-secret") || strings.Contains(desc.String(), "raw-secret") {
+				t.Fatalf("unexpected desc: %v", desc)
+			}
+		})
 	}
 }

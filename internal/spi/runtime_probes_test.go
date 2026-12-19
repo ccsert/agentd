@@ -108,3 +108,97 @@ func TestProbeCacheSeparatesCatalogAndDiagnostics(t *testing.T) {
 		}
 	}
 }
+
+func TestProbeCachePartialCatalogOnly(t *testing.T) {
+	const (
+		modelsLevel = pb.ProbeLevel_PROBE_LEVEL_MODELS
+		partial     = pb.ModelCatalogState_MODEL_CATALOG_STATE_PARTIAL
+		notProbed   = pb.RuntimeAuthState_RUNTIME_AUTH_STATE_NOT_PROBED
+		unknown     = pb.RuntimeAuthState_RUNTIME_AUTH_STATE_UNKNOWN
+		ready       = pb.RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED
+		unauth      = pb.RuntimeAuthState_RUNTIME_AUTH_STATE_UNAUTHENTICATED
+		probeFailed = pb.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED
+		unspecified = pb.RuntimeAuthState_RUNTIME_AUTH_STATE_UNSPECIFIED
+	)
+	models := []*pb.ModelDescriptor{{Id: `["fixture","m1"]`}}
+	probe := func(t *testing.T, r *RuntimeRegistry, catalogOnly bool, maxAge uint32, wantHit bool) {
+		t.Helper()
+		ctx := t.Context()
+		if catalogOnly {
+			ctx = WithCatalogOnly(ctx)
+		}
+		rows, err := r.ProbeWithCache(ctx, modelsLevel, nil, maxAge, func(_ *pb.RuntimeDescriptor, hit bool) error {
+			if hit != wantHit {
+				t.Errorf("cache hit=%t want=%t (catalogOnly=%t maxAge=%d)", hit, wantHit, catalogOnly, maxAge)
+			}
+			return nil
+		})
+		if err != nil || len(rows) != 1 {
+			t.Fatalf("probe failed: rows=%d err=%v", len(rows), err)
+		}
+	}
+
+	t.Run("caches trusted partial catalogOnly and honors TTL and forceRefresh", func(t *testing.T) {
+		for _, auth := range []pb.RuntimeAuthState{notProbed, unknown, ready} {
+			r := NewRuntimeRegistry()
+			d := &registryDriver{id: "dsh", desc: &pb.RuntimeDescriptor{
+				RuntimeId: "dsh", Installed: true, AuthState: auth,
+				ModelCatalogState: partial, Models: models,
+			}}
+			r.MustRegister(d)
+			key := probeKey{id: "dsh", level: modelsLevel, catalogOnly: true}
+
+			probe(t, r, true, 30, false)
+			probe(t, r, true, 30, true)
+
+			// Upstream maxAge smaller than partialCatalogCacheTTL must take precedence.
+			r.mu.Lock()
+			entry := r.cache[key]
+			entry.at = time.Now().Add(-6 * time.Second)
+			r.cache[key] = entry
+			r.mu.Unlock()
+			probe(t, r, true, 30, true)
+			probe(t, r, true, 5, false)
+
+			// Short partialCatalogCacheTTL caps larger upstream maxAge.
+			r.mu.Lock()
+			entry = r.cache[key]
+			entry.at = time.Now().Add(-(partialCatalogCacheTTL + time.Second))
+			r.cache[key] = entry
+			r.mu.Unlock()
+			probe(t, r, true, 30, false)
+
+			// Fresh entry is bypassed by forceRefresh (maxAge=0), and failure evicts it.
+			probe(t, r, true, 30, true)
+			d.err = errors.New("dump failed")
+			probe(t, r, true, 0, false)
+			d.err = nil
+			probe(t, r, true, 30, false)
+		}
+	})
+
+	t.Run("rejects non-catalogOnly and untrusted partial results", func(t *testing.T) {
+		for _, tc := range []struct {
+			name        string
+			catalogOnly bool
+			desc        *pb.RuntimeDescriptor
+		}{
+			{"non-catalogOnly partial", false, &pb.RuntimeDescriptor{RuntimeId: "dsh", Installed: true, AuthState: ready, ModelCatalogState: partial, Models: models}},
+			{"with catalog issue", true, &pb.RuntimeDescriptor{RuntimeId: "dsh", Installed: true, AuthState: notProbed, ModelCatalogState: partial, ModelCatalogIssue: pb.ModelCatalogIssue_MODEL_CATALOG_ISSUE_REQUEST_FAILED, Models: models}},
+			{"with timeout issue", true, &pb.RuntimeDescriptor{RuntimeId: "dsh", Installed: true, AuthState: notProbed, ModelCatalogState: partial, ModelCatalogIssue: pb.ModelCatalogIssue_MODEL_CATALOG_ISSUE_TIMEOUT, Models: models}},
+			{"empty models", true, &pb.RuntimeDescriptor{RuntimeId: "dsh", Installed: true, AuthState: notProbed, ModelCatalogState: partial}},
+			{"probe error", true, &pb.RuntimeDescriptor{RuntimeId: "dsh", Installed: true, AuthState: notProbed, ModelCatalogState: partial, ProbeError: "boom", Models: models}},
+			{"unauthenticated", true, &pb.RuntimeDescriptor{RuntimeId: "dsh", Installed: true, AuthState: unauth, ModelCatalogState: partial, Models: models}},
+			{"auth probe failed", true, &pb.RuntimeDescriptor{RuntimeId: "dsh", Installed: true, AuthState: probeFailed, ModelCatalogState: partial, Models: models}},
+			{"unspecified auth", true, &pb.RuntimeDescriptor{RuntimeId: "dsh", Installed: true, AuthState: unspecified, ModelCatalogState: partial, Models: models}},
+			{"not installed", true, &pb.RuntimeDescriptor{RuntimeId: "dsh", Installed: false, AuthState: notProbed, ModelCatalogState: partial, Models: models}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				r := NewRuntimeRegistry()
+				r.MustRegister(&registryDriver{id: "dsh", desc: tc.desc})
+				probe(t, r, tc.catalogOnly, 30, false)
+				probe(t, r, tc.catalogOnly, 30, false)
+			})
+		}
+	})
+}
