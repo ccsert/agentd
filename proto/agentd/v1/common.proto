@@ -547,6 +547,7 @@ message CommandResult {
   FailureDetail failure = 5;
   google.protobuf.Timestamp processed_at = 6;
   string effective_reasoning_effort = 7;
+  string queue_update_digest = 8;
 }
 
 enum UsageSource {

@@ -5,17 +5,20 @@ import (
 	"fmt"
 	"strings"
 
+	"agentd.dev/agentd/internal/inputqueue"
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
 	acpsdk "github.com/coder/acp-go-sdk"
 	"google.golang.org/protobuf/proto"
 )
 
 type promptInput struct {
-	id     string
-	sender *pb.ActorRef
-	text   string
-	parts  []*pb.InputPart
-	blocks []acpsdk.ContentBlock
+	id           string
+	sender       *pb.ActorRef
+	text         string
+	snapshotText string
+	parts        []*pb.InputPart
+	blocks       []acpsdk.ContentBlock
+	editable     bool
 }
 
 func newPromptInput(id string, sender *pb.ActorRef, content string, parts []*pb.InputPart, imageSupported bool) (promptInput, error) {
@@ -51,6 +54,8 @@ func newPromptInput(id string, sender *pb.ActorRef, content string, parts []*pb.
 		}
 	}
 	input.text = strings.Join(summary, "\n")
+	input.snapshotText = inputqueue.SnapshotText(content, parts)
+	input.editable = inputqueue.Editable(parts)
 	return input, nil
 }
 

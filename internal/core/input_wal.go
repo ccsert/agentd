@@ -13,6 +13,7 @@ import (
 )
 
 type inputQueue struct {
+	changes []*agentdv1.RecordEnvelope
 	mu      sync.Mutex
 	pending []*pendingInput
 	flushed []inputIdentity
@@ -268,6 +269,8 @@ func (q *inputQueue) takeAccepted() []*agentdv1.RecordEnvelope {
 		}
 		return true
 	})
+	records = append(records, q.changes...)
+	q.changes = nil
 	return records
 }
 

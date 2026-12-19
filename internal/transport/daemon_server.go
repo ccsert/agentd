@@ -303,8 +303,13 @@ func (s *DaemonServer) GetRun(ctx context.Context, req *connect.Request[agentdv1
 	}
 	if s.localAuthToken == "" {
 		resp.ResolvedWorkdir = ""
-	} else if _, scoped := requestScope(ctx); !scoped && req.Msg.IncludeAssistantPreview {
-		s.kernel.AttachAssistantPreview(resp)
+	} else if _, scoped := requestScope(ctx); !scoped {
+		if req.Msg.IncludeAssistantPreview {
+			s.kernel.AttachAssistantPreview(resp)
+		}
+		if req.Msg.IncludeInputQueue {
+			s.kernel.AttachInputQueue(ctx, resp)
+		}
 	}
 	return connect.NewResponse(resp), nil
 }

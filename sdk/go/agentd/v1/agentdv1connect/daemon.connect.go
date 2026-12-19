@@ -76,6 +76,9 @@ const (
 	DaemonServiceAbortRunProcedure = "/agentd.v1.DaemonService/AbortRun"
 	// DaemonServiceCancelRunProcedure is the fully-qualified name of the DaemonService's CancelRun RPC.
 	DaemonServiceCancelRunProcedure = "/agentd.v1.DaemonService/CancelRun"
+	// DaemonServiceUpdateQueuedInputProcedure is the fully-qualified name of the DaemonService's
+	// UpdateQueuedInput RPC.
+	DaemonServiceUpdateQueuedInputProcedure = "/agentd.v1.DaemonService/UpdateQueuedInput"
 	// DaemonServiceWithdrawInputProcedure is the fully-qualified name of the DaemonService's
 	// WithdrawInput RPC.
 	DaemonServiceWithdrawInputProcedure = "/agentd.v1.DaemonService/WithdrawInput"
@@ -171,6 +174,7 @@ type DaemonServiceClient interface {
 	DeliverModelInput(context.Context, *connect.Request[v1.DeliverModelInputRequest]) (*connect.Response[v1.DeliverModelInputResponse], error)
 	AbortRun(context.Context, *connect.Request[v1.AbortRunRequest]) (*connect.Response[v1.AbortRunResponse], error)
 	CancelRun(context.Context, *connect.Request[v1.CancelRunRequest]) (*connect.Response[v1.CancelRunResponse], error)
+	UpdateQueuedInput(context.Context, *connect.Request[v1.UpdateQueuedInputRequest]) (*connect.Response[v1.UpdateQueuedInputResponse], error)
 	WithdrawInput(context.Context, *connect.Request[v1.WithdrawInputRequest]) (*connect.Response[v1.WithdrawInputResponse], error)
 	AnswerInteraction(context.Context, *connect.Request[v1.AnswerInteractionRequest]) (*connect.Response[v1.AnswerInteractionResponse], error)
 	GetRun(context.Context, *connect.Request[v1.GetRunRequest]) (*connect.Response[v1.GetRunResponse], error)
@@ -304,6 +308,12 @@ func NewDaemonServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			httpClient,
 			baseURL+DaemonServiceCancelRunProcedure,
 			connect.WithSchema(daemonServiceMethods.ByName("CancelRun")),
+			connect.WithClientOptions(opts...),
+		),
+		updateQueuedInput: connect.NewClient[v1.UpdateQueuedInputRequest, v1.UpdateQueuedInputResponse](
+			httpClient,
+			baseURL+DaemonServiceUpdateQueuedInputProcedure,
+			connect.WithSchema(daemonServiceMethods.ByName("UpdateQueuedInput")),
 			connect.WithClientOptions(opts...),
 		),
 		withdrawInput: connect.NewClient[v1.WithdrawInputRequest, v1.WithdrawInputResponse](
@@ -483,6 +493,7 @@ type daemonServiceClient struct {
 	deliverModelInput        *connect.Client[v1.DeliverModelInputRequest, v1.DeliverModelInputResponse]
 	abortRun                 *connect.Client[v1.AbortRunRequest, v1.AbortRunResponse]
 	cancelRun                *connect.Client[v1.CancelRunRequest, v1.CancelRunResponse]
+	updateQueuedInput        *connect.Client[v1.UpdateQueuedInputRequest, v1.UpdateQueuedInputResponse]
 	withdrawInput            *connect.Client[v1.WithdrawInputRequest, v1.WithdrawInputResponse]
 	answerInteraction        *connect.Client[v1.AnswerInteractionRequest, v1.AnswerInteractionResponse]
 	getRun                   *connect.Client[v1.GetRunRequest, v1.GetRunResponse]
@@ -589,6 +600,11 @@ func (c *daemonServiceClient) AbortRun(ctx context.Context, req *connect.Request
 // CancelRun calls agentd.v1.DaemonService.CancelRun.
 func (c *daemonServiceClient) CancelRun(ctx context.Context, req *connect.Request[v1.CancelRunRequest]) (*connect.Response[v1.CancelRunResponse], error) {
 	return c.cancelRun.CallUnary(ctx, req)
+}
+
+// UpdateQueuedInput calls agentd.v1.DaemonService.UpdateQueuedInput.
+func (c *daemonServiceClient) UpdateQueuedInput(ctx context.Context, req *connect.Request[v1.UpdateQueuedInputRequest]) (*connect.Response[v1.UpdateQueuedInputResponse], error) {
+	return c.updateQueuedInput.CallUnary(ctx, req)
 }
 
 // WithdrawInput calls agentd.v1.DaemonService.WithdrawInput.
@@ -739,6 +755,7 @@ type DaemonServiceHandler interface {
 	DeliverModelInput(context.Context, *connect.Request[v1.DeliverModelInputRequest]) (*connect.Response[v1.DeliverModelInputResponse], error)
 	AbortRun(context.Context, *connect.Request[v1.AbortRunRequest]) (*connect.Response[v1.AbortRunResponse], error)
 	CancelRun(context.Context, *connect.Request[v1.CancelRunRequest]) (*connect.Response[v1.CancelRunResponse], error)
+	UpdateQueuedInput(context.Context, *connect.Request[v1.UpdateQueuedInputRequest]) (*connect.Response[v1.UpdateQueuedInputResponse], error)
 	WithdrawInput(context.Context, *connect.Request[v1.WithdrawInputRequest]) (*connect.Response[v1.WithdrawInputResponse], error)
 	AnswerInteraction(context.Context, *connect.Request[v1.AnswerInteractionRequest]) (*connect.Response[v1.AnswerInteractionResponse], error)
 	GetRun(context.Context, *connect.Request[v1.GetRunRequest]) (*connect.Response[v1.GetRunResponse], error)
@@ -868,6 +885,12 @@ func NewDaemonServiceHandler(svc DaemonServiceHandler, opts ...connect.HandlerOp
 		DaemonServiceCancelRunProcedure,
 		svc.CancelRun,
 		connect.WithSchema(daemonServiceMethods.ByName("CancelRun")),
+		connect.WithHandlerOptions(opts...),
+	)
+	daemonServiceUpdateQueuedInputHandler := connect.NewUnaryHandler(
+		DaemonServiceUpdateQueuedInputProcedure,
+		svc.UpdateQueuedInput,
+		connect.WithSchema(daemonServiceMethods.ByName("UpdateQueuedInput")),
 		connect.WithHandlerOptions(opts...),
 	)
 	daemonServiceWithdrawInputHandler := connect.NewUnaryHandler(
@@ -1060,6 +1083,8 @@ func NewDaemonServiceHandler(svc DaemonServiceHandler, opts ...connect.HandlerOp
 			daemonServiceAbortRunHandler.ServeHTTP(w, r)
 		case DaemonServiceCancelRunProcedure:
 			daemonServiceCancelRunHandler.ServeHTTP(w, r)
+		case DaemonServiceUpdateQueuedInputProcedure:
+			daemonServiceUpdateQueuedInputHandler.ServeHTTP(w, r)
 		case DaemonServiceWithdrawInputProcedure:
 			daemonServiceWithdrawInputHandler.ServeHTTP(w, r)
 		case DaemonServiceAnswerInteractionProcedure:
@@ -1183,6 +1208,10 @@ func (UnimplementedDaemonServiceHandler) AbortRun(context.Context, *connect.Requ
 
 func (UnimplementedDaemonServiceHandler) CancelRun(context.Context, *connect.Request[v1.CancelRunRequest]) (*connect.Response[v1.CancelRunResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.DaemonService.CancelRun is not implemented"))
+}
+
+func (UnimplementedDaemonServiceHandler) UpdateQueuedInput(context.Context, *connect.Request[v1.UpdateQueuedInputRequest]) (*connect.Response[v1.UpdateQueuedInputResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.DaemonService.UpdateQueuedInput is not implemented"))
 }
 
 func (UnimplementedDaemonServiceHandler) WithdrawInput(context.Context, *connect.Request[v1.WithdrawInputRequest]) (*connect.Response[v1.WithdrawInputResponse], error) {

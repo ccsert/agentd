@@ -127,6 +127,11 @@ func withdrawInput(inputID string) runCommand {
 		if err := ar.session.Withdraw(ctx, inputID); err != nil {
 			return err
 		}
+		// Assigned sessions keep their existing control-plane WAL contract.
+		if ar.origin == originLocal && inputID != "" {
+			ar.inputs.recordQueueChange(inputID, "withdraw", "")
+			notifyWatchdog(ar.watchdog.resolved)
+		}
 		ar.retireQueuedTurns(1)
 		return nil
 	})
@@ -233,6 +238,9 @@ func (k *Kernel) executeTracked(ctx context.Context, runID, commandID string, re
 			if prev.GetRunId() != runID {
 				return nil, errors.New("command_id belongs to a different run")
 			}
+			if prev.GetQueueUpdateDigest() != action.queueDigest {
+				return nil, ErrInvalidSessionRequest
+			}
 			return prev, nil
 		}
 	}
@@ -280,6 +288,7 @@ func (k *Kernel) executeTracked(ctx context.Context, runID, commandID string, re
 	res = proto.CloneOf(res)
 	res.CommandId, res.RunId = commandID, runID
 	scrubHookMessage(r, res.ProtoReflect())
+	res.QueueUpdateDigest = action.queueDigest
 	if res.GetProcessedAt() == nil {
 		res.ProcessedAt = timestamppb.Now()
 	}
@@ -320,12 +329,13 @@ func (k *Kernel) executeTracked(ctx context.Context, runID, commandID string, re
 // Stop commands follow normal deduplication, authorization and receipt
 // handling. Only an explicit cancellation can interrupt the current command.
 type commandAction struct {
-	invoke    runCommand
-	stop      *runStop
-	target    *activeRun
-	streamID  string
-	turnModel *agentdv1.TurnModelOptions
-	tmStore   spi.TurnModelCommandStore
+	queueDigest string
+	invoke      runCommand
+	stop        *runStop
+	target      *activeRun
+	streamID    string
+	turnModel   *agentdv1.TurnModelOptions
+	tmStore     spi.TurnModelCommandStore
 }
 
 func (action *commandAction) invokeActive(ctx context.Context, ar *activeRun) (*agentdv1.CommandResult, func(), error) {

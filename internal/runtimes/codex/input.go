@@ -5,14 +5,16 @@ import (
 	"fmt"
 	"strings"
 
+	"agentd.dev/agentd/internal/inputqueue"
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
 	"google.golang.org/protobuf/proto"
 )
 
 type delivery struct {
-	commandID, inputID, content string
-	sender                      *pb.ActorRef
-	items                       []turnInputItem
+	commandID, inputID, content, snapshotText string
+	sender                                    *pb.ActorRef
+	items                                     []turnInputItem
+	editable                                  bool
 }
 
 type turnInputItem struct {
@@ -53,6 +55,8 @@ func newDelivery(commandID, inputID string, sender *pb.ActorRef, content string,
 		}
 	}
 	in.content = strings.Join(summary, "\n")
+	in.snapshotText = inputqueue.SnapshotText(content, parts)
+	in.editable = inputqueue.Editable(parts)
 	return in, nil
 }
 

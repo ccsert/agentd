@@ -4768,6 +4768,7 @@ type CommandResult struct {
 	Failure                  *FailureDetail         `protobuf:"bytes,5,opt,name=failure,proto3" json:"failure,omitempty"`
 	ProcessedAt              *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=processed_at,json=processedAt,proto3" json:"processed_at,omitempty"`
 	EffectiveReasoningEffort string                 `protobuf:"bytes,7,opt,name=effective_reasoning_effort,json=effectiveReasoningEffort,proto3" json:"effective_reasoning_effort,omitempty"`
+	QueueUpdateDigest        string                 `protobuf:"bytes,8,opt,name=queue_update_digest,json=queueUpdateDigest,proto3" json:"queue_update_digest,omitempty"`
 	unknownFields            protoimpl.UnknownFields
 	sizeCache                protoimpl.SizeCache
 }
@@ -4847,6 +4848,13 @@ func (x *CommandResult) GetProcessedAt() *timestamppb.Timestamp {
 func (x *CommandResult) GetEffectiveReasoningEffort() string {
 	if x != nil {
 		return x.EffectiveReasoningEffort
+	}
+	return ""
+}
+
+func (x *CommandResult) GetQueueUpdateDigest() string {
+	if x != nil {
+		return x.QueueUpdateDigest
 	}
 	return ""
 }
@@ -7031,7 +7039,7 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\n" +
 	"cancel_run\x18\x0e \x01(\v2\x1b.agentd.v1.CancelRunCommandH\x00R\tcancelRun\x125\n" +
 	"\acompact\x18\x0f \x01(\v2\x19.agentd.v1.CompactCommandH\x00R\acompactB\t\n" +
-	"\acommand\"\xd6\x02\n" +
+	"\acommand\"\x86\x03\n" +
 	"\rCommandResult\x12\x1d\n" +
 	"\n" +
 	"command_id\x18\x01 \x01(\tR\tcommandId\x12\x15\n" +
@@ -7040,7 +7048,8 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\x0fdelivery_status\x18\x04 \x01(\x0e2\x19.agentd.v1.DeliveryStatusR\x0edeliveryStatus\x122\n" +
 	"\afailure\x18\x05 \x01(\v2\x18.agentd.v1.FailureDetailR\afailure\x12=\n" +
 	"\fprocessed_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\vprocessedAt\x12<\n" +
-	"\x1aeffective_reasoning_effort\x18\a \x01(\tR\x18effectiveReasoningEffort\"\xcf\x04\n" +
+	"\x1aeffective_reasoning_effort\x18\a \x01(\tR\x18effectiveReasoningEffort\x12.\n" +
+	"\x13queue_update_digest\x18\b \x01(\tR\x11queueUpdateDigest\"\xcf\x04\n" +
 	"\fUsageMetrics\x12!\n" +
 	"\finput_tokens\x18\x01 \x01(\x03R\vinputTokens\x12#\n" +
 	"\routput_tokens\x18\x02 \x01(\x03R\foutputTokens\x12*\n" +

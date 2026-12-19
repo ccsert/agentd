@@ -6,14 +6,16 @@ import (
 	"net/url"
 	"strings"
 
+	"agentd.dev/agentd/internal/inputqueue"
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
 	"google.golang.org/protobuf/proto"
 )
 
 type input struct {
-	id, content, commandID string
-	sender                 *pb.ActorRef
-	blocks                 []userContentBlock
+	id, content, snapshotText, commandID string
+	sender                               *pb.ActorRef
+	blocks                               []userContentBlock
+	editable                             bool
 }
 
 type userContentBlock struct {
@@ -30,7 +32,10 @@ type imageSource struct {
 }
 
 func newInput(commandID, id string, sender *pb.ActorRef, content string, parts []*pb.InputPart) (input, error) {
-	in := input{id: id, content: content, commandID: commandID, sender: proto.CloneOf(sender)}
+	in := input{
+		id: id, content: content, snapshotText: content, commandID: commandID,
+		sender: proto.CloneOf(sender), editable: true,
+	}
 	if len(parts) == 0 {
 		return in, nil
 	}
@@ -61,6 +66,8 @@ func newInput(commandID, id string, sender *pb.ActorRef, content string, parts [
 		}
 	}
 	in.content = strings.Join(summary, "\n")
+	in.snapshotText = inputqueue.SnapshotText(content, parts)
+	in.editable = inputqueue.Editable(parts)
 	// A lone text part can use the legacy string representation.
 	if content == "" && len(parts) == 1 && parts[0].GetKind() == "text" {
 		in.blocks = nil

@@ -129,6 +129,7 @@ message GetRunRequest {
   string run_id = 1;
   // Local operator only. Provisional text is separate from durable records.
   bool include_assistant_preview = 2;
+  bool include_input_queue = 3;
 }
 
 message GetRunResponse {
@@ -161,6 +162,39 @@ message GetRunResponse {
   uint64 assistant_preview_revision = 25;
   bool guarded_cleanup_supported = 26;
   bool supports_prior_context = 27;
+  InputQueueSnapshot input_queue = 28;
+}
+
+message QueuedInput {
+  string input_id = 1;
+  string text = 2;
+  bool editable = 3;
+}
+
+message InputQueueSnapshot {
+  string revision = 1;
+  repeated QueuedInput items = 2;
+}
+
+enum InputQueueAction {
+  INPUT_QUEUE_ACTION_UNSPECIFIED = 0;
+  INPUT_QUEUE_ACTION_EDIT = 1;
+  INPUT_QUEUE_ACTION_WITHDRAW = 2;
+  INPUT_QUEUE_ACTION_UP = 3;
+  INPUT_QUEUE_ACTION_DOWN = 4;
+}
+
+message UpdateQueuedInputRequest {
+  string run_id = 1;
+  string command_id = 2;
+  string input_id = 3;
+  string revision = 4;
+  InputQueueAction action = 5;
+  string text = 6;
+}
+
+message UpdateQueuedInputResponse {
+  CommandResult result = 1;
 }
 
 message RunInteractionPolicy {
@@ -615,6 +649,7 @@ service DaemonService {
   rpc DeliverModelInput(DeliverModelInputRequest) returns (DeliverModelInputResponse);
   rpc AbortRun(AbortRunRequest) returns (AbortRunResponse);
   rpc CancelRun(CancelRunRequest) returns (CancelRunResponse);
+  rpc UpdateQueuedInput(UpdateQueuedInputRequest) returns (UpdateQueuedInputResponse);
   rpc WithdrawInput(WithdrawInputRequest) returns (WithdrawInputResponse);
   rpc AnswerInteraction(AnswerInteractionRequest) returns (AnswerInteractionResponse);
   rpc GetRun(GetRunRequest) returns (GetRunResponse);

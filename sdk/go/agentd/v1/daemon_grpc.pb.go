@@ -35,6 +35,7 @@ const (
 	DaemonService_DeliverModelInput_FullMethodName        = "/agentd.v1.DaemonService/DeliverModelInput"
 	DaemonService_AbortRun_FullMethodName                 = "/agentd.v1.DaemonService/AbortRun"
 	DaemonService_CancelRun_FullMethodName                = "/agentd.v1.DaemonService/CancelRun"
+	DaemonService_UpdateQueuedInput_FullMethodName        = "/agentd.v1.DaemonService/UpdateQueuedInput"
 	DaemonService_WithdrawInput_FullMethodName            = "/agentd.v1.DaemonService/WithdrawInput"
 	DaemonService_AnswerInteraction_FullMethodName        = "/agentd.v1.DaemonService/AnswerInteraction"
 	DaemonService_GetRun_FullMethodName                   = "/agentd.v1.DaemonService/GetRun"
@@ -83,6 +84,7 @@ type DaemonServiceClient interface {
 	DeliverModelInput(ctx context.Context, in *DeliverModelInputRequest, opts ...grpc.CallOption) (*DeliverModelInputResponse, error)
 	AbortRun(ctx context.Context, in *AbortRunRequest, opts ...grpc.CallOption) (*AbortRunResponse, error)
 	CancelRun(ctx context.Context, in *CancelRunRequest, opts ...grpc.CallOption) (*CancelRunResponse, error)
+	UpdateQueuedInput(ctx context.Context, in *UpdateQueuedInputRequest, opts ...grpc.CallOption) (*UpdateQueuedInputResponse, error)
 	WithdrawInput(ctx context.Context, in *WithdrawInputRequest, opts ...grpc.CallOption) (*WithdrawInputResponse, error)
 	AnswerInteraction(ctx context.Context, in *AnswerInteractionRequest, opts ...grpc.CallOption) (*AnswerInteractionResponse, error)
 	GetRun(ctx context.Context, in *GetRunRequest, opts ...grpc.CallOption) (*GetRunResponse, error)
@@ -282,6 +284,16 @@ func (c *daemonServiceClient) CancelRun(ctx context.Context, in *CancelRunReques
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(CancelRunResponse)
 	err := c.cc.Invoke(ctx, DaemonService_CancelRun_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *daemonServiceClient) UpdateQueuedInput(ctx context.Context, in *UpdateQueuedInputRequest, opts ...grpc.CallOption) (*UpdateQueuedInputResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(UpdateQueuedInputResponse)
+	err := c.cc.Invoke(ctx, DaemonService_UpdateQueuedInput_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -595,6 +607,7 @@ type DaemonServiceServer interface {
 	DeliverModelInput(context.Context, *DeliverModelInputRequest) (*DeliverModelInputResponse, error)
 	AbortRun(context.Context, *AbortRunRequest) (*AbortRunResponse, error)
 	CancelRun(context.Context, *CancelRunRequest) (*CancelRunResponse, error)
+	UpdateQueuedInput(context.Context, *UpdateQueuedInputRequest) (*UpdateQueuedInputResponse, error)
 	WithdrawInput(context.Context, *WithdrawInputRequest) (*WithdrawInputResponse, error)
 	AnswerInteraction(context.Context, *AnswerInteractionRequest) (*AnswerInteractionResponse, error)
 	GetRun(context.Context, *GetRunRequest) (*GetRunResponse, error)
@@ -678,6 +691,9 @@ func (UnimplementedDaemonServiceServer) AbortRun(context.Context, *AbortRunReque
 }
 func (UnimplementedDaemonServiceServer) CancelRun(context.Context, *CancelRunRequest) (*CancelRunResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CancelRun not implemented")
+}
+func (UnimplementedDaemonServiceServer) UpdateQueuedInput(context.Context, *UpdateQueuedInputRequest) (*UpdateQueuedInputResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method UpdateQueuedInput not implemented")
 }
 func (UnimplementedDaemonServiceServer) WithdrawInput(context.Context, *WithdrawInputRequest) (*WithdrawInputResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method WithdrawInput not implemented")
@@ -1055,6 +1071,24 @@ func _DaemonService_CancelRun_Handler(srv interface{}, ctx context.Context, dec 
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(DaemonServiceServer).CancelRun(ctx, req.(*CancelRunRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _DaemonService_UpdateQueuedInput_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UpdateQueuedInputRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DaemonServiceServer).UpdateQueuedInput(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DaemonService_UpdateQueuedInput_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DaemonServiceServer).UpdateQueuedInput(ctx, req.(*UpdateQueuedInputRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -1572,6 +1606,10 @@ var DaemonService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "CancelRun",
 			Handler:    _DaemonService_CancelRun_Handler,
+		},
+		{
+			MethodName: "UpdateQueuedInput",
+			Handler:    _DaemonService_UpdateQueuedInput_Handler,
 		},
 		{
 			MethodName: "WithdrawInput",
