@@ -145,7 +145,7 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 	}
 
 	_, perRunWorkspace := provider.(spi.RunWorkspaceProvider)
-	sess, warm, reused, err := k.openRuntime(ctx, drv, spi.OpenRequest{
+	request := spi.OpenRequest{
 		Spec:                            specWithProjectedSkills(spec),
 		ResolvedWorkdir:                 prepared.Path,
 		Host:                            &sessionHost{redactor: redactor, bus: k.bus},
@@ -153,7 +153,15 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 		Skills:                          skills,
 		ScratchDir:                      k.scratchDir(),
 		SessionStoreDir:                 k.sessionStoreDir(),
-	}, originForEpoch(leaseEpoch), !perRunWorkspace && !prepared.ManagedWT)
+	}
+	origin := originForEpoch(leaseEpoch)
+	sess, err := k.openPrepared(ctx, drv, request, origin)
+	usedPrepared := sess != nil
+	var warm *warmSession
+	var reused bool
+	if !usedPrepared && err == nil {
+		sess, warm, reused, err = k.openRuntime(ctx, drv, request, origin, !perRunWorkspace && !prepared.ManagedWT)
+	}
 	if err != nil {
 		return nil, runtimeOpenError(redactor, err)
 	}
@@ -256,7 +264,7 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 		snapshotBeforeCleanup: snapshot, closeAfterTurn: spec.GetCloseAfterTurn(),
 		hasModelProvider: spec.GetModelProvider() != nil && !proto.Equal(spec.GetModelProvider(), &agentdv1.ModelProviderConfig{}),
 		commandGate:      make(chan struct{}, 1),
-		runID:       record.RunID, sessionID: record.SessionID, runtimeID: record.RuntimeID,
+		runID:            record.RunID, sessionID: record.SessionID, runtimeID: record.RuntimeID,
 		streamID: streamID, leaseEpoch: leaseEpoch, origin: meta.Origin, record: record,
 		session: sess, workspace: provider, prepared: prepared, workspaceLease: lease,
 		hookContext: runHookContext(spec, meta.Origin), redactor: redactor, stop: make(chan struct{}), done: make(chan struct{}),
@@ -299,9 +307,10 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 	k.wg.Go(func() { k.consumeSession(ar) })
 
 	return &agentdv1.StartRunResponse{
-		RunId:     spec.GetRunId(),
-		SessionId: spec.GetSessionId(),
-		StreamId:  streamID,
-		State:     agentdv1.RunState_RUN_STATE_RUNNING,
+		UsedPreparedProcess: usedPrepared,
+		RunId:               spec.GetRunId(),
+		SessionId:           spec.GetSessionId(),
+		StreamId:            streamID,
+		State:               agentdv1.RunState_RUN_STATE_RUNNING,
 	}, nil
 }

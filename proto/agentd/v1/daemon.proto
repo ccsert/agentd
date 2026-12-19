@@ -48,6 +48,7 @@ message ProbeRuntimesResponse {
 message StartRunRequest {
   RunSpec spec = 1;
   string idempotency_key = 2;
+  bool allow_prepared_process = 3;
 }
 
 message StartRunResponse {
@@ -55,6 +56,7 @@ message StartRunResponse {
   string session_id = 2;
   string stream_id = 3;
   RunState state = 4;
+  bool used_prepared_process = 5;
 }
 
 message DeliverInputRequest {
@@ -577,6 +579,14 @@ message InterruptTurnResponse {
   CommandResult result = 1;
 }
 
+message PrepareRuntimeRequest {
+  string runtime_id = 1;
+}
+
+message PrepareRuntimeResponse {
+  bool accepted = 1;
+}
+
 service DaemonService {
   rpc CheckWorkspaceAccess(CheckWorkspaceAccessRequest) returns (CheckWorkspaceAccessResponse);
   rpc GrantWorkspaceAccess(GrantWorkspaceAccessRequest) returns (GrantWorkspaceAccessResponse);
@@ -619,4 +629,5 @@ service DaemonService {
   rpc ExportWorkspaceSnapshot(ExportWorkspaceSnapshotRequest) returns (stream ExportWorkspaceSnapshotResponse);
   rpc ImportWorkspaceSnapshot(ImportWorkspaceSnapshotRequest) returns (ImportWorkspaceSnapshotResponse);
   rpc InterruptTurn(InterruptTurnRequest) returns (InterruptTurnResponse);
+  rpc PrepareRuntime(PrepareRuntimeRequest) returns (PrepareRuntimeResponse);
 }

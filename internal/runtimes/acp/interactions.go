@@ -24,19 +24,22 @@ type pendingInteraction struct {
 }
 
 func (s *acpSession) RequestPermission(ctx context.Context, params acpsdk.RequestPermissionRequest) (acpsdk.RequestPermissionResponse, error) {
-	if s.approvalMode == "auto" || s.approvalMode == "unattended" {
+	s.mu.Lock()
+	mode := s.approvalMode
+	s.mu.Unlock()
+	if mode == "auto" || mode == "unattended" {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if s.closing || ctx.Err() != nil || (s.active != nil && disconnected(s.active.interactions)) {
 			return selectPermission(nil), nil
 		}
-		if s.approvalMode == "auto" {
+		if mode == "auto" {
 			return selectPermission(params.Options, acpsdk.PermissionOptionKindAllowOnce, acpsdk.PermissionOptionKindAllowAlways), nil
 		}
 		s.reportDeclinedInteraction(s.controlLocked, "approval")
 		return selectPermission(params.Options, acpsdk.PermissionOptionKindRejectOnce), nil
 	}
-	if s.approvalMode == "auto_safe" {
+	if mode == "auto_safe" {
 		s.mu.Lock()
 		approved := s.canAutoApproveLocked(ctx, params)
 		s.mu.Unlock()

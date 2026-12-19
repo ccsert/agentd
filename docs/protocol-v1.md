@@ -469,3 +469,7 @@ RuntimeCapabilities.supports_priority 标记驱动可传递优先服务请求，
 DaemonService.InterruptTurn 接收 run_id、command_id、stream_id、after_seq。调用方提交已读到当前根轮次开始事件的游标。执行端在同一运行的命令锁内检查本地归属、流、已落盘的根轮次起点和未决交互。返回 CommandResult。新轮次、错误的流、未来的游标、未决交互或无法安全保留队列时拒绝。accepted 表示中断指令已处理，结束状态以根 TURN_ENDED 为准。旧服务不支持该方法时禁止自动降级为 AbortRun 或 CancelRun。
 
 已接受的排队输入在先于驱动回显写入 USER_INPUT 时附带 attributes["queued"] = "true"。该值表示初始投递结果。后续根 TURN_STARTED.input_id 表示对应消息已开始处理。按输入标识关联，无须重复写入文本。不能根据历史标记重试投递。
+
+## 本机进程准备
+
+DaemonService.PrepareRuntime 只接收 runtime_id。accepted 表示已安排或已有相同准备工作，不保证进程就绪。只有本机 StartRunRequest.allow_prepared_process 显式允许且配置兼容时才可以消费。StartRunResponse.used_prepared_process 仅表示本次实际命中，不参与幂等摘要。旧服务忽略该优化。准备本身不创建运行、工作区或对话，不调用模型，不接受消息、模型凭据或目录。现有会话续接、分叉、租约、权限和显式选模规则保持不变。

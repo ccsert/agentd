@@ -25,9 +25,11 @@ type modelInputTestDriver struct {
 	scopedToken string
 }
 
-func (d *modelInputTestDriver) ID() string              { return "fake" }
-func (d *modelInputTestDriver) Family() pb.ProtocolFamily { return pb.ProtocolFamily_PROTOCOL_FAMILY_ACP }
-func (d *modelInputTestDriver) Source() string          { return "builtin" }
+func (d *modelInputTestDriver) ID() string { return "fake" }
+func (d *modelInputTestDriver) Family() pb.ProtocolFamily {
+	return pb.ProtocolFamily_PROTOCOL_FAMILY_ACP
+}
+func (d *modelInputTestDriver) Source() string { return "builtin" }
 func (d *modelInputTestDriver) Probe(context.Context, pb.ProbeLevel) (*pb.RuntimeDescriptor, error) {
 	return &pb.RuntimeDescriptor{
 		RuntimeId:    "fake",
@@ -140,6 +142,11 @@ func TestDaemonDeliverModelInputRPCAndScopeGuard(t *testing.T) {
 	}, drv.scopedToken))
 	if connect.CodeOf(err) != connect.CodePermissionDenied {
 		t.Fatalf("scoped interrupt err = %v, want PermissionDenied", err)
+	}
+
+	_, err = client.PrepareRuntime(ctx, bearerRequest(&pb.PrepareRuntimeRequest{RuntimeId: "test"}, drv.scopedToken))
+	if connect.CodeOf(err) != connect.CodePermissionDenied {
+		t.Fatalf("scoped preparation err = %v, want PermissionDenied", err)
 	}
 
 	// Valid operator call succeeds and updates InteractionPolicy.turn_model.

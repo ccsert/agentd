@@ -203,6 +203,9 @@ func (s *DaemonServer) StartRun(ctx context.Context, req *connect.Request[agentd
 	if s.grants != nil {
 		ctx = spi.WithWorkspaceSourcePolicy(ctx, s.grants.allowed)
 	}
+	if req.Msg.AllowPreparedProcess {
+		ctx = core.WithPreparedProcess(ctx)
+	}
 	resp, err := s.kernel.StartRun(ctx, req.Msg.GetSpec(), 0, req.Msg.GetIdempotencyKey())
 	if err != nil {
 		var policy *core.PolicyError

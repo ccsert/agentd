@@ -38,6 +38,9 @@ func (k *Kernel) Shutdown(ctx context.Context) error {
 	if !k.stopping {
 		k.stopping = true
 		k.shutdownDone = make(chan struct{})
+		for _, entry := range k.preparing {
+			entry.cancel()
+		}
 		for cancel := range k.startups {
 			(*cancel)()
 		}

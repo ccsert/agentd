@@ -67,8 +67,7 @@ func applyRunPolicy(spec *agentdv1.RunSpec, origin agentdv1.RunOrigin, policy Hy
 	if err := checkWorkspacePolicy(spec.GetWorkspace(), origin, policy, guard, false); err != nil {
 		return err
 	}
-	if slices.Contains(guard.GetDeniedRuntimes(), spec.GetRuntimeId()) ||
-		(len(guard.GetAllowedRuntimes()) > 0 && !slices.Contains(guard.GetAllowedRuntimes(), spec.GetRuntimeId())) {
+	if !runtimePermitted(guard, spec.GetRuntimeId()) {
 		return policyRejected("runtime is disallowed by policy")
 	}
 	if spec.GetModel() != "" && len(guard.GetAllowedModels()) > 0 && !slices.Contains(guard.GetAllowedModels(), spec.GetModel()) {

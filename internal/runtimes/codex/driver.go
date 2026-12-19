@@ -213,6 +213,10 @@ func (d *Driver) probeNativeLogin(ctx context.Context, path string, modelsPendin
 }
 
 func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.RuntimeSession, error) {
+	return d.openSession(ctx, req, nil)
+}
+
+func (d *Driver) openSession(ctx context.Context, req spi.OpenRequest, prepared *preparedProcess) (spi.RuntimeSession, error) {
 	env, params, err := sessionConfig(req)
 	if err != nil {
 		return nil, err
@@ -239,14 +243,26 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	if err != nil {
 		return nil, err
 	}
-	s, err := d.spawn(context.WithoutCancel(ctx), path, req, append(env, launch.env...), launch.tempDir, launch.args...)
-	if err != nil {
-		_ = os.RemoveAll(launch.tempDir)
-		return nil, err
+	var s *session
+	if prepared != nil {
+		if launch.managed || launch.tempDir != "" || len(launch.args) > 0 {
+			_ = os.RemoveAll(launch.tempDir)
+			return nil, spi.ErrWarmUnavailable
+		}
+		if err := prepared.bind(req, path, append(env, launch.env...)); err != nil {
+			return nil, err
+		}
+		s = prepared.session
+	} else {
+		s, err = d.spawn(context.WithoutCancel(ctx), path, req, append(env, launch.env...), launch.tempDir, launch.args...)
+		if err != nil {
+			_ = os.RemoveAll(launch.tempDir)
+			return nil, err
+		}
 	}
 	openCtx, cancel := context.WithTimeout(ctx, rpcTimeout)
 	defer cancel()
-	if err := s.open(openCtx, params, initial, spec.GetForkSession(), spec.GetMcpServers(), launch.managed); err != nil {
+	if err := s.open(openCtx, params, initial, spec.GetForkSession(), spec.GetMcpServers(), launch.managed, prepared != nil); err != nil {
 		s.Close(context.Background(), true)
 		var rejected *rpcError
 		if errors.As(err, &rejected) {
@@ -261,9 +277,11 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	return s, nil
 }
 
-func (s *session) open(ctx context.Context, params threadParams, input delivery, fork bool, servers []*agentdv1.McpServerSpec, managed bool) error {
-	if err := s.initialize(ctx); err != nil {
-		return err
+func (s *session) open(ctx context.Context, params threadParams, input delivery, fork bool, servers []*agentdv1.McpServerSpec, managed, initialized bool) error {
+	if !initialized {
+		if err := s.initialize(ctx); err != nil {
+			return err
+		}
 	}
 	candidates := s.eligibleMCPRegistrations(ctx, params.Cwd, servers)
 	method := "thread/start"

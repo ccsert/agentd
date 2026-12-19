@@ -27,6 +27,9 @@ func (k *Kernel) pruneStorage(ctx context.Context, req *pb.RunGCRequest, age tim
 		return nil
 	}
 	result.FreedBytes += k.storage.snapshots.pruneSnapshotImports(now.Add(-max(age, 30*time.Minute)), dry)
+	k.admission.Lock()
+	busy = busy || len(k.preparing) > 0
+	k.admission.Unlock()
 	_, freed, err := k.sweepScratch(ctx, cutoff, dry, busy, active)
 	result.FreedBytes += freed
 	if err != nil {

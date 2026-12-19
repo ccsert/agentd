@@ -201,6 +201,10 @@ func (d *Driver) Probe(ctx context.Context, level agentdv1.ProbeLevel) (*agentdv
 }
 
 func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.RuntimeSession, error) {
+	return d.openSession(ctx, req, nil)
+}
+
+func (d *Driver) openSession(ctx context.Context, req spi.OpenRequest, prepared *preparedProcess) (spi.RuntimeSession, error) {
 	if req.Spec == nil {
 		return nil, errors.New("run spec is required")
 	}
@@ -260,10 +264,24 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	if fork {
 		nativeID = ""
 	}
-	sess, runCtx, err := startSession(cmd, nativeID, hostQuestions, provider.dir, req.Spec)
-	if err != nil {
-		_ = os.RemoveAll(provider.dir)
-		return nil, err
+	var sess *acpSession
+	var runCtx context.Context
+	var init handshake
+	if prepared != nil {
+		if !hostQuestions || handle != "" || fork || binPath != prepared.path || env != nil || len(servers) != 0 || provider.dir != "" || len(provider.env) != 0 {
+			_ = os.RemoveAll(provider.dir)
+			return nil, spi.ErrWarmUnavailable
+		}
+		if err := prepared.bind(req.Spec); err != nil {
+			return nil, err
+		}
+		sess, init = prepared.session, prepared.init
+	} else {
+		sess, runCtx, err = startSession(cmd, nativeID, hostQuestions, provider.dir, req.Spec)
+		if err != nil {
+			_ = os.RemoveAll(provider.dir)
+			return nil, err
+		}
 	}
 	opened := false
 	defer func() {
@@ -274,17 +292,18 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 
 	ctx, cancel := context.WithTimeout(ctx, sessionStartupTimeout)
 	defer cancel()
-	clientCaps := d.clientCapabilities(version, hostQuestions)
-	if clientCaps != nil && clientCaps.Meta[openCodeChildUpdates] != nil {
-		sess.mu.Lock()
-		sess.openCodeChildren = true
-		sess.mu.Unlock()
+	if prepared == nil {
+		clientCaps := d.clientCapabilities(version, hostQuestions)
+		if clientCaps != nil && clientCaps.Meta[openCodeChildUpdates] != nil {
+			sess.mu.Lock()
+			sess.openCodeChildren = true
+			sess.mu.Unlock()
+		}
+		init, err = sess.conn.Initialize(ctx, "0.2.0", clientCaps)
+		if err != nil {
+			return nil, sessionStartupError("initialize", err)
+		}
 	}
-	init, err := sess.conn.Initialize(ctx, "0.2.0", clientCaps)
-	if err != nil {
-		return nil, sessionStartupError("initialize", err)
-	}
-
 	caps := d.capabilities()
 	agent := init.AgentCapabilities
 	d.applyHandshake(caps, init)
@@ -389,8 +408,10 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	if hasInput {
 		sess.enqueueLocked(input)
 	}
-	sess.lifecycle.Add(1)
-	go sess.runPrompts(runCtx)
+	if prepared == nil {
+		sess.lifecycle.Add(1)
+		go sess.runPrompts(runCtx)
+	}
 	opened = true
 	return sess, nil
 }

@@ -53,6 +53,7 @@ type Kernel struct {
 	changes      workspaceChanges
 	storage      kernelStorage
 	warm         warmPool
+	preparing    map[string]*pendingProcess
 }
 
 type sessionHost struct {
