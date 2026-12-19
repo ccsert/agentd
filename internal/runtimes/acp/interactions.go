@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"agentd.dev/agentd/internal/spi"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 	acpsdk "github.com/coder/acp-go-sdk"
 	"github.com/google/uuid"
@@ -85,6 +86,13 @@ func permissionAnswer(options []acpsdk.PermissionOption, cmd *agentdv1.AnswerInt
 	selection := cmd.GetSelectedOptions()
 	if len(selection) == 0 {
 		if !cmd.GetApproved() {
+			// A host denial is distinct from cancellation of the ACP request.
+			// Never infer an enduring permission from a single decision.
+			for _, option := range options {
+				if option.Kind == acpsdk.PermissionOptionKindRejectOnce {
+					return interactionReply{permission: option.OptionId}, nil
+				}
+			}
 			return interactionReply{}, nil
 		}
 		for _, option := range options {
@@ -228,9 +236,13 @@ func (s *acpSession) AnswerInteraction(ctx context.Context, cmd *agentdv1.Answer
 	if pending == nil || disconnected(pending.requestDone) || disconnected(pending.turnDone) {
 		return fmt.Errorf("ACP interaction %q is not pending", cmd.GetRequestId())
 	}
-	reply, err := pending.resolve(cmd)
-	if err != nil {
-		return err
+	var reply interactionReply
+	if !spi.InteractionTimedOut(ctx) {
+		var err error
+		reply, err = pending.resolve(cmd)
+		if err != nil {
+			return err
+		}
 	}
 	delete(s.interactions, cmd.GetRequestId())
 	pending.reply <- reply

@@ -62,6 +62,7 @@ func answerInteraction(commandID string, sender *agentdv1.ActorRef, answer *agen
 			record.Redacted = answer.GetAnswerText() != "" || len(answer.GetSelectedOptions()) > 0
 		}
 		if guard.timeout {
+			ctx = spi.WithInteractionTimeout(ctx)
 			record.GetControlEvent().Message = "interaction request timed out without a response; automatically declined"
 		}
 		pending := ar.inputs.expect(record, secret || sender.GetKind() == "hook" || guard.timeout)

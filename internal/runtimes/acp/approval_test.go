@@ -132,3 +132,19 @@ func TestAutoSafeApprovesOnlyStructuredReadTool(t *testing.T) {
 		}
 	}
 }
+
+func TestHostDenialPrefersOneTimeRejection(t *testing.T) {
+	options := []acpsdk.PermissionOption{
+		{OptionId: "allow", Kind: acpsdk.PermissionOptionKindAllowOnce},
+		{OptionId: "never", Kind: acpsdk.PermissionOptionKindRejectAlways},
+		{OptionId: "reject-current", Kind: acpsdk.PermissionOptionKindRejectOnce},
+	}
+	reply, err := permissionAnswer(options, &pb.AnswerInteractionCommand{Approved: false})
+	if err != nil || reply.accepted || reply.permission != "reject-current" {
+		t.Fatalf("denial: %+v %v", reply, err)
+	}
+	reply, err = permissionAnswer(options[:2], &pb.AnswerInteractionCommand{Approved: false})
+	if err != nil || reply.accepted || reply.permission != "" {
+		t.Fatalf("unsafe default: %+v %v", reply, err)
+	}
+}
