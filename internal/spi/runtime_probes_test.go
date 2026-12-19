@@ -87,3 +87,24 @@ func TestProbeCacheIsolatedByLevelAndDriver(t *testing.T) {
 	probe(local, 10, false)
 	probe(local, 10, true)
 }
+
+func TestProbeCacheSeparatesCatalogAndDiagnostics(t *testing.T) {
+	r := NewRuntimeRegistry()
+	d := &registryDriver{id: "fixture", desc: &pb.RuntimeDescriptor{RuntimeId: "fixture", Installed: true, AuthState: pb.RuntimeAuthState_RUNTIME_AUTH_STATE_NOT_PROBED, Models: []*pb.ModelDescriptor{{Id: "a"}}}}
+	r.MustRegister(d)
+	for i, tc := range []struct{ only, hit bool }{{true, false}, {false, false}, {true, true}, {false, true}} {
+		ctx := t.Context()
+		if tc.only {
+			ctx = WithCatalogOnly(ctx)
+		}
+		rows, err := r.ProbeWithCache(ctx, pb.ProbeLevel_PROBE_LEVEL_MODELS, nil, 30, func(_ *pb.RuntimeDescriptor, hit bool) error {
+			if hit != tc.hit {
+				t.Errorf("request %d hit=%t", i, hit)
+			}
+			return nil
+		})
+		if err != nil || len(rows) != 1 {
+			t.Fatalf("request %d: %v", i, err)
+		}
+	}
+}

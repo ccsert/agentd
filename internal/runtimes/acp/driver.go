@@ -37,6 +37,7 @@ type Spec struct {
 	SupportsSteer  bool
 	Attribution    agentdv1.AttributionTier
 	discover       nativeDiscovery
+	catalog        func(nativeProbe) discovery
 }
 
 // BuiltinPresets returns the built-in ACP-family runtimes supported out of the box.
@@ -44,8 +45,8 @@ func BuiltinPresets() []Spec {
 	return []Spec{
 		{
 			ID: "opencode", DisplayName: "OpenCode (ACP)", Executable: "opencode",
-			discover: discoverOpenCode,
-			Args:     []string{"acp"}, VersionArgs: []string{"--version"}, Source: "builtin",
+			discover: discoverOpenCode, catalog: discoverOpenCodeModels,
+			Args: []string{"acp"}, VersionArgs: []string{"--version"}, Source: "builtin",
 			SupportsSteer: true, Attribution: agentdv1.AttributionTier_ATTRIBUTION_TIER_NESTED,
 		},
 		{
@@ -179,8 +180,17 @@ func (d *Driver) Probe(ctx context.Context, level agentdv1.ProbeLevel) (*agentdv
 		ProbedAt:          timestamppb.Now(),
 	}
 	if installed && deep {
-		d.probeInitialize(ctx, path, level, desc)
-		d.probeNative(ctx, path, level).apply(desc)
+		if spi.CatalogOnly(ctx) && level == agentdv1.ProbeLevel_PROBE_LEVEL_MODELS && d.spec.catalog != nil {
+			// Native listing avoids an extra handshake and credential subprocesses.
+			native := d.probeNative(ctx, path, level)
+			if len(native.models) == 0 {
+				d.probeInitialize(ctx, path, level, desc)
+			}
+			native.apply(desc)
+		} else {
+			d.probeInitialize(ctx, path, level, desc)
+			d.probeNative(ctx, path, level).apply(desc)
+		}
 	}
 	if d.spec.Source == "manifest" {
 		desc.Capabilities.SupportsResume = d.spec.SupportsResume

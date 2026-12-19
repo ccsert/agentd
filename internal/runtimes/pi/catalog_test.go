@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"agentd.dev/agentd/internal/spi"
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
 )
 
@@ -201,5 +202,19 @@ func assertPiProbeReaped(t *testing.T, file string) {
 	defer process.Release()
 	if runtime.GOOS == "windows" || !errors.Is(process.Signal(syscall.Signal(0)), os.ErrProcessDone) {
 		t.Fatalf("probe process %d was not reaped", pid)
+	}
+}
+
+func TestCatalogOnlySkipsAuthCheck(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PI_CODING_AGENT_DIR", dir)
+	ctx, cancel := context.WithTimeout(spi.WithCatalogOnly(t.Context()), 3*time.Second)
+	defer cancel()
+	d, err := fakeDriver(t, "catalog-auth-timeout").Probe(ctx, pb.ProbeLevel_PROBE_LEVEL_MODELS)
+	if err != nil || d.GetAuthState() != pb.RuntimeAuthState_RUNTIME_AUTH_STATE_NOT_PROBED || len(d.GetModels()) != 1 || d.GetDefaultModel() != "local/test-model" {
+		t.Fatalf("catalog: %v auth=%v count=%d", err, d.GetAuthState(), len(d.GetModels()))
+	}
+	if _, err := os.Stat(filepath.Join(dir, "auth.pid")); !os.IsNotExist(err) {
+		t.Fatal("started auth command")
 	}
 }

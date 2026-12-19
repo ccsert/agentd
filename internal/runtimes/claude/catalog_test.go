@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"agentd.dev/agentd/internal/spi"
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
 )
 
@@ -174,4 +175,17 @@ func TestClaudeModelCatalogCancellation(t *testing.T) {
 		t.Fatalf("cancelled probe = %v, %v, %v", desc, err, ctx.Err())
 	}
 	assertProbeReaped(t, pid)
+}
+
+func TestCatalogOnlySkipsAuthStatus(t *testing.T) {
+	driver, pid := catalogFixture(t, "auth-timeout")
+	ctx, cancel := context.WithTimeout(spi.WithCatalogOnly(t.Context()), 3*time.Second)
+	defer cancel()
+	d, err := driver.Probe(ctx, pb.ProbeLevel_PROBE_LEVEL_MODELS)
+	if err != nil || d.GetAuthState() != pb.RuntimeAuthState_RUNTIME_AUTH_STATE_NOT_PROBED || len(d.GetModels()) != 1 || d.GetProbeError() != "" {
+		t.Fatalf("catalog: %v auth=%v count=%d", err, d.GetAuthState(), len(d.GetModels()))
+	}
+	if _, err := os.Stat(pid + ".auth"); !os.IsNotExist(err) {
+		t.Fatal("started auth command")
+	}
 }

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"agentd.dev/agentd/internal/spi"
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
 )
 
@@ -225,5 +226,20 @@ func TestCatalogPriority(t *testing.T) {
 		if !result.add(json.RawMessage(tc.raw)) || result.models[len(result.models)-1].GetSupportsPriority() != tc.want {
 			t.Fatal(tc.raw)
 		}
+	}
+}
+
+func TestCodexCatalogOnlySkipsAccountAndQuota(t *testing.T) {
+	for _, scenario := range []string{"catalog-account-error", "quota-rpc", "online"} {
+		t.Run(scenario, func(t *testing.T) {
+			ctx := spi.WithCatalogOnly(t.Context())
+			d, err := fakeDriver(t, scenario).Probe(ctx, pb.ProbeLevel_PROBE_LEVEL_MODELS)
+			if err != nil || d.GetAuthState() != pb.RuntimeAuthState_RUNTIME_AUTH_STATE_NOT_PROBED || d.GetAccountLabel() != "" || d.GetAuthenticated() || len(d.GetQuotaWindows()) > 0 || d.GetProbeError() != "" {
+				t.Fatalf("catalog depended on account lookup: %v auth=%v", err, d.GetAuthState())
+			}
+			if len(d.GetModels()) != 2 || d.GetDefaultModel() == "" || d.GetModelCatalogState() != pb.ModelCatalogState_MODEL_CATALOG_STATE_AVAILABLE {
+				t.Fatalf("lost catalog metadata: %v", d.GetModelCatalogState())
+			}
+		})
 	}
 }

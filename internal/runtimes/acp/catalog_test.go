@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"agentd.dev/agentd/internal/spi"
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
 )
 
@@ -217,5 +218,28 @@ func TestACPShortProbeDeadline(t *testing.T) {
 	if err != nil || ctx.Err() != nil || desc.GetModelCatalogIssue() != pb.ModelCatalogIssue_MODEL_CATALOG_ISSUE_TIMEOUT ||
 		desc.GetModelCatalogState() != pb.ModelCatalogState_MODEL_CATALOG_STATE_FAILED || desc.GetAuthState() != pb.RuntimeAuthState_RUNTIME_AUTH_STATE_PROBE_FAILED {
 		t.Fatalf("probe %v, error %v, parent %v", desc, err, ctx.Err())
+	}
+}
+
+func TestCatalogOnlyUsesStandaloneListing(t *testing.T) {
+	dir := setupDiscoveryHome(t)
+	t.Setenv("GORACE", "atexit_sleep_ms=0")
+	pid := filepath.Join(dir, "probe.pid")
+	t.Setenv(probeFixtureEnv, pid)
+	t.Setenv("AGENTD_TEST_ACP_PROBE_SCENARIO", "timeout")
+	t.Setenv("AGENTD_TEST_NATIVE_CATALOG", "opencode")
+	specs := BuiltinPresets()
+	spec := specs[slices.IndexFunc(specs, func(s Spec) bool { return s.ID == "opencode" })]
+	spec.Executable = os.Args[0]
+	spec.Args = []string{"--probe-stdio"}
+	spec.VersionArgs = []string{"--probe-version"}
+	ctx, cancel := context.WithTimeout(spi.WithCatalogOnly(t.Context()), 3*time.Second)
+	defer cancel()
+	d, err := New(spec).Probe(ctx, pb.ProbeLevel_PROBE_LEVEL_MODELS)
+	if err != nil || d.GetDefaultModel() != "p/a" || len(d.GetModels()) != 1 || d.GetAuthState() != pb.RuntimeAuthState_RUNTIME_AUTH_STATE_NOT_PROBED {
+		t.Fatalf("catalog: %v auth=%v count=%d", err, d.GetAuthState(), len(d.GetModels()))
+	}
+	if _, err := os.Stat(pid); !os.IsNotExist(err) {
+		t.Fatal("started a redundant handshake")
 	}
 }

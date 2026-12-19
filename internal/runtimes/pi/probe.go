@@ -48,6 +48,12 @@ func (d *Driver) Probe(ctx context.Context, level pb.ProbeLevel) (*pb.RuntimeDes
 	if level == pb.ProbeLevel_PROBE_LEVEL_MODELS {
 		runtimes.SetCatalog(desc, pb.ModelCatalogState_MODEL_CATALOG_STATE_FAILED, pb.ModelCatalogIssue_MODEL_CATALOG_ISSUE_HANDSHAKE_FAILED)
 	}
+	if level == pb.ProbeLevel_PROBE_LEVEL_MODELS && spi.CatalogOnly(ctx) {
+		if _, err := d.probeModelState(ctx, path, level, desc); err != nil && len(desc.Models) == 0 {
+			desc.ProbeError = "could not read Pi model catalog"
+		}
+		return desc, nil
+	}
 	dir, err := piAgentDir()
 	if err != nil {
 		probeFailed(desc, "could not resolve the Pi agent directory")

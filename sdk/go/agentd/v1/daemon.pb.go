@@ -308,6 +308,8 @@ type ProbeRuntimesRequest struct {
 	Level         ProbeLevel             `protobuf:"varint,1,opt,name=level,proto3,enum=agentd.v1.ProbeLevel" json:"level,omitempty"`
 	RuntimeIds    []string               `protobuf:"bytes,2,rep,name=runtime_ids,json=runtimeIds,proto3" json:"runtime_ids,omitempty"`
 	MaxAgeSeconds uint32                 `protobuf:"varint,3,opt,name=max_age_seconds,json=maxAgeSeconds,proto3" json:"max_age_seconds,omitempty"`
+	// MODELS only: skip independent account and quota checks when supported.
+	CatalogOnly   bool `protobuf:"varint,4,opt,name=catalog_only,json=catalogOnly,proto3" json:"catalog_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -361,6 +363,13 @@ func (x *ProbeRuntimesRequest) GetMaxAgeSeconds() uint32 {
 		return x.MaxAgeSeconds
 	}
 	return 0
+}
+
+func (x *ProbeRuntimesRequest) GetCatalogOnly() bool {
+	if x != nil {
+		return x.CatalogOnly
+	}
+	return false
 }
 
 type ProbeRuntimesResponse struct {
@@ -5143,12 +5152,13 @@ const file_agentd_v1_daemon_proto_rawDesc = "" +
 	"process_id\x18\n" +
 	" \x01(\x03R\tprocessIdB\x15\n" +
 	"\x13_local_auth_enabledB\x18\n" +
-	"\x16_heartbeat_probe_level\"\x8c\x01\n" +
+	"\x16_heartbeat_probe_level\"\xaf\x01\n" +
 	"\x14ProbeRuntimesRequest\x12+\n" +
 	"\x05level\x18\x01 \x01(\x0e2\x15.agentd.v1.ProbeLevelR\x05level\x12\x1f\n" +
 	"\vruntime_ids\x18\x02 \x03(\tR\n" +
 	"runtimeIds\x12&\n" +
-	"\x0fmax_age_seconds\x18\x03 \x01(\rR\rmaxAgeSeconds\"Q\n" +
+	"\x0fmax_age_seconds\x18\x03 \x01(\rR\rmaxAgeSeconds\x12!\n" +
+	"\fcatalog_only\x18\x04 \x01(\bR\vcatalogOnly\"Q\n" +
 	"\x15ProbeRuntimesResponse\x128\n" +
 	"\bruntimes\x18\x01 \x03(\v2\x1c.agentd.v1.RuntimeDescriptorR\bruntimes\"b\n" +
 	"\x0fStartRunRequest\x12&\n" +

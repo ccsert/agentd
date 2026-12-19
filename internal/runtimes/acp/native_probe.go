@@ -12,6 +12,7 @@ import (
 
 	"agentd.dev/agentd/internal/procgroup"
 	"agentd.dev/agentd/internal/runtimes"
+	"agentd.dev/agentd/internal/spi"
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
 )
 
@@ -50,6 +51,9 @@ func (d *Driver) probeNative(ctx context.Context, path string, level pb.ProbeLev
 	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
 	probe := func(args ...string) nativeReply { return d.nativeCommand(ctx, path, dir, nil, args...) }
+	if models && spi.CatalogOnly(ctx) && d.spec.catalog != nil {
+		return d.spec.catalog(probe)
+	}
 	result := d.spec.discover(probe, models)
 	if !models {
 		result.issue = 0

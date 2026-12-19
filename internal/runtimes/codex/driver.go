@@ -117,6 +117,11 @@ func (d *Driver) Probe(ctx context.Context, level agentdv1.ProbeLevel) (*agentdv
 		return desc, nil
 	}
 	cancelStartup()
+	if modelsProbe && spi.CatalogOnly(ctx) {
+		desc.AuthState = agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_NOT_PROBED
+		s.readCatalog(ctx, desc)
+		return desc, nil
+	}
 	var account *struct {
 		probeRateLimits
 		Account *struct {

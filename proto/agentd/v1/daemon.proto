@@ -35,6 +35,8 @@ message ProbeRuntimesRequest {
   ProbeLevel level = 1;
   repeated string runtime_ids = 2;
   uint32 max_age_seconds = 3;
+  // MODELS only: skip independent account and quota checks when supported.
+  bool catalog_only = 4;
 }
 
 message ProbeRuntimesResponse {

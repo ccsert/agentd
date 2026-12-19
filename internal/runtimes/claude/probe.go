@@ -17,6 +17,7 @@ import (
 
 	"agentd.dev/agentd/internal/procgroup"
 	"agentd.dev/agentd/internal/runtimes"
+	"agentd.dev/agentd/internal/spi"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 )
 
@@ -125,6 +126,9 @@ func probeInitialize(ctx context.Context, path string, level agentdv1.ProbeLevel
 	}
 	if authenticated, known := account.authentication(); known {
 		runtimes.SetProbeAuthentication(desc, authenticated)
+	} else if modelsProbe && spi.CatalogOnly(ctx) {
+		desc.AuthState = agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_NOT_PROBED
+		desc.ProbeError = ""
 	} else if status, known := probeAuthStatus(ctx, path); known {
 		runtimes.SetProbeAuthentication(desc, status)
 	}

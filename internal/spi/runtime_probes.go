@@ -10,8 +10,9 @@ import (
 )
 
 type probeKey struct {
-	id    string
-	level pb.ProbeLevel
+	id          string
+	level       pb.ProbeLevel
+	catalogOnly bool
 }
 
 type probeEntry struct {
@@ -81,7 +82,7 @@ func (r *RuntimeRegistry) runProbes(ctx context.Context, level pb.ProbeLevel, id
 		if !ok {
 			continue
 		}
-		key := probeKey{id, level}
+		key := probeKey{id: id, level: level, catalogOnly: level == pb.ProbeLevel_PROBE_LEVEL_MODELS && CatalogOnly(ctx)}
 		if entry, ok := r.cache[key]; ok && age > 0 && time.Since(entry.at) < age {
 			out = append(out, proto.CloneOf(entry.desc))
 		} else {
@@ -157,4 +158,17 @@ func (r *RuntimeRegistry) runProbes(ctx context.Context, level pb.ProbeLevel, id
 		return nil, err
 	}
 	return out, nil
+}
+
+type catalogOnlyKey struct{}
+
+// WithCatalogOnly lets drivers omit ancillary account calls when a local
+// client needs just the selectable models. Legacy drivers may ignore it.
+func WithCatalogOnly(ctx context.Context) context.Context {
+	return context.WithValue(ctx, catalogOnlyKey{}, true)
+}
+
+func CatalogOnly(ctx context.Context) bool {
+	enabled, _ := ctx.Value(catalogOnlyKey{}).(bool)
+	return enabled
 }

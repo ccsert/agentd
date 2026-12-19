@@ -32,3 +32,7 @@ issue 使用固定枚举。正常时为 UNSPECIFIED。其余值分别为 REQUEST
 - `agentd doctor --deep` 只检查账号。诊断结果中的 `auth_state` 为可读名称，只有明确的已认证或未认证才输出布尔字段 `authenticated`。
 - `make test-probe-matrix` 需要能在 PATH 中找到 Codex、Pi、Claude、OpenCode 和 Gemini。该显式测试使用独立临时目录和精简环境，设置本地代理地址以限制外部连接。不会提交推理任务。测试逐项检查探测时限、账号和目录状态，未安装、跳过、超时或探测失败时返回非零。空白账号下的合法空目录可以通过，输出保留实际数量。
 - OpenCode 元数据命令优先使用独立模式，旧版不支持时兼容原命令。Gemini 内置预设的探测在成功握手后关闭输入，允许 CLI 完成项目索引写入并释放锁。取消时仍立即终止进程组。探测器不会自行删除 CLI 的锁。
+
+### 界面快速读取
+
+`ProbeRuntimesRequest` 与 `StreamRuntimeProbesRequest` 的 `catalog_only` 仅在 MODELS 级别生效。支持此提示的驱动跳过独立账号、认证与配额补查，保留模型、默认选择、推理强度和上下文等目录元数据。取不到独立账号证据时认证状态为 NOT_PROBED，调用方不得据此认为已登录或退出。其他驱动和旧服务端可按原有方式完整探测。请求默认关闭，节点诊断、深度探测与心跳行为不变。两类结果使用不同缓存键，`max_age_seconds=0` 仍然强制读取。

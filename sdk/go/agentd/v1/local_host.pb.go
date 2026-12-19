@@ -454,6 +454,8 @@ type StreamRuntimeProbesRequest struct {
 	Level         ProbeLevel             `protobuf:"varint,1,opt,name=level,proto3,enum=agentd.v1.ProbeLevel" json:"level,omitempty"`
 	RuntimeIds    []string               `protobuf:"bytes,2,rep,name=runtime_ids,json=runtimeIds,proto3" json:"runtime_ids,omitempty"`
 	MaxAgeSeconds uint32                 `protobuf:"varint,3,opt,name=max_age_seconds,json=maxAgeSeconds,proto3" json:"max_age_seconds,omitempty"`
+	// MODELS only: skip independent account and quota checks when supported.
+	CatalogOnly   bool `protobuf:"varint,4,opt,name=catalog_only,json=catalogOnly,proto3" json:"catalog_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -507,6 +509,13 @@ func (x *StreamRuntimeProbesRequest) GetMaxAgeSeconds() uint32 {
 		return x.MaxAgeSeconds
 	}
 	return 0
+}
+
+func (x *StreamRuntimeProbesRequest) GetCatalogOnly() bool {
+	if x != nil {
+		return x.CatalogOnly
+	}
+	return false
 }
 
 type StreamRuntimeProbesResponse struct {
@@ -593,12 +602,13 @@ const file_agentd_v1_local_host_proto_rawDesc = "" +
 	"\aremoved\x18\x01 \x01(\bR\aremoved\"\x1c\n" +
 	"\x1aListWorkspaceGrantsRequest\"P\n" +
 	"\x1bListWorkspaceGrantsResponse\x121\n" +
-	"\x06grants\x18\x01 \x03(\v2\x19.agentd.v1.WorkspaceGrantR\x06grants\"\x92\x01\n" +
+	"\x06grants\x18\x01 \x03(\v2\x19.agentd.v1.WorkspaceGrantR\x06grants\"\xb5\x01\n" +
 	"\x1aStreamRuntimeProbesRequest\x12+\n" +
 	"\x05level\x18\x01 \x01(\x0e2\x15.agentd.v1.ProbeLevelR\x05level\x12\x1f\n" +
 	"\vruntime_ids\x18\x02 \x03(\tR\n" +
 	"runtimeIds\x12&\n" +
-	"\x0fmax_age_seconds\x18\x03 \x01(\rR\rmaxAgeSeconds\"m\n" +
+	"\x0fmax_age_seconds\x18\x03 \x01(\rR\rmaxAgeSeconds\x12!\n" +
+	"\fcatalog_only\x18\x04 \x01(\bR\vcatalogOnly\"m\n" +
 	"\x1bStreamRuntimeProbesResponse\x126\n" +
 	"\aruntime\x18\x01 \x01(\v2\x1c.agentd.v1.RuntimeDescriptorR\aruntime\x12\x16\n" +
 	"\x06cached\x18\x02 \x01(\bR\x06cachedBN\n" +
