@@ -263,3 +263,11 @@ Codex 从 model/list 的 serviceTiers 中读取 priority，旧版本兼容 addit
 宿主明确拒绝且没有指定选项时，优先选择运行时声明的 reject_once。没有单次拒绝选项时返回取消，不能替用户选择永久拒绝。请求超时、断线或轮次被取消时仍返回取消。
 
 内核在派发超时答复时通过调用上下文标注 spi.InteractionTimedOut。仅内置驱动读取该标志，不改变宿主协议字段、请求期限或已记录的结果。
+
+## 21. 可选只读上下文占用补齐（`spi.ContextUsageReader`）
+
+部分运行时在事件流中不会上报上下文占用（如缺少 `usage_update`）。驱动可按需实现可选接口 `spi.ContextUsageReader`，由 `spi.RuntimeRegistry.ReadContextUsage` 在 `GetRun` 阶段统一按需调用，内核不引入运行时名称分支，也不修改既有协议或事件流：
+
+- **既有有效值优先**：仅当 `UsageMetrics.context_used_tokens` 或 `context_window_tokens` 缺失（为 0）时尝试补齐；已有字段原样保留，且不覆盖累计计费、模型或完成态标记。若原本无 `UsageMetrics`，补齐结果标记 `source = RUNTIME_REPORTED`、`complete = false`、`scope = UNSPECIFIED`。
+- **严格只读与安全校验**：仅在本地只读打开驱动自有的持久化会话缓存，限制根目录与规范会话标识（如 UUID），拒绝符号链接、非普通文件、超限大小、版本不符、工作目录不匹配或非法数值；缺失、不可读或校验失败均静默忽略，不影响 `GetRun`。
+- **历史运行边界**：`GetRun` 不做跨 Run 全表扫描；仅使用当前 Run 自身的起止时间窗（`started_at` 至 `completed_at`，无 `completed_at` 的终态回退至 `runs.updated_at`）比对文件修改时间。非终态 Run 仅在仍为本进程活跃运行时读取，缺少有效起止时间或孤立/待对账 Run 一律跳过，避免把续聊或外部 CLI 产生的新统计回填到历史 Run。

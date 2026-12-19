@@ -24,6 +24,7 @@ func (k *Kernel) GetRun(ctx context.Context, runID string) (*agentdv1.GetRunResp
 	if err != nil {
 		return nil, err
 	}
+	k.populateContextUsage(ctx, rec, run)
 	return &agentdv1.GetRunResponse{
 		RunId: run.RunId, SessionId: run.SessionId, RuntimeId: run.RuntimeId, StreamId: run.StreamId,
 		Activity: run.Activity,
@@ -101,6 +102,62 @@ func (k *Kernel) populateTerminalSummary(ctx context.Context, run *agentdv1.RunS
 		}
 	}
 	return err
+}
+
+func (k *Kernel) populateContextUsage(ctx context.Context, rec spi.RunRecord, run *agentdv1.RunSummary) {
+	if k.runtimes == nil || rec.NativeSessionHandle == "" || rec.Workdir == "" || rec.StartedAt.IsZero() {
+		return
+	}
+	existing := run.GetUsage()
+	if existing.GetContextUsedTokens() > 0 && existing.GetContextWindowTokens() > 0 {
+		return
+	}
+	var completedAt *time.Time
+	switch {
+	case rec.CompletedAt != nil && !rec.CompletedAt.IsZero():
+		completedAt = rec.CompletedAt
+	case runtimeTerminalState(rec.State) && !rec.UpdatedAt.IsZero():
+		ended := rec.UpdatedAt
+		completedAt = &ended
+	case rec.State == agentdv1.RunState_RUN_STATE_RUNNING || rec.State == agentdv1.RunState_RUN_STATE_WAITING_INTERACTION:
+		if ar := k.activeRun(rec.RunID); ar == nil || ar.streamID != rec.StreamID {
+			return
+		}
+	default:
+		return
+	}
+	if completedAt != nil && completedAt.Before(rec.StartedAt) {
+		return
+	}
+	ctxUsage, err := k.runtimes.ReadContextUsage(ctx, spi.RunUsageQuery{
+		RunID:               rec.RunID,
+		SessionID:           rec.SessionID,
+		RuntimeID:           rec.RuntimeID,
+		NativeSessionHandle: rec.NativeSessionHandle,
+		Workdir:             rec.Workdir,
+		StartedAt:           rec.StartedAt,
+		UpdatedAt:           rec.UpdatedAt,
+		CompletedAt:         completedAt,
+	})
+	if err != nil || ctxUsage == nil {
+		return
+	}
+	fillUsed := existing.GetContextUsedTokens() == 0 && ctxUsage.UsedTokens > 0
+	fillWindow := existing.GetContextWindowTokens() == 0 && ctxUsage.WindowTokens > 0
+	if !fillUsed && !fillWindow {
+		return
+	}
+	merged := &agentdv1.UsageMetrics{Source: agentdv1.UsageSource_USAGE_SOURCE_RUNTIME_REPORTED}
+	if existing != nil {
+		merged = proto.CloneOf(existing)
+	}
+	if fillUsed {
+		merged.ContextUsedTokens = ctxUsage.UsedTokens
+	}
+	if fillWindow {
+		merged.ContextWindowTokens = ctxUsage.WindowTokens
+	}
+	run.Usage = merged
 }
 
 func (k *Kernel) ListRuns(ctx context.Context, req *agentdv1.ListRunsRequest) (*agentdv1.ListRunsResponse, error) {
