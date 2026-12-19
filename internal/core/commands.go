@@ -62,7 +62,7 @@ func (k *Kernel) executeReservedDelivery(
 		if turnModel != nil {
 			record.GetSemanticEvent().TurnModel = proto.CloneOf(turnModel)
 		}
-		pending = ar.inputs.expect(record, input.GetContent() == "")
+		pending = ar.inputs.expect(record, input.GetContent() == "" || (input.GetInputId() != "" && len(input.GetParts()) > 0))
 	}
 	res, err := send(ctx, input)
 	ar.inputs.resolveDelivery(pending, err == nil && res.GetAccepted(), res.GetDeliveryStatus())

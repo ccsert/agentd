@@ -93,3 +93,42 @@ func TestOnlyQueuedReceiptsMarkSyntheticInput(t *testing.T) {
 		}
 	}
 }
+
+func TestPriorContextIsOnlyInDriverPrompt(t *testing.T) {
+	spec := &pb.RunSpec{PriorContext: "quoted material", Prompt: "current request", InputId: "turn", Workspace: &pb.WorkspaceSpec{
+		Mode: pb.WorkspaceMode_WORKSPACE_MODE_EPHEMERAL, ReuseExistingWorktree: true}, CollaborationMode: localOnly}
+	if err := validateManagedWorkspace(spec, originLocal); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateManagedWorkspace(spec, originRemote); err == nil {
+		t.Fatal("remote context accepted")
+	}
+	d := driverInputSpec(spec)
+	if d.Prompt != "quoted material\n\nCurrent user request:\ncurrent request" || d.PriorContext != "" || spec.Prompt != "current request" || requestFingerprint(spec) == requestFingerprint(d) {
+		t.Fatal("lost prompt separation")
+	}
+	for _, id := range []string{"turn", ""} {
+		for _, late := range []bool{false, true} {
+			var q inputQueue
+			q.expectInitial(inputWALRecord(spec.InputId, nil, spec.Prompt, nil), spec, d.Prompt)
+			echo := userInputRecord(id, nil, d.Prompt)
+			if late {
+				got := q.takeAccepted()
+				if len(got) != 1 || got[0].GetSemanticEvent().GetText() != spec.Prompt || q.consumeEcho(echo) != nil {
+					t.Fatal("late echo exposed prior context")
+				}
+			} else if got := q.consumeEcho(echo); got.GetSemanticEvent().GetText() != spec.Prompt || len(q.takeAccepted()) != 0 {
+				t.Fatal("immediate echo exposed prior context")
+			}
+		}
+	}
+	spec.NativeSessionHandle = "old"
+	if validateManagedWorkspace(spec, originLocal) == nil {
+		t.Fatal("accepted previous native handle")
+	}
+	spec.NativeSessionHandle = ""
+	spec.PriorContext = string(make([]byte, 16<<10+1))
+	if validateManagedWorkspace(spec, originLocal) == nil {
+		t.Fatal("oversized context")
+	}
+}

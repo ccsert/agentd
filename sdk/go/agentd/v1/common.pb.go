@@ -3884,8 +3884,10 @@ type RunSpec struct {
 	ForkAnchor            string `protobuf:"bytes,36,opt,name=fork_anchor,json=forkAnchor,proto3" json:"fork_anchor,omitempty"`
 	ServiceTier           string `protobuf:"bytes,37,opt,name=service_tier,json=serviceTier,proto3" json:"service_tier,omitempty"` // Empty for native default, "priority" to request faster service.
 	RequireWorkspaceWrite bool   `protobuf:"varint,38,opt,name=require_workspace_write,json=requireWorkspaceWrite,proto3" json:"require_workspace_write,omitempty"`
-	unknownFields         protoimpl.UnknownFields
-	sizeCache             protoimpl.SizeCache
+	// Bounded, unprivileged context for the first user message of a local run.
+	PriorContext  string `protobuf:"bytes,39,opt,name=prior_context,json=priorContext,proto3" json:"prior_context,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *RunSpec) Reset() {
@@ -4182,6 +4184,13 @@ func (x *RunSpec) GetRequireWorkspaceWrite() bool {
 		return x.RequireWorkspaceWrite
 	}
 	return false
+}
+
+func (x *RunSpec) GetPriorContext() string {
+	if x != nil {
+		return x.PriorContext
+	}
+	return ""
 }
 
 type TurnModelOptions struct {
@@ -6924,7 +6933,7 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\x0ftarget_runtimes\x18\x06 \x03(\tR\x0etargetRuntimes\x12\x18\n" +
 	"\aversion\x18\a \x01(\tR\aversion\x12J\n" +
 	"\x0fbundle_transfer\x18\b \x01(\v2!.agentd.v1.ArtifactTransferTargetR\x0ebundleTransfer\x12*\n" +
-	"\x05files\x18\t \x03(\v2\x14.agentd.v1.SkillFileR\x05files\"\x9e\x10\n" +
+	"\x05files\x18\t \x03(\v2\x14.agentd.v1.SkillFileR\x05files\"\xc3\x10\n" +
 	"\aRunSpec\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x1d\n" +
 	"\n" +
@@ -6969,7 +6978,8 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\vfork_anchor\x18$ \x01(\tR\n" +
 	"forkAnchor\x12!\n" +
 	"\fservice_tier\x18% \x01(\tR\vserviceTier\x126\n" +
-	"\x17require_workspace_write\x18& \x01(\bR\x15requireWorkspaceWrite\x1aA\n" +
+	"\x17require_workspace_write\x18& \x01(\bR\x15requireWorkspaceWrite\x12#\n" +
+	"\rprior_context\x18' \x01(\tR\fpriorContext\x1aA\n" +
 	"\x13CorrelationRefEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a;\n" +

@@ -482,3 +482,7 @@ GetRunRequest.include_assistant_preview 只对认证过的本机操作员及本�
 
 - RunSpec.require_workspace_write 默认关闭。只有本机独占会话在受管 Git 工作树或临时目录上才可请求，且需要 RuntimeCapabilities.supports_workspace_write。驱动未确认时启动失败。RunInteractionPolicy.workspace_write 记录确认结果。WorkspaceSpec.resume_managed_worktree 仅和 reuse_existing_worktree 一起用于恢复同会话的保留工作树，不接管外部路径。
 - GetRunResponse.guarded_cleanup_supported 表明该受管工作树支持保护性移除，WorkspaceSummary.removed 在详情和列表中表明已回收，列表通过运行标识、会话及目录匹配已有回收记录。调用方必须先检查支持情况。CleanupRunWorkspaceRequest.require_unchanged 禁止强制、删除分支或作用于普通目录。仅允许已结束、仍拥有目标的本机会话。失败时保留工作树，原始会话记录仍可读取。
+
+### 有界参考文字
+
+GetRunResponse.supports_prior_context 指示本机独占对话可以向新启动请求传递参考文字。RunSpec.prior_context 只允许本机独占新会话，需要非空输入标识、正文及受管工作区，最多 16 KiB。不允许分叉、复用原生句柄或远程请求。内容计入请求指纹。在驱动边界将其置于本次用户消息前作为参考文字，不提升到系统指令。语义用户输入事件仅保留本次正文。带独立正文和附件的有标识输入也使用原正文作为语义记录，避免附件内容和聊天文字混合。

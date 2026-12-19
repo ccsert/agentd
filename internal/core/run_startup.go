@@ -122,6 +122,9 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 		}
 	}
 
+	if spec.GetPriorContext() != "" && (!prepared.ManagedWT || prepared.Path == "") {
+		return nil, unsupportedSessionOption("prior_context requires a managed workspace")
+	}
 	if spec.GetRequireWorkspaceWrite() && (!prepared.ManagedWT || prepared.Path == "") {
 		return nil, unsupportedSessionOption("workspace-write requires a managed workspace")
 	}
@@ -157,7 +160,7 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 
 	_, perRunWorkspace := provider.(spi.RunWorkspaceProvider)
 	request := spi.OpenRequest{
-		Spec:                            specWithProjectedSkills(spec),
+		Spec:                            driverInputSpec(specWithProjectedSkills(spec)),
 		ResolvedWorkdir:                 prepared.Path,
 		Host:                            &sessionHost{redactor: redactor, bus: k.bus},
 		HostManagesInteractionDeadlines: true,
@@ -289,7 +292,7 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 	input := inputWALRecord(spec.GetInputId(), spec.GetSender(), spec.GetPrompt(), spec.GetInputParts())
 	if input != nil {
 		ar.turn = turnOpening
-		ar.inputs.expect(input, spec.GetPrompt() == "").accepted = true
+		ar.inputs.expectInitial(input, spec, request.Spec.GetPrompt())
 	}
 
 	k.admission.Lock()

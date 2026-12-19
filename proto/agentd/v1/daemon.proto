@@ -160,6 +160,7 @@ message GetRunResponse {
   string assistant_preview = 24;
   uint64 assistant_preview_revision = 25;
   bool guarded_cleanup_supported = 26;
+  bool supports_prior_context = 27;
 }
 
 message RunInteractionPolicy {

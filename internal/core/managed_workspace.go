@@ -10,7 +10,13 @@ import (
 
 func validateManagedWorkspace(spec *pb.RunSpec, origin pb.RunOrigin) error {
 	ws := spec.GetWorkspace()
-	if !spec.GetRequireWorkspaceWrite() && !ws.GetResumeManagedWorktree() {
+	if context := spec.GetPriorContext(); context != "" {
+		if len(context) > 16<<10 || spec.GetPrompt() == "" || spec.GetInputId() == "" || spec.GetForkSession() ||
+			spec.GetNativeSessionHandle() != "" || !ws.GetReuseExistingWorktree() ||
+			(ws.GetMode() == pb.WorkspaceMode_WORKSPACE_MODE_GIT_WORKTREE && !ws.GetResumeManagedWorktree()) {
+			return policyRejected("prior_context requires a new keyed input in a retained local workspace and is limited to 16 KiB")
+		}
+	} else if !spec.GetRequireWorkspaceWrite() && !ws.GetResumeManagedWorktree() {
 		return nil
 	}
 	git := ws.GetMode() == pb.WorkspaceMode_WORKSPACE_MODE_GIT_WORKTREE

@@ -1309,6 +1309,7 @@ type GetRunResponse struct {
 	AssistantPreview         string `protobuf:"bytes,24,opt,name=assistant_preview,json=assistantPreview,proto3" json:"assistant_preview,omitempty"`
 	AssistantPreviewRevision uint64 `protobuf:"varint,25,opt,name=assistant_preview_revision,json=assistantPreviewRevision,proto3" json:"assistant_preview_revision,omitempty"`
 	GuardedCleanupSupported  bool   `protobuf:"varint,26,opt,name=guarded_cleanup_supported,json=guardedCleanupSupported,proto3" json:"guarded_cleanup_supported,omitempty"`
+	SupportsPriorContext     bool   `protobuf:"varint,27,opt,name=supports_prior_context,json=supportsPriorContext,proto3" json:"supports_prior_context,omitempty"`
 	unknownFields            protoimpl.UnknownFields
 	sizeCache                protoimpl.SizeCache
 }
@@ -1521,6 +1522,13 @@ func (x *GetRunResponse) GetAssistantPreviewRevision() uint64 {
 func (x *GetRunResponse) GetGuardedCleanupSupported() bool {
 	if x != nil {
 		return x.GuardedCleanupSupported
+	}
+	return false
+}
+
+func (x *GetRunResponse) GetSupportsPriorContext() bool {
+	if x != nil {
+		return x.SupportsPriorContext
 	}
 	return false
 }
@@ -5630,7 +5638,7 @@ const file_agentd_v1_daemon_proto_rawDesc = "" +
 	"\x06result\x18\x01 \x01(\v2\x18.agentd.v1.CommandResultR\x06result\"b\n" +
 	"\rGetRunRequest\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12:\n" +
-	"\x19include_assistant_preview\x18\x02 \x01(\bR\x17includeAssistantPreview\"\x87\v\n" +
+	"\x19include_assistant_preview\x18\x02 \x01(\bR\x17includeAssistantPreview\"\xbd\v\n" +
 	"\x0eGetRunResponse\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x1d\n" +
 	"\n" +
@@ -5661,7 +5669,8 @@ const file_agentd_v1_daemon_proto_rawDesc = "" +
 	"\bactivity\x18\x17 \x01(\v2\x1a.agentd.v1.SessionActivityR\bactivity\x12+\n" +
 	"\x11assistant_preview\x18\x18 \x01(\tR\x10assistantPreview\x12<\n" +
 	"\x1aassistant_preview_revision\x18\x19 \x01(\x04R\x18assistantPreviewRevision\x12:\n" +
-	"\x19guarded_cleanup_supported\x18\x1a \x01(\bR\x17guardedCleanupSupported\"\xab\x02\n" +
+	"\x19guarded_cleanup_supported\x18\x1a \x01(\bR\x17guardedCleanupSupported\x124\n" +
+	"\x16supports_prior_context\x18\x1b \x01(\bR\x14supportsPriorContext\"\xab\x02\n" +
 	"\x14RunInteractionPolicy\x12#\n" +
 	"\rapproval_mode\x18\x01 \x01(\tR\fapprovalMode\x12.\n" +
 	"\x13user_questions_mode\x18\x02 \x01(\tR\x11userQuestionsMode\x126\n" +

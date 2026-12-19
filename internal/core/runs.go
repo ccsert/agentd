@@ -28,6 +28,7 @@ func (k *Kernel) GetRun(ctx context.Context, runID string) (*agentdv1.GetRunResp
 	guarded := k.worktreeActions(ctx, rec, run)
 	return &agentdv1.GetRunResponse{
 		GuardedCleanupSupported: guarded,
+		SupportsPriorContext:    run.Origin == originLocal && run.CollaborationMode == localOnly && run.WorkspaceSummary.GetManagedWorktree(),
 		RunId:                   run.RunId, SessionId: run.SessionId, RuntimeId: run.RuntimeId, StreamId: run.StreamId,
 		Activity: run.Activity,
 		State:    run.State, CleanupState: run.CleanupState, NativeSessionHandle: run.NativeSessionHandle,

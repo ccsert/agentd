@@ -482,6 +482,8 @@ message RunSpec {
   string fork_anchor = 36;
   string service_tier = 37; // Empty for native default, "priority" to request faster service.
   bool require_workspace_write = 38;
+  // Bounded, unprivileged context for the first user message of a local run.
+  string prior_context = 39;
 }
 
 message TurnModelOptions {

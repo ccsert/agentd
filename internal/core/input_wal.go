@@ -270,3 +270,25 @@ func (q *inputQueue) takeAccepted() []*agentdv1.RecordEnvelope {
 	})
 	return records
 }
+
+// Compose reference material only at the driver boundary. It must never be a
+// system prompt or a second input, and must not accumulate in semantic history.
+func driverInputSpec(spec *agentdv1.RunSpec) *agentdv1.RunSpec {
+	if spec.GetPriorContext() == "" {
+		return spec
+	}
+	driver := proto.CloneOf(spec)
+	driver.Prompt = driver.PriorContext + "\n\nCurrent user request:\n" + driver.Prompt
+	driver.PriorContext = ""
+	return driver
+}
+
+// Before the event pump starts, retain the authored text and match legacy
+// anonymous echoes against the actual prompt the driver received.
+func (q *inputQueue) expectInitial(input *agentdv1.RecordEnvelope, spec *agentdv1.RunSpec, delivered string) {
+	p := q.expect(input, spec.GetPrompt() == "" || spec.GetPriorContext() != "" || (spec.GetInputId() != "" && len(spec.GetInputParts()) > 0))
+	if spec.GetPriorContext() != "" {
+		p.key.text = sha256.Sum256([]byte(delivered))
+	}
+	p.accepted = true
+}
