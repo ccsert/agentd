@@ -56,15 +56,18 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 	if !ok {
 		return nil, fmt.Errorf("%w: %q", ErrRuntimeNotRegistered, spec.GetRuntimeId())
 	}
-	if tier := spec.GetServiceTier(); tier != "" {
-		if tier != "priority" {
+	if tier := spec.GetServiceTier(); tier != "" || spec.GetRequireWorkspaceWrite() {
+		if tier != "" && tier != "priority" {
 			return nil, fmt.Errorf("%w: invalid service tier", ErrInvalidSessionRequest)
 		}
 		desc, err := drv.Probe(ctx, agentdv1.ProbeLevel_PROBE_LEVEL_LOCAL)
 		if err != nil {
-			return nil, fmt.Errorf("probe service tier: %w", err)
+			return nil, fmt.Errorf("probe runtime options: %w", err)
 		}
-		if !desc.GetCapabilities().GetSupportsPriority() {
+		if spec.GetRequireWorkspaceWrite() && !desc.GetCapabilities().GetSupportsWorkspaceWrite() {
+			return nil, unsupportedSessionOption("runtime cannot confirm workspace-write")
+		}
+		if tier != "" && !desc.GetCapabilities().GetSupportsPriority() {
 			return nil, fmt.Errorf("%w: runtime does not support priority service", ErrInvalidSessionRequest)
 		}
 	}
@@ -79,7 +82,7 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 			return nil, err
 		}
 		_, sessionKeyed := provider.(spi.WorkspaceSessionWriteKeyer)
-		pendingSession = sessionKeyed && prepared.ManagedWT && spec.GetWorkspace().GetReuseExistingWorktree()
+		pendingSession = (sessionKeyed || spec.GetWorkspace().GetResumeManagedWorktree()) && prepared.ManagedWT && spec.GetWorkspace().GetReuseExistingWorktree()
 		ownsWorkspace = !pendingSession
 		defer func() {
 			if ownsWorkspace {
@@ -93,6 +96,11 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 			// Other providers still need to release per-run resources.
 			ownsWorkspace = !prepared.ManagedWT
 			return nil, workspaceBusyError(prepared.WriteConflictKey)
+		}
+		if spec.GetWorkspace().GetResumeManagedWorktree() {
+			if err := k.checkRetainedWorktree(ctx, spec, prepared); err != nil {
+				return nil, err
+			}
 		}
 		if pendingSession {
 			// A directory already exists. Finish recording it even when the
@@ -114,6 +122,9 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 		}
 	}
 
+	if spec.GetRequireWorkspaceWrite() && (!prepared.ManagedWT || prepared.Path == "") {
+		return nil, unsupportedSessionOption("workspace-write requires a managed workspace")
+	}
 	scopeToken, broker, err := k.openAgentScope(ctx, spec, redactor)
 	ownsScope := true
 	defer func() {
@@ -203,6 +214,7 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 		StartedAt:           now,
 		UpdatedAt:           now,
 		InteractionPolicy: &agentdv1.RunInteractionPolicy{
+			WorkspaceWrite:        spec.GetRequireWorkspaceWrite(),
 			ServiceTier:           spec.GetServiceTier(),
 			ApprovalMode:          scrub(redactor, spec.GetApprovalMode()),
 			UserQuestionsMode:     scrub(redactor, spi.EffectiveUserQuestionsMode(spec)),

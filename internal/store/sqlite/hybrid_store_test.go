@@ -525,3 +525,21 @@ func TestWorkspaceGroupMigrationAndQueries(t *testing.T) {
 		t.Fatalf("siblings: %v / %v", siblings, err)
 	}
 }
+
+func TestRunListDetectsOnlyOwnedRemovedWorkspace(t *testing.T) {
+	ctx := t.Context()
+	st := openHybridStore(t, filepath.Join(t.TempDir(), "state.db"))
+	requireHybridWrite(t, st.UpsertRun(ctx, spi.RunRecord{RunID: "a", SessionID: "one", Workdir: "/work", StartedAt: time.Now(), State: pb.RunState_RUN_STATE_SUCCEEDED}))
+	requireHybridWrite(t, st.UpsertRunHybridMeta(ctx, spi.RunHybridMeta{RunID: "a", WorkspaceSummary: &pb.WorkspaceSummary{ManagedWorktree: true}}))
+	rec := spi.ManagedArtifactRecord{ArtifactID: "artifact", Kind: pb.ManagedArtifactKind_MANAGED_ARTIFACT_KIND_WORKTREE, Status: pb.ManagedArtifactStatus_MANAGED_ARTIFACT_STATUS_CLEANED, Path: "/work", Managed: true, RunID: "a", SessionID: "other", CreatedAt: time.Now(), UpdatedAt: time.Now()}
+	for _, own := range []bool{false, true} {
+		if own {
+			rec.SessionID = "one"
+		}
+		requireHybridWrite(t, st.UpsertManagedArtifact(ctx, rec))
+		rows, err := st.ListRuns(ctx, spi.RunListFilter{Limit: 2})
+		if err != nil || len(rows) != 1 || rows[0].GetWorkspaceSummary().GetRemoved() != own {
+			t.Fatalf("own=%v rows=%v err=%v", own, rows, err)
+		}
+	}
+}

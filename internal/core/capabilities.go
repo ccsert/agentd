@@ -50,6 +50,9 @@ func syncBounds(policy HybridPolicy, guard *agentdv1.PolicyGuardrails) (floor, c
 }
 
 func applyRunPolicy(spec *agentdv1.RunSpec, origin agentdv1.RunOrigin, policy HybridPolicy, guard *agentdv1.PolicyGuardrails) error {
+	if err := validateManagedWorkspace(spec, origin); err != nil {
+		return err
+	}
 	switch spec.GetApprovalMode() {
 	case "", "auto", "ask", "auto_safe", "unattended":
 	default:

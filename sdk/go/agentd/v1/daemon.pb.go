@@ -1308,6 +1308,7 @@ type GetRunResponse struct {
 	// Replace the previous preview. A cleared preview can have a nonzero revision.
 	AssistantPreview         string `protobuf:"bytes,24,opt,name=assistant_preview,json=assistantPreview,proto3" json:"assistant_preview,omitempty"`
 	AssistantPreviewRevision uint64 `protobuf:"varint,25,opt,name=assistant_preview_revision,json=assistantPreviewRevision,proto3" json:"assistant_preview_revision,omitempty"`
+	GuardedCleanupSupported  bool   `protobuf:"varint,26,opt,name=guarded_cleanup_supported,json=guardedCleanupSupported,proto3" json:"guarded_cleanup_supported,omitempty"`
 	unknownFields            protoimpl.UnknownFields
 	sizeCache                protoimpl.SizeCache
 }
@@ -1517,6 +1518,13 @@ func (x *GetRunResponse) GetAssistantPreviewRevision() uint64 {
 	return 0
 }
 
+func (x *GetRunResponse) GetGuardedCleanupSupported() bool {
+	if x != nil {
+		return x.GuardedCleanupSupported
+	}
+	return false
+}
+
 type RunInteractionPolicy struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Empty indicates the runtime default.
@@ -1525,6 +1533,7 @@ type RunInteractionPolicy struct {
 	UserConfigurationMode string            `protobuf:"bytes,3,opt,name=user_configuration_mode,json=userConfigurationMode,proto3" json:"user_configuration_mode,omitempty"`
 	ServiceTier           string            `protobuf:"bytes,4,opt,name=service_tier,json=serviceTier,proto3" json:"service_tier,omitempty"`
 	TurnModel             *TurnModelOptions `protobuf:"bytes,5,opt,name=turn_model,json=turnModel,proto3" json:"turn_model,omitempty"`
+	WorkspaceWrite        bool              `protobuf:"varint,6,opt,name=workspace_write,json=workspaceWrite,proto3" json:"workspace_write,omitempty"`
 	unknownFields         protoimpl.UnknownFields
 	sizeCache             protoimpl.SizeCache
 }
@@ -1592,6 +1601,13 @@ func (x *RunInteractionPolicy) GetTurnModel() *TurnModelOptions {
 		return x.TurnModel
 	}
 	return nil
+}
+
+func (x *RunInteractionPolicy) GetWorkspaceWrite() bool {
+	if x != nil {
+		return x.WorkspaceWrite
+	}
+	return false
 }
 
 // Only an authenticated local operator can publish a completed Run's commit.
@@ -1733,6 +1749,7 @@ type CleanupRunWorkspaceRequest struct {
 	SnapshotBeforeCleanup bool                    `protobuf:"varint,4,opt,name=snapshot_before_cleanup,json=snapshotBeforeCleanup,proto3" json:"snapshot_before_cleanup,omitempty"`
 	SnapshotTransfer      *ArtifactTransferTarget `protobuf:"bytes,5,opt,name=snapshot_transfer,json=snapshotTransfer,proto3" json:"snapshot_transfer,omitempty"`
 	StorageDriver         string                  `protobuf:"bytes,6,opt,name=storage_driver,json=storageDriver,proto3" json:"storage_driver,omitempty"`
+	RequireUnchanged      bool                    `protobuf:"varint,7,opt,name=require_unchanged,json=requireUnchanged,proto3" json:"require_unchanged,omitempty"`
 	unknownFields         protoimpl.UnknownFields
 	sizeCache             protoimpl.SizeCache
 }
@@ -1807,6 +1824,13 @@ func (x *CleanupRunWorkspaceRequest) GetStorageDriver() string {
 		return x.StorageDriver
 	}
 	return ""
+}
+
+func (x *CleanupRunWorkspaceRequest) GetRequireUnchanged() bool {
+	if x != nil {
+		return x.RequireUnchanged
+	}
+	return false
 }
 
 type CleanupRunWorkspaceResponse struct {
@@ -5606,8 +5630,7 @@ const file_agentd_v1_daemon_proto_rawDesc = "" +
 	"\x06result\x18\x01 \x01(\v2\x18.agentd.v1.CommandResultR\x06result\"b\n" +
 	"\rGetRunRequest\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12:\n" +
-	"\x19include_assistant_preview\x18\x02 \x01(\bR\x17includeAssistantPreview\"\xcb\n" +
-	"\n" +
+	"\x19include_assistant_preview\x18\x02 \x01(\bR\x17includeAssistantPreview\"\x87\v\n" +
 	"\x0eGetRunResponse\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x1d\n" +
 	"\n" +
@@ -5637,14 +5660,16 @@ const file_agentd_v1_daemon_proto_rawDesc = "" +
 	"\x12interaction_policy\x18\x16 \x01(\v2\x1f.agentd.v1.RunInteractionPolicyR\x11interactionPolicy\x126\n" +
 	"\bactivity\x18\x17 \x01(\v2\x1a.agentd.v1.SessionActivityR\bactivity\x12+\n" +
 	"\x11assistant_preview\x18\x18 \x01(\tR\x10assistantPreview\x12<\n" +
-	"\x1aassistant_preview_revision\x18\x19 \x01(\x04R\x18assistantPreviewRevision\"\x82\x02\n" +
+	"\x1aassistant_preview_revision\x18\x19 \x01(\x04R\x18assistantPreviewRevision\x12:\n" +
+	"\x19guarded_cleanup_supported\x18\x1a \x01(\bR\x17guardedCleanupSupported\"\xab\x02\n" +
 	"\x14RunInteractionPolicy\x12#\n" +
 	"\rapproval_mode\x18\x01 \x01(\tR\fapprovalMode\x12.\n" +
 	"\x13user_questions_mode\x18\x02 \x01(\tR\x11userQuestionsMode\x126\n" +
 	"\x17user_configuration_mode\x18\x03 \x01(\tR\x15userConfigurationMode\x12!\n" +
 	"\fservice_tier\x18\x04 \x01(\tR\vserviceTier\x12:\n" +
 	"\n" +
-	"turn_model\x18\x05 \x01(\v2\x1b.agentd.v1.TurnModelOptionsR\tturnModel\"\xad\x01\n" +
+	"turn_model\x18\x05 \x01(\v2\x1b.agentd.v1.TurnModelOptionsR\tturnModel\x12'\n" +
+	"\x0fworkspace_write\x18\x06 \x01(\bR\x0eworkspaceWrite\"\xad\x01\n" +
 	"\x17PushRunWorkspaceRequest\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12*\n" +
 	"\x11expected_head_sha\x18\x02 \x01(\tR\x0fexpectedHeadSha\x12\x1d\n" +
@@ -5656,14 +5681,15 @@ const file_agentd_v1_daemon_proto_rawDesc = "" +
 	"target_ref\x18\x01 \x01(\tR\ttargetRef\x12\x19\n" +
 	"\bhead_sha\x18\x02 \x01(\tR\aheadSha\x12\x1d\n" +
 	"\n" +
-	"remote_sha\x18\x03 \x01(\tR\tremoteSha\"\x9d\x02\n" +
+	"remote_sha\x18\x03 \x01(\tR\tremoteSha\"\xca\x02\n" +
 	"\x1aCleanupRunWorkspaceRequest\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12#\n" +
 	"\rdelete_branch\x18\x02 \x01(\bR\fdeleteBranch\x12\x14\n" +
 	"\x05force\x18\x03 \x01(\bR\x05force\x126\n" +
 	"\x17snapshot_before_cleanup\x18\x04 \x01(\bR\x15snapshotBeforeCleanup\x12N\n" +
 	"\x11snapshot_transfer\x18\x05 \x01(\v2!.agentd.v1.ArtifactTransferTargetR\x10snapshotTransfer\x12%\n" +
-	"\x0estorage_driver\x18\x06 \x01(\tR\rstorageDriver\"\xb5\x01\n" +
+	"\x0estorage_driver\x18\x06 \x01(\tR\rstorageDriver\x12+\n" +
+	"\x11require_unchanged\x18\a \x01(\bR\x10requireUnchanged\"\xb5\x01\n" +
 	"\x1bCleanupRunWorkspaceResponse\x12\x18\n" +
 	"\acleaned\x18\x01 \x01(\bR\acleaned\x12%\n" +
 	"\x0ebranch_deleted\x18\x02 \x01(\bR\rbranchDeleted\x12\x18\n" +

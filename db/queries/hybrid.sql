@@ -106,6 +106,10 @@ SELECT sqlc.embed(r),
        CAST(COALESCE(h.local_sync_mode, 'off') AS TEXT) AS local_sync_mode,
        CAST(COALESCE(h.model, '') AS TEXT) AS model,
        h.workspace_summary_proto,
+       EXISTS (SELECT 1 FROM managed_artifacts a
+               WHERE a.run_id = r.run_id AND a.session_id = r.session_id AND a.path = r.workdir
+                 AND a.managed = 1 AND a.kind = sqlc.arg(worktree_kind)
+                 AND a.status = sqlc.arg(cleaned_status)) AS workspace_removed,
        h.run_extras_proto,
        CAST(COALESCE(h.workspace_group, '') AS TEXT) AS workspace_group,
        CAST(COALESCE(h.agent_visibility, 'off') AS TEXT) AS agent_visibility,

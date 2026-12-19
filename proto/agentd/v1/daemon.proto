@@ -159,6 +159,7 @@ message GetRunResponse {
   // Replace the previous preview. A cleared preview can have a nonzero revision.
   string assistant_preview = 24;
   uint64 assistant_preview_revision = 25;
+  bool guarded_cleanup_supported = 26;
 }
 
 message RunInteractionPolicy {
@@ -168,6 +169,7 @@ message RunInteractionPolicy {
   string user_configuration_mode = 3;
   string service_tier = 4;
   TurnModelOptions turn_model = 5;
+  bool workspace_write = 6;
 }
 
 // Only an authenticated local operator can publish a completed Run's commit.
@@ -193,6 +195,7 @@ message CleanupRunWorkspaceRequest {
   bool snapshot_before_cleanup = 4;
   ArtifactTransferTarget snapshot_transfer = 5;
   string storage_driver = 6;
+  bool require_unchanged = 7;
 }
 
 message CleanupRunWorkspaceResponse {

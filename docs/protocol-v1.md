@@ -477,3 +477,8 @@ DaemonService.PrepareRuntime 只接收 runtime_id。accepted 表示已安排或�
 ### 生成中的临时正文
 
 GetRunRequest.include_assistant_preview 只对认证过的本机操作员及本机独占运行有效。GetRunResponse.assistant_preview 是脱敏后的可替换正文，assistant_preview_revision 只在当前执行流内有效。空文本清除临时正文。SubscribeEventsRequest.after_assistant_preview_revision 仅对相同权限的跟随订阅生效，版本发生变化时允许提前结束订阅，调用者重读 GetRun。该信号不占序号，不写 WAL，不替代已提交的助手消息，不向远端或运行令牌提供。旧客户端没有请求时行为不变。
+
+### 本机工作区写入与手动移除
+
+- RunSpec.require_workspace_write 默认关闭。只有本机独占会话在受管 Git 工作树或临时目录上才可请求，且需要 RuntimeCapabilities.supports_workspace_write。驱动未确认时启动失败。RunInteractionPolicy.workspace_write 记录确认结果。WorkspaceSpec.resume_managed_worktree 仅和 reuse_existing_worktree 一起用于恢复同会话的保留工作树，不接管外部路径。
+- GetRunResponse.guarded_cleanup_supported 表明该受管工作树支持保护性移除，WorkspaceSummary.removed 在详情和列表中表明已回收，列表通过运行标识、会话及目录匹配已有回收记录。调用方必须先检查支持情况。CleanupRunWorkspaceRequest.require_unchanged 禁止强制、删除分支或作用于普通目录。仅允许已结束、仍拥有目标的本机会话。失败时保留工作树，原始会话记录仍可读取。

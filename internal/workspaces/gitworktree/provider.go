@@ -126,6 +126,9 @@ func (p *Provider) Prepare(ctx context.Context, sessionID string, spec *agentdv1
 	defer cleanup()
 	remote = auth.request.RemoteURL
 	if spec.GetReuseExistingWorktree() {
+		if spec.GetResumeManagedWorktree() {
+			return p.resumeManaged(ctx, sessionID, source, requestedDir)
+		}
 		if requestedDir == "" {
 			requestedDir = source
 		}

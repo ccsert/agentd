@@ -291,10 +291,11 @@ func (s *session) open(ctx context.Context, params threadParams, input delivery,
 		method = "thread/resume"
 	}
 	var result struct {
-		Thread            threadInfo `json:"thread"`
-		Model             string     `json:"model"`
-		ModelProvider     string     `json:"modelProvider"`
-		ApprovalsReviewer string     `json:"approvalsReviewer"`
+		Thread threadInfo `json:"thread"`
+		workspaceConfirmation
+		Model             string `json:"model"`
+		ModelProvider     string `json:"modelProvider"`
+		ApprovalsReviewer string `json:"approvalsReviewer"`
 	}
 	if err := s.call(ctx, method, params, &result); err != nil {
 		var rejected *rpcError
@@ -310,6 +311,10 @@ func (s *session) open(ctx context.Context, params threadParams, input delivery,
 	}
 	if result.Thread.ID == "" {
 		return fmt.Errorf("codex %s response did not contain a thread ID", method)
+	}
+	if params.Sandbox != "" && !result.confirmed(params) {
+		return &spi.StartupError{Code: agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION,
+			Message: "Codex did not confirm workspace-write for the selected working directory"}
 	}
 	if params.ApprovalsReviewer != "" && result.ApprovalsReviewer != params.ApprovalsReviewer {
 		return &spi.StartupError{Code: agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION,
@@ -386,7 +391,7 @@ const excludeUnsupported = "This version of Codex app-server has no supported st
 
 func defaultCapabilities() *agentdv1.RuntimeCapabilities {
 	return &agentdv1.RuntimeCapabilities{
-		SupportedApprovalModes: spi.CallbackApprovalModes(), SupportsMcpAllowedTools: true,
+		SupportedApprovalModes: spi.CallbackApprovalModes(), SupportsMcpAllowedTools: true, SupportsWorkspaceWrite: true,
 		SupportsResume: true, SupportsSteer: true, SupportsWithdraw: true, SupportsUserQuestions: true, SupportsCompact: true,
 		SupportsFork: true, SupportsForkAnchor: true, SupportsSessionList: true, SupportsImageInput: true, SupportsPriority: true,
 		SupportsMcpHttp: true, SupportsMcpStdio: true, AttributionTier: agentdv1.AttributionTier_ATTRIBUTION_TIER_NESTED,
@@ -404,6 +409,7 @@ type threadParams struct {
 	Cwd               string                     `json:"cwd,omitempty"`
 	BaseInstructions  string                     `json:"baseInstructions,omitempty"`
 	ApprovalPolicy    string                     `json:"approvalPolicy,omitempty"`
+	Sandbox           string                     `json:"sandbox,omitempty"`
 	ApprovalsReviewer string                     `json:"approvalsReviewer,omitempty"`
 	ExcludeTurns      bool                       `json:"excludeTurns,omitempty"`
 	Config            map[string]json.RawMessage `json:"config,omitempty"`
@@ -540,6 +546,11 @@ func sessionConfig(req spi.OpenRequest) ([]string, threadParams, error) {
 			return nil, threadParams{}, fmt.Errorf("encode codex MCP configuration: %w", err)
 		}
 		params.Config = map[string]json.RawMessage{"mcp_servers": data}
+	}
+	if spec.GetRequireWorkspaceWrite() {
+		if err := params.requestWorkspaceWrite(); err != nil {
+			return nil, threadParams{}, err
+		}
 	}
 	keys := make([]string, 0, len(env))
 	for key := range env {

@@ -25,8 +25,10 @@ func (k *Kernel) GetRun(ctx context.Context, runID string) (*agentdv1.GetRunResp
 		return nil, err
 	}
 	k.populateContextUsage(ctx, rec, run)
+	guarded := k.worktreeActions(ctx, rec, run)
 	return &agentdv1.GetRunResponse{
-		RunId: run.RunId, SessionId: run.SessionId, RuntimeId: run.RuntimeId, StreamId: run.StreamId,
+		GuardedCleanupSupported: guarded,
+		RunId:                   run.RunId, SessionId: run.SessionId, RuntimeId: run.RuntimeId, StreamId: run.StreamId,
 		Activity: run.Activity,
 		State:    run.State, CleanupState: run.CleanupState, NativeSessionHandle: run.NativeSessionHandle,
 		LatestSeq: run.LatestSeq, Usage: run.Usage, Failure: run.Failure,
@@ -43,7 +45,11 @@ func (k *Kernel) GetRunSummary(ctx context.Context, runID string) (*agentdv1.Run
 	if err != nil {
 		return nil, err
 	}
-	return k.getRunSummary(ctx, rec)
+	run, err := k.getRunSummary(ctx, rec)
+	if err == nil {
+		k.worktreeActions(ctx, rec, run)
+	}
+	return run, err
 }
 
 func (k *Kernel) getRunSummary(ctx context.Context, rec spi.RunRecord) (*agentdv1.RunSummary, error) {

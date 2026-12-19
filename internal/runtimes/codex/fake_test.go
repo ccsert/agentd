@@ -327,7 +327,29 @@ func (s *fakeServer) open(msg rpcMessage) {
 	case "reviewer-missing":
 		reviewer = ""
 	}
-	s.reply(msg.ID, map[string]any{"thread": map[string]string{"id": id}, "approvalsReviewer": reviewer})
+	reply := map[string]any{"thread": map[string]string{"id": id}, "approvalsReviewer": reviewer}
+	if strings.HasPrefix(s.scenario, "sandbox-") {
+		if p.Sandbox != "workspace-write" || p.ApprovalPolicy != "never" || p.Config["sandbox_workspace_write"] == nil {
+			s.t.Fatalf("incorrect workspace parameters")
+		}
+		policy := map[string]any{"type": "workspaceWrite", "excludeSlashTmp": true, "excludeTmpdirEnvVar": true}
+		reply["cwd"], reply["approvalPolicy"], reply["sandbox"] = p.Cwd, "never", policy
+		switch s.scenario {
+		case "sandbox-missing":
+			delete(reply, "sandbox")
+		case "sandbox-readonly":
+			policy["type"] = "readOnly"
+		case "sandbox-unbounded":
+			policy["type"] = "dangerFullAccess"
+		case "sandbox-mismatch":
+			reply["cwd"] = "/wrong"
+		case "sandbox-approval":
+			reply["approvalPolicy"] = "on-request"
+		case "sandbox-root":
+			policy["writableRoots"] = []string{"/other"}
+		}
+	}
+	s.reply(msg.ID, reply)
 	s.notify("thread/started", map[string]any{"thread": map[string]string{"id": id}})
 	if s.scenario == "closed" {
 		s.notify("thread/closed", map[string]string{"threadId": id})

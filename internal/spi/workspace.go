@@ -86,9 +86,17 @@ type WorkspaceCleaner interface {
 	Cleanup(ctx context.Context, sessionID string, prepared PreparedWorkspace) error
 }
 
+// GuardedWorkspaceCleaner verifies the original base, unchanged branch and
+// ignored files under the same locks used to remove the worktree.
+type GuardedWorkspaceCleaner interface {
+	WorkspaceRunCleaner
+	SupportsGuardedCleanup() bool
+}
+
 type WorkspaceCleanupOptions struct {
-	DeleteBranch bool
-	Force        bool
+	RequireUnchanged bool
+	DeleteBranch     bool
+	Force            bool
 }
 
 type WorkspaceCleanupResult struct {

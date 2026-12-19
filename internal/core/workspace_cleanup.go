@@ -110,6 +110,9 @@ func (k *Kernel) CleanupRunWorkspace(ctx context.Context, req *pb.CleanupRunWork
 	if err != nil {
 		return nil, err
 	}
+	if req.GetRequireUnchanged() && (!supportsGuardedCleanup(provider, meta) || req.GetForce() || req.GetDeleteBranch()) {
+		return nil, unsupportedSessionOption("guarded cleanup requires a managed local worktree without force or branch deletion")
+	}
 	runCleaner, hasRunCleaner := provider.(spi.WorkspaceRunCleaner)
 	cleaner, hasCleaner := provider.(spi.WorkspaceCleaner)
 	if !hasRunCleaner && !hasCleaner {
@@ -132,7 +135,7 @@ func (k *Kernel) CleanupRunWorkspace(ctx context.Context, req *pb.CleanupRunWork
 		return nil, lockErr
 	}
 	// Older unkeyed providers can have terminal runs predating the inventory.
-	if !owned && !(len(lease.keys) == 0 && errors.Is(lookupErr, spi.ErrManagedArtifactNotFound)) {
+	if !owned && (req.GetRequireUnchanged() || !(len(lease.keys) == 0 && errors.Is(lookupErr, spi.ErrManagedArtifactNotFound))) {
 		return nil, fmt.Errorf("%w: run does not own the current workspace", ErrWorkspacePrecondition)
 	}
 	active, _, truncated, err := k.activeArtifactPaths(ctx)
@@ -160,7 +163,7 @@ func (k *Kernel) CleanupRunWorkspace(ctx context.Context, req *pb.CleanupRunWork
 	}
 	if hasRunCleaner {
 		result, cleanupErr := runCleaner.CleanupRunWorkspace(ctx, rec.SessionID, prepared, spi.WorkspaceCleanupOptions{
-			DeleteBranch: req.GetDeleteBranch(), Force: req.GetForce(),
+			DeleteBranch: req.GetDeleteBranch(), Force: req.GetForce(), RequireUnchanged: req.GetRequireUnchanged(),
 		})
 		err = cleanupErr
 		res.Cleaned, res.BranchDeleted, res.Message = result.Cleaned, result.BranchDeleted, scrub(r, result.Message)

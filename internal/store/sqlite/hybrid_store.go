@@ -222,7 +222,11 @@ func (s *Store) ListRuns(ctx context.Context, filter spi.RunListFilter) ([]*agen
 	if filter.Limit <= 0 {
 		filter.Limit = 64
 	}
-	params := sqlcgen.ListRunsPagedParams{WorkspaceGroupFilter: filter.WorkspaceGroup, SessionFilter: filter.SessionID, RowLimit: filter.Limit}
+	params := sqlcgen.ListRunsPagedParams{
+		WorkspaceGroupFilter: filter.WorkspaceGroup, SessionFilter: filter.SessionID, RowLimit: filter.Limit,
+		WorktreeKind:  int64(agentdv1.ManagedArtifactKind_MANAGED_ARTIFACT_KIND_WORKTREE),
+		CleanedStatus: int64(agentdv1.ManagedArtifactStatus_MANAGED_ARTIFACT_STATUS_CLEANED),
+	}
 	if filter.Origin != agentdv1.RunOrigin_RUN_ORIGIN_UNSPECIFIED {
 		origin, err := hybridEnumValue(filter.Origin.String(), originPrefix)
 		if err != nil {
@@ -262,6 +266,9 @@ func (s *Store) ListRuns(ctx context.Context, filter spi.RunListFilter) ([]*agen
 		})
 		if err != nil {
 			return nil, err
+		}
+		if meta.WorkspaceSummary != nil {
+			meta.WorkspaceSummary.Removed = row.WorkspaceRemoved
 		}
 		out = append(out, summarizeRun(toRunRecord(row.Run), meta, uint64(row.LatestSeq)))
 	}

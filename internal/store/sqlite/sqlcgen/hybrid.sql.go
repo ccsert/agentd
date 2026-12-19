@@ -253,6 +253,10 @@ SELECT r.run_id, r.session_id, r.runtime_id, r.stream_id, r.lease_epoch, r.state
        CAST(COALESCE(h.local_sync_mode, 'off') AS TEXT) AS local_sync_mode,
        CAST(COALESCE(h.model, '') AS TEXT) AS model,
        h.workspace_summary_proto,
+       EXISTS (SELECT 1 FROM managed_artifacts a
+               WHERE a.run_id = r.run_id AND a.session_id = r.session_id AND a.path = r.workdir
+                 AND a.managed = 1 AND a.kind = ?1
+                 AND a.status = ?2) AS workspace_removed,
        h.run_extras_proto,
        CAST(COALESCE(h.workspace_group, '') AS TEXT) AS workspace_group,
        CAST(COALESCE(h.agent_visibility, 'off') AS TEXT) AS agent_visibility,
@@ -263,18 +267,20 @@ SELECT r.run_id, r.session_id, r.runtime_id, r.stream_id, r.lease_epoch, r.state
 FROM runs r
 LEFT JOIN run_hybrid_meta h ON h.run_id = r.run_id
 LEFT JOIN event_streams es ON es.stream_id = r.stream_id
-WHERE (CAST(?1 AS TEXT) = '' OR
-       COALESCE(h.origin, CASE WHEN r.lease_epoch > 0 THEN 'control_plane' ELSE 'local' END) = ?1)
-  AND (CAST(?2 AS TEXT) = '' OR h.workspace_group = ?2)
-  AND (CAST(?3 AS TEXT) = '' OR r.session_id = ?3)
-  AND (CAST(?4 AS TEXT) = '[]' OR r.state IN (SELECT value FROM json_each(?4)))
-  AND (CAST(?5 AS TEXT) = '' OR
-       (rtrim(r.started_at, 'Z'), r.run_id) < (CAST(?6 AS TEXT), ?5))
+WHERE (CAST(?3 AS TEXT) = '' OR
+       COALESCE(h.origin, CASE WHEN r.lease_epoch > 0 THEN 'control_plane' ELSE 'local' END) = ?3)
+  AND (CAST(?4 AS TEXT) = '' OR h.workspace_group = ?4)
+  AND (CAST(?5 AS TEXT) = '' OR r.session_id = ?5)
+  AND (CAST(?6 AS TEXT) = '[]' OR r.state IN (SELECT value FROM json_each(?6)))
+  AND (CAST(?7 AS TEXT) = '' OR
+       (rtrim(r.started_at, 'Z'), r.run_id) < (CAST(?8 AS TEXT), ?7))
 ORDER BY rtrim(r.started_at, 'Z') DESC, r.run_id DESC
-LIMIT ?7
+LIMIT ?9
 `
 
 type ListRunsPagedParams struct {
+	WorktreeKind         int64  `json:"worktree_kind"`
+	CleanedStatus        int64  `json:"cleaned_status"`
 	OriginFilter         string `json:"origin_filter"`
 	WorkspaceGroupFilter string `json:"workspace_group_filter"`
 	SessionFilter        string `json:"session_filter"`
@@ -291,6 +297,7 @@ type ListRunsPagedRow struct {
 	LocalSyncMode         string `json:"local_sync_mode"`
 	Model                 string `json:"model"`
 	WorkspaceSummaryProto []byte `json:"workspace_summary_proto"`
+	WorkspaceRemoved      bool   `json:"workspace_removed"`
 	RunExtrasProto        []byte `json:"run_extras_proto"`
 	WorkspaceGroup        string `json:"workspace_group"`
 	AgentVisibility       string `json:"agent_visibility"`
@@ -302,6 +309,8 @@ type ListRunsPagedRow struct {
 
 func (q *Queries) ListRunsPaged(ctx context.Context, arg ListRunsPagedParams) ([]ListRunsPagedRow, error) {
 	rows, err := q.db.QueryContext(ctx, listRunsPaged,
+		arg.WorktreeKind,
+		arg.CleanedStatus,
 		arg.OriginFilter,
 		arg.WorkspaceGroupFilter,
 		arg.SessionFilter,
@@ -336,6 +345,7 @@ func (q *Queries) ListRunsPaged(ctx context.Context, arg ListRunsPagedParams) ([
 			&i.LocalSyncMode,
 			&i.Model,
 			&i.WorkspaceSummaryProto,
+			&i.WorkspaceRemoved,
 			&i.RunExtrasProto,
 			&i.WorkspaceGroup,
 			&i.AgentVisibility,

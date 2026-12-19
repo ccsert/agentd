@@ -243,6 +243,7 @@ message WorkspaceSpec {
   ArtifactTransferTarget restore_transfer = 22;
   string storage_driver = 23;
   int32 write_lock_wait_seconds = 24;
+  bool resume_managed_worktree = 25;
 }
 
 message McpServerSpec {
@@ -283,6 +284,7 @@ message RuntimeCapabilities {
   bool supports_fork_anchor = 17;
   bool supports_live_effort = 18;
   bool supports_priority = 19;
+  bool supports_workspace_write = 20;
 }
 
 message ModelDescriptor {
@@ -479,6 +481,7 @@ message RunSpec {
   bool include_workspace_patch = 35;
   string fork_anchor = 36;
   string service_tier = 37; // Empty for native default, "priority" to request faster service.
+  bool require_workspace_write = 38;
 }
 
 message TurnModelOptions {
@@ -658,6 +661,7 @@ message WorkspaceSummary {
   string patch_preview = 13;
   // The preview was shortened or withheld, independently of diff_stats.truncated.
   bool patch_truncated = 14;
+  bool removed = 15;
 }
 
 message InstructionLayer {

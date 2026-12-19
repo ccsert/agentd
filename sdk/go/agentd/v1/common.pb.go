@@ -2292,6 +2292,7 @@ type WorkspaceSpec struct {
 	RestoreTransfer       *ArtifactTransferTarget `protobuf:"bytes,22,opt,name=restore_transfer,json=restoreTransfer,proto3" json:"restore_transfer,omitempty"`
 	StorageDriver         string                  `protobuf:"bytes,23,opt,name=storage_driver,json=storageDriver,proto3" json:"storage_driver,omitempty"`
 	WriteLockWaitSeconds  int32                   `protobuf:"varint,24,opt,name=write_lock_wait_seconds,json=writeLockWaitSeconds,proto3" json:"write_lock_wait_seconds,omitempty"`
+	ResumeManagedWorktree bool                    `protobuf:"varint,25,opt,name=resume_managed_worktree,json=resumeManagedWorktree,proto3" json:"resume_managed_worktree,omitempty"`
 	unknownFields         protoimpl.UnknownFields
 	sizeCache             protoimpl.SizeCache
 }
@@ -2494,6 +2495,13 @@ func (x *WorkspaceSpec) GetWriteLockWaitSeconds() int32 {
 	return 0
 }
 
+func (x *WorkspaceSpec) GetResumeManagedWorktree() bool {
+	if x != nil {
+		return x.ResumeManagedWorktree
+	}
+	return false
+}
+
 type McpServerSpec struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	Name           string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
@@ -2650,6 +2658,7 @@ type RuntimeCapabilities struct {
 	SupportsForkAnchor        bool     `protobuf:"varint,17,opt,name=supports_fork_anchor,json=supportsForkAnchor,proto3" json:"supports_fork_anchor,omitempty"`
 	SupportsLiveEffort        bool     `protobuf:"varint,18,opt,name=supports_live_effort,json=supportsLiveEffort,proto3" json:"supports_live_effort,omitempty"`
 	SupportsPriority          bool     `protobuf:"varint,19,opt,name=supports_priority,json=supportsPriority,proto3" json:"supports_priority,omitempty"`
+	SupportsWorkspaceWrite    bool     `protobuf:"varint,20,opt,name=supports_workspace_write,json=supportsWorkspaceWrite,proto3" json:"supports_workspace_write,omitempty"`
 	unknownFields             protoimpl.UnknownFields
 	sizeCache                 protoimpl.SizeCache
 }
@@ -2813,6 +2822,13 @@ func (x *RuntimeCapabilities) GetSupportsLiveEffort() bool {
 func (x *RuntimeCapabilities) GetSupportsPriority() bool {
 	if x != nil {
 		return x.SupportsPriority
+	}
+	return false
+}
+
+func (x *RuntimeCapabilities) GetSupportsWorkspaceWrite() bool {
+	if x != nil {
+		return x.SupportsWorkspaceWrite
 	}
 	return false
 }
@@ -3867,6 +3883,7 @@ type RunSpec struct {
 	IncludeWorkspacePatch bool   `protobuf:"varint,35,opt,name=include_workspace_patch,json=includeWorkspacePatch,proto3" json:"include_workspace_patch,omitempty"`
 	ForkAnchor            string `protobuf:"bytes,36,opt,name=fork_anchor,json=forkAnchor,proto3" json:"fork_anchor,omitempty"`
 	ServiceTier           string `protobuf:"bytes,37,opt,name=service_tier,json=serviceTier,proto3" json:"service_tier,omitempty"` // Empty for native default, "priority" to request faster service.
+	RequireWorkspaceWrite bool   `protobuf:"varint,38,opt,name=require_workspace_write,json=requireWorkspaceWrite,proto3" json:"require_workspace_write,omitempty"`
 	unknownFields         protoimpl.UnknownFields
 	sizeCache             protoimpl.SizeCache
 }
@@ -4158,6 +4175,13 @@ func (x *RunSpec) GetServiceTier() string {
 		return x.ServiceTier
 	}
 	return ""
+}
+
+func (x *RunSpec) GetRequireWorkspaceWrite() bool {
+	if x != nil {
+		return x.RequireWorkspaceWrite
+	}
+	return false
 }
 
 type TurnModelOptions struct {
@@ -5360,6 +5384,7 @@ type WorkspaceSummary struct {
 	PatchPreview string `protobuf:"bytes,13,opt,name=patch_preview,json=patchPreview,proto3" json:"patch_preview,omitempty"`
 	// The preview was shortened or withheld, independently of diff_stats.truncated.
 	PatchTruncated bool `protobuf:"varint,14,opt,name=patch_truncated,json=patchTruncated,proto3" json:"patch_truncated,omitempty"`
+	Removed        bool `protobuf:"varint,15,opt,name=removed,proto3" json:"removed,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -5488,6 +5513,13 @@ func (x *WorkspaceSummary) GetPatchPreview() string {
 func (x *WorkspaceSummary) GetPatchTruncated() bool {
 	if x != nil {
 		return x.PatchTruncated
+	}
+	return false
+}
+
+func (x *WorkspaceSummary) GetRemoved() bool {
+	if x != nil {
+		return x.Removed
 	}
 	return false
 }
@@ -6698,7 +6730,7 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\n" +
 	"created_at\x18\x0e \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x129\n" +
 	"\n" +
-	"expires_at\x18\x0f \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\"\x83\n" +
+	"expires_at\x18\x0f \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\"\xbb\n" +
 	"\n" +
 	"\rWorkspaceSpec\x12,\n" +
 	"\x04mode\x18\x01 \x01(\x0e2\x18.agentd.v1.WorkspaceModeR\x04mode\x12\x19\n" +
@@ -6727,7 +6759,8 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\x13restore_snapshot_id\x18\x15 \x01(\tR\x11restoreSnapshotId\x12L\n" +
 	"\x10restore_transfer\x18\x16 \x01(\v2!.agentd.v1.ArtifactTransferTargetR\x0frestoreTransfer\x12%\n" +
 	"\x0estorage_driver\x18\x17 \x01(\tR\rstorageDriver\x125\n" +
-	"\x17write_lock_wait_seconds\x18\x18 \x01(\x05R\x14writeLockWaitSeconds\x1a:\n" +
+	"\x17write_lock_wait_seconds\x18\x18 \x01(\x05R\x14writeLockWaitSeconds\x126\n" +
+	"\x17resume_managed_worktree\x18\x19 \x01(\bR\x15resumeManagedWorktree\x1a:\n" +
 	"\fEnvVarsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a@\n" +
@@ -6750,7 +6783,7 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\x1callow_ephemeral_bearer_token\x18\f \x01(\bR\x19allowEphemeralBearerToken\x1a6\n" +
 	"\bEnvEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xbc\b\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xf6\b\n" +
 	"\x13RuntimeCapabilities\x12'\n" +
 	"\x0fsupports_resume\x18\x01 \x01(\bR\x0esupportsResume\x12%\n" +
 	"\x0esupports_steer\x18\x02 \x01(\bR\rsupportsSteer\x12+\n" +
@@ -6771,7 +6804,8 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\x1csupports_user_config_exclude\x18\x10 \x01(\bR\x19supportsUserConfigExclude\x120\n" +
 	"\x14supports_fork_anchor\x18\x11 \x01(\bR\x12supportsForkAnchor\x120\n" +
 	"\x14supports_live_effort\x18\x12 \x01(\bR\x12supportsLiveEffort\x12+\n" +
-	"\x11supports_priority\x18\x13 \x01(\bR\x10supportsPriority\x1aA\n" +
+	"\x11supports_priority\x18\x13 \x01(\bR\x10supportsPriority\x128\n" +
+	"\x18supports_workspace_write\x18\x14 \x01(\bR\x16supportsWorkspaceWrite\x1aA\n" +
 	"\x13RefusedOptionsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xe4\x01\n" +
@@ -6890,7 +6924,7 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\x0ftarget_runtimes\x18\x06 \x03(\tR\x0etargetRuntimes\x12\x18\n" +
 	"\aversion\x18\a \x01(\tR\aversion\x12J\n" +
 	"\x0fbundle_transfer\x18\b \x01(\v2!.agentd.v1.ArtifactTransferTargetR\x0ebundleTransfer\x12*\n" +
-	"\x05files\x18\t \x03(\v2\x14.agentd.v1.SkillFileR\x05files\"\xe6\x0f\n" +
+	"\x05files\x18\t \x03(\v2\x14.agentd.v1.SkillFileR\x05files\"\x9e\x10\n" +
 	"\aRunSpec\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x1d\n" +
 	"\n" +
@@ -6934,7 +6968,8 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\x17include_workspace_patch\x18# \x01(\bR\x15includeWorkspacePatch\x12\x1f\n" +
 	"\vfork_anchor\x18$ \x01(\tR\n" +
 	"forkAnchor\x12!\n" +
-	"\fservice_tier\x18% \x01(\tR\vserviceTier\x1aA\n" +
+	"\fservice_tier\x18% \x01(\tR\vserviceTier\x126\n" +
+	"\x17require_workspace_write\x18& \x01(\bR\x15requireWorkspaceWrite\x1aA\n" +
 	"\x13CorrelationRefEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a;\n" +
@@ -7046,7 +7081,7 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\rchanged_files\x18\f \x03(\tR\fchangedFiles\x124\n" +
 	"\x16workspace_diff_summary\x18\r \x01(\tR\x14workspaceDiffSummary\x124\n" +
 	"\x16last_assistant_excerpt\x18\x0e \x01(\tR\x14lastAssistantExcerpt\x122\n" +
-	"\x15recent_tool_summaries\x18\x0f \x03(\tR\x13recentToolSummaries\"\xb1\x04\n" +
+	"\x15recent_tool_summaries\x18\x0f \x03(\tR\x13recentToolSummaries\"\xcb\x04\n" +
 	"\x10WorkspaceSummary\x12,\n" +
 	"\x04mode\x18\x01 \x01(\x0e2\x18.agentd.v1.WorkspaceModeR\x04mode\x12\x19\n" +
 	"\brepo_url\x18\x02 \x01(\tR\arepoUrl\x12\x19\n" +
@@ -7064,7 +7099,8 @@ const file_agentd_v1_common_proto_rawDesc = "" +
 	"\n" +
 	"diff_stats\x18\f \x01(\v2\x1d.agentd.v1.WorkspaceDiffStatsR\tdiffStats\x12#\n" +
 	"\rpatch_preview\x18\r \x01(\tR\fpatchPreview\x12'\n" +
-	"\x0fpatch_truncated\x18\x0e \x01(\bR\x0epatchTruncated\"\x86\x01\n" +
+	"\x0fpatch_truncated\x18\x0e \x01(\bR\x0epatchTruncated\x12\x18\n" +
+	"\aremoved\x18\x0f \x01(\bR\aremoved\"\x86\x01\n" +
 	"\x10InstructionLayer\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05scope\x18\x02 \x01(\tR\x05scope\x12\x1a\n" +

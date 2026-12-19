@@ -51,7 +51,14 @@ func (p *Provider) CleanupRunWorkspace(ctx context.Context, sessionID string, pr
 	if !managed || (meta.ManagedWT && !meta.RestoredSnapshot && meta.SessionID != sessionID) {
 		return unmanaged, nil
 	}
-	if !opts.Force {
+	if opts.RequireUnchanged {
+		if opts.Force || opts.DeleteBranch {
+			return spi.WorkspaceCleanupResult{}, errors.New("unsafe cleanup options")
+		}
+		if err := checkUnchanged(ctx, dir, meta, prepared); err != nil {
+			return spi.WorkspaceCleanupResult{}, err
+		}
+	} else if !opts.Force {
 		dirty, err := gitText(ctx, dir, "status", "--porcelain", "--untracked-files=normal")
 		if err != nil {
 			return spi.WorkspaceCleanupResult{}, err
@@ -70,6 +77,9 @@ func (p *Provider) CleanupRunWorkspace(ctx context.Context, sessionID string, pr
 		return spi.WorkspaceCleanupResult{}, err
 	}
 	result := spi.WorkspaceCleanupResult{Cleaned: true}
+	if opts.RequireUnchanged {
+		return result, nil
+	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	pruneErr := runGit(ctx, repo, "worktree", "prune", "--expire=now")
