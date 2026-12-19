@@ -15,3 +15,10 @@ type PreparedProcess interface {
 	OpenSession(ctx context.Context, req OpenRequest) (RuntimeSession, error)
 	Discard()
 }
+
+// AssistantPreviewSource exposes replaceable visible text outside the durable
+// event stream. Read all three values atomically. A nil channel disables it.
+// A change closes the returned channel. Callers must re-read the snapshot.
+type AssistantPreviewSource interface {
+	AssistantPreview() (text string, revision uint64, changed <-chan struct{})
+}

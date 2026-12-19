@@ -83,6 +83,9 @@ func (s *acpSession) receiveUpdate(ctx context.Context, raw json.RawMessage, chi
 	if tags.forwardedID != "" && s.children[nativeID].background {
 		return nil
 	}
+	if nativeID == s.nativeID && len(path) == 0 && (u.AgentMessageChunk != nil || u.ToolCall != nil) {
+		s.preview.clear()
+	}
 	s.projectUpdateLocked(nativeID, path, tags, u, envelope.Update.Status)
 	return nil
 }

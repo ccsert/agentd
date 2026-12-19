@@ -44,6 +44,7 @@ type acpSession struct {
 	nativeID            acpsdk.SessionId
 	setup               sessionSetup
 	dshModelSwitch      bool
+	preview             assistantPreview
 	modelConfigInvalid  bool
 	caps                *agentdv1.RuntimeCapabilities
 	closing             bool
@@ -206,6 +207,7 @@ func (s *acpSession) runPrompt(ctx context.Context, nativeID acpsdk.SessionId, t
 		Failure:  proto.CloneOf(s.failure),
 		Message:  string(resp.StopReason),
 	})
+	s.preview.clear()
 	turn.cancelInteractions()
 	s.active = nil
 	close(turn.done)

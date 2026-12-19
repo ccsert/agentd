@@ -25,7 +25,14 @@ func (d *Driver) SupportsProcessPreparation() bool {
 	// DSH migrates settings.yaml on process boot. Merely selecting an Agent
 	// must never rename the user's settings or edit their active profile.
 	home, ok := resolveDSHHome()
-	return d.isDSHPreset() && ok && !runtimes.HasLaunchConfig(home, "settings.yaml")
+	if !d.isDSHPreset() || !ok {
+		return false
+	}
+	if !runtimes.HasLaunchConfig(home, legacyFile) {
+		return true
+	}
+	info, err := os.Lstat(filepath.Join(home, legacyFile))
+	return d.dshProfile() && err == nil && info.Mode().IsRegular() && info.Size() > 0 && info.Size() <= maxLegacyBytes
 }
 
 func (d *Driver) PrepareProcess(ctx context.Context, scratch string) (spi.PreparedProcess, error) {
@@ -48,7 +55,14 @@ func (d *Driver) PrepareProcess(ctx context.Context, scratch string) (spi.Prepar
 	if err != nil {
 		return nil, err
 	}
-	args := d.preparationArgs(ctx, path, dir)
+	args := d.spec.Args
+	if d.dshProfile() {
+		args, err = d.dshArgs(ctx, path, dir, dshPrepare)
+		if err != nil {
+			_ = os.RemoveAll(dir)
+			return nil, err
+		}
+	}
 	if ctx.Err() != nil || !files.Unchanged() || !d.SupportsProcessPreparation() {
 		_ = os.RemoveAll(dir)
 		return nil, spi.ErrWarmUnavailable

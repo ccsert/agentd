@@ -127,6 +127,8 @@ message AnswerInteractionResponse {
 
 message GetRunRequest {
   string run_id = 1;
+  // Local operator only. Provisional text is separate from durable records.
+  bool include_assistant_preview = 2;
 }
 
 message GetRunResponse {
@@ -154,6 +156,9 @@ message GetRunResponse {
   bool pending_interactions_truncated = 21;
   RunInteractionPolicy interaction_policy = 22;
   SessionActivity activity = 23;
+  // Replace the previous preview. A cleared preview can have a nonzero revision.
+  string assistant_preview = 24;
+  uint64 assistant_preview_revision = 25;
 }
 
 message RunInteractionPolicy {
@@ -202,6 +207,8 @@ message SubscribeEventsRequest {
   string stream_id = 2;
   uint64 after_seq = 3;
   bool follow = 4;
+  // A local follow may end early on a revision change. Reread GetRun.
+  optional uint64 after_assistant_preview_revision = 5;
 }
 
 message SubscribeEventsResponse {

@@ -14,7 +14,7 @@ func TestDSHListingPatchOnlyTargetsUnconfiguredBuiltins(t *testing.T) {
 		builtin + "  config: {modelsTimeoutMs: 1500}\n", builtin + "  config: {apiKeyEnv: PRIVATE}\n",
 		builtin + "- name: cordis:group\n", "- id: llm-deepseek\n  name: local\n",
 	} {
-		if len(dshListingPatch([]byte(profile))) != 0 {
+		if len(listingOverrides(dshProfileEntries([]byte(profile)))) != 0 {
 			t.Fatalf("unsafe patch for %q", profile)
 		}
 	}
@@ -26,7 +26,7 @@ func TestDSHListingPatchOnlyTargetsUnconfiguredBuiltins(t *testing.T) {
 		{account + builtin + "  config: {baseURL: custom}\n", 1},
 	} {
 		var patches []listingPatch
-		if err := yaml.Unmarshal(dshListingPatch([]byte(tt.profile)), &patches); err != nil || len(patches) != tt.want {
+		if err := yaml.Unmarshal(listingOverrides(dshProfileEntries([]byte(tt.profile))), &patches); err != nil || len(patches) != tt.want {
 			t.Fatalf("patch count %d, err %v", len(patches), err)
 		}
 		for i, p := range patches {

@@ -47,7 +47,12 @@ func (d *Driver) probeInitialize(ctx context.Context, path string, level agentdv
 }
 
 func (d *Driver) probeHandshake(ctx context.Context, path string) (handshake, error) {
-	cmd := exec.CommandContext(ctx, path, d.spec.Args...)
+	args, cleanup, err := d.dshInspectionArgs(ctx, path)
+	defer cleanup()
+	if err != nil {
+		return handshake{}, err
+	}
+	cmd := exec.CommandContext(ctx, path, args...)
 	cmd.Env = d.probeEnvironment(cmd.Environ())
 	procgroup.Configure(cmd)
 	// Cancellation also needs to interrupt stdin and stdout before Wait.

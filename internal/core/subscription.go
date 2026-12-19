@@ -39,7 +39,7 @@ func (k *Kernel) ResolveSubscriptionStream(ctx context.Context, runID, streamID 
 // Subscribe replays persisted WAL records after afterSeq and optionally follows
 // live RecordEnvelope events for a stream until the run terminates or ctx ends.
 func (k *Kernel) Subscribe(ctx context.Context, streamID string, afterSeq uint64, follow bool, emit func(*agentdv1.RecordEnvelope) error) error {
-	return k.subscribe(ctx, streamID, afterSeq, follow, nil, emit)
+	return k.subscribe(ctx, streamID, afterSeq, follow, nil, nil, emit)
 }
 
 // SubscribeScoped ties an authorized stream to the lifetime of the caller's token.
@@ -56,7 +56,7 @@ func (k *Kernel) SubscribeScoped(ctx context.Context, token, runID, streamID str
 	if err != nil {
 		return err
 	}
-	return k.subscribe(ctx, streamID, afterSeq, follow, scope.revoked, func(rec *agentdv1.RecordEnvelope) error {
+	return k.subscribe(ctx, streamID, afterSeq, follow, scope.revoked, nil, func(rec *agentdv1.RecordEnvelope) error {
 		if rec.GetRunId() != owner {
 			return policyRejected("record is outside the caller's scope")
 		}
@@ -64,7 +64,7 @@ func (k *Kernel) SubscribeScoped(ctx context.Context, token, runID, streamID str
 	})
 }
 
-func (k *Kernel) subscribe(ctx context.Context, streamID string, afterSeq uint64, follow bool, revoked <-chan struct{}, emit func(*agentdv1.RecordEnvelope) error) error {
+func (k *Kernel) subscribe(ctx context.Context, streamID string, afterSeq uint64, follow bool, revoked, wake <-chan struct{}, emit func(*agentdv1.RecordEnvelope) error) error {
 	send := func(rec *agentdv1.RecordEnvelope) error {
 		select {
 		case <-revoked:
@@ -158,6 +158,8 @@ func (k *Kernel) subscribe(ctx context.Context, streamID string, afterSeq uint64
 			return ctx.Err()
 		case <-revoked:
 			return policyRejected("run token has expired")
+		case <-wake:
+			return nil
 		case <-live.overflow:
 			if err := replay(); err != nil {
 				return err

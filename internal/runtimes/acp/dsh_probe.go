@@ -23,17 +23,26 @@ func discoverDSH(probe nativeProbe, models bool) discovery {
 			ReasoningEfforts map[string]yaml.Node `yaml:"reasoningEfforts"`
 		} `yaml:"models"`
 	}
-	var entries []struct {
-		Name     string    `yaml:"name"`
-		Disabled yaml.Node `yaml:"disabled"`
-		Config   yaml.Node `yaml:"config"`
-	}
+	var entries []dshEntry
 	reply := probe("--profile", "acp", "--dump-config")
 	if reply.issue != 0 {
 		return discovery{issue: reply.issue}
 	}
 	if yaml.Unmarshal(reply.raw, &entries) != nil || entries == nil {
 		return discovery{issue: invalidCatalog}
+	}
+	// DSH's dump does not import settings.yaml. For a legacy-only installation
+	// expose those models before the first real start, without booting the
+	// importer. Do not override a configured or disabled provider.
+	for i, entry := range entries {
+		if entry.ID != "llm-pi-ai" || entry.Name != "@deepseek-ai/dsh-llm-pi-ai" || entry.Config.Kind != 0 || dshPluginDisabled(entry.Disabled) {
+			continue
+		}
+		if home, ok := resolveDSHHome(); ok {
+			if raw, err := legacySettings(home); err == nil && len(raw) > 0 {
+				entries[i].Config = legacyProvider(raw)
+			}
+		}
 	}
 	result := discovery{fromConfig: true}
 	var defaultModelDisplay string

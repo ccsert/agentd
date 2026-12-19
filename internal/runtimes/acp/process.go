@@ -221,6 +221,7 @@ func (s *acpSession) watchProcess(cmd *exec.Cmd, input, output *os.File, exited 
 }
 
 func (s *acpSession) stopLocked() {
+	s.preview.clear()
 	s.closing = true
 	s.queue = nil
 	close(s.stopping)

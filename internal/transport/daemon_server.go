@@ -303,6 +303,8 @@ func (s *DaemonServer) GetRun(ctx context.Context, req *connect.Request[agentdv1
 	}
 	if s.localAuthToken == "" {
 		resp.ResolvedWorkdir = ""
+	} else if _, scoped := requestScope(ctx); !scoped && req.Msg.IncludeAssistantPreview {
+		s.kernel.AttachAssistantPreview(resp)
 	}
 	return connect.NewResponse(resp), nil
 }
@@ -331,6 +333,9 @@ func (s *DaemonServer) SubscribeEvents(ctx context.Context, req *connect.Request
 	}
 	if streamID == "" {
 		return connect.NewError(connect.CodeInvalidArgument, errors.New("stream_id or run_id is required"))
+	}
+	if s.localAuthToken != "" && req.Msg.Follow && req.Msg.RunId != "" && req.Msg.AfterAssistantPreviewRevision != nil {
+		return s.kernel.SubscribeUntilPreview(ctx, req.Msg.RunId, streamID, req.Msg.AfterSeq, req.Msg.GetAfterAssistantPreviewRevision(), emit)
 	}
 	return s.kernel.Subscribe(ctx, streamID, req.Msg.GetAfterSeq(), req.Msg.GetFollow(), emit)
 }

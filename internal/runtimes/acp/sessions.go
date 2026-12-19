@@ -156,7 +156,12 @@ func (d *Driver) ListSessions(ctx context.Context, workdir string, limit int, cu
 	if err != nil {
 		return nil, "", fmt.Errorf("find ACP executable: %w", err)
 	}
-	cmd := exec.CommandContext(ctx, path, d.spec.Args...)
+	args, cleanup, err := d.dshInspectionArgs(ctx, path)
+	defer cleanup()
+	if err != nil {
+		return nil, "", err
+	}
+	cmd := exec.CommandContext(ctx, path, args...)
 	if d.isGeminiPreset() && params.Cwd != nil {
 		cmd.Dir = *params.Cwd
 	}

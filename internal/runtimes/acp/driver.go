@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"agentd.dev/agentd/internal/config"
+	"agentd.dev/agentd/internal/runtimes"
 	"agentd.dev/agentd/internal/spi"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 	acpsdk "github.com/coder/acp-go-sdk"
@@ -277,6 +278,18 @@ func (d *Driver) openSession(ctx context.Context, req spi.OpenRequest, prepared 
 		}
 		sess, init = prepared.session, prepared.init
 	} else {
+		if d.dshProfile() && env == nil && provider.dir == "" && len(provider.env) == 0 {
+			dir, dirErr := runtimes.PreparationDir(req.ScratchDir)
+			if dirErr == nil {
+				args, launchErr := d.dshArgs(ctx, binPath, dir, dshStart)
+				if launchErr == nil {
+					cmd.Args = append([]string{binPath}, args...)
+					provider.dir = dir
+				} else {
+					_ = os.RemoveAll(dir)
+				}
+			}
+		}
 		sess, runCtx, err = startSession(cmd, nativeID, hostQuestions, provider.dir, req.Spec)
 		if err != nil {
 			_ = os.RemoveAll(provider.dir)

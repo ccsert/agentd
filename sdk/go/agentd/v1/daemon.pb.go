@@ -1227,10 +1227,12 @@ func (x *AnswerInteractionResponse) GetResult() *CommandResult {
 }
 
 type GetRunRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	RunId         string                 `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state protoimpl.MessageState `protogen:"open.v1"`
+	RunId string                 `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	// Local operator only. Provisional text is separate from durable records.
+	IncludeAssistantPreview bool `protobuf:"varint,2,opt,name=include_assistant_preview,json=includeAssistantPreview,proto3" json:"include_assistant_preview,omitempty"`
+	unknownFields           protoimpl.UnknownFields
+	sizeCache               protoimpl.SizeCache
 }
 
 func (x *GetRunRequest) Reset() {
@@ -1270,6 +1272,13 @@ func (x *GetRunRequest) GetRunId() string {
 	return ""
 }
 
+func (x *GetRunRequest) GetIncludeAssistantPreview() bool {
+	if x != nil {
+		return x.IncludeAssistantPreview
+	}
+	return false
+}
+
 type GetRunResponse struct {
 	state               protoimpl.MessageState  `protogen:"open.v1"`
 	RunId               string                  `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
@@ -1296,8 +1305,11 @@ type GetRunResponse struct {
 	PendingInteractionsTruncated bool                  `protobuf:"varint,21,opt,name=pending_interactions_truncated,json=pendingInteractionsTruncated,proto3" json:"pending_interactions_truncated,omitempty"`
 	InteractionPolicy            *RunInteractionPolicy `protobuf:"bytes,22,opt,name=interaction_policy,json=interactionPolicy,proto3" json:"interaction_policy,omitempty"`
 	Activity                     *SessionActivity      `protobuf:"bytes,23,opt,name=activity,proto3" json:"activity,omitempty"`
-	unknownFields                protoimpl.UnknownFields
-	sizeCache                    protoimpl.SizeCache
+	// Replace the previous preview. A cleared preview can have a nonzero revision.
+	AssistantPreview         string `protobuf:"bytes,24,opt,name=assistant_preview,json=assistantPreview,proto3" json:"assistant_preview,omitempty"`
+	AssistantPreviewRevision uint64 `protobuf:"varint,25,opt,name=assistant_preview_revision,json=assistantPreviewRevision,proto3" json:"assistant_preview_revision,omitempty"`
+	unknownFields            protoimpl.UnknownFields
+	sizeCache                protoimpl.SizeCache
 }
 
 func (x *GetRunResponse) Reset() {
@@ -1489,6 +1501,20 @@ func (x *GetRunResponse) GetActivity() *SessionActivity {
 		return x.Activity
 	}
 	return nil
+}
+
+func (x *GetRunResponse) GetAssistantPreview() string {
+	if x != nil {
+		return x.AssistantPreview
+	}
+	return ""
+}
+
+func (x *GetRunResponse) GetAssistantPreviewRevision() uint64 {
+	if x != nil {
+		return x.AssistantPreviewRevision
+	}
+	return 0
 }
 
 type RunInteractionPolicy struct {
@@ -1852,13 +1878,15 @@ func (x *CleanupRunWorkspaceResponse) GetSnapshot() *WorkspaceSnapshotRef {
 }
 
 type SubscribeEventsRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	RunId         string                 `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
-	StreamId      string                 `protobuf:"bytes,2,opt,name=stream_id,json=streamId,proto3" json:"stream_id,omitempty"`
-	AfterSeq      uint64                 `protobuf:"varint,3,opt,name=after_seq,json=afterSeq,proto3" json:"after_seq,omitempty"`
-	Follow        bool                   `protobuf:"varint,4,opt,name=follow,proto3" json:"follow,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	RunId    string                 `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	StreamId string                 `protobuf:"bytes,2,opt,name=stream_id,json=streamId,proto3" json:"stream_id,omitempty"`
+	AfterSeq uint64                 `protobuf:"varint,3,opt,name=after_seq,json=afterSeq,proto3" json:"after_seq,omitempty"`
+	Follow   bool                   `protobuf:"varint,4,opt,name=follow,proto3" json:"follow,omitempty"`
+	// A local follow may end early on a revision change. Reread GetRun.
+	AfterAssistantPreviewRevision *uint64 `protobuf:"varint,5,opt,name=after_assistant_preview_revision,json=afterAssistantPreviewRevision,proto3,oneof" json:"after_assistant_preview_revision,omitempty"`
+	unknownFields                 protoimpl.UnknownFields
+	sizeCache                     protoimpl.SizeCache
 }
 
 func (x *SubscribeEventsRequest) Reset() {
@@ -1917,6 +1945,13 @@ func (x *SubscribeEventsRequest) GetFollow() bool {
 		return x.Follow
 	}
 	return false
+}
+
+func (x *SubscribeEventsRequest) GetAfterAssistantPreviewRevision() uint64 {
+	if x != nil && x.AfterAssistantPreviewRevision != nil {
+		return *x.AfterAssistantPreviewRevision
+	}
+	return 0
 }
 
 type SubscribeEventsResponse struct {
@@ -5568,9 +5603,11 @@ const file_agentd_v1_daemon_proto_rawDesc = "" +
 	"\x06sender\x18\x03 \x01(\v2\x13.agentd.v1.ActorRefR\x06sender\x12;\n" +
 	"\x06answer\x18\x04 \x01(\v2#.agentd.v1.AnswerInteractionCommandR\x06answer\"M\n" +
 	"\x19AnswerInteractionResponse\x120\n" +
-	"\x06result\x18\x01 \x01(\v2\x18.agentd.v1.CommandResultR\x06result\"&\n" +
+	"\x06result\x18\x01 \x01(\v2\x18.agentd.v1.CommandResultR\x06result\"b\n" +
 	"\rGetRunRequest\x12\x15\n" +
-	"\x06run_id\x18\x01 \x01(\tR\x05runId\"\xe0\t\n" +
+	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12:\n" +
+	"\x19include_assistant_preview\x18\x02 \x01(\bR\x17includeAssistantPreview\"\xcb\n" +
+	"\n" +
 	"\x0eGetRunResponse\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x1d\n" +
 	"\n" +
@@ -5598,7 +5635,9 @@ const file_agentd_v1_daemon_proto_rawDesc = "" +
 	"\x14pending_interactions\x18\x14 \x03(\v2\x1d.agentd.v1.InteractionRequestR\x13pendingInteractions\x12D\n" +
 	"\x1epending_interactions_truncated\x18\x15 \x01(\bR\x1cpendingInteractionsTruncated\x12N\n" +
 	"\x12interaction_policy\x18\x16 \x01(\v2\x1f.agentd.v1.RunInteractionPolicyR\x11interactionPolicy\x126\n" +
-	"\bactivity\x18\x17 \x01(\v2\x1a.agentd.v1.SessionActivityR\bactivity\"\x82\x02\n" +
+	"\bactivity\x18\x17 \x01(\v2\x1a.agentd.v1.SessionActivityR\bactivity\x12+\n" +
+	"\x11assistant_preview\x18\x18 \x01(\tR\x10assistantPreview\x12<\n" +
+	"\x1aassistant_preview_revision\x18\x19 \x01(\x04R\x18assistantPreviewRevision\"\x82\x02\n" +
 	"\x14RunInteractionPolicy\x12#\n" +
 	"\rapproval_mode\x18\x01 \x01(\tR\fapprovalMode\x12.\n" +
 	"\x13user_questions_mode\x18\x02 \x01(\tR\x11userQuestionsMode\x126\n" +
@@ -5629,12 +5668,14 @@ const file_agentd_v1_daemon_proto_rawDesc = "" +
 	"\acleaned\x18\x01 \x01(\bR\acleaned\x12%\n" +
 	"\x0ebranch_deleted\x18\x02 \x01(\bR\rbranchDeleted\x12\x18\n" +
 	"\amessage\x18\x03 \x01(\tR\amessage\x12;\n" +
-	"\bsnapshot\x18\x04 \x01(\v2\x1f.agentd.v1.WorkspaceSnapshotRefR\bsnapshot\"\x81\x01\n" +
+	"\bsnapshot\x18\x04 \x01(\v2\x1f.agentd.v1.WorkspaceSnapshotRefR\bsnapshot\"\xf4\x01\n" +
 	"\x16SubscribeEventsRequest\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x1b\n" +
 	"\tstream_id\x18\x02 \x01(\tR\bstreamId\x12\x1b\n" +
 	"\tafter_seq\x18\x03 \x01(\x04R\bafterSeq\x12\x16\n" +
-	"\x06follow\x18\x04 \x01(\bR\x06follow\"L\n" +
+	"\x06follow\x18\x04 \x01(\bR\x06follow\x12L\n" +
+	" after_assistant_preview_revision\x18\x05 \x01(\x04H\x00R\x1dafterAssistantPreviewRevision\x88\x01\x01B#\n" +
+	"!_after_assistant_preview_revision\"L\n" +
 	"\x17SubscribeEventsResponse\x121\n" +
 	"\x06record\x18\x01 \x01(\v2\x19.agentd.v1.RecordEnvelopeR\x06record\"\xe2\x01\n" +
 	"\x0fListRunsRequest\x12,\n" +
@@ -6312,6 +6353,7 @@ func file_agentd_v1_daemon_proto_init() {
 	file_agentd_v1_local_host_proto_init()
 	file_agentd_v1_record_proto_init()
 	file_agentd_v1_daemon_proto_msgTypes[1].OneofWrappers = []any{}
+	file_agentd_v1_daemon_proto_msgTypes[25].OneofWrappers = []any{}
 	file_agentd_v1_daemon_proto_msgTypes[66].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

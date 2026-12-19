@@ -65,6 +65,9 @@ func (c sessionConn) open(ctx context.Context, method string, params any) (sessi
 
 func (s *acpSession) handleClientRequest(ctx context.Context, method string, raw json.RawMessage) (any, *acpsdk.RequestError) {
 	switch method {
+	case "_agentd/assistant_preview":
+		s.receivePreview(raw)
+		return nil, nil
 	case acpsdk.ClientMethodSessionUpdate:
 		return nil, s.receiveUpdate(ctx, raw, false)
 	case openCodeChildMethod:

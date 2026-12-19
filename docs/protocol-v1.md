@@ -473,3 +473,7 @@ DaemonService.InterruptTurn 接收 run_id、command_id、stream_id、after_seq�
 ## 本机进程准备
 
 DaemonService.PrepareRuntime 只接收 runtime_id。accepted 表示已安排或已有相同准备工作，不保证进程就绪。只有本机 StartRunRequest.allow_prepared_process 显式允许且配置兼容时才可以消费。StartRunResponse.used_prepared_process 仅表示本次实际命中，不参与幂等摘要。旧服务忽略该优化。准备本身不创建运行、工作区或对话，不调用模型，不接受消息、模型凭据或目录。现有会话续接、分叉、租约、权限和显式选模规则保持不变。
+
+### 生成中的临时正文
+
+GetRunRequest.include_assistant_preview 只对认证过的本机操作员及本机独占运行有效。GetRunResponse.assistant_preview 是脱敏后的可替换正文，assistant_preview_revision 只在当前执行流内有效。空文本清除临时正文。SubscribeEventsRequest.after_assistant_preview_revision 仅对相同权限的跟随订阅生效，版本发生变化时允许提前结束订阅，调用者重读 GetRun。该信号不占序号，不写 WAL，不替代已提交的助手消息，不向远端或运行令牌提供。旧客户端没有请求时行为不变。
