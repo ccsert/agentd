@@ -77,3 +77,18 @@ func normalizeCatalog(d *pb.RuntimeDescriptor, level pb.ProbeLevel, probeErr, ct
 	}
 	d.ModelCatalogState, d.ModelCatalogIssue = state, issue
 }
+
+func validLocalCatalogPreview(d *pb.RuntimeDescriptor) bool {
+	if !d.GetInstalled() || d.GetProbeError() != "" ||
+		d.GetModelCatalogState() != pb.ModelCatalogState_MODEL_CATALOG_STATE_PARTIAL ||
+		d.GetModelCatalogIssue() != pb.ModelCatalogIssue_MODEL_CATALOG_ISSUE_UNSPECIFIED ||
+		len(d.Models) == 0 {
+		return false
+	}
+	for _, m := range d.Models {
+		if strings.TrimSpace(m.GetId()) == "" {
+			return false
+		}
+	}
+	return true
+}

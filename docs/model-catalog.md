@@ -8,7 +8,7 @@
 
 | 状态 | 含义 |
 | --- | --- |
-| NOT_PROBED | 本地安装检查、仅账号探测或未安装时没有请求目录。 |
+| NOT_PROBED | 普通本地安装检查（未显式请求 `catalog_only` 预览）、仅账号探测或未安装时没有请求目录。 |
 | AVAILABLE | 成功取得非空的可识别模型列表。 |
 | EMPTY | 上游明确返回合法空列表。 |
 | PARTIAL | 有部分有效模型，另有分页、字段或请求失败，或只有来自配置等途径补充的模型。不保证完整性。 |
@@ -35,4 +35,4 @@ issue 使用固定枚举。正常时为 UNSPECIFIED。其余值分别为 REQUEST
 
 ### 界面快速读取
 
-`ProbeRuntimesRequest` 与 `StreamRuntimeProbesRequest` 的 `catalog_only` 仅在 MODELS 级别生效。支持此提示的驱动跳过独立账号、认证与配额补查，保留模型、默认选择、推理强度和上下文等目录元数据。取不到独立账号证据时认证状态为 NOT_PROBED，调用方不得据此认为已登录或退出。其他驱动和旧服务端可按原有方式完整探测。请求默认关闭，节点诊断、深度探测与心跳行为不变。两类结果使用不同缓存键，`max_age_seconds=0` 仍然强制读取。
+`ProbeRuntimesRequest` 与 `StreamRuntimeProbesRequest` 的 `catalog_only` 仅在显式 `PROBE_LEVEL_LOCAL` 与 `PROBE_LEVEL_MODELS` 级别生效，忽略 `PROBE_LEVEL_ACCOUNT` 与 `PROBE_LEVEL_UNSPECIFIED`（即使后者规范化为 `LOCAL`）。在 `MODELS` 级别下，支持此提示的驱动跳过独立账号、认证与配额补查，保留模型、默认选择、推理强度和上下文等目录元数据；取不到独立账号证据时认证状态为 `NOT_PROBED`，调用方不得据此认为已登录或退出，其他驱动和旧服务端可按原有方式完整探测。在显式 `LOCAL` 级别下，支持此提示的驱动可返回只读 `PARTIAL` 本地缓存预览（仅在 `installed=true`、无错误与问题码、非空列表且模型 ID 非空时保留，受 15 秒短 TTL 上限约束；不表示认证态或目录完整，其余情况回退 `NOT_PROBED`）。请求默认关闭，节点诊断、深度探测与心跳行为不变（`GetStatus`、`ProbeHeartbeat` 与远程心跳路径不设置 `catalog_only`）。结果按 `(runtime_id, level, catalog_only)` 严格区分缓存键，不与普通 `LOCAL` 或完整 `MODELS` 混用，`max_age_seconds=0` 仍然强制读取。

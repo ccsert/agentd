@@ -208,7 +208,9 @@ export type StreamRuntimeProbesRequest = Message<"agentd.v1.StreamRuntimeProbesR
   maxAgeSeconds: number;
 
   /**
-   * MODELS only: skip independent account and quota checks when supported.
+   * For explicit LOCAL, allow a cached PARTIAL read-only model preview when
+   * supported. For MODELS, skip independent account and quota checks when
+   * supported. Ignored for ACCOUNT and UNSPECIFIED.
    *
    * @generated from field: bool catalog_only = 4;
    */

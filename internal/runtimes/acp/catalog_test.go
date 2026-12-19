@@ -135,6 +135,27 @@ func runNativeCatalogFixture(mode, pidFile string) int {
 			fmt.Println("raw-secret")
 			return 2
 		}
+	case "models":
+		if os.WriteFile(pidFile, []byte(strconv.Itoa(os.Getpid())), 0600) != nil {
+			return 2
+		}
+		switch mode {
+		case "antigravity-ok":
+			fmt.Println("neon-id\tNeon\nflash-id\tFlash")
+		case "antigravity-empty":
+		case "antigravity-invalid":
+			fmt.Println("not-a-tsv-catalog")
+		case "antigravity-timeout":
+			time.Sleep(30 * time.Second)
+		default:
+			fmt.Println("raw-secret")
+			return 2
+		}
+	case "usage":
+		if os.WriteFile(pidFile+".usage", []byte(strconv.Itoa(os.Getpid())), 0600) != nil {
+			return 2
+		}
+		fmt.Println("Gemini Models\tWeekly Limit Remaining\t50%\t2026-12-09T12:00:00Z")
 	default:
 		return 2
 	}
@@ -342,6 +363,107 @@ func TestDSHCatalogOnlyFastPathAndFallback(t *testing.T) {
 				desc.GetDefaultModel() != tc.wantDefault || len(desc.GetModels()) != tc.wantModels ||
 				strings.Contains(desc.String(), "fixture-secret") || strings.Contains(desc.String(), "raw-secret") {
 				t.Fatalf("unexpected desc: %v", desc)
+			}
+		})
+	}
+}
+
+func TestAntigravityCatalogOnlyFastPath(t *testing.T) {
+	const (
+		available   = pb.ModelCatalogState_MODEL_CATALOG_STATE_AVAILABLE
+		failed      = pb.ModelCatalogState_MODEL_CATALOG_STATE_FAILED
+		notProbed   = pb.RuntimeAuthState_RUNTIME_AUTH_STATE_NOT_PROBED
+		ready       = pb.RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED
+		notReady    = pb.RuntimeAuthState_RUNTIME_AUTH_STATE_UNAUTHENTICATED
+		requestFail = pb.ModelCatalogIssue_MODEL_CATALOG_ISSUE_REQUEST_FAILED
+		invalid     = pb.ModelCatalogIssue_MODEL_CATALOG_ISSUE_INVALID_RESPONSE
+		timeout     = pb.ModelCatalogIssue_MODEL_CATALOG_ISSUE_TIMEOUT
+		modelsLevel = pb.ProbeLevel_PROBE_LEVEL_MODELS
+		acctLevel   = pb.ProbeLevel_PROBE_LEVEL_ACCOUNT
+	)
+	specs := BuiltinPresets()
+	base := specs[slices.IndexFunc(specs, func(s Spec) bool { return s.ID == "antigravity" })]
+	base.Executable = os.Args[0]
+	base.Args = []string{"--probe-stdio"}
+	base.VersionArgs = []string{"--probe-version"}
+
+	for _, tc := range []struct {
+		name, mode, result string
+		level              pb.ProbeLevel
+		catalogOnly        bool
+		budget             time.Duration
+		wantHandshake      bool
+		wantModelsCmd      bool
+		wantUsage          bool
+		wantAuth           pb.RuntimeAuthState
+		wantState          pb.ModelCatalogState
+		wantIssue          pb.ModelCatalogIssue
+		wantDefault        string
+		wantModels         int
+	}{
+		{"models hit skips usage and handshake", "antigravity-ok", "", modelsLevel, true, 3 * time.Second, false, true, false, notProbed, available, 0, "neon-id", 2},
+		{"models failure skips usage and handshake", "antigravity-fail", "", modelsLevel, true, 3 * time.Second, false, true, false, notProbed, failed, requestFail, "", 0},
+		{"models empty skips usage and handshake", "antigravity-empty", "", modelsLevel, true, 3 * time.Second, false, true, false, notProbed, failed, invalid, "", 0},
+		{"models invalid skips usage and handshake", "antigravity-invalid", "", modelsLevel, true, 3 * time.Second, false, true, false, notProbed, failed, invalid, "", 0},
+		{"models timeout skips usage and handshake", "antigravity-timeout", "", modelsLevel, true, time.Second, false, true, false, notProbed, failed, timeout, "", 0},
+		{"full models probe keeps handshake and quota", "antigravity-ok", `{"protocolVersion":1}`, modelsLevel, false, 3 * time.Second, true, true, true, ready, available, 0, "neon-id", 2},
+		{"full models probe keeps explicit auth denial", "antigravity-ok", `{"protocolVersion":1,"authenticated":false}`, modelsLevel, false, 3 * time.Second, true, true, true, notReady, available, 0, "neon-id", 2},
+		{"account probe ignores catalogOnly and checks quota", "antigravity-ok", `{"protocolVersion":1}`, acctLevel, true, 3 * time.Second, true, false, true, ready, pb.ModelCatalogState_MODEL_CATALOG_STATE_NOT_PROBED, 0, "", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := setupDiscoveryHome(t)
+			settings := filepath.Join(dir, ".gemini", "antigravity-cli")
+			if err := os.MkdirAll(settings, 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(settings, "settings.json"), []byte(`{"model":"Neon"}`), 0600); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("GORACE", "atexit_sleep_ms=0")
+			pid := filepath.Join(dir, "probe.pid")
+			t.Setenv(probeFixtureEnv, pid)
+			t.Setenv("AGENTD_TEST_ACP_PROBE_SCENARIO", "")
+			t.Setenv("AGENTD_TEST_ACP_PROBE_RESULT", tc.result)
+			t.Setenv("AGENTD_TEST_NATIVE_CATALOG", tc.mode)
+			ctx := t.Context()
+			if tc.catalogOnly {
+				ctx = spi.WithCatalogOnly(ctx)
+			}
+			ctx, cancel := context.WithTimeout(ctx, tc.budget)
+			defer cancel()
+			desc, err := New(base).Probe(ctx, tc.level)
+			if err != nil {
+				t.Fatalf("probe error: %v", err)
+			}
+			_, handshakeErr := os.Stat(pid)
+			if (handshakeErr == nil) != tc.wantHandshake {
+				t.Fatalf("handshake ran=%t want=%t (err=%v)", handshakeErr == nil, tc.wantHandshake, handshakeErr)
+			}
+			_, modelsErr := os.Stat(pid + ".native")
+			if (modelsErr == nil) != tc.wantModelsCmd {
+				t.Fatalf("models command ran=%t want=%t (err=%v)", modelsErr == nil, tc.wantModelsCmd, modelsErr)
+			}
+			_, usageErr := os.Stat(pid + ".native.usage")
+			if (usageErr == nil) != tc.wantUsage {
+				t.Fatalf("usage command ran=%t want=%t (err=%v)", usageErr == nil, tc.wantUsage, usageErr)
+			}
+			if tc.wantHandshake {
+				assertProbeReaped(t, pid)
+			}
+			if tc.wantModelsCmd {
+				assertProbeReaped(t, pid+".native")
+			}
+			if tc.wantUsage {
+				assertProbeReaped(t, pid+".native.usage")
+			}
+			if desc.GetAuthState() != tc.wantAuth || desc.GetAuthenticated() != (tc.wantAuth == ready) ||
+				desc.GetModelCatalogState() != tc.wantState || desc.GetModelCatalogIssue() != tc.wantIssue ||
+				desc.GetDefaultModel() != tc.wantDefault || len(desc.GetModels()) != tc.wantModels ||
+				desc.GetProbeError() != "" || strings.Contains(desc.String(), "raw-secret") {
+				t.Fatalf("unexpected desc: %v", desc)
+			}
+			if tc.wantDefault != "" && !desc.Models[0].GetIsDefault() {
+				t.Fatalf("expected default model flag on %v", desc.Models[0])
 			}
 		})
 	}

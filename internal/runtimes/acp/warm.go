@@ -16,7 +16,7 @@ func (*Driver) SupportsWarmReuse() bool { return true }
 func (s *acpSession) ParkForReuse() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closing || disconnected(s.conn.Done()) || s.active != nil || s.transition || len(s.queue) != 0 ||
+	if s.closing || s.modelConfigInvalid || disconnected(s.conn.Done()) || s.active != nil || s.transition || len(s.queue) != 0 ||
 		len(s.interactions) != 0 || s.runState != pb.RunState_RUN_STATE_SUCCEEDED || s.nativeID == "" {
 		return false
 	}

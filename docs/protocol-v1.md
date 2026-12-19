@@ -291,7 +291,7 @@ SQLite 迁移 `0009_local_stream_rejection_recovery.sql` 增加拒绝原因列�
 模型目录状态与问题码见[运行时模型目录](model-catalog.md)，与认证状态分开判定。
 
 避免一次探测引发意外联网或启动重型进程：
-- `PROBE_LEVEL_LOCAL`：仅探测本机可执行文件是否存在、版本号与静态能力基线（零联网、低延迟）。
+- `PROBE_LEVEL_LOCAL`：仅探测本机可执行文件是否存在、版本号与静态能力基线（零联网、低延迟；显式传入 `catalog_only` 时允许受支持的驱动附带只读 `PARTIAL` 本地缓存预览，不影响心跳）。
 - `PROBE_LEVEL_ACCOUNT`：检查本机 CLI 登录/认证态与账号配额（可能联网或刷新令牌，需显式请求）。
 - `PROBE_LEVEL_MODELS`：拉取可用模型与 effort/reasoning 选项列表（可能拉起短时子进程）。上游明确提供默认模型时，返回 `RuntimeDescriptor.default_model`，并在匹配的 `ModelDescriptor` 上设置 `is_default`。没有上游默认值时字段留空。
 
@@ -431,4 +431,35 @@ RuntimeCapabilities.supports_priority 标记驱动可传递优先服务请求，
 
 活动会话的 GetRun 和 ListRuns 返回当前流已持久化的最近根级用量快照，包括运行时上报的 context_used_tokens 和 context_window_tokens。忽略子代理独立报告，未上报时保持未知。终态使用终态事件。
 
-`ProbeRuntimesRequest` 和 `StreamRuntimeProbesRequest` 追加可选语义的布尔字段 `catalog_only = 4`，仅用于 MODELS 级别。详见 [模型目录快速读取](model-catalog.md#界面快速读取)。
+`ProbeRuntimesRequest` 和 `StreamRuntimeProbesRequest` 追加可选语义的布尔字段 `catalog_only = 4`，仅用于显式 `PROBE_LEVEL_LOCAL`（允许受支持的驱动返回只读 `PARTIAL` 本地缓存预览）与 `PROBE_LEVEL_MODELS`（跳过独立账号与配额补查）级别，忽略 `ACCOUNT` 与 `UNSPECIFIED`，不影响心跳。详见 [模型目录快速读取](model-catalog.md#界面快速读取) 与 [本地模型预览](#本地模型预览local--catalog_only)。
+
+## 空闲会话按轮换模（`DeliverModelInput`）
+
+为避免在持续会话中切换模型时关闭旧 Run、重启底层 CLI 进程产生额外开销，新增独立本机 RPC `DaemonService.DeliverModelInput(DeliverModelInputRequest) returns (DeliverModelInputResponse)`。旧版本守护进程会明确返回 `UNIMPLEMENTED`，调用方绝不应静默忽略换模请求并向旧模型投递消息。
+
+- **结构定义**：
+  - `TurnModelOptions` 仅包含三个字符串字段：`model`、`reasoning_effort`、`service_tier`。
+  - `DeliverModelInputRequest` 包含 `run_id`、`command_id`、`sender`、`input`（`DeliverInputCommand`）与 `turn_model`（`TurnModelOptions`）。
+  - `DeliverModelInputResponse` 包含 `result`（`CommandResult`）。
+  - `SemanticEvent` 追加 `turn_model = 12`（`TurnModelOptions`），附着在换模投递的 `USER_INPUT` 事件上（含驱动 echo 与内核补写的记录）。
+  - `RunInteractionPolicy` 追加 `turn_model = 5`（`TurnModelOptions`），持久化于既有 SQLite `runs.interaction_policy_proto` 列。
+- **准入与安全边界**：
+  - 仅限本机管理员凭据调用（不加入 Run Token 白名单）。
+  - 要求显式提供非空 `run_id`、`command_id`、`input` 与 `turn_model.model`，且 `input.mode` 必须为 `DELIVERY_MODE_WHEN_IDLE`；`service_tier` 为空或 `priority`（请求 `priority` 时需运行时 `supports_priority` 能力支持）。
+  - 仅允许本地（`RUN_ORIGIN_LOCAL`）、当前空闲、无排队轮次且无待处理交互的会话执行。
+  - 禁止影响暖池配置绑定（`close_after_turn` 或已挂接暖池会话）、携带自定义或受限 `model_provider` 的会话、以及受平台锁定供应商或 `allowed_models` 策略禁止的切换。
+  - 复用内核现有 `execute` 命令闸门、`command_dedup` 幂等、`BeforeDeliverInput` Hook、`inputWALRecord`/echo 关联、脱敏与回执落盘逻辑。
+  - 运行时明确不支持时，必须在发送消息前仅返回 `DELIVERY_STATUS_REJECTED_UNSUPPORTED`；一旦已尝试投递后出错，不得返回 `DELIVERY_STATUS_REJECTED_UNSUPPORTED`。
+- **回读与重启恢复**：
+  - `GetRunResponse.model` 与 `RunSummary.model` 始终保留初始模型。
+  - 仅在命令回执确认接受时，与 `command_dedup` 同事务更新 `runs.interaction_policy_proto` 中的 `turn_model`，并保留 `approval_mode`、`user_questions_mode`、`user_configuration_mode`、`service_tier` 等全部非模型字段（任意驱动上报事件都不得修改该配置）。
+  - 调用方通过 `GetRun.interaction_policy.turn_model` 读取最新已接受的模型配置，通过事件流中 `USER_INPUT` 事件的 `turn_model` 回放每一轮的模型选择。
+
+## 本地模型预览（`LOCAL` + `catalog_only`）
+
+`ProbeRuntimesRequest` 与 `StreamRuntimeProbesRequest` 的 `catalog_only` 除既有 `MODELS` 级别外，在本机管理接口上还支持显式 `PROBE_LEVEL_LOCAL` 级别（仅限已通过既有传输鉴权的本机请求；非本机监听与 Run Token 权限边界沿用既有 `DaemonServer` 规则）：
+
+- **显式层级约束**：仅当请求显式指定 `PROBE_LEVEL_LOCAL` 或 `PROBE_LEVEL_MODELS` 且 `catalog_only = true` 时才向驱动传递 `spi.WithCatalogOnly(ctx)`。`PROBE_LEVEL_ACCOUNT` 与 `PROBE_LEVEL_UNSPECIFIED`（即使底层规范化为 `LOCAL`）均不传递也不生效 `catalog_only`。
+- **只读预览归一化**：在 `PROBE_LEVEL_LOCAL` + `catalog_only` 下，仅当驱动返回 `installed = true`、`err == nil`、`ctx.Err() == nil`、`model_catalog_state = MODEL_CATALOG_STATE_PARTIAL`、`model_catalog_issue = MODEL_CATALOG_ISSUE_UNSPECIFIED` 且全部模型条目含非空 ID 时保留该预览；其余状态（如 `AVAILABLE`、`EMPTY`、带 issue、含空 ID 或超时）均回退到既有归一化规则并清空为 `MODEL_CATALOG_STATE_NOT_PROBED`。原 `PROBE_LEVEL_MODELS` 语义保持不变。
+- **缓存隔离与短 TTL**：`probeKey` 按 `(runtime_id, level, catalog_only)` 严格区分，`LOCAL + catalog_only` 绝不与普通 `LOCAL` 缓存混用；`LOCAL + catalog_only` 的合法 `PARTIAL` 预览与 `MODELS + catalog_only` 一样受 `partialCatalogCacheTTL`（15 秒）上限约束，`max_age_seconds = 0` 强制刷新。
+- **隔离远程心跳**：`GetStatus`、`ProbeHeartbeat` 与远程控制面心跳路径不设置 `catalog_only`，且缓存键与 `LOCAL + catalog_only` 分离，确保本机原生缓存预览不会进入普通 `LOCAL` 结果或远程心跳。

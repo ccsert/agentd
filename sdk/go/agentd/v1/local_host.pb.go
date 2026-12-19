@@ -454,7 +454,9 @@ type StreamRuntimeProbesRequest struct {
 	Level         ProbeLevel             `protobuf:"varint,1,opt,name=level,proto3,enum=agentd.v1.ProbeLevel" json:"level,omitempty"`
 	RuntimeIds    []string               `protobuf:"bytes,2,rep,name=runtime_ids,json=runtimeIds,proto3" json:"runtime_ids,omitempty"`
 	MaxAgeSeconds uint32                 `protobuf:"varint,3,opt,name=max_age_seconds,json=maxAgeSeconds,proto3" json:"max_age_seconds,omitempty"`
-	// MODELS only: skip independent account and quota checks when supported.
+	// For explicit LOCAL, allow a cached PARTIAL read-only model preview when
+	// supported. For MODELS, skip independent account and quota checks when
+	// supported. Ignored for ACCOUNT and UNSPECIFIED.
 	CatalogOnly   bool `protobuf:"varint,4,opt,name=catalog_only,json=catalogOnly,proto3" json:"catalog_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

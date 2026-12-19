@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
 
 	"agentd.dev/agentd/internal/runtimes"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
@@ -17,7 +18,14 @@ const interruptTimeout = 5 * time.Second
 
 type turnState struct {
 	id                    string
+	model                 string
 	ready, ended, settled chan struct{}
+}
+
+type turnOptions struct {
+	model       string
+	effort      string
+	serviceTier string
 }
 
 type turnInfo struct {
@@ -44,12 +52,64 @@ func (s *session) setTurnIDLocked(turn *turnState, id string) {
 	}
 }
 
-func (s *session) startTurn(ctx context.Context, turn *turnState, input delivery) (string, error) {
+func (s *session) activeTurnModelLocked(turnID string) string {
+	if turnID == "" || turnID != s.lastTurnID {
+		for _, turn := range []*turnState{s.active, s.starting} {
+			if turn != nil && turn.model != "" && (turnID == "" || turn.id == "" || turn.id == turnID) {
+				return turn.model
+			}
+		}
+	}
+	return s.modelID
+}
+
+func validateTurnModelOptions(opts *agentdv1.TurnModelOptions, supportsPriority bool) (turnOptions, error) {
+	model, effort, tier := opts.GetModel(), opts.GetReasoningEffort(), opts.GetServiceTier()
+	if model != strings.TrimSpace(model) || strings.IndexFunc(model, unicode.IsControl) >= 0 {
+		return turnOptions{}, errors.New("codex model option contains invalid whitespace or control characters")
+	}
+	if effort != strings.TrimSpace(effort) || strings.IndexFunc(effort, unicode.IsControl) >= 0 {
+		return turnOptions{}, errors.New("codex reasoning effort option contains invalid whitespace or control characters")
+	}
+	if tier != "" && (tier != "priority" || !supportsPriority) {
+		return turnOptions{}, fmt.Errorf("codex does not support service tier %q", tier)
+	}
+	return turnOptions{model: model, effort: effort, serviceTier: tier}, nil
+}
+
+func (s *session) resolveTurnModelOptionsLocked(req turnOptions) (turnOptions, error) {
+	if s.customProvider != "" && req.model != "" {
+		req.model = strings.TrimPrefix(req.model, s.customProvider+"/")
+		if req.model == "" {
+			return turnOptions{}, errors.New("codex model option is empty after removing provider prefix")
+		}
+	}
+	if s.modelExplicit && req.model == "" {
+		return turnOptions{}, errors.New("codex cannot reset model to default on an active thread")
+	}
+	if s.effort != "" && req.effort == "" {
+		return turnOptions{}, errors.New("codex cannot reset reasoning effort to default on an active thread")
+	}
+	if s.serviceTier != "" && req.serviceTier == "" {
+		return turnOptions{}, errors.New("codex cannot disable priority service tier on an active thread")
+	}
+	return req, nil
+}
+
+func (s *session) startTurn(ctx context.Context, turn *turnState, input delivery, override *turnOptions) (string, error) {
+	s.mu.Lock()
+	threadID := s.nativeID
+	selected := turnOptions{model: s.turnModel, effort: s.effort, serviceTier: s.serviceTier}
+	if override != nil {
+		selected = *override
+	}
+	s.mu.Unlock()
 	params := struct {
 		turnInput
+		Model       string `json:"model,omitempty"`
 		Effort      string `json:"effort,omitempty"`
 		ServiceTier string `json:"serviceTier,omitempty"`
-	}{turnInput{s.threadID(), input.items}, s.effort, s.serviceTier}
+	}{turnInput{threadID, input.items}, selected.model, selected.effort, selected.serviceTier}
 	var result struct {
 		Turn turnInfo `json:"turn"`
 	}
@@ -64,6 +124,15 @@ func (s *session) startTurn(ctx context.Context, turn *turnState, input delivery
 		err = errors.New("codex turn/start response did not match the observed turn")
 	}
 	if err == nil {
+		if override != nil {
+			if override.model != "" {
+				s.modelID = override.model
+				s.turnModel = override.model
+				s.modelExplicit = true
+			}
+			s.effort = override.effort
+			s.serviceTier = override.serviceTier
+		}
 		s.setTurnIDLocked(turn, result.Turn.ID)
 		s.emitLocked(recordLocation{turnID: turn.id}, runtimes.UserInputEvent(input.inputID, input.sender, input.content))
 	} else {
@@ -95,14 +164,43 @@ func (s *session) Deliver(ctx context.Context, commandID string, sender *agentdv
 	if err != nil {
 		return s.ack(input, "", agentdv1.DeliveryStatus_DELIVERY_STATUS_REJECTED_UNSUPPORTED, err), nil
 	}
-	turnID, status, err := s.deliver(ctx, input, cmd.GetMode())
+	turnID, status, err := s.deliver(ctx, input, cmd.GetMode(), nil)
 	if errors.Is(err, errSessionClosed) {
 		return nil, err
 	}
 	return s.ack(input, turnID, status, err), nil
 }
 
-func (s *session) deliver(ctx context.Context, input delivery, mode agentdv1.DeliveryMode) (string, agentdv1.DeliveryStatus, error) {
+func (s *session) DeliverModelInput(ctx context.Context, commandID string, sender *agentdv1.ActorRef, cmd *agentdv1.DeliverInputCommand, opts *agentdv1.TurnModelOptions) (*agentdv1.CommandResult, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if cmd == nil {
+		return nil, errors.New("codex deliver requires input")
+	}
+	if opts == nil {
+		return nil, errors.New("codex deliver model input requires model options")
+	}
+	input, err := newDelivery(commandID, cmd.GetInputId(), sender, cmd.GetContent(), cmd.GetParts())
+	if err != nil {
+		return s.ack(input, "", agentdv1.DeliveryStatus_DELIVERY_STATUS_REJECTED_UNSUPPORTED, err), nil
+	}
+	if cmd.GetMode() != agentdv1.DeliveryMode_DELIVERY_MODE_WHEN_IDLE {
+		return s.ack(input, "", agentdv1.DeliveryStatus_DELIVERY_STATUS_REJECTED_UNSUPPORTED,
+			errors.New("codex model switching requires DELIVERY_MODE_WHEN_IDLE")), nil
+	}
+	requested, err := validateTurnModelOptions(opts, s.EffectiveCapabilities().GetSupportsPriority())
+	if err != nil {
+		return s.ack(input, "", agentdv1.DeliveryStatus_DELIVERY_STATUS_REJECTED_UNSUPPORTED, err), nil
+	}
+	turnID, status, err := s.deliver(ctx, input, cmd.GetMode(), &requested)
+	if errors.Is(err, errSessionClosed) {
+		return nil, err
+	}
+	return s.ack(input, turnID, status, err), nil
+}
+
+func (s *session) deliver(ctx context.Context, input delivery, mode agentdv1.DeliveryMode, override *turnOptions) (string, agentdv1.DeliveryStatus, error) {
 	s.mu.Lock()
 	if s.stopped() {
 		s.mu.Unlock()
@@ -136,6 +234,14 @@ func (s *session) deliver(ctx context.Context, input delivery, mode agentdv1.Del
 			s.mu.Unlock()
 			return "", agentdv1.DeliveryStatus_DELIVERY_STATUS_REJECTED_BUSY, nil
 		}
+		if override != nil {
+			resolved, err := s.resolveTurnModelOptionsLocked(*override)
+			if err != nil {
+				s.mu.Unlock()
+				return "", agentdv1.DeliveryStatus_DELIVERY_STATUS_REJECTED_UNSUPPORTED, err
+			}
+			override = &resolved
+		}
 	case agentdv1.DeliveryMode_DELIVERY_MODE_UNSPECIFIED, agentdv1.DeliveryMode_DELIVERY_MODE_AFTER_TURN:
 		if busy {
 			if len(s.queue) >= maxQueue {
@@ -159,8 +265,11 @@ func (s *session) deliver(ctx context.Context, input delivery, mode agentdv1.Del
 	}
 
 	turn := s.reserveLocked()
+	if override != nil {
+		turn.model = override.model
+	}
 	s.mu.Unlock()
-	turnID, err := s.startTurn(ctx, turn, input)
+	turnID, err := s.startTurn(ctx, turn, input, override)
 	if err != nil {
 		return turnID, agentdv1.DeliveryStatus_DELIVERY_STATUS_FAILED, err
 	}
@@ -239,7 +348,7 @@ func (s *session) interruptAndStart(ctx context.Context, target *turnState, inpu
 	turn := s.reserveLocked()
 	s.mu.Unlock()
 
-	turnID, err := s.startTurn(ctx, turn, input)
+	turnID, err := s.startTurn(ctx, turn, input, nil)
 	if err != nil {
 		return turnID, agentdv1.DeliveryStatus_DELIVERY_STATUS_FAILED, err
 	}

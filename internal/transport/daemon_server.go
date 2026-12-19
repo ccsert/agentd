@@ -172,10 +172,15 @@ func (s *DaemonServer) GetStatus(ctx context.Context, req *connect.Request[agent
 	}), nil
 }
 
-func (s *DaemonServer) ProbeRuntimes(ctx context.Context, req *connect.Request[agentdv1.ProbeRuntimesRequest]) (*connect.Response[agentdv1.ProbeRuntimesResponse], error) {
-	if req.Msg.GetCatalogOnly() && req.Msg.GetLevel() == agentdv1.ProbeLevel_PROBE_LEVEL_MODELS {
-		ctx = spi.WithCatalogOnly(ctx)
+func withCatalogOnlyForProbe(ctx context.Context, level agentdv1.ProbeLevel, catalogOnly bool) context.Context {
+	if catalogOnly && (level == agentdv1.ProbeLevel_PROBE_LEVEL_LOCAL || level == agentdv1.ProbeLevel_PROBE_LEVEL_MODELS) {
+		return spi.WithCatalogOnly(ctx)
 	}
+	return ctx
+}
+
+func (s *DaemonServer) ProbeRuntimes(ctx context.Context, req *connect.Request[agentdv1.ProbeRuntimesRequest]) (*connect.Response[agentdv1.ProbeRuntimesResponse], error) {
+	ctx = withCatalogOnlyForProbe(ctx, req.Msg.GetLevel(), req.Msg.GetCatalogOnly())
 	runtimes, err := s.kernel.Runtimes().ProbeWithCache(ctx, req.Msg.GetLevel(), req.Msg.GetRuntimeIds(), req.Msg.GetMaxAgeSeconds(), nil)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -187,9 +192,7 @@ func (s *DaemonServer) ProbeRuntimes(ctx context.Context, req *connect.Request[a
 }
 
 func (s *DaemonServer) StreamRuntimeProbes(ctx context.Context, req *connect.Request[agentdv1.StreamRuntimeProbesRequest], stream *connect.ServerStream[agentdv1.StreamRuntimeProbesResponse]) error {
-	if req.Msg.GetCatalogOnly() && req.Msg.GetLevel() == agentdv1.ProbeLevel_PROBE_LEVEL_MODELS {
-		ctx = spi.WithCatalogOnly(ctx)
-	}
+	ctx = withCatalogOnlyForProbe(ctx, req.Msg.GetLevel(), req.Msg.GetCatalogOnly())
 	_, err := s.kernel.Runtimes().ProbeWithCache(ctx, req.Msg.GetLevel(), req.Msg.GetRuntimeIds(), req.Msg.GetMaxAgeSeconds(), func(desc *agentdv1.RuntimeDescriptor, cached bool) error {
 		return stream.Send(&agentdv1.StreamRuntimeProbesResponse{Runtime: desc, Cached: cached})
 	})

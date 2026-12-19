@@ -321,7 +321,11 @@ func (k *Kernel) finishSessionRun(ctx context.Context, ar *activeRun, report *pb
 			report.CleanupState = k.closeWarm(ar.warm)
 		}
 	}
-	terminal, err := k.persistTerminal(ctx, ar.record, report, seq, ar.stopReason().fenced)
+	// Leave interaction_policy_proto untouched on terminal upsert so committed
+	// turn_model updates cannot be overwritten by the immutable startup record.
+	terminalRecord := ar.record
+	terminalRecord.InteractionPolicy = nil
+	terminal, err := k.persistTerminal(ctx, terminalRecord, report, seq, ar.stopReason().fenced)
 	k.mu.Lock()
 	delete(k.activeRuns, ar.runID)
 	k.mu.Unlock()

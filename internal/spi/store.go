@@ -204,3 +204,10 @@ type IdempotencyStore interface {
 	GetWorkspaceMergeReceipt(ctx context.Context, key string) (string, *agentdv1.ApplyWorkspaceMergeResponse, error)
 	SaveWorkspaceMergeReceipt(ctx context.Context, key, fingerprint string, response *agentdv1.ApplyWorkspaceMergeResponse) error
 }
+
+// TurnModelCommandStore is an optional Store capability that atomically stores
+// a command receipt and updates InteractionPolicy.turn_model for the run
+// stream while preserving all non-model policy fields.
+type TurnModelCommandStore interface {
+	SaveCommandResultWithTurnModel(ctx context.Context, res *agentdv1.CommandResult, key, streamID string, turnModel *agentdv1.TurnModelOptions) error
+}

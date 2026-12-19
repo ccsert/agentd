@@ -51,7 +51,7 @@ func (s *session) reportedUsage(n notification, at recordLocation) *pb.UsageMetr
 	model, provider := n.Model, n.ModelProvider
 	if at.threadID == "" || at.threadID == s.nativeID {
 		if model == "" {
-			model = s.modelID
+			model = s.activeTurnModelLocked(at.turnID)
 		}
 		if provider == "" {
 			provider = s.providerID

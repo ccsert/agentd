@@ -479,6 +479,7 @@ type SemanticEvent struct {
 	FilePath       string                 `protobuf:"bytes,9,opt,name=file_path,json=filePath,proto3" json:"file_path,omitempty"`
 	Sender         *ActorRef              `protobuf:"bytes,10,opt,name=sender,proto3" json:"sender,omitempty"`
 	Attributes     map[string]string      `protobuf:"bytes,11,rep,name=attributes,proto3" json:"attributes,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	TurnModel      *TurnModelOptions      `protobuf:"bytes,12,opt,name=turn_model,json=turnModel,proto3" json:"turn_model,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -586,6 +587,13 @@ func (x *SemanticEvent) GetSender() *ActorRef {
 func (x *SemanticEvent) GetAttributes() map[string]string {
 	if x != nil {
 		return x.Attributes
+	}
+	return nil
+}
+
+func (x *SemanticEvent) GetTurnModel() *TurnModelOptions {
+	if x != nil {
+		return x.TurnModel
 	}
 	return nil
 }
@@ -887,7 +895,7 @@ const file_agentd_v1_record_proto_rawDesc = "" +
 	"\amessage\x18\v \x01(\tR\amessage\x12+\n" +
 	"\x06sender\x18\f \x01(\v2\x13.agentd.v1.ActorRefR\x06sender\x12\x1f\n" +
 	"\vfork_anchor\x18\r \x01(\tR\n" +
-	"forkAnchor\"\xf4\x03\n" +
+	"forkAnchor\"\xb0\x04\n" +
 	"\rSemanticEvent\x120\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x1c.agentd.v1.SemanticEventKindR\x04kind\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12 \n" +
@@ -904,7 +912,9 @@ const file_agentd_v1_record_proto_rawDesc = "" +
 	" \x01(\v2\x13.agentd.v1.ActorRefR\x06sender\x12H\n" +
 	"\n" +
 	"attributes\x18\v \x03(\v2(.agentd.v1.SemanticEvent.AttributesEntryR\n" +
-	"attributes\x1a=\n" +
+	"attributes\x12:\n" +
+	"\n" +
+	"turn_model\x18\f \x01(\v2\x1b.agentd.v1.TurnModelOptionsR\tturnModel\x1a=\n" +
 	"\x0fAttributesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xe2\x01\n" +
@@ -998,7 +1008,8 @@ var file_agentd_v1_record_proto_goTypes = []any{
 	(*UsageMetrics)(nil),          // 14: agentd.v1.UsageMetrics
 	(*FailureDetail)(nil),         // 15: agentd.v1.FailureDetail
 	(*ActorRef)(nil),              // 16: agentd.v1.ActorRef
-	(ProtocolFamily)(0),           // 17: agentd.v1.ProtocolFamily
+	(*TurnModelOptions)(nil),      // 17: agentd.v1.TurnModelOptions
+	(ProtocolFamily)(0),           // 18: agentd.v1.ProtocolFamily
 }
 var file_agentd_v1_record_proto_depIdxs = []int32{
 	9,  // 0: agentd.v1.InteractionRequest.expires_at:type_name -> google.protobuf.Timestamp
@@ -1014,17 +1025,18 @@ var file_agentd_v1_record_proto_depIdxs = []int32{
 	1,  // 10: agentd.v1.SemanticEvent.kind:type_name -> agentd.v1.SemanticEventKind
 	16, // 11: agentd.v1.SemanticEvent.sender:type_name -> agentd.v1.ActorRef
 	8,  // 12: agentd.v1.SemanticEvent.attributes:type_name -> agentd.v1.SemanticEvent.AttributesEntry
-	17, // 13: agentd.v1.NativeFrame.protocol_family:type_name -> agentd.v1.ProtocolFamily
-	2,  // 14: agentd.v1.NativeFrame.direction:type_name -> agentd.v1.FrameDirection
-	9,  // 15: agentd.v1.RecordEnvelope.observed_at:type_name -> google.protobuf.Timestamp
-	4,  // 16: agentd.v1.RecordEnvelope.control_event:type_name -> agentd.v1.ControlEvent
-	5,  // 17: agentd.v1.RecordEnvelope.semantic_event:type_name -> agentd.v1.SemanticEvent
-	6,  // 18: agentd.v1.RecordEnvelope.native_frame:type_name -> agentd.v1.NativeFrame
-	19, // [19:19] is the sub-list for method output_type
-	19, // [19:19] is the sub-list for method input_type
-	19, // [19:19] is the sub-list for extension type_name
-	19, // [19:19] is the sub-list for extension extendee
-	0,  // [0:19] is the sub-list for field type_name
+	17, // 13: agentd.v1.SemanticEvent.turn_model:type_name -> agentd.v1.TurnModelOptions
+	18, // 14: agentd.v1.NativeFrame.protocol_family:type_name -> agentd.v1.ProtocolFamily
+	2,  // 15: agentd.v1.NativeFrame.direction:type_name -> agentd.v1.FrameDirection
+	9,  // 16: agentd.v1.RecordEnvelope.observed_at:type_name -> google.protobuf.Timestamp
+	4,  // 17: agentd.v1.RecordEnvelope.control_event:type_name -> agentd.v1.ControlEvent
+	5,  // 18: agentd.v1.RecordEnvelope.semantic_event:type_name -> agentd.v1.SemanticEvent
+	6,  // 19: agentd.v1.RecordEnvelope.native_frame:type_name -> agentd.v1.NativeFrame
+	20, // [20:20] is the sub-list for method output_type
+	20, // [20:20] is the sub-list for method input_type
+	20, // [20:20] is the sub-list for extension type_name
+	20, // [20:20] is the sub-list for extension extendee
+	0,  // [0:20] is the sub-list for field type_name
 }
 
 func init() { file_agentd_v1_record_proto_init() }

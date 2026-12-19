@@ -69,6 +69,9 @@ const (
 	// DaemonServiceDeliverInputProcedure is the fully-qualified name of the DaemonService's
 	// DeliverInput RPC.
 	DaemonServiceDeliverInputProcedure = "/agentd.v1.DaemonService/DeliverInput"
+	// DaemonServiceDeliverModelInputProcedure is the fully-qualified name of the DaemonService's
+	// DeliverModelInput RPC.
+	DaemonServiceDeliverModelInputProcedure = "/agentd.v1.DaemonService/DeliverModelInput"
 	// DaemonServiceAbortRunProcedure is the fully-qualified name of the DaemonService's AbortRun RPC.
 	DaemonServiceAbortRunProcedure = "/agentd.v1.DaemonService/AbortRun"
 	// DaemonServiceCancelRunProcedure is the fully-qualified name of the DaemonService's CancelRun RPC.
@@ -159,6 +162,7 @@ type DaemonServiceClient interface {
 	ProbeRuntimes(context.Context, *connect.Request[v1.ProbeRuntimesRequest]) (*connect.Response[v1.ProbeRuntimesResponse], error)
 	StartRun(context.Context, *connect.Request[v1.StartRunRequest]) (*connect.Response[v1.StartRunResponse], error)
 	DeliverInput(context.Context, *connect.Request[v1.DeliverInputRequest]) (*connect.Response[v1.DeliverInputResponse], error)
+	DeliverModelInput(context.Context, *connect.Request[v1.DeliverModelInputRequest]) (*connect.Response[v1.DeliverModelInputResponse], error)
 	AbortRun(context.Context, *connect.Request[v1.AbortRunRequest]) (*connect.Response[v1.AbortRunResponse], error)
 	CancelRun(context.Context, *connect.Request[v1.CancelRunRequest]) (*connect.Response[v1.CancelRunResponse], error)
 	WithdrawInput(context.Context, *connect.Request[v1.WithdrawInputRequest]) (*connect.Response[v1.WithdrawInputResponse], error)
@@ -274,6 +278,12 @@ func NewDaemonServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			httpClient,
 			baseURL+DaemonServiceDeliverInputProcedure,
 			connect.WithSchema(daemonServiceMethods.ByName("DeliverInput")),
+			connect.WithClientOptions(opts...),
+		),
+		deliverModelInput: connect.NewClient[v1.DeliverModelInputRequest, v1.DeliverModelInputResponse](
+			httpClient,
+			baseURL+DaemonServiceDeliverModelInputProcedure,
+			connect.WithSchema(daemonServiceMethods.ByName("DeliverModelInput")),
 			connect.WithClientOptions(opts...),
 		),
 		abortRun: connect.NewClient[v1.AbortRunRequest, v1.AbortRunResponse](
@@ -450,6 +460,7 @@ type daemonServiceClient struct {
 	probeRuntimes            *connect.Client[v1.ProbeRuntimesRequest, v1.ProbeRuntimesResponse]
 	startRun                 *connect.Client[v1.StartRunRequest, v1.StartRunResponse]
 	deliverInput             *connect.Client[v1.DeliverInputRequest, v1.DeliverInputResponse]
+	deliverModelInput        *connect.Client[v1.DeliverModelInputRequest, v1.DeliverModelInputResponse]
 	abortRun                 *connect.Client[v1.AbortRunRequest, v1.AbortRunResponse]
 	cancelRun                *connect.Client[v1.CancelRunRequest, v1.CancelRunResponse]
 	withdrawInput            *connect.Client[v1.WithdrawInputRequest, v1.WithdrawInputResponse]
@@ -541,6 +552,11 @@ func (c *daemonServiceClient) StartRun(ctx context.Context, req *connect.Request
 // DeliverInput calls agentd.v1.DaemonService.DeliverInput.
 func (c *daemonServiceClient) DeliverInput(ctx context.Context, req *connect.Request[v1.DeliverInputRequest]) (*connect.Response[v1.DeliverInputResponse], error) {
 	return c.deliverInput.CallUnary(ctx, req)
+}
+
+// DeliverModelInput calls agentd.v1.DaemonService.DeliverModelInput.
+func (c *daemonServiceClient) DeliverModelInput(ctx context.Context, req *connect.Request[v1.DeliverModelInputRequest]) (*connect.Response[v1.DeliverModelInputResponse], error) {
+	return c.deliverModelInput.CallUnary(ctx, req)
 }
 
 // AbortRun calls agentd.v1.DaemonService.AbortRun.
@@ -688,6 +704,7 @@ type DaemonServiceHandler interface {
 	ProbeRuntimes(context.Context, *connect.Request[v1.ProbeRuntimesRequest]) (*connect.Response[v1.ProbeRuntimesResponse], error)
 	StartRun(context.Context, *connect.Request[v1.StartRunRequest]) (*connect.Response[v1.StartRunResponse], error)
 	DeliverInput(context.Context, *connect.Request[v1.DeliverInputRequest]) (*connect.Response[v1.DeliverInputResponse], error)
+	DeliverModelInput(context.Context, *connect.Request[v1.DeliverModelInputRequest]) (*connect.Response[v1.DeliverModelInputResponse], error)
 	AbortRun(context.Context, *connect.Request[v1.AbortRunRequest]) (*connect.Response[v1.AbortRunResponse], error)
 	CancelRun(context.Context, *connect.Request[v1.CancelRunRequest]) (*connect.Response[v1.CancelRunResponse], error)
 	WithdrawInput(context.Context, *connect.Request[v1.WithdrawInputRequest]) (*connect.Response[v1.WithdrawInputResponse], error)
@@ -799,6 +816,12 @@ func NewDaemonServiceHandler(svc DaemonServiceHandler, opts ...connect.HandlerOp
 		DaemonServiceDeliverInputProcedure,
 		svc.DeliverInput,
 		connect.WithSchema(daemonServiceMethods.ByName("DeliverInput")),
+		connect.WithHandlerOptions(opts...),
+	)
+	daemonServiceDeliverModelInputHandler := connect.NewUnaryHandler(
+		DaemonServiceDeliverModelInputProcedure,
+		svc.DeliverModelInput,
+		connect.WithSchema(daemonServiceMethods.ByName("DeliverModelInput")),
 		connect.WithHandlerOptions(opts...),
 	)
 	daemonServiceAbortRunHandler := connect.NewUnaryHandler(
@@ -985,6 +1008,8 @@ func NewDaemonServiceHandler(svc DaemonServiceHandler, opts ...connect.HandlerOp
 			daemonServiceStartRunHandler.ServeHTTP(w, r)
 		case DaemonServiceDeliverInputProcedure:
 			daemonServiceDeliverInputHandler.ServeHTTP(w, r)
+		case DaemonServiceDeliverModelInputProcedure:
+			daemonServiceDeliverModelInputHandler.ServeHTTP(w, r)
 		case DaemonServiceAbortRunProcedure:
 			daemonServiceAbortRunHandler.ServeHTTP(w, r)
 		case DaemonServiceCancelRunProcedure:
@@ -1096,6 +1121,10 @@ func (UnimplementedDaemonServiceHandler) StartRun(context.Context, *connect.Requ
 
 func (UnimplementedDaemonServiceHandler) DeliverInput(context.Context, *connect.Request[v1.DeliverInputRequest]) (*connect.Response[v1.DeliverInputResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.DaemonService.DeliverInput is not implemented"))
+}
+
+func (UnimplementedDaemonServiceHandler) DeliverModelInput(context.Context, *connect.Request[v1.DeliverModelInputRequest]) (*connect.Response[v1.DeliverModelInputResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.DaemonService.DeliverModelInput is not implemented"))
 }
 
 func (UnimplementedDaemonServiceHandler) AbortRun(context.Context, *connect.Request[v1.AbortRunRequest]) (*connect.Response[v1.AbortRunResponse], error) {

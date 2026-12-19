@@ -50,6 +50,24 @@ func (q *Queries) ClearPendingRunInteractions(ctx context.Context, arg ClearPend
 	return err
 }
 
+const getRunInteractionPolicy = `-- name: GetRunInteractionPolicy :one
+SELECT interaction_policy_proto
+FROM runs
+WHERE run_id = ? AND stream_id = ?
+`
+
+type GetRunInteractionPolicyParams struct {
+	RunID    string `json:"run_id"`
+	StreamID string `json:"stream_id"`
+}
+
+func (q *Queries) GetRunInteractionPolicy(ctx context.Context, arg GetRunInteractionPolicyParams) ([]byte, error) {
+	row := q.db.QueryRowContext(ctx, getRunInteractionPolicy, arg.RunID, arg.StreamID)
+	var interaction_policy_proto []byte
+	err := row.Scan(&interaction_policy_proto)
+	return interaction_policy_proto, err
+}
+
 const listPendingRunInteractions = `-- name: ListPendingRunInteractions :many
 SELECT summary_proto FROM pending_run_interactions WHERE run_id = ? AND stream_id = ?
 ORDER BY seq, request_id LIMIT ?3
@@ -129,6 +147,32 @@ type ResolvePendingRunInteractionParams struct {
 
 func (q *Queries) ResolvePendingRunInteraction(ctx context.Context, arg ResolvePendingRunInteractionParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, resolvePendingRunInteraction, arg.RunID, arg.StreamID, arg.RequestID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const updateRunInteractionPolicy = `-- name: UpdateRunInteractionPolicy :execrows
+UPDATE runs
+SET interaction_policy_proto = ?1, updated_at = ?2
+WHERE run_id = ?3 AND stream_id = ?4
+`
+
+type UpdateRunInteractionPolicyParams struct {
+	InteractionPolicyProto []byte `json:"interaction_policy_proto"`
+	UpdatedAt              string `json:"updated_at"`
+	RunID                  string `json:"run_id"`
+	StreamID               string `json:"stream_id"`
+}
+
+func (q *Queries) UpdateRunInteractionPolicy(ctx context.Context, arg UpdateRunInteractionPolicyParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateRunInteractionPolicy,
+		arg.InteractionPolicyProto,
+		arg.UpdatedAt,
+		arg.RunID,
+		arg.StreamID,
+	)
 	if err != nil {
 		return 0, err
 	}

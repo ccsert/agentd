@@ -481,6 +481,12 @@ message RunSpec {
   string service_tier = 37; // Empty for native default, "priority" to request faster service.
 }
 
+message TurnModelOptions {
+  string model = 1;
+  string reasoning_effort = 2;
+  string service_tier = 3;
+}
+
 message DeliverInputCommand {
   string input_id = 1;
   string content = 2;

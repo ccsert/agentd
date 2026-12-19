@@ -8,6 +8,7 @@ import (
 
 	"agentd.dev/agentd/internal/spi"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -253,7 +254,8 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 			lastRecord:     started, changed: make(chan struct{}, 1), resolved: make(chan struct{}, 1),
 		},
 		snapshotBeforeCleanup: snapshot, closeAfterTurn: spec.GetCloseAfterTurn(),
-		commandGate: make(chan struct{}, 1),
+		hasModelProvider: spec.GetModelProvider() != nil && !proto.Equal(spec.GetModelProvider(), &agentdv1.ModelProviderConfig{}),
+		commandGate:      make(chan struct{}, 1),
 		runID:       record.RunID, sessionID: record.SessionID, runtimeID: record.RuntimeID,
 		streamID: streamID, leaseEpoch: leaseEpoch, origin: meta.Origin, record: record,
 		session: sess, workspace: provider, prepared: prepared, workspaceLease: lease,

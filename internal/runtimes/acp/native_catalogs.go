@@ -260,11 +260,16 @@ func discoverKimi(probe nativeProbe, models bool) discovery {
 }
 
 func discoverAntigravity(probe nativeProbe, models bool) discovery {
-	result := discovery{}
-	if !models {
-		result.authenticated = antigravityQuotaAvailable(probe)
-		return result
+	var result discovery
+	if models {
+		result = discoverAntigravityModels(probe)
 	}
+	result.authenticated = antigravityQuotaAvailable(probe)
+	return result
+}
+
+func discoverAntigravityModels(probe nativeProbe) discovery {
+	result := discovery{}
 	var settings struct {
 		Model string `json:"model"`
 	}
@@ -285,7 +290,6 @@ func discoverAntigravity(probe nativeProbe, models bool) discovery {
 	if len(result.models) == 0 && result.issue == 0 {
 		result.issue = invalidCatalog
 	}
-	result.authenticated = antigravityQuotaAvailable(probe)
 	return result
 }
 

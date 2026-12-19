@@ -32,6 +32,7 @@ const (
 	DaemonService_ProbeRuntimes_FullMethodName            = "/agentd.v1.DaemonService/ProbeRuntimes"
 	DaemonService_StartRun_FullMethodName                 = "/agentd.v1.DaemonService/StartRun"
 	DaemonService_DeliverInput_FullMethodName             = "/agentd.v1.DaemonService/DeliverInput"
+	DaemonService_DeliverModelInput_FullMethodName        = "/agentd.v1.DaemonService/DeliverModelInput"
 	DaemonService_AbortRun_FullMethodName                 = "/agentd.v1.DaemonService/AbortRun"
 	DaemonService_CancelRun_FullMethodName                = "/agentd.v1.DaemonService/CancelRun"
 	DaemonService_WithdrawInput_FullMethodName            = "/agentd.v1.DaemonService/WithdrawInput"
@@ -77,6 +78,7 @@ type DaemonServiceClient interface {
 	ProbeRuntimes(ctx context.Context, in *ProbeRuntimesRequest, opts ...grpc.CallOption) (*ProbeRuntimesResponse, error)
 	StartRun(ctx context.Context, in *StartRunRequest, opts ...grpc.CallOption) (*StartRunResponse, error)
 	DeliverInput(ctx context.Context, in *DeliverInputRequest, opts ...grpc.CallOption) (*DeliverInputResponse, error)
+	DeliverModelInput(ctx context.Context, in *DeliverModelInputRequest, opts ...grpc.CallOption) (*DeliverModelInputResponse, error)
 	AbortRun(ctx context.Context, in *AbortRunRequest, opts ...grpc.CallOption) (*AbortRunResponse, error)
 	CancelRun(ctx context.Context, in *CancelRunRequest, opts ...grpc.CallOption) (*CancelRunResponse, error)
 	WithdrawInput(ctx context.Context, in *WithdrawInputRequest, opts ...grpc.CallOption) (*WithdrawInputResponse, error)
@@ -246,6 +248,16 @@ func (c *daemonServiceClient) DeliverInput(ctx context.Context, in *DeliverInput
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(DeliverInputResponse)
 	err := c.cc.Invoke(ctx, DaemonService_DeliverInput_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *daemonServiceClient) DeliverModelInput(ctx context.Context, in *DeliverModelInputRequest, opts ...grpc.CallOption) (*DeliverModelInputResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DeliverModelInputResponse)
+	err := c.cc.Invoke(ctx, DaemonService_DeliverModelInput_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -556,6 +568,7 @@ type DaemonServiceServer interface {
 	ProbeRuntimes(context.Context, *ProbeRuntimesRequest) (*ProbeRuntimesResponse, error)
 	StartRun(context.Context, *StartRunRequest) (*StartRunResponse, error)
 	DeliverInput(context.Context, *DeliverInputRequest) (*DeliverInputResponse, error)
+	DeliverModelInput(context.Context, *DeliverModelInputRequest) (*DeliverModelInputResponse, error)
 	AbortRun(context.Context, *AbortRunRequest) (*AbortRunResponse, error)
 	CancelRun(context.Context, *CancelRunRequest) (*CancelRunResponse, error)
 	WithdrawInput(context.Context, *WithdrawInputRequest) (*WithdrawInputResponse, error)
@@ -630,6 +643,9 @@ func (UnimplementedDaemonServiceServer) StartRun(context.Context, *StartRunReque
 }
 func (UnimplementedDaemonServiceServer) DeliverInput(context.Context, *DeliverInputRequest) (*DeliverInputResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method DeliverInput not implemented")
+}
+func (UnimplementedDaemonServiceServer) DeliverModelInput(context.Context, *DeliverModelInputRequest) (*DeliverModelInputResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DeliverModelInput not implemented")
 }
 func (UnimplementedDaemonServiceServer) AbortRun(context.Context, *AbortRunRequest) (*AbortRunResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method AbortRun not implemented")
@@ -953,6 +969,24 @@ func _DaemonService_DeliverInput_Handler(srv interface{}, ctx context.Context, d
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(DaemonServiceServer).DeliverInput(ctx, req.(*DeliverInputRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _DaemonService_DeliverModelInput_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeliverModelInputRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DaemonServiceServer).DeliverModelInput(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DaemonService_DeliverModelInput_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DaemonServiceServer).DeliverModelInput(ctx, req.(*DeliverModelInputRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -1458,6 +1492,10 @@ var DaemonService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "DeliverInput",
 			Handler:    _DaemonService_DeliverInput_Handler,
+		},
+		{
+			MethodName: "DeliverModelInput",
+			Handler:    _DaemonService_DeliverModelInput_Handler,
 		},
 		{
 			MethodName: "AbortRun",

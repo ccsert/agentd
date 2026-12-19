@@ -45,9 +45,21 @@ func (r *RuntimeRegistry) remember(key probeKey, generation uint64, desc *pb.Run
 		return
 	}
 	var maxAge time.Duration
-	if key.level == pb.ProbeLevel_PROBE_LEVEL_MODELS {
+	switch {
+	case key.level == pb.ProbeLevel_PROBE_LEVEL_MODELS:
 		switch desc.ModelCatalogState {
 		case pb.ModelCatalogState_MODEL_CATALOG_STATE_AVAILABLE, pb.ModelCatalogState_MODEL_CATALOG_STATE_EMPTY, pb.ModelCatalogState_MODEL_CATALOG_STATE_UNSUPPORTED:
+		case pb.ModelCatalogState_MODEL_CATALOG_STATE_PARTIAL:
+			if !cacheablePartialCatalog(key, desc) {
+				return
+			}
+			maxAge = partialCatalogCacheTTL
+		default:
+			return
+		}
+	case key.level == pb.ProbeLevel_PROBE_LEVEL_LOCAL && key.catalogOnly:
+		switch desc.ModelCatalogState {
+		case pb.ModelCatalogState_MODEL_CATALOG_STATE_NOT_PROBED:
 		case pb.ModelCatalogState_MODEL_CATALOG_STATE_PARTIAL:
 			if !cacheablePartialCatalog(key, desc) {
 				return
@@ -79,6 +91,7 @@ func (r *RuntimeRegistry) ProbeWithCache(ctx context.Context, level pb.ProbeLeve
 }
 
 func (r *RuntimeRegistry) runProbes(ctx context.Context, level pb.ProbeLevel, ids []string, budget, age time.Duration, emit func(*pb.RuntimeDescriptor, bool) error) ([]*pb.RuntimeDescriptor, error) {
+	catalogAllowed := level == pb.ProbeLevel_PROBE_LEVEL_LOCAL || level == pb.ProbeLevel_PROBE_LEVEL_MODELS
 	if level == pb.ProbeLevel_PROBE_LEVEL_UNSPECIFIED {
 		level = pb.ProbeLevel_PROBE_LEVEL_LOCAL
 	}
@@ -103,7 +116,7 @@ func (r *RuntimeRegistry) runProbes(ctx context.Context, level pb.ProbeLevel, id
 		if !ok {
 			continue
 		}
-		key := probeKey{id: id, level: level, catalogOnly: level == pb.ProbeLevel_PROBE_LEVEL_MODELS && CatalogOnly(ctx)}
+		key := probeKey{id: id, level: level, catalogOnly: catalogAllowed && CatalogOnly(ctx)}
 		if entry, ok := r.cache[key]; ok && age > 0 {
 			limit := age
 			if entry.maxAge > 0 {
@@ -157,6 +170,9 @@ func (r *RuntimeRegistry) runProbes(ctx context.Context, level pb.ProbeLevel, id
 					return
 				}
 				probeCtx, stop := context.WithTimeout(ctx, budget)
+				if !item.key.catalogOnly {
+					probeCtx = withoutCatalogOnly(probeCtx)
+				}
 				desc := probeDriver(probeCtx, item.key.id, item.driver, level)
 				if probeCtx.Err() == nil {
 					r.remember(item.key, generation, desc)
@@ -198,4 +214,11 @@ func WithCatalogOnly(ctx context.Context) context.Context {
 func CatalogOnly(ctx context.Context) bool {
 	enabled, _ := ctx.Value(catalogOnlyKey{}).(bool)
 	return enabled
+}
+
+func withoutCatalogOnly(ctx context.Context) context.Context {
+	if !CatalogOnly(ctx) {
+		return ctx
+	}
+	return context.WithValue(ctx, catalogOnlyKey{}, false)
 }

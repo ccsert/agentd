@@ -22,3 +22,13 @@ WHERE runs.run_id = sqlc.arg(run_id) AND runs.stream_id = sqlc.arg(stream_id)
 -- name: ListPendingRunInteractions :many
 SELECT summary_proto FROM pending_run_interactions WHERE run_id = ? AND stream_id = ?
 ORDER BY seq, request_id LIMIT sqlc.arg(row_limit);
+
+-- name: GetRunInteractionPolicy :one
+SELECT interaction_policy_proto
+FROM runs
+WHERE run_id = ? AND stream_id = ?;
+
+-- name: UpdateRunInteractionPolicy :execrows
+UPDATE runs
+SET interaction_policy_proto = sqlc.arg(interaction_policy_proto), updated_at = sqlc.arg(updated_at)
+WHERE run_id = sqlc.arg(run_id) AND stream_id = sqlc.arg(stream_id);

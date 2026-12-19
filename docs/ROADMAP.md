@@ -337,3 +337,9 @@ OpenCode 的显式 ask 模式补充真实 CLI 回环，使用模拟模型和 MCP
 
 ### 上下文占用补齐
 `GetRun` 可在事件流未上报上下文占用时通过可选 `spi.ContextUsageReader` 只读补齐真实原生窗口统计（如 DSH ACP 本地 `session_projcache`），保留既有有效用量并严格校验目录、符号链接、版本、大小、数值与当前 Run 时间窗边界（无跨 Run 全表扫描）。
+
+### 空闲会话按轮换模
+新增本机独立 RPC `DaemonService.DeliverModelInput` 与可选驱动接口 `spi.ModelInputSession`，在本地空闲且无排队、无交互的持续会话上直接切换模型并投递 `WHEN_IDLE` 输入，避免重启 CLI 进程。严格隔离暖池配置绑定、自定义/受限 `model_provider` 与远程受控会话，复用既有命令闸门、幂等、Hook、WAL echo 关联与脱敏链路，并把 `turn_model` 原子持久化到 `USER_INPUT` 事件及 `runs.interaction_policy_proto`（保留初始 `model` 与全部非模型策略字段）。
+
+### 本地缓存模型预览
+本机 `ProbeRuntimes` / `StreamRuntimeProbes` 支持显式 `PROBE_LEVEL_LOCAL` + `catalog_only` 只读模型预览（不影响 `ACCOUNT`、`UNSPECIFIED` 或既有 `MODELS` 语义）。`spi.RuntimeRegistry` 按 `(id, level, catalogOnly)` 严格隔离 `LOCAL` 与 `LOCAL + catalogOnly` 缓存，仅保留合法 `PARTIAL` 预览并受短期 TTL（15 秒）限制，避免原生缓存预览泄漏到普通 `LOCAL` 探测或远程心跳。

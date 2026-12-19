@@ -83,6 +83,12 @@ func (d *Driver) Probe(ctx context.Context, level agentdv1.ProbeLevel) (*agentdv
 	}
 	cancelVersion()
 	if level != agentdv1.ProbeLevel_PROBE_LEVEL_ACCOUNT && !modelsProbe {
+		// Gate local cache previews behind explicit catalog-only intent so
+		// default LOCAL probes sent to heartbeats or remote control planes
+		// never disclose the user's native Codex cache.
+		if level == agentdv1.ProbeLevel_PROBE_LEVEL_LOCAL && spi.CatalogOnly(ctx) && ctx.Err() == nil {
+			applyLocalModelPreview(desc, time.Now())
+		}
 		return desc, nil
 	}
 
@@ -318,9 +324,11 @@ func (s *session) open(ctx context.Context, params threadParams, input delivery,
 	})
 	if params.Model != "" {
 		s.modelID = params.Model
+		s.modelExplicit = true
 	}
 	if params.ModelProvider != "" {
 		s.providerID = params.ModelProvider
+		s.customProvider = params.ModelProvider
 	}
 	if result.Model != "" {
 		s.modelID = result.Model
@@ -339,7 +347,7 @@ func (s *session) open(ctx context.Context, params threadParams, input delivery,
 	}
 	turn := s.reserveLocked()
 	s.mu.Unlock()
-	_, err := s.startTurn(ctx, turn, input)
+	_, err := s.startTurn(ctx, turn, input, nil)
 	return err
 }
 

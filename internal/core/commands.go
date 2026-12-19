@@ -25,45 +25,62 @@ func (k *Kernel) deliverInput(commandID string, sender *agentdv1.ActorRef, input
 		ar.delivering = true
 		ar.pendingTurns++
 		ar.stopMu.Unlock()
-		var scheduled bool
-		defer func() {
-			ar.stopMu.Lock()
-			defer ar.stopMu.Unlock()
-			ar.delivering = false
-			if !scheduled && ar.pendingTurns > 0 {
-				ar.pendingTurns--
-			}
-			ar.closeIfIdleLocked()
-		}()
-		input, failure := k.beforeDeliverInput(ctx, ar, commandID, sender, input)
-		if failure != nil {
-			return &agentdv1.CommandResult{DeliveryStatus: agentdv1.DeliveryStatus_DELIVERY_STATUS_FAILED, Failure: failure}, nil
-		}
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		var pending *pendingInput
-		if record := inputWALRecord(input.GetInputId(), sender, input.GetContent(), input.GetParts()); record != nil {
-			pending = ar.inputs.expect(record, input.GetContent() == "")
-		}
-		res, err := ar.session.Deliver(ctx, commandID, sender, input)
-		ar.inputs.resolve(pending, err == nil && res.GetAccepted())
-		if err == nil && res.GetAccepted() {
-			if pending != nil {
-				// A driver waiting for approval may emit neither an input echo
-				// nor another event. Wake the WAL pump as for an accepted answer.
-				notifyWatchdog(ar.watchdog.resolved)
-			}
-			switch res.GetDeliveryStatus() {
-			case agentdv1.DeliveryStatus_DELIVERY_STATUS_QUEUED_NATIVE,
-				agentdv1.DeliveryStatus_DELIVERY_STATUS_QUEUED_LOCAL_WAL,
-				agentdv1.DeliveryStatus_DELIVERY_STATUS_STARTED,
-				agentdv1.DeliveryStatus_DELIVERY_STATUS_INTERRUPTED_AND_STARTED:
-				scheduled = true
-			}
-		}
-		return res, err
+		return k.executeReservedDelivery(ctx, ar, commandID, sender, input, nil, func(ctx context.Context, mutated *agentdv1.DeliverInputCommand) (*agentdv1.CommandResult, error) {
+			return ar.session.Deliver(ctx, commandID, sender, mutated)
+		})
 	}
+}
+
+func (k *Kernel) executeReservedDelivery(
+	ctx context.Context,
+	ar *activeRun,
+	commandID string,
+	sender *agentdv1.ActorRef,
+	input *agentdv1.DeliverInputCommand,
+	turnModel *agentdv1.TurnModelOptions,
+	send func(context.Context, *agentdv1.DeliverInputCommand) (*agentdv1.CommandResult, error),
+) (*agentdv1.CommandResult, error) {
+	var scheduled bool
+	defer func() {
+		ar.stopMu.Lock()
+		defer ar.stopMu.Unlock()
+		ar.delivering = false
+		if !scheduled && ar.pendingTurns > 0 {
+			ar.pendingTurns--
+		}
+		ar.closeIfIdleLocked()
+	}()
+	input, failure := k.beforeDeliverInput(ctx, ar, commandID, sender, input)
+	if failure != nil {
+		return &agentdv1.CommandResult{DeliveryStatus: agentdv1.DeliveryStatus_DELIVERY_STATUS_FAILED, Failure: failure}, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	var pending *pendingInput
+	if record := inputWALRecord(input.GetInputId(), sender, input.GetContent(), input.GetParts()); record != nil {
+		if turnModel != nil {
+			record.GetSemanticEvent().TurnModel = proto.CloneOf(turnModel)
+		}
+		pending = ar.inputs.expect(record, input.GetContent() == "")
+	}
+	res, err := send(ctx, input)
+	ar.inputs.resolve(pending, err == nil && res.GetAccepted())
+	if err == nil && res.GetAccepted() {
+		if pending != nil {
+			// A driver waiting for approval may emit neither an input echo
+			// nor another event. Wake the WAL pump as for an accepted answer.
+			notifyWatchdog(ar.watchdog.resolved)
+		}
+		switch res.GetDeliveryStatus() {
+		case agentdv1.DeliveryStatus_DELIVERY_STATUS_QUEUED_NATIVE,
+			agentdv1.DeliveryStatus_DELIVERY_STATUS_QUEUED_LOCAL_WAL,
+			agentdv1.DeliveryStatus_DELIVERY_STATUS_STARTED,
+			agentdv1.DeliveryStatus_DELIVERY_STATUS_INTERRUPTED_AND_STARTED:
+			scheduled = true
+		}
+	}
+	return res, err
 }
 
 // CompactRun requests native context compaction for an active session.
@@ -244,9 +261,18 @@ func (k *Kernel) executeTracked(ctx context.Context, runID, commandID string, re
 			},
 		}
 	}
+	var releaseGate func()
+	release := func() {
+		if releaseGate != nil {
+			fn := releaseGate
+			releaseGate = nil
+			fn()
+		}
+	}
+	defer release()
 	if res == nil {
 		var err error
-		res, err = action.invokeActive(ctx, ar)
+		res, releaseGate, err = action.invokeActive(ctx, ar)
 		if err != nil {
 			return nil, scrubAgentOpenError(r, err)
 		}
@@ -266,10 +292,22 @@ func (k *Kernel) executeTracked(ctx context.Context, runID, commandID string, re
 			if err := k.store.SaveCommandResultForAck(persistCtx, res, commandID, delivery.Target, delivery.LeaseEpoch, time.Now().Add(delivery.RetryAfter)); err != nil {
 				return nil, err
 			}
+		} else if action.turnModel != nil {
+			r.scrubTurnModel(action.turnModel)
+			if action.tmStore == nil {
+				return nil, errTurnModelStoreUnsupported
+			}
+			if err := action.tmStore.SaveCommandResultWithTurnModel(persistCtx, res, commandID, action.streamID, action.turnModel); err != nil {
+				return nil, err
+			}
 		} else if err := k.store.SaveCommandResult(persistCtx, res, commandID); err != nil {
 			return nil, err
 		}
 	}
+	// Release the per-run command gate only after receipt persistence commits so
+	// sequential commands (such as turn model switches) persist in execution order,
+	// while avoiding holding the gate during event bus delivery.
+	release()
 	if k.bus != nil && ar != nil {
 		k.bus.Publish(ctx, spi.Event{
 			Kind: spi.EventCommandAcked, RunID: runID, SessionID: ar.sessionID,
@@ -282,58 +320,66 @@ func (k *Kernel) executeTracked(ctx context.Context, runID, commandID string, re
 // Stop commands follow normal deduplication, authorization and receipt
 // handling. Only an explicit cancellation can interrupt the current command.
 type commandAction struct {
-	invoke runCommand
-	stop   *runStop
-	target *activeRun
+	invoke    runCommand
+	stop      *runStop
+	target    *activeRun
+	streamID  string
+	turnModel *agentdv1.TurnModelOptions
+	tmStore   spi.TurnModelCommandStore
 }
 
-func (action *commandAction) invokeActive(ctx context.Context, ar *activeRun) (*agentdv1.CommandResult, error) {
+func (action *commandAction) invokeActive(ctx context.Context, ar *activeRun) (*agentdv1.CommandResult, func(), error) {
 	if ar == nil {
-		return inactiveCommand()
+		res, err := inactiveCommand()
+		return res, nil, err
 	}
+	var release func()
 	if action.stop == nil || !action.stop.cancelled {
 		select {
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return nil, nil, ctx.Err()
 		case <-ar.stop:
-			return inactiveCommand()
+			res, err := inactiveCommand()
+			return res, nil, err
 		case ar.commandGate <- struct{}{}:
-			defer func() { <-ar.commandGate }()
+			release = func() { <-ar.commandGate }
 		}
 	}
 	if action.stop != nil {
 		ar.stopMu.Lock()
 		defer ar.stopMu.Unlock()
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return nil, release, err
 		}
 		select {
 		case <-ar.stop:
-			return inactiveCommand()
+			res, err := inactiveCommand()
+			return res, release, err
 		default:
 			ar.requestStopLocked(*action.stop)
 			action.target = ar
-			return &agentdv1.CommandResult{Accepted: true}, nil
+			return &agentdv1.CommandResult{Accepted: true}, release, nil
 		}
 	}
 
 	// A gate can become available at the same time as cancellation.
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, release, err
 	}
 	commandCtx, done := ar.beginCommand(ctx)
 	if done == nil {
-		return inactiveCommand()
+		res, err := inactiveCommand()
+		return res, release, err
 	}
 	defer done()
 	res, err := action.invoke(commandCtx, ar)
 	if err != nil {
-		return nil, err
+		return nil, release, err
 	}
 	if res == nil {
-		return nil, errors.New("runtime did not return a command receipt")
+		return nil, release, errors.New("runtime did not return a command receipt")
 	}
-	return res, nil
+	return res, release, nil
 }
 
 func inactiveCommand() (*agentdv1.CommandResult, error) {

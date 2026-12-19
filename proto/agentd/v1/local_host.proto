@@ -52,7 +52,9 @@ message StreamRuntimeProbesRequest {
   ProbeLevel level = 1;
   repeated string runtime_ids = 2;
   uint32 max_age_seconds = 3;
-  // MODELS only: skip independent account and quota checks when supported.
+  // For explicit LOCAL, allow a cached PARTIAL read-only model preview when
+  // supported. For MODELS, skip independent account and quota checks when
+  // supported. Ignored for ACCOUNT and UNSPECIFIED.
   bool catalog_only = 4;
 }
 

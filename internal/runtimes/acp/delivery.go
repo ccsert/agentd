@@ -42,6 +42,8 @@ func (s *acpSession) Deliver(ctx context.Context, commandID string, sender *agen
 		switch {
 		case s.closing:
 			reject(result, agentdv1.DeliveryStatus_DELIVERY_STATUS_FAILED, agentdv1.FailureCode_FAILURE_CODE_CANCELLED, errSessionClosed.Error())
+		case s.modelConfigInvalid:
+			rejectModelConfigInvalid(result)
 		case busy && cmd.GetMode() == agentdv1.DeliveryMode_DELIVERY_MODE_WHEN_IDLE:
 			reject(result, agentdv1.DeliveryStatus_DELIVERY_STATUS_REJECTED_BUSY, agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, "ACP turn is active")
 		default:
@@ -122,8 +124,12 @@ func (s *acpSession) steer(ctx context.Context, input promptInput, result *agent
 	defer s.endAction()
 
 	s.mu.Lock()
-	supported, nativeID := s.caps.GetSupportsSteer(), s.nativeID
+	supported, nativeID, invalid := s.caps.GetSupportsSteer(), s.nativeID, s.modelConfigInvalid
 	s.mu.Unlock()
+	if invalid {
+		rejectModelConfigInvalid(result)
+		return
+	}
 	if !supported {
 		rejectSteeringUnsupported(result, s.steeringUnavailable())
 		return
@@ -250,6 +256,10 @@ func (s *acpSession) interrupt(ctx context.Context, input promptInput, result *a
 	defer s.mu.Unlock()
 	if s.closing {
 		rejectAction(result, errSessionClosed)
+		return
+	}
+	if s.modelConfigInvalid {
+		rejectModelConfigInvalid(result)
 		return
 	}
 	s.startLocked(input)

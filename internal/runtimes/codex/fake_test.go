@@ -109,6 +109,10 @@ func (s *fakeServer) handle(msg rpcMessage) {
 		s.persistentSession(msg)
 		return
 	}
+	if strings.HasPrefix(s.scenario, "model-switch") {
+		s.modelSwitchSession(msg)
+		return
+	}
 	switch msg.Method {
 	case "thread/start", "thread/resume":
 		s.open(msg)

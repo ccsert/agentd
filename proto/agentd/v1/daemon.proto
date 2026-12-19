@@ -35,7 +35,9 @@ message ProbeRuntimesRequest {
   ProbeLevel level = 1;
   repeated string runtime_ids = 2;
   uint32 max_age_seconds = 3;
-  // MODELS only: skip independent account and quota checks when supported.
+  // For explicit LOCAL, allow a cached PARTIAL read-only model preview when
+  // supported. For MODELS, skip independent account and quota checks when
+  // supported. Ignored for ACCOUNT and UNSPECIFIED.
   bool catalog_only = 4;
 }
 
@@ -63,6 +65,18 @@ message DeliverInputRequest {
 }
 
 message DeliverInputResponse {
+  CommandResult result = 1;
+}
+
+message DeliverModelInputRequest {
+  string run_id = 1;
+  string command_id = 2;
+  ActorRef sender = 3;
+  DeliverInputCommand input = 4;
+  TurnModelOptions turn_model = 5;
+}
+
+message DeliverModelInputResponse {
   CommandResult result = 1;
 }
 
@@ -146,6 +160,7 @@ message RunInteractionPolicy {
   string user_questions_mode = 2;
   string user_configuration_mode = 3;
   string service_tier = 4;
+  TurnModelOptions turn_model = 5;
 }
 
 // Only an authenticated local operator can publish a completed Run's commit.
@@ -564,6 +579,7 @@ service DaemonService {
   rpc ProbeRuntimes(ProbeRuntimesRequest) returns (ProbeRuntimesResponse);
   rpc StartRun(StartRunRequest) returns (StartRunResponse);
   rpc DeliverInput(DeliverInputRequest) returns (DeliverInputResponse);
+  rpc DeliverModelInput(DeliverModelInputRequest) returns (DeliverModelInputResponse);
   rpc AbortRun(AbortRunRequest) returns (AbortRunResponse);
   rpc CancelRun(CancelRunRequest) returns (CancelRunResponse);
   rpc WithdrawInput(WithdrawInputRequest) returns (WithdrawInputResponse);

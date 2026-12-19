@@ -275,6 +275,7 @@ func (r *Redactor) Process(_ context.Context, env *agentdv1.RecordEnvelope) erro
 	}
 	if se := env.GetSemanticEvent(); se != nil {
 		changed = r.scrubActor(se.GetSender()) || changed
+		changed = r.scrubTurnModel(se.GetTurnModel()) || changed
 		changed = r.scrubRecordLabels(&se.Attributes) || changed
 		for _, value := range []*string{&se.ToolCallId, &se.ToolName, &se.ChildSessionId, &se.FilePath} {
 			changed = r.scrubText(value) || changed

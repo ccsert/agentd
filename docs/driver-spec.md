@@ -271,3 +271,16 @@ Codex 从 model/list 的 serviceTiers 中读取 priority，旧版本兼容 addit
 - **既有有效值优先**：仅当 `UsageMetrics.context_used_tokens` 或 `context_window_tokens` 缺失（为 0）时尝试补齐；已有字段原样保留，且不覆盖累计计费、模型或完成态标记。若原本无 `UsageMetrics`，补齐结果标记 `source = RUNTIME_REPORTED`、`complete = false`、`scope = UNSPECIFIED`。
 - **严格只读与安全校验**：仅在本地只读打开驱动自有的持久化会话缓存，限制根目录与规范会话标识（如 UUID），拒绝符号链接、非普通文件、超限大小、版本不符、工作目录不匹配或非法数值；缺失、不可读或校验失败均静默忽略，不影响 `GetRun`。
 - **历史运行边界**：`GetRun` 不做跨 Run 全表扫描；仅使用当前 Run 自身的起止时间窗（`started_at` 至 `completed_at`，无 `completed_at` 的终态回退至 `runs.updated_at`）比对文件修改时间。非终态 Run 仅在仍为本进程活跃运行时读取，缺少有效起止时间或孤立/待对账 Run 一律跳过，避免把续聊或外部 CLI 产生的新统计回填到历史 Run。
+
+## 22. 空闲会话按轮换模（`spi.ModelInputSession`）
+
+可选接口 `spi.ModelInputSession` 定义：
+
+```go
+DeliverModelInput(ctx context.Context, commandID string, sender *agentdv1.ActorRef, input *agentdv1.DeliverInputCommand, turnModel *agentdv1.TurnModelOptions) (*agentdv1.CommandResult, error)
+```
+
+- 仅在本地空闲、无排队轮次且无待处理交互的会话上由内核调用（`input.mode == DELIVERY_MODE_WHEN_IDLE`），驱动负责在不关闭旧 Run、不重启 CLI 进程的前提下按显式 `turnModel`（`model` 与可选 `reasoning_effort`、`service_tier`）投递该轮输入。
+- 若驱动或当前会话明确无法兑现该换模请求，必须在发送任何用户消息前返回 `DELIVERY_STATUS_REJECTED_UNSUPPORTED`；严禁静默忽略换模字段并投递给旧模型。
+- 一旦已尝试向底层运行时发送请求后发生错误，不得返回 `DELIVERY_STATUS_REJECTED_UNSUPPORTED`。
+- 驱动不得依赖自行上报事件来修改 `RunInteractionPolicy.turn_model`；内核负责将经校验的 `turn_model` 附着在对应 `USER_INPUT` WAL 记录（包括驱动 echo）上，并在命令回执事务中原子持久化 `RunInteractionPolicy.turn_model`（同时保留所有非模型字段）。

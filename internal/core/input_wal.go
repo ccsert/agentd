@@ -221,6 +221,12 @@ func (q *inputQueue) consumeEcho(record *agentdv1.RecordEnvelope) *agentdv1.Reco
 				return nil
 			}
 		}
+		if !key.interaction {
+			if turnModel := pending.record.GetSemanticEvent().GetTurnModel(); turnModel != nil {
+				record = proto.CloneOf(record)
+				record.GetSemanticEvent().TurnModel = proto.CloneOf(turnModel)
+			}
+		}
 		if !key.interaction && key.id != "" && record.GetSemanticEvent().GetAttributes()["input_id"] == "" {
 			record = proto.CloneOf(record)
 			event := record.GetSemanticEvent()

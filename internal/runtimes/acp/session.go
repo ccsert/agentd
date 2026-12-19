@@ -40,6 +40,9 @@ type acpSession struct {
 	steeringMissing     bool
 	instructions        string
 	nativeID            acpsdk.SessionId
+	setup               sessionSetup
+	dshModelSwitch      bool
+	modelConfigInvalid  bool
 	caps                *agentdv1.RuntimeCapabilities
 	closing             bool
 	force               bool
@@ -106,7 +109,7 @@ func (s *acpSession) enqueueLocked(input promptInput) {
 }
 
 func (s *acpSession) startNextLocked() {
-	if s.closing || s.transition || s.active != nil || len(s.queue) == 0 {
+	if s.closing || s.transition || s.modelConfigInvalid || s.active != nil || len(s.queue) == 0 {
 		return
 	}
 	input := s.queue[0]

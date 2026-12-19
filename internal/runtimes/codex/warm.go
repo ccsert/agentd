@@ -55,7 +55,7 @@ func (s *session) ResumeWarm(ctx context.Context, req spi.OpenRequest) error {
 	}
 	turn := s.reserveLocked()
 	s.mu.Unlock()
-	_, err := s.startTurn(ctx, turn, initial)
+	_, err := s.startTurn(ctx, turn, initial, nil)
 	return err
 }
 

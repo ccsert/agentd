@@ -14,7 +14,10 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-var _ spi.RuntimeSession = (*session)(nil)
+var (
+	_ spi.RuntimeSession    = (*session)(nil)
+	_ spi.ModelInputSession = (*session)(nil)
+)
 
 const (
 	eventBuffer   = 512
@@ -23,14 +26,12 @@ const (
 )
 
 type session struct {
-	streamID, sessionID, runID  string
-	serviceTier                 string
-	effort, modelID, providerID string
-	diagnostics                 runtimes.DiagnosticScrubber
-	host                        spi.HostRuntime
-	hostQuestions               bool
-	approvalMode                string
-	lockedMCP                   map[string]string // verified server name -> registration environment
+	streamID, sessionID, runID string
+	diagnostics                runtimes.DiagnosticScrubber
+	host                       spi.HostRuntime
+	hostQuestions              bool
+	approvalMode               string
+	lockedMCP                  map[string]string // verified server name -> registration environment
 
 	events                           chan *agentdv1.RecordEnvelope
 	writes                           chan writeRequest
@@ -42,8 +43,12 @@ type session struct {
 	waitErr                          error
 	cleanup                          agentdv1.CleanupState
 
-	mu                  sync.Mutex
-	managed             bool
+	mu                             sync.Mutex
+	serviceTier                    string
+	effort, modelID, turnModel     string
+	providerID, customProvider     string
+	modelExplicit                  bool
+	managed                        bool
 	nativeID            string
 	seq                 uint64
 	nextID              int64
@@ -231,7 +236,7 @@ func (s *session) dispatchQueue() {
 		turn := s.reserveLocked()
 		s.mu.Unlock()
 
-		turnID, err := s.startTurn(context.Background(), turn, input)
+		turnID, err := s.startTurn(context.Background(), turn, input, nil)
 		status := agentdv1.DeliveryStatus_DELIVERY_STATUS_STARTED
 		if err != nil {
 			status = agentdv1.DeliveryStatus_DELIVERY_STATUS_FAILED

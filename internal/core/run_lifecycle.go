@@ -40,11 +40,12 @@ type activeRun struct {
 	inputs                inputQueue
 	evaluations           interactionEvaluations
 
-	warm           *warmSession
-	warmTurn       bool
-	parked         bool
-	closeAfterTurn bool
-	turn           turnProgress
+	warm             *warmSession
+	warmTurn         bool
+	parked           bool
+	closeAfterTurn   bool
+	hasModelProvider bool
+	turn             turnProgress
 	pendingTurns   int
 	usageSeq       uint64
 	usageSnapshot  *agentdv1.UsageMetrics

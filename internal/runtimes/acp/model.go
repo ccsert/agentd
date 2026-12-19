@@ -36,11 +36,7 @@ func selectSessionModel(ctx context.Context, conn sessionConn, setup sessionSetu
 	if selector != nil {
 		configID = selector.Id
 	}
-	result, err := conn.SetSessionConfigOption(ctx, acpsdk.SetSessionConfigOptionRequest{
-		ValueId: &acpsdk.SetSessionConfigOptionValueId{
-			ConfigId: configID, SessionId: setup.id, Value: acpsdk.SessionConfigValueId(model),
-		},
-	})
+	returned, err := setSessionConfigModel(ctx, conn, setup.id, configID, model)
 	if rpcErrorCode(err, -32601) && openCodeModel != "" {
 		// Older OpenCode versions use the model in the injected config.
 		return options, nil
@@ -52,30 +48,46 @@ func selectSessionModel(ctx context.Context, conn sessionConn, setup sessionSetu
 		}
 		return nil, optionSelectionError(action, acpsdk.AgentMethodSessionSetConfigOption, err)
 	}
-	for _, option := range result.ConfigOptions {
+	for _, option := range returned {
 		if choice := option.Select; choice != nil && choice.Id == configID {
 			applied := string(choice.CurrentValue)
-			if applied == model || compositeModelApplied(applied, model, result.ConfigOptions) {
-				return result.ConfigOptions, nil
+			if applied == model || compositeModelApplied(applied, model, returned) {
+				return returned, nil
 			}
 			return nil, unsupportedSelection("ACP agent did not apply the requested model")
 		}
 	}
 	// Older OpenCode can apply the injected model without returning a selector.
 	if openCodeModel != "" {
-		return result.ConfigOptions, nil
+		return returned, nil
 	}
 	return nil, unsupportedSelection("ACP agent did not confirm the requested model")
+}
+
+func setSessionConfigModel(ctx context.Context, conn sessionConn, sessionID acpsdk.SessionId, configID acpsdk.SessionConfigId, model string) ([]acpsdk.SessionConfigOption, error) {
+	result, err := conn.SetSessionConfigOption(ctx, acpsdk.SetSessionConfigOptionRequest{
+		ValueId: &acpsdk.SetSessionConfigOptionValueId{
+			ConfigId: configID, SessionId: sessionID, Value: acpsdk.SessionConfigValueId(model),
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+	return result.ConfigOptions, nil
 }
 
 func selectLegacyModel(ctx context.Context, conn sessionConn, setup sessionSetup, model string) error {
 	if setup.models.Current == model {
 		return nil
 	}
+	return setLegacyModel(ctx, conn, setup.id, model)
+}
+
+func setLegacyModel(ctx context.Context, conn sessionConn, sessionID acpsdk.SessionId, model string) error {
 	params := struct {
 		SessionID acpsdk.SessionId `json:"sessionId"`
 		ModelID   string           `json:"modelId"`
-	}{SessionID: setup.id, ModelID: model}
+	}{SessionID: sessionID, ModelID: model}
 	// This legacy method confirms the requested model by success, with no state in the response.
 	_, err := callSession[struct{}](ctx, conn, "session/set_model", params)
 	if err != nil {
@@ -111,27 +123,35 @@ func effortSelector(options []acpsdk.SessionConfigOption) *acpsdk.SessionConfigO
 	return nil
 }
 
-func selectSessionEffort(ctx context.Context, conn sessionConn, sessionID acpsdk.SessionId, effort string, options []acpsdk.SessionConfigOption) error {
+func selectSessionEffort(ctx context.Context, conn sessionConn, sessionID acpsdk.SessionId, effort string, options []acpsdk.SessionConfigOption) ([]acpsdk.SessionConfigOption, error) {
 	choice := effortSelector(options)
 	if choice == nil {
-		return unsupportedSelection("The ACP session setup did not advertise reasoning_effort")
+		return nil, unsupportedSelection("The ACP session setup did not advertise reasoning_effort")
 	}
 	value := acpsdk.SessionConfigValueId(effort)
 	if choice.CurrentValue == value {
-		return nil
+		return options, nil
 	}
-	result, err := conn.SetSessionConfigOption(ctx, acpsdk.SetSessionConfigOptionRequest{
-		ValueId: &acpsdk.SetSessionConfigOptionValueId{ConfigId: choice.Id, SessionId: sessionID, Value: value},
-	})
+	returned, err := setSessionConfigEffort(ctx, conn, sessionID, choice.Id, value)
 	if err != nil {
-		return optionSelectionError("set reasoning effort", acpsdk.AgentMethodSessionSetConfigOption, err)
+		return nil, optionSelectionError("set reasoning effort", acpsdk.AgentMethodSessionSetConfigOption, err)
 	}
-	for _, option := range result.ConfigOptions {
+	for _, option := range returned {
 		if option.Select != nil && option.Select.Id == choice.Id && option.Select.CurrentValue == value {
-			return nil
+			return returned, nil
 		}
 	}
-	return unsupportedSelection("ACP agent did not apply the requested reasoning effort")
+	return nil, unsupportedSelection("ACP agent did not apply the requested reasoning effort")
+}
+
+func setSessionConfigEffort(ctx context.Context, conn sessionConn, sessionID acpsdk.SessionId, configID acpsdk.SessionConfigId, value acpsdk.SessionConfigValueId) ([]acpsdk.SessionConfigOption, error) {
+	result, err := conn.SetSessionConfigOption(ctx, acpsdk.SetSessionConfigOptionRequest{
+		ValueId: &acpsdk.SetSessionConfigOptionValueId{ConfigId: configID, SessionId: sessionID, Value: value},
+	})
+	if err != nil {
+		return nil, err
+	}
+	return result.ConfigOptions, nil
 }
 
 func optionSelectionError(option, method string, err error) error {

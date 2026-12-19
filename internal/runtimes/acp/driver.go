@@ -51,8 +51,8 @@ func BuiltinPresets() []Spec {
 		},
 		{
 			ID: "antigravity", DisplayName: "Antigravity (ACP)", Executable: "agy",
-			discover: discoverAntigravity,
-			Args:     []string{"acp"}, VersionArgs: []string{"--version"}, Source: "builtin",
+			discover: discoverAntigravity, catalog: discoverAntigravityModels,
+			Args: []string{"acp"}, VersionArgs: []string{"--version"}, Source: "builtin",
 			Attribution: agentdv1.AttributionTier_ATTRIBUTION_TIER_OPAQUE,
 		},
 		{
@@ -184,7 +184,8 @@ func (d *Driver) Probe(ctx context.Context, level agentdv1.ProbeLevel) (*agentdv
 		if spi.CatalogOnly(ctx) && level == agentdv1.ProbeLevel_PROBE_LEVEL_MODELS && d.spec.catalog != nil {
 			// Native listing avoids an extra handshake and credential subprocesses.
 			native := d.probeNative(ctx, path, level)
-			if len(native.models) == 0 {
+			// Antigravity catalog-only probes must not fall back to a slow ACP handshake.
+			if len(native.models) == 0 && d.spec.ID != "antigravity" {
 				d.probeInitialize(ctx, path, level, desc)
 			}
 			native.apply(desc)
@@ -338,7 +339,8 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	}
 
 	if effort := strings.TrimSpace(req.Spec.GetReasoningEffort()); d.spec.ID == "dsh" && effort != "" {
-		if err := selectSessionEffort(ctx, sess.conn, nativeID, effort, options); err != nil {
+		options, err = selectSessionEffort(ctx, sess.conn, nativeID, effort, options)
+		if err != nil {
 			return nil, err
 		}
 	}
@@ -349,6 +351,14 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 		return nil, &spi.StartupError{Code: agentdv1.FailureCode_FAILURE_CODE_PROCESS_CRASHED,
 			Message: "ACP process exited during session initialization"}
 	}
+	sess.setup = setup
+	sess.setup.options = slices.Clone(options)
+	if req.Spec.GetModel() != "" && setup.models != nil && modelSelector(options) == nil {
+		models := *setup.models
+		models.Current = req.Spec.GetModel()
+		sess.setup.models = &models
+	}
+	sess.dshModelSwitch = d.isDSHPreset()
 	sess.instructions = req.Spec.GetSystemInstructions()
 	for _, section := range []string{req.Skills.PromptSection(), d.toolInstructions(version, servers)} {
 		if section == "" {

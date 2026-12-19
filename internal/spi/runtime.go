@@ -212,6 +212,9 @@ func probeDriver(ctx context.Context, id string, d RuntimeDriver, level agentdv1
 			desc.AuthState = agentdv1.RuntimeAuthState_RUNTIME_AUTH_STATE_UNAUTHENTICATED
 		}
 	}
+	if err == nil && ctx.Err() == nil && level == agentdv1.ProbeLevel_PROBE_LEVEL_LOCAL && CatalogOnly(ctx) && validLocalCatalogPreview(desc) {
+		return desc
+	}
 	normalizeCatalog(desc, level, err, ctx.Err())
 	return desc
 }
@@ -250,4 +253,13 @@ type WarmMCPBridgeFactory func(ctx context.Context, servers []*agentdv1.McpServe
 // The driver reports the observed value, never just an echo of the request.
 type EffortSession interface {
 	SetReasoningEffort(ctx context.Context, level string) (*agentdv1.CommandResult, error)
+}
+
+// ModelInputSession delivers a WHEN_IDLE input with an explicit turn model
+// selection on an existing idle local session without restarting the CLI.
+// Drivers must reject with DELIVERY_STATUS_REJECTED_UNSUPPORTED before sending
+// input when the request cannot be honored; failures after any attempt to send
+// must not report unsupported.
+type ModelInputSession interface {
+	DeliverModelInput(ctx context.Context, commandID string, sender *agentdv1.ActorRef, input *agentdv1.DeliverInputCommand, turnModel *agentdv1.TurnModelOptions) (*agentdv1.CommandResult, error)
 }

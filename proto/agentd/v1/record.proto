@@ -85,6 +85,7 @@ message SemanticEvent {
   string file_path = 9;
   ActorRef sender = 10;
   map<string, string> attributes = 11;
+  TurnModelOptions turn_model = 12;
 }
 
 message NativeFrame {
