@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
 	"agentd.dev/agentd/internal/spi"
@@ -149,14 +151,35 @@ func (p *Provider) checkMerge(ctx context.Context, workdirs []string, targetBase
 	if !applyToLocalPath {
 		return result, nil
 	}
+	// External worktrees of a shadow repository have no per-worktree
+	// metadata. applyShadow validates the repository binding independently.
+	_, shadowErr := os.Stat(filepath.Join(repo, shadowMetadata))
+	if shadowErr != nil && !errors.Is(shadowErr, os.ErrNotExist) {
+		return nil, shadowErr
+	}
+	var linked *worktreeMeta
 	for _, dir := range workdirs {
-		meta, _, err := p.managedMetadata(ctx, dir, repo)
+		meta, managed, err := p.managedMetadata(ctx, dir, repo)
 		if err != nil {
 			return nil, err
+		}
+		if expected != "" && shadowErr != nil {
+			var binding worktreeMeta
+			if err := readJSON(p.linkedBinding(dir), &binding); err != nil || binding.Source != meta.Source || binding.SourceBranch != meta.SourceBranch || binding.BaseSHA != meta.BaseSHA || binding.SessionID != meta.SessionID {
+				return nil, errors.New("local worktree origin cannot be verified")
+			}
+			if !managed || !meta.ManagedWT || meta.RestoredSnapshot || meta.Source == "" || meta.BaseSHA != base ||
+				(linked != nil && (linked.Source != meta.Source || linked.SourceBranch != meta.SourceBranch)) {
+				return nil, errors.New("merge requires local managed worktrees from one source and base")
+			}
+			linked = &meta
 		}
 		if meta.RestoredSnapshot && meta.ShadowGit {
 			return nil, errors.New("restored shadow snapshot has no original local directory for writeback")
 		}
+	}
+	if linked != nil {
+		return p.applyLinked(ctx, repo, *linked, result)
 	}
 	return p.applyShadow(ctx, repo, base, accumulated, result)
 }

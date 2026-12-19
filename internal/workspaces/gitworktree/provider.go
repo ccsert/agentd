@@ -199,7 +199,18 @@ func (p *Provider) Prepare(ctx context.Context, sessionID string, spec *agentdv1
 				return spi.PreparedWorkspace{}, err
 			}
 			defer lock.Unlock()
-			return p.addWorktree(ctx, source, wtDir, baseRef, meta, spec.GetDeleteBranchOnCleanup())
+			meta.Source = source
+			meta.SourceBranch, err = workspaceBranch(ctx, source)
+			if err != nil {
+				return spi.PreparedWorkspace{}, err
+			}
+			_, priorErr := os.Lstat(wtDir)
+			prepared, err := p.addWorktree(ctx, source, wtDir, baseRef, meta, spec.GetDeleteBranchOnCleanup())
+			if err == nil && errors.Is(priorErr, os.ErrNotExist) {
+				meta.BaseSHA = prepared.BaseSHA
+				err = writeJSON(p.linkedBinding(prepared.Path), meta)
+			}
+			return prepared, err
 		}
 		if ctx.Err() != nil {
 			return spi.PreparedWorkspace{}, ctx.Err()

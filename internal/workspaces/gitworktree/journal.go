@@ -13,6 +13,7 @@ import (
 const journalName = "agentd-apply-journal.json"
 
 type applyJournal struct {
+	storage                                          string // Local Git transactions live in the private cache, never in the project.
 	State, Source, Base, BaseTree, Commit, Tree, Dir string
 	Files                                            []fileChange
 	Restoring                                        bool
@@ -21,6 +22,9 @@ type applyJournal struct {
 }
 
 func (j *applyJournal) save(repo string) error {
+	if j.storage != "" {
+		repo = j.storage
+	}
 	return writeJSON(filepath.Join(repo, journalName), j)
 }
 
@@ -86,6 +90,10 @@ func (j *applyJournal) recover(ctx context.Context, repo string, root *os.Root) 
 		meta.BaseSHA, meta.BaseTree = j.Commit, j.Tree
 		if err := writeJSON(path, meta); err != nil {
 			return err
+		}
+	case "linked-installed":
+		if j.storage == "" {
+			return errors.New("invalid linked journal")
 		}
 	case "preparing":
 	default:

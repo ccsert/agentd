@@ -177,6 +177,7 @@ SQLite 迁移 `0009_local_stream_rejection_recovery.sql` 增加拒绝原因列�
 
   - 本地事件流遇到永久拒绝，或 Run 已终态且服务端找不到目标时，将拒绝写入本地 SQLite，保留 WAL 与已确认游标。
   - Run 进入终态前立即吊销 Scoped Run Token 并终止关联订阅，且在目标锁内复验令牌有效性。
+- **本机 Git 工作树写回**。仅 ApplyWorkspaceMerge 可写回新建的本机托管工作树。目标固定为创建时的源仓库根目录，要求各路共享起点、源分支和 HEAD 未移动、工作区与索引干净且仍有授权。以预检树 SHA 校验后写入普通文件，保留权限与回滚日志，不暂存、不提交、不移动引用。外部复用、远端克隆、恢复快照及未记录来源的旧工作树不能写回。
 - **合并写盘分离与幂等重放契约**：
   - `DaemonService` 新增独立 `ApplyWorkspaceMerge(ApplyWorkspaceMergeRequest) returns (ApplyWorkspaceMergeResponse)`，要求显式携带 `expected_merged_tree_sha`，可选携带 `idempotency_key`（将只读预检 `CheckMergeWorkspaces` 与写盘应用彻底分离）；
   - `StartRunRequest` 与 `ForkRunRequest` 追加可选 `idempotency_key`，统一创建重试语义；

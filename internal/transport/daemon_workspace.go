@@ -90,6 +90,9 @@ func (s *DaemonServer) ApplyWorkspaceMerge(ctx context.Context, req *connect.Req
 	if _, ok := requestScope(ctx); ok {
 		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("RPC is outside the run token scope"))
 	}
+	if s.grants != nil {
+		ctx = spi.WithWorkspaceSourcePolicy(ctx, s.grants.allowed)
+	}
 	result, err := s.kernel.ApplyWorkspaceMerge(ctx, req.Msg)
 	if err != nil {
 		return nil, workspaceRPCError(err)

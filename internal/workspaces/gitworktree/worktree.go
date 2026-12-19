@@ -16,6 +16,8 @@ import (
 const worktreeMetadata = "agentd-meta.json"
 
 type worktreeMeta struct {
+	Source           string                   `json:"local_source,omitempty"`
+	SourceBranch     string                   `json:"source_branch,omitempty"`
 	BaseSHA          string                   `json:"base_sha"`
 	ShadowGit        bool                     `json:"shadow_git"`
 	ManagedWT        bool                     `json:"managed_wt"`
