@@ -22,11 +22,12 @@ func TestKeyringIsolationAndLegacyDefault(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := filepath.Join(home, ".agentd", "profiles", profile)
-	standard := NewStore(profile, dir)
+	// This test intentionally exercises the mock OS provider even with a temporary HOME.
+	standard := newStore(profile, dir, false)
 	firstDir := t.TempDir()
-	first := NewStore(profile, firstDir)
-	alias := NewStore(profile, firstDir+string(filepath.Separator)+".")
-	second := NewStore(profile, t.TempDir())
+	first := newStore(profile, firstDir, false)
+	alias := newStore(profile, firstDir+string(filepath.Separator)+".", false)
+	second := newStore(profile, t.TempDir(), false)
 	check := func(store *Store, want string, wantErr error) {
 		t.Helper()
 		if value, err := store.Get(key); value != want || !errors.Is(err, wantErr) {
@@ -103,4 +104,43 @@ func TestFileFallback(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestDisabledKeyringLeavesProfileAndLegacySlotsUntouched(t *testing.T) {
+	keyring.MockInit()
+	t.Setenv("AGENTD_DISABLE_KEYRING", "1")
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	dir := filepath.Join(home, ".agentd", "profiles", "qa")
+	s := NewStore("qa", dir)
+	const key = "control_plane_token"
+	for _, service := range []string{s.service, s.legacyService} {
+		if err := keyring.Set(service, key, "original"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.Get(key); !errors.Is(err, ErrNotFound) {
+		t.Error("read login keyring")
+	}
+	if err := s.Set(key, "isolated"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := NewStore("qa", dir).Get(key); err != nil || got != "isolated" {
+		t.Error("lost isolated token")
+	}
+	if err := s.Delete(key); err != nil {
+		t.Fatal(err)
+	}
+	for _, service := range []string{s.service, s.legacyService} {
+		if v, err := keyring.Get(service, key); err != nil || v != "original" {
+			t.Error("changed login keyring")
+		}
+	}
+	unsetMasterKey(t)
+	mustSetCredential(t, s, testVaultKey, testSecret)
+	if _, err := keyring.Get(s.service, keyringDEK); !errors.Is(err, keyring.ErrNotFound) {
+		t.Error("vault still accessed login keyring")
+	}
+	checkCredential(t, NewStore("qa", dir), testVaultKey, testSecret, nil)
 }

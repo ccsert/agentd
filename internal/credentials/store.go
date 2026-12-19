@@ -21,14 +21,19 @@ const keyringServicePrefix = "dev.agentd.profile."
 // options use authenticated encryption. Ordinary tokens use the OS keyring or
 // a private file when the keyring is unavailable.
 type Store struct {
-	service       string
-	legacyService string
-	fallbackDir   string
-	backend       atomic.Value
+	service        string
+	legacyService  string
+	fallbackDir    string
+	backend        atomic.Value
+	disableKeyring bool
 }
 
 func NewStore(profile, profileDataDir string) *Store {
-	s := &Store{fallbackDir: filepath.Join(profileDataDir, "credentials")}
+	return newStore(profile, profileDataDir, keyringDisabled())
+}
+
+func newStore(profile, profileDataDir string, disableKeyring bool) *Store {
+	s := &Store{fallbackDir: filepath.Join(profileDataDir, "credentials"), disableKeyring: disableKeyring}
 	dir, err := filepath.Abs(profileDataDir)
 	if err != nil {
 		return s
@@ -55,7 +60,7 @@ func (s *Store) Set(key, secret string) error {
 	if !validKey(key) {
 		return errInvalidKey
 	}
-	if s.service != "" {
+	if !s.disableKeyring && s.service != "" {
 		if err := keyring.Set(s.service, key, secret); err == nil {
 			return nil
 		}
@@ -74,7 +79,7 @@ func (s *Store) Get(key string) (string, error) {
 		return "", errInvalidKey
 	}
 	var keyringErr error
-	if s.service != "" {
+	if !s.disableKeyring && s.service != "" {
 		val, err := keyring.Get(s.service, key)
 		if err == nil {
 			return val, nil
@@ -83,7 +88,7 @@ func (s *Store) Get(key string) (string, error) {
 	}
 	raw, err := os.ReadFile(s.fallbackPath(key))
 	if errors.Is(err, os.ErrNotExist) {
-		if s.legacyService != "" && errors.Is(keyringErr, keyring.ErrNotFound) {
+		if !s.disableKeyring && s.legacyService != "" && errors.Is(keyringErr, keyring.ErrNotFound) {
 			if val, err := keyring.Get(s.legacyService, key); err == nil {
 				return val, nil
 			}
@@ -106,10 +111,10 @@ func (s *Store) Delete(key string) error {
 	if !validKey(key) {
 		return errInvalidKey
 	}
-	if s.service != "" {
+	if !s.disableKeyring && s.service != "" {
 		_ = keyring.Delete(s.service, key)
 	}
-	if s.legacyService != "" {
+	if !s.disableKeyring && s.legacyService != "" {
 		_ = keyring.Delete(s.legacyService, key)
 	}
 	return removeCredential(s.fallbackPath(key))

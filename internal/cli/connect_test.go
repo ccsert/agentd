@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -579,5 +580,30 @@ func TestConnectReportsRunningDaemonBinding(t *testing.T) {
 				t.Fatalf("unexpected daemon report: %+v", report)
 			}
 		})
+	}
+}
+
+func TestConnectIsolatedMacHome(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("macOS login keychain is independent of HOME")
+	}
+	writeBindingProfile(t, "")
+	t.Setenv("AGENTD_DISABLE_KEYRING", "")
+	// The mock accepts writes, so falling back after a Keychain call cannot pass.
+	keyring.MockInit()
+	srv := serveBindingControlPlane(t, &fakeEnrollControlPlane{})
+	connectResult(t, srv.URL, "--enroll-token", "once")
+	cfg := loadBindingProfile(t)
+	p := filepath.Join(cfg.DataDir, "credentials", "control_plane_token.secret")
+	info, err := os.Stat(p)
+	if err != nil || info.Mode().Perm() != 0600 {
+		t.Fatal("temporary HOME used the login keyring for control_plane_token")
+	}
+	checkBindingCredential(t, cfg, "issued-secret-token-xyz")
+	if _, err := executeBindingCLI("disconnect"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(p); !os.IsNotExist(err) {
+		t.Fatal("credential survived disconnect")
 	}
 }

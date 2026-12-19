@@ -50,6 +50,13 @@ func (s *Store) encryptionDEK(create bool) ([]byte, string, error) {
 	if !errors.Is(err, os.ErrNotExist) {
 		return nil, "", fmt.Errorf("read local DEK: %w", err)
 	}
+	if s.disableKeyring {
+		err := errors.New("system keyring disabled")
+		if !create {
+			return nil, "", err
+		}
+		return s.createDEK(path, err)
+	}
 	encoded, keyringErr := keyring.Get(s.service, keyringDEK)
 	if keyringErr == nil {
 		dek, err := decodeDEK(encoded)

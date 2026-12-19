@@ -75,3 +75,9 @@ agentd disconnect --profile work
    - 能力包同步：`HeartbeatResponse.capability_bundle_version` 变更触发宿主机拉取 `SyncCapabilityBundle`。
 
 字段语义见[协议规格](protocol-v1.md)，完整标志位见 [CLI 命令参考](cli-reference.md)，生成客户端见 [SDK 指南](sdk-guide.md)。
+
+### 隔离测试和无交互的凭据存储
+
+macOS 下使用独立 HOME 启动时，agentd 将其与登录账户的主目录对比。当两者不指向同一目录，或无法确认登录主目录时，跳过系统钥匙串。常规登录环境保持现有系统凭据后端。其他系统或使用登录 HOME 的自动化进程可显式设置 `AGENTD_DISABLE_KEYRING=1`。使用独立 Profile，并在 connect、daemon、disconnect 进程中保持相同设置。
+
+禁用时不读取、覆盖或删除登录钥匙串内的新旧条目。控制面令牌使用独立 Profile 的私有文件（目录 0700，文件 0600）。Vault 和插件密钥继续使用原有加密存储，依赖既有系统密钥的密文在隔离模式下不可读取，不能用新密钥覆盖。运行自启服务时，请注意其环境可能与交互式终端不同。
