@@ -196,7 +196,7 @@ func warmEligible(spec *pb.RunSpec, driver spi.RuntimeDriver, req spi.OpenReques
 
 func warmFingerprint(spec *pb.RunSpec, req spi.OpenRequest) ([32]byte, error) {
 	start := &pb.RunSpec{
-		RuntimeId: spec.GetRuntimeId(), Model: spec.GetModel(), ReasoningEffort: spec.GetReasoningEffort(),
+		RuntimeId: spec.GetRuntimeId(), Model: spec.GetModel(), ReasoningEffort: spec.GetReasoningEffort(), ServiceTier: spec.GetServiceTier(),
 		ApprovalMode: spec.GetApprovalMode(), UserQuestionsMode: spec.GetUserQuestionsMode(),
 		UserConfigurationMode: spec.GetUserConfigurationMode(), SystemInstructions: spec.GetSystemInstructions(),
 		ModelProvider: spec.GetModelProvider(), WorkspaceGroup: spec.GetWorkspaceGroup(),

@@ -282,6 +282,7 @@ message RuntimeCapabilities {
   bool supports_user_config_exclude = 16;
   bool supports_fork_anchor = 17;
   bool supports_live_effort = 18;
+  bool supports_priority = 19;
 }
 
 message ModelDescriptor {
@@ -290,6 +291,7 @@ message ModelDescriptor {
   repeated string reasoning_efforts = 3;
   int64 context_window = 4;
   bool is_default = 5;
+  bool supports_priority = 6;
 }
 
 enum RuntimeAuthState {
@@ -476,6 +478,7 @@ message RunSpec {
   // Request a redacted terminal preview for this remote run's managed Git worktree only.
   bool include_workspace_patch = 35;
   string fork_anchor = 36;
+  string service_tier = 37; // Empty for native default, "priority" to request faster service.
 }
 
 message DeliverInputCommand {

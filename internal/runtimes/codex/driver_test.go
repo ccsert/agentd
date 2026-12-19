@@ -130,7 +130,7 @@ func TestCodexStreamingAndClose(t *testing.T) {
 	host := &testHost{}
 	s := openFake(t, fakeDriver(t, "stream"), &v1.RunSpec{
 		RunId: "run", SessionId: "session", InputId: "input", Model: "fake-model",
-		ReasoningEffort: "high", Prompt: "initial", SystemInstructions: "test instructions",
+		ReasoningEffort: "high", ServiceTier: "priority", Prompt: "initial", SystemInstructions: "test instructions",
 		RunCredentials: map[string]string{"MODEL_CREDENTIAL": "test-run-key"},
 		McpServers: []*v1.McpServerSpec{
 			{Name: "remote", Transport: "http", Endpoint: "http://127.0.0.1:4321/mcp", BearerToken: "test-bearer", AllowedTools: []string{"read"}},

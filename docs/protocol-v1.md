@@ -425,3 +425,6 @@ GetRunResponse 与 RunSummary 增加可选消息 activity。旧服务未返回�
 | STOPPING、RECOVERING、FAILED、CLOSED | 否 | 否 | 否 |
 
 这些字段给出常规对话按钮建议。运行中排队、插话和取消仍通过各自的命令和能力检查。等待用户回答与授权请求同时存在时，优先提示用户回答。停止优先于交互，已落盘的终态优先于内存活动。SUCCEEDED 和 CANCELLED 均为 CLOSED，具体结果保留在 RunState。UNKNOWN_RECONCILING 对应 RECOVERING。
+
+### 可选服务档位
+RuntimeCapabilities.supports_priority 标记驱动可传递优先服务请求，ModelDescriptor.supports_priority 标记模型目录的声明。调用方同时检查二者。RunSpec.service_tier 留空沿用运行时设置，priority 显式请求优先服务。未支持的值及驱动拒绝请求。GetRun.interaction_policy.service_tier 回读请求档位，不能用作计费或实际速度的凭证。复用会话须匹配该参数。

@@ -210,3 +210,20 @@ func TestCodexCatalogShortBudget(t *testing.T) {
 		})
 	}
 }
+
+func TestCatalogPriority(t *testing.T) {
+	result := catalogResult{seen: make(map[string]bool)}
+	for _, tc := range []struct {
+		raw  string
+		want bool
+	}{
+		{`{"id":"a","serviceTiers":[{"id":"priority"}]}`, true},
+		{`{"id":"b","additionalSpeedTiers":["fast"]}`, true},
+		{`{"id":"c","serviceTiers":[{"id":"flex"}],"additionalSpeedTiers":["fast"]}`, false},
+		{`{"id":"d"}`, false},
+	} {
+		if !result.add(json.RawMessage(tc.raw)) || result.models[len(result.models)-1].GetSupportsPriority() != tc.want {
+			t.Fatal(tc.raw)
+		}
+	}
+}

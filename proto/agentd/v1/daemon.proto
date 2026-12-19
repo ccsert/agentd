@@ -143,6 +143,7 @@ message RunInteractionPolicy {
   string approval_mode = 1;
   string user_questions_mode = 2;
   string user_configuration_mode = 3;
+  string service_tier = 4;
 }
 
 // Only an authenticated local operator can publish a completed Run's commit.

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -17,10 +18,14 @@ const modelPageLimit = 16
 
 type catalogEntry struct {
 	runtimes.ModelContextLimit
-	ID          string `json:"id"`
-	Model       string `json:"model"`
-	DisplayName string `json:"displayName"`
-	IsDefault   bool   `json:"isDefault"`
+	Tiers []struct {
+		ID string `json:"id"`
+	} `json:"serviceTiers"`
+	Speeds      []string `json:"additionalSpeedTiers"`
+	ID          string   `json:"id"`
+	Model       string   `json:"model"`
+	DisplayName string   `json:"displayName"`
+	IsDefault   bool     `json:"isDefault"`
 	Efforts     []struct {
 		Effort string `json:"reasoningEffort"`
 	} `json:"supportedReasoningEfforts"`
@@ -51,6 +56,14 @@ func (r *catalogResult) add(raw json.RawMessage) bool {
 	}
 	r.seen[id] = true
 	model := &pb.ModelDescriptor{Id: id, DisplayName: entry.DisplayName, ContextWindow: entry.ContextTokens()}
+	for _, tier := range entry.Tiers {
+		if tier.ID == "priority" {
+			model.SupportsPriority = true
+		}
+	}
+	if len(entry.Tiers) == 0 && slices.Contains(entry.Speeds, "fast") {
+		model.SupportsPriority = true
+	}
 	for _, effort := range entry.Efforts {
 		if value := strings.TrimSpace(effort.Effort); value != "" {
 			model.ReasoningEfforts = append(model.ReasoningEfforts, value)

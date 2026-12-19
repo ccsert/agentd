@@ -47,8 +47,9 @@ func (s *session) setTurnIDLocked(turn *turnState, id string) {
 func (s *session) startTurn(ctx context.Context, turn *turnState, input delivery) (string, error) {
 	params := struct {
 		turnInput
-		Effort string `json:"effort,omitempty"`
-	}{turnInput{s.threadID(), input.items}, s.effort}
+		Effort      string `json:"effort,omitempty"`
+		ServiceTier string `json:"serviceTier,omitempty"`
+	}{turnInput{s.threadID(), input.items}, s.effort, s.serviceTier}
 	var result struct {
 		Turn turnInfo `json:"turn"`
 	}

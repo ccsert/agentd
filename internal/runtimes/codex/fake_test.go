@@ -332,9 +332,10 @@ func (s *fakeServer) open(msg rpcMessage) {
 
 func (s *fakeServer) start(msg rpcMessage) {
 	var p struct {
-		ThreadID string
-		Input    []struct{ Type, Text string }
-		Effort   string
+		ThreadID    string
+		Input       []struct{ Type, Text string }
+		Effort      string
+		ServiceTier string
 	}
 	if err := json.Unmarshal(msg.Params, &p); err != nil || p.ThreadID != "root" ||
 		len(p.Input) == 0 || s.active != "" {
@@ -357,7 +358,7 @@ func (s *fakeServer) start(msg rpcMessage) {
 	turn := map[string]string{"id": s.active, "status": "inProgress"}
 	s.notify("turn/started", map[string]any{"threadId": "root", "turn": turn})
 	if s.scenario == "stream" {
-		if p.Effort != "high" || p.Input[0].Text != "initial" {
+		if p.ServiceTier != "priority" || p.Effort != "high" || p.Input[0].Text != "initial" {
 			s.t.Fatalf("bad initial prompt or effort: %s", msg.Params)
 		}
 		s.stream()

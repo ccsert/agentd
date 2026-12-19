@@ -55,6 +55,18 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 	if !ok {
 		return nil, fmt.Errorf("%w: %q", ErrRuntimeNotRegistered, spec.GetRuntimeId())
 	}
+	if tier := spec.GetServiceTier(); tier != "" {
+		if tier != "priority" {
+			return nil, fmt.Errorf("%w: invalid service tier", ErrInvalidSessionRequest)
+		}
+		desc, err := drv.Probe(ctx, agentdv1.ProbeLevel_PROBE_LEVEL_LOCAL)
+		if err != nil {
+			return nil, fmt.Errorf("probe service tier: %w", err)
+		}
+		if !desc.GetCapabilities().GetSupportsPriority() {
+			return nil, fmt.Errorf("%w: runtime does not support priority service", ErrInvalidSessionRequest)
+		}
+	}
 	includeWorkspacePatch := spec.GetIncludeWorkspacePatch()
 	var prepared spi.PreparedWorkspace
 	var ownsWorkspace, pendingSession bool
@@ -182,6 +194,7 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 		StartedAt:           now,
 		UpdatedAt:           now,
 		InteractionPolicy: &agentdv1.RunInteractionPolicy{
+			ServiceTier:           spec.GetServiceTier(),
 			ApprovalMode:          scrub(redactor, spec.GetApprovalMode()),
 			UserQuestionsMode:     scrub(redactor, spi.EffectiveUserQuestionsMode(spec)),
 			UserConfigurationMode: scrub(redactor, spec.GetUserConfigurationMode()),

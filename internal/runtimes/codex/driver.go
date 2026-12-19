@@ -357,7 +357,7 @@ func defaultCapabilities() *agentdv1.RuntimeCapabilities {
 	return &agentdv1.RuntimeCapabilities{
 		SupportedApprovalModes: spi.CallbackApprovalModes(), SupportsMcpAllowedTools: true,
 		SupportsResume: true, SupportsSteer: true, SupportsWithdraw: true, SupportsUserQuestions: true, SupportsCompact: true,
-		SupportsFork: true, SupportsForkAnchor: true, SupportsSessionList: true, SupportsImageInput: true,
+		SupportsFork: true, SupportsForkAnchor: true, SupportsSessionList: true, SupportsImageInput: true, SupportsPriority: true,
 		SupportsMcpHttp: true, SupportsMcpStdio: true, AttributionTier: agentdv1.AttributionTier_ATTRIBUTION_TIER_NESTED,
 		RefusedOptions: map[string]string{
 			"user_configuration_exclude": excludeUnsupported,

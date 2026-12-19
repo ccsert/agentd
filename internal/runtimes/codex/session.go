@@ -24,6 +24,7 @@ const (
 
 type session struct {
 	streamID, sessionID, runID  string
+	serviceTier                 string
 	effort, modelID, providerID string
 	diagnostics                 runtimes.DiagnosticScrubber
 	host                        spi.HostRuntime
@@ -66,7 +67,7 @@ type session struct {
 func newSession(req spi.OpenRequest) *session {
 	return &session{
 		streamID: uuid.NewString(), sessionID: req.Spec.GetSessionId(), runID: req.Spec.GetRunId(),
-		effort: req.Spec.GetReasoningEffort(), host: req.Host,
+		serviceTier: req.Spec.GetServiceTier(), effort: req.Spec.GetReasoningEffort(), host: req.Host,
 		modelID: req.Spec.GetModel(), providerID: req.Spec.GetModelProvider().GetProviderId(),
 		diagnostics:   runtimes.NewDiagnosticScrubber(req.Spec),
 		hostQuestions: spi.EffectiveUserQuestionsMode(req.Spec) == "host", approvalMode: req.Spec.GetApprovalMode(),

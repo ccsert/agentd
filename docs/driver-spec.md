@@ -255,3 +255,5 @@ Qwen、Qoder 和 Droid 共享有界行传输与进程组清理，每个驱动独
 ## 目录准入与探测隔离
 
 内置本地目录与 Git 工作树源目录在规范化路径后校验。动态权限只作用于本机启动请求的工作目录或本地仓库源，不扩展到插件、目录 Skill、快照还原或远程派单。目录拒绝带独立错误码。LOCAL 探测使用独立的有界并发槽，不与账户和模型争用。每个探测任务遵守调用上下文，插件替换使缓存失效。
+
+Codex 从 model/list 的 serviceTiers 中读取 priority，旧版本兼容 additionalSpeedTiers 的 fast。只在显式请求时向 turn/start 发送 serviceTier，后续轮次保持该请求。旧目录未声明时保持未知，不根据模型名推测。

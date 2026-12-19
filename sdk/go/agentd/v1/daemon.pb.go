@@ -1350,6 +1350,7 @@ type RunInteractionPolicy struct {
 	ApprovalMode          string `protobuf:"bytes,1,opt,name=approval_mode,json=approvalMode,proto3" json:"approval_mode,omitempty"`
 	UserQuestionsMode     string `protobuf:"bytes,2,opt,name=user_questions_mode,json=userQuestionsMode,proto3" json:"user_questions_mode,omitempty"`
 	UserConfigurationMode string `protobuf:"bytes,3,opt,name=user_configuration_mode,json=userConfigurationMode,proto3" json:"user_configuration_mode,omitempty"`
+	ServiceTier           string `protobuf:"bytes,4,opt,name=service_tier,json=serviceTier,proto3" json:"service_tier,omitempty"`
 	unknownFields         protoimpl.UnknownFields
 	sizeCache             protoimpl.SizeCache
 }
@@ -1401,6 +1402,13 @@ func (x *RunInteractionPolicy) GetUserQuestionsMode() string {
 func (x *RunInteractionPolicy) GetUserConfigurationMode() string {
 	if x != nil {
 		return x.UserConfigurationMode
+	}
+	return ""
+}
+
+func (x *RunInteractionPolicy) GetServiceTier() string {
+	if x != nil {
+		return x.ServiceTier
 	}
 	return ""
 }
@@ -5221,11 +5229,12 @@ const file_agentd_v1_daemon_proto_rawDesc = "" +
 	"\x14pending_interactions\x18\x14 \x03(\v2\x1d.agentd.v1.InteractionRequestR\x13pendingInteractions\x12D\n" +
 	"\x1epending_interactions_truncated\x18\x15 \x01(\bR\x1cpendingInteractionsTruncated\x12N\n" +
 	"\x12interaction_policy\x18\x16 \x01(\v2\x1f.agentd.v1.RunInteractionPolicyR\x11interactionPolicy\x126\n" +
-	"\bactivity\x18\x17 \x01(\v2\x1a.agentd.v1.SessionActivityR\bactivity\"\xa3\x01\n" +
+	"\bactivity\x18\x17 \x01(\v2\x1a.agentd.v1.SessionActivityR\bactivity\"\xc6\x01\n" +
 	"\x14RunInteractionPolicy\x12#\n" +
 	"\rapproval_mode\x18\x01 \x01(\tR\fapprovalMode\x12.\n" +
 	"\x13user_questions_mode\x18\x02 \x01(\tR\x11userQuestionsMode\x126\n" +
-	"\x17user_configuration_mode\x18\x03 \x01(\tR\x15userConfigurationMode\"\xad\x01\n" +
+	"\x17user_configuration_mode\x18\x03 \x01(\tR\x15userConfigurationMode\x12!\n" +
+	"\fservice_tier\x18\x04 \x01(\tR\vserviceTier\"\xad\x01\n" +
 	"\x17PushRunWorkspaceRequest\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12*\n" +
 	"\x11expected_head_sha\x18\x02 \x01(\tR\x0fexpectedHeadSha\x12\x1d\n" +
