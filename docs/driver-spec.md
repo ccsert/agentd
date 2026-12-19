@@ -284,3 +284,7 @@ DeliverModelInput(ctx context.Context, commandID string, sender *agentdv1.ActorR
 - 若驱动或当前会话明确无法兑现该换模请求，必须在发送任何用户消息前返回 `DELIVERY_STATUS_REJECTED_UNSUPPORTED`；严禁静默忽略换模字段并投递给旧模型。
 - 一旦已尝试向底层运行时发送请求后发生错误，不得返回 `DELIVERY_STATUS_REJECTED_UNSUPPORTED`。
 - 驱动不得依赖自行上报事件来修改 `RunInteractionPolicy.turn_model`；内核负责将经校验的 `turn_model` 附着在对应 `USER_INPUT` WAL 记录（包括驱动 echo）上，并在命令回执事务中原子持久化 `RunInteractionPolicy.turn_model`（同时保留所有非模型字段）。
+
+### 保留队列的中断
+
+可选 spi.TurnInterruptSession 接收当前已落盘根轮次的 turn_id。驱动在原生请求前再次匹配，过期请求不操作新轮次。Codex、ACP、Qwen 使用该接口。ACP 在每轮开始时生成进程内唯一的轮次 ID，并标注在根 TURN_STARTED 和 TURN_ENDED 上。未实现此接口的驱动仅在无排队轮次时沿用 Abort。旧 AbortRun 的清队列策略保持不变。

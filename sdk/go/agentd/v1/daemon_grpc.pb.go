@@ -59,6 +59,7 @@ const (
 	DaemonService_ListWorkspaceSnapshots_FullMethodName   = "/agentd.v1.DaemonService/ListWorkspaceSnapshots"
 	DaemonService_ExportWorkspaceSnapshot_FullMethodName  = "/agentd.v1.DaemonService/ExportWorkspaceSnapshot"
 	DaemonService_ImportWorkspaceSnapshot_FullMethodName  = "/agentd.v1.DaemonService/ImportWorkspaceSnapshot"
+	DaemonService_InterruptTurn_FullMethodName            = "/agentd.v1.DaemonService/InterruptTurn"
 )
 
 // DaemonServiceClient is the client API for DaemonService service.
@@ -105,6 +106,7 @@ type DaemonServiceClient interface {
 	ListWorkspaceSnapshots(ctx context.Context, in *ListWorkspaceSnapshotsRequest, opts ...grpc.CallOption) (*ListWorkspaceSnapshotsResponse, error)
 	ExportWorkspaceSnapshot(ctx context.Context, in *ExportWorkspaceSnapshotRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[ExportWorkspaceSnapshotResponse], error)
 	ImportWorkspaceSnapshot(ctx context.Context, in *ImportWorkspaceSnapshotRequest, opts ...grpc.CallOption) (*ImportWorkspaceSnapshotResponse, error)
+	InterruptTurn(ctx context.Context, in *InterruptTurnRequest, opts ...grpc.CallOption) (*InterruptTurnResponse, error)
 }
 
 type daemonServiceClient struct {
@@ -551,6 +553,16 @@ func (c *daemonServiceClient) ImportWorkspaceSnapshot(ctx context.Context, in *I
 	return out, nil
 }
 
+func (c *daemonServiceClient) InterruptTurn(ctx context.Context, in *InterruptTurnRequest, opts ...grpc.CallOption) (*InterruptTurnResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(InterruptTurnResponse)
+	err := c.cc.Invoke(ctx, DaemonService_InterruptTurn_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // DaemonServiceServer is the server API for DaemonService service.
 // All implementations must embed UnimplementedDaemonServiceServer
 // for forward compatibility.
@@ -595,6 +607,7 @@ type DaemonServiceServer interface {
 	ListWorkspaceSnapshots(context.Context, *ListWorkspaceSnapshotsRequest) (*ListWorkspaceSnapshotsResponse, error)
 	ExportWorkspaceSnapshot(*ExportWorkspaceSnapshotRequest, grpc.ServerStreamingServer[ExportWorkspaceSnapshotResponse]) error
 	ImportWorkspaceSnapshot(context.Context, *ImportWorkspaceSnapshotRequest) (*ImportWorkspaceSnapshotResponse, error)
+	InterruptTurn(context.Context, *InterruptTurnRequest) (*InterruptTurnResponse, error)
 	mustEmbedUnimplementedDaemonServiceServer()
 }
 
@@ -724,6 +737,9 @@ func (UnimplementedDaemonServiceServer) ExportWorkspaceSnapshot(*ExportWorkspace
 }
 func (UnimplementedDaemonServiceServer) ImportWorkspaceSnapshot(context.Context, *ImportWorkspaceSnapshotRequest) (*ImportWorkspaceSnapshotResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ImportWorkspaceSnapshot not implemented")
+}
+func (UnimplementedDaemonServiceServer) InterruptTurn(context.Context, *InterruptTurnRequest) (*InterruptTurnResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method InterruptTurn not implemented")
 }
 func (UnimplementedDaemonServiceServer) mustEmbedUnimplementedDaemonServiceServer() {}
 func (UnimplementedDaemonServiceServer) testEmbeddedByValue()                       {}
@@ -1438,6 +1454,24 @@ func _DaemonService_ImportWorkspaceSnapshot_Handler(srv interface{}, ctx context
 	return interceptor(ctx, in, info, handler)
 }
 
+func _DaemonService_InterruptTurn_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(InterruptTurnRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DaemonServiceServer).InterruptTurn(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DaemonService_InterruptTurn_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DaemonServiceServer).InterruptTurn(ctx, req.(*InterruptTurnRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // DaemonService_ServiceDesc is the grpc.ServiceDesc for DaemonService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -1588,6 +1622,10 @@ var DaemonService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ImportWorkspaceSnapshot",
 			Handler:    _DaemonService_ImportWorkspaceSnapshot_Handler,
+		},
+		{
+			MethodName: "InterruptTurn",
+			Handler:    _DaemonService_InterruptTurn_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

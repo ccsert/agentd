@@ -135,6 +135,13 @@ func TestDaemonDeliverModelInputRPCAndScopeGuard(t *testing.T) {
 		t.Fatalf("scoped token err = %v, want PermissionDenied", err)
 	}
 
+	_, err = client.InterruptTurn(ctx, bearerRequest(&pb.InterruptTurnRequest{
+		RunId: "rpc-run", StreamId: sess.StreamID(), AfterSeq: 1, CommandId: "scoped-interrupt",
+	}, drv.scopedToken))
+	if connect.CodeOf(err) != connect.CodePermissionDenied {
+		t.Fatalf("scoped interrupt err = %v, want PermissionDenied", err)
+	}
+
 	// Valid operator call succeeds and updates InteractionPolicy.turn_model.
 	wantModel := &pb.TurnModelOptions{Model: "model-b", ReasoningEffort: "high", ServiceTier: "priority"}
 	resp, err := client.DeliverModelInput(ctx, bearerRequest(&pb.DeliverModelInputRequest{

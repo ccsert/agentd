@@ -145,6 +145,9 @@ const (
 	// DaemonServiceImportWorkspaceSnapshotProcedure is the fully-qualified name of the DaemonService's
 	// ImportWorkspaceSnapshot RPC.
 	DaemonServiceImportWorkspaceSnapshotProcedure = "/agentd.v1.DaemonService/ImportWorkspaceSnapshot"
+	// DaemonServiceInterruptTurnProcedure is the fully-qualified name of the DaemonService's
+	// InterruptTurn RPC.
+	DaemonServiceInterruptTurnProcedure = "/agentd.v1.DaemonService/InterruptTurn"
 )
 
 // DaemonServiceClient is a client for the agentd.v1.DaemonService service.
@@ -189,6 +192,7 @@ type DaemonServiceClient interface {
 	ListWorkspaceSnapshots(context.Context, *connect.Request[v1.ListWorkspaceSnapshotsRequest]) (*connect.Response[v1.ListWorkspaceSnapshotsResponse], error)
 	ExportWorkspaceSnapshot(context.Context, *connect.Request[v1.ExportWorkspaceSnapshotRequest]) (*connect.ServerStreamForClient[v1.ExportWorkspaceSnapshotResponse], error)
 	ImportWorkspaceSnapshot(context.Context, *connect.Request[v1.ImportWorkspaceSnapshotRequest]) (*connect.Response[v1.ImportWorkspaceSnapshotResponse], error)
+	InterruptTurn(context.Context, *connect.Request[v1.InterruptTurnRequest]) (*connect.Response[v1.InterruptTurnResponse], error)
 }
 
 // NewDaemonServiceClient constructs a client for the agentd.v1.DaemonService service. By default,
@@ -442,6 +446,12 @@ func NewDaemonServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			connect.WithSchema(daemonServiceMethods.ByName("ImportWorkspaceSnapshot")),
 			connect.WithClientOptions(opts...),
 		),
+		interruptTurn: connect.NewClient[v1.InterruptTurnRequest, v1.InterruptTurnResponse](
+			httpClient,
+			baseURL+DaemonServiceInterruptTurnProcedure,
+			connect.WithSchema(daemonServiceMethods.ByName("InterruptTurn")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -487,6 +497,7 @@ type daemonServiceClient struct {
 	listWorkspaceSnapshots   *connect.Client[v1.ListWorkspaceSnapshotsRequest, v1.ListWorkspaceSnapshotsResponse]
 	exportWorkspaceSnapshot  *connect.Client[v1.ExportWorkspaceSnapshotRequest, v1.ExportWorkspaceSnapshotResponse]
 	importWorkspaceSnapshot  *connect.Client[v1.ImportWorkspaceSnapshotRequest, v1.ImportWorkspaceSnapshotResponse]
+	interruptTurn            *connect.Client[v1.InterruptTurnRequest, v1.InterruptTurnResponse]
 }
 
 // CheckWorkspaceAccess calls agentd.v1.DaemonService.CheckWorkspaceAccess.
@@ -689,6 +700,11 @@ func (c *daemonServiceClient) ImportWorkspaceSnapshot(ctx context.Context, req *
 	return c.importWorkspaceSnapshot.CallUnary(ctx, req)
 }
 
+// InterruptTurn calls agentd.v1.DaemonService.InterruptTurn.
+func (c *daemonServiceClient) InterruptTurn(ctx context.Context, req *connect.Request[v1.InterruptTurnRequest]) (*connect.Response[v1.InterruptTurnResponse], error) {
+	return c.interruptTurn.CallUnary(ctx, req)
+}
+
 // DaemonServiceHandler is an implementation of the agentd.v1.DaemonService service.
 type DaemonServiceHandler interface {
 	CheckWorkspaceAccess(context.Context, *connect.Request[v1.CheckWorkspaceAccessRequest]) (*connect.Response[v1.CheckWorkspaceAccessResponse], error)
@@ -731,6 +747,7 @@ type DaemonServiceHandler interface {
 	ListWorkspaceSnapshots(context.Context, *connect.Request[v1.ListWorkspaceSnapshotsRequest]) (*connect.Response[v1.ListWorkspaceSnapshotsResponse], error)
 	ExportWorkspaceSnapshot(context.Context, *connect.Request[v1.ExportWorkspaceSnapshotRequest], *connect.ServerStream[v1.ExportWorkspaceSnapshotResponse]) error
 	ImportWorkspaceSnapshot(context.Context, *connect.Request[v1.ImportWorkspaceSnapshotRequest]) (*connect.Response[v1.ImportWorkspaceSnapshotResponse], error)
+	InterruptTurn(context.Context, *connect.Request[v1.InterruptTurnRequest]) (*connect.Response[v1.InterruptTurnResponse], error)
 }
 
 // NewDaemonServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -980,6 +997,12 @@ func NewDaemonServiceHandler(svc DaemonServiceHandler, opts ...connect.HandlerOp
 		connect.WithSchema(daemonServiceMethods.ByName("ImportWorkspaceSnapshot")),
 		connect.WithHandlerOptions(opts...),
 	)
+	daemonServiceInterruptTurnHandler := connect.NewUnaryHandler(
+		DaemonServiceInterruptTurnProcedure,
+		svc.InterruptTurn,
+		connect.WithSchema(daemonServiceMethods.ByName("InterruptTurn")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/agentd.v1.DaemonService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case DaemonServiceCheckWorkspaceAccessProcedure:
@@ -1062,6 +1085,8 @@ func NewDaemonServiceHandler(svc DaemonServiceHandler, opts ...connect.HandlerOp
 			daemonServiceExportWorkspaceSnapshotHandler.ServeHTTP(w, r)
 		case DaemonServiceImportWorkspaceSnapshotProcedure:
 			daemonServiceImportWorkspaceSnapshotHandler.ServeHTTP(w, r)
+		case DaemonServiceInterruptTurnProcedure:
+			daemonServiceInterruptTurnHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -1229,4 +1254,8 @@ func (UnimplementedDaemonServiceHandler) ExportWorkspaceSnapshot(context.Context
 
 func (UnimplementedDaemonServiceHandler) ImportWorkspaceSnapshot(context.Context, *connect.Request[v1.ImportWorkspaceSnapshotRequest]) (*connect.Response[v1.ImportWorkspaceSnapshotResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.DaemonService.ImportWorkspaceSnapshot is not implemented"))
+}
+
+func (UnimplementedDaemonServiceHandler) InterruptTurn(context.Context, *connect.Request[v1.InterruptTurnRequest]) (*connect.Response[v1.InterruptTurnResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentd.v1.DaemonService.InterruptTurn is not implemented"))
 }

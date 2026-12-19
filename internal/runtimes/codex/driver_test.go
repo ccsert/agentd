@@ -657,3 +657,24 @@ func TestCodexModelProbePreservesCatalogWithShortDeadline(t *testing.T) {
 		})
 	}
 }
+
+func TestInterruptTurnPreservesQueueAndRejectsStaleTarget(t *testing.T) {
+	s := openFake(t, fakeDriver(t, "delivery"), &v1.RunSpec{Prompt: "initial"}, nil)
+	r := &eventReader{t: t, ch: s.Events()}
+	target := s.(spi.TurnInterruptSession)
+	deliver(t, s, v1.DeliveryMode_DELIVERY_MODE_AFTER_TURN, "next", v1.DeliveryStatus_DELIVERY_STATUS_QUEUED_LOCAL_WAL)
+	if err := target.InterruptTurn(t.Context(), "turn-1"); err != nil {
+		t.Fatal(err)
+	}
+	r.control(v1.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED, "turn-1")
+	if start := r.control(v1.ControlEventKind_CONTROL_EVENT_KIND_TURN_STARTED, "turn-2"); start.GetControlEvent().GetInputId() != "next" {
+		t.Fatalf("queued turn lost input id: %v", start)
+	}
+	if rec := r.semantic(v1.SemanticEventKind_SEMANTIC_EVENT_KIND_USER_INPUT, "next"); rec.TurnId != "turn-2" {
+		t.Fatalf("lost queued input: %v", rec)
+	}
+	if err := target.InterruptTurn(t.Context(), "turn-1"); err != nil {
+		t.Fatal(err)
+	}
+	deliver(t, s, v1.DeliveryMode_DELIVERY_MODE_NOW, "steer", v1.DeliveryStatus_DELIVERY_STATUS_INJECTED)
+}

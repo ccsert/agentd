@@ -50,6 +50,12 @@ type RuntimeSession interface {
 	Close(ctx context.Context, force bool) agentdv1.CleanupState
 }
 
+// TurnInterruptSession interrupts only the named root turn. An already
+// completed turn is a no-op. Queued inputs must survive the interruption.
+type TurnInterruptSession interface {
+	InterruptTurn(ctx context.Context, turnID string) error
+}
+
 // QueueReportingSession is implemented by sessions whose Abort also drops
 // queued turns. The count excludes the active turn and includes turns already
 // removed even if interrupting the active turn subsequently fails.

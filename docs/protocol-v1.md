@@ -463,3 +463,9 @@ RuntimeCapabilities.supports_priority 标记驱动可传递优先服务请求，
 - **只读预览归一化**：在 `PROBE_LEVEL_LOCAL` + `catalog_only` 下，仅当驱动返回 `installed = true`、`err == nil`、`ctx.Err() == nil`、`model_catalog_state = MODEL_CATALOG_STATE_PARTIAL`、`model_catalog_issue = MODEL_CATALOG_ISSUE_UNSPECIFIED` 且全部模型条目含非空 ID 时保留该预览；其余状态（如 `AVAILABLE`、`EMPTY`、带 issue、含空 ID 或超时）均回退到既有归一化规则并清空为 `MODEL_CATALOG_STATE_NOT_PROBED`。原 `PROBE_LEVEL_MODELS` 语义保持不变。
 - **缓存隔离与短 TTL**：`probeKey` 按 `(runtime_id, level, catalog_only)` 严格区分，`LOCAL + catalog_only` 绝不与普通 `LOCAL` 缓存混用；`LOCAL + catalog_only` 的合法 `PARTIAL` 预览与 `MODELS + catalog_only` 一样受 `partialCatalogCacheTTL`（15 秒）上限约束，`max_age_seconds = 0` 强制刷新。
 - **隔离远程心跳**：`GetStatus`、`ProbeHeartbeat` 与远程控制面心跳路径不设置 `catalog_only`，且缓存键与 `LOCAL + catalog_only` 分离，确保本机原生缓存预览不会进入普通 `LOCAL` 结果或远程心跳。
+
+## 本机中断当前轮次
+
+DaemonService.InterruptTurn 接收 run_id、command_id、stream_id、after_seq。调用方提交已读到当前根轮次开始事件的游标。执行端在同一运行的命令锁内检查本地归属、流、已落盘的根轮次起点和未决交互。返回 CommandResult。新轮次、错误的流、未来的游标、未决交互或无法安全保留队列时拒绝。accepted 表示中断指令已处理，结束状态以根 TURN_ENDED 为准。旧服务不支持该方法时禁止自动降级为 AbortRun 或 CancelRun。
+
+已接受的排队输入在先于驱动回显写入 USER_INPUT 时附带 attributes["queued"] = "true"。该值表示初始投递结果。后续根 TURN_STARTED.input_id 表示对应消息已开始处理。按输入标识关联，无须重复写入文本。不能根据历史标记重试投递。

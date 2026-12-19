@@ -343,3 +343,9 @@ OpenCode 的显式 ask 模式补充真实 CLI 回环，使用模拟模型和 MCP
 
 ### 本地缓存模型预览
 本机 `ProbeRuntimes` / `StreamRuntimeProbes` 支持显式 `PROBE_LEVEL_LOCAL` + `catalog_only` 只读模型预览（不影响 `ACCOUNT`、`UNSPECIFIED` 或既有 `MODELS` 语义）。`spi.RuntimeRegistry` 按 `(id, level, catalogOnly)` 严格隔离 `LOCAL` 与 `LOCAL + catalogOnly` 缓存，仅保留合法 `PARTIAL` 预览并受短期 TTL（15 秒）限制，避免原生缓存预览泄漏到普通 `LOCAL` 探测或远程心跳。
+
+### 持续对话中断
+
+增加本机 InterruptTurn。中断调用方看到的根轮次并保留已接受的排队输入。沿用原命令去重、执行锁和回执存储。保留 AbortRun 的已有行为。
+
+排队回执可通过 USER_INPUT 的 queued 属性关联根轮次的 input_id，支持重连后还原排队消息的显示顺序。

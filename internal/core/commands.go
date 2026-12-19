@@ -65,7 +65,7 @@ func (k *Kernel) executeReservedDelivery(
 		pending = ar.inputs.expect(record, input.GetContent() == "")
 	}
 	res, err := send(ctx, input)
-	ar.inputs.resolve(pending, err == nil && res.GetAccepted())
+	ar.inputs.resolveDelivery(pending, err == nil && res.GetAccepted(), res.GetDeliveryStatus())
 	if err == nil && res.GetAccepted() {
 		if pending != nil {
 			// A driver waiting for approval may emit neither an input echo

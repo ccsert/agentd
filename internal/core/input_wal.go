@@ -23,6 +23,7 @@ type pendingInput struct {
 	key        inputIdentity
 	record     *agentdv1.RecordEnvelope
 	accepted   bool
+	queued     bool
 	useSummary bool
 }
 
@@ -138,12 +139,18 @@ func (q *inputQueue) expect(record *agentdv1.RecordEnvelope, useSummary bool) *p
 }
 
 func (q *inputQueue) resolve(pending *pendingInput, accepted bool) {
+	q.resolveDelivery(pending, accepted, agentdv1.DeliveryStatus_DELIVERY_STATUS_UNSPECIFIED)
+}
+
+func (q *inputQueue) resolveDelivery(pending *pendingInput, accepted bool, status agentdv1.DeliveryStatus) {
 	if pending == nil {
 		return
 	}
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	pending.accepted = accepted
+	pending.queued = status == agentdv1.DeliveryStatus_DELIVERY_STATUS_QUEUED_LOCAL_WAL ||
+		status == agentdv1.DeliveryStatus_DELIVERY_STATUS_QUEUED_NATIVE
 	if !accepted {
 		q.pending = slices.DeleteFunc(q.pending, func(p *pendingInput) bool { return p == pending })
 	}
@@ -248,6 +255,11 @@ func (q *inputQueue) takeAccepted() []*agentdv1.RecordEnvelope {
 			return false
 		}
 		if q.firstInput(p.key) {
+			// A real driver echo may already have started its turn. Mark only
+			// host-synthesized inputs that were explicitly accepted into a queue.
+			if p.queued && p.key.id != "" && !p.key.interaction {
+				p.record.GetSemanticEvent().Attributes["queued"] = "true"
+			}
 			records = append(records, p.record)
 			// Resolutions are deduplicated separately by host request ID.
 			if !p.key.interaction {

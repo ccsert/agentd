@@ -222,18 +222,32 @@ func (s *session) AbortWithQueueReport(ctx context.Context, _ string) (int, erro
 	err := s.call(ctx, func() error {
 		dropped = len(s.queue)
 		s.queue = nil
-		if s.turn != "" && s.interruptID == "" {
-			s.interruptID = uuid.NewString()
-			s.abortDeadline = time.After(5 * time.Second)
-			s.request(s.interruptID, "interrupt")
-			for id := range s.pending {
-				s.resolve(id, false)
-			}
-		}
-		return s.fatal
+		return s.interruptActive()
 	})
 	return dropped, err
 }
+
+func (s *session) InterruptTurn(ctx context.Context, id string) error {
+	return s.call(ctx, func() error {
+		if id == "" || id != s.turn {
+			return nil
+		}
+		return s.interruptActive()
+	})
+}
+
+func (s *session) interruptActive() error {
+	if s.turn != "" && s.interruptID == "" {
+		s.interruptID = uuid.NewString()
+		s.abortDeadline = time.After(5 * time.Second)
+		s.request(s.interruptID, "interrupt")
+		for id := range s.pending {
+			s.resolve(id, false)
+		}
+	}
+	return s.fatal
+}
+
 func (s *session) AnswerInteraction(ctx context.Context, c *pb.AnswerInteractionCommand) error {
 	return s.call(ctx, func() error {
 		p, ok := s.pending[c.GetRequestId()]

@@ -74,3 +74,22 @@ func TestInputEchoRetainsIdentity(t *testing.T) {
 		}
 	})
 }
+
+func TestOnlyQueuedReceiptsMarkSyntheticInput(t *testing.T) {
+	for _, status := range []pb.DeliveryStatus{
+		pb.DeliveryStatus_DELIVERY_STATUS_QUEUED_LOCAL_WAL, pb.DeliveryStatus_DELIVERY_STATUS_QUEUED_NATIVE,
+		pb.DeliveryStatus_DELIVERY_STATUS_STARTED, pb.DeliveryStatus_DELIVERY_STATUS_INJECTED,
+	} {
+		var q inputQueue
+		p := q.expect(inputWALRecord("q", nil, "question", nil), false)
+		q.resolveDelivery(p, true, status)
+		got := q.takeAccepted()
+		queued := status == pb.DeliveryStatus_DELIVERY_STATUS_QUEUED_LOCAL_WAL || status == pb.DeliveryStatus_DELIVERY_STATUS_QUEUED_NATIVE
+		if len(got) != 1 || (got[0].GetSemanticEvent().GetAttributes()["queued"] == "true") != queued {
+			t.Fatalf("status %v: %v", status, got)
+		}
+		if q.consumeEcho(userInputRecord("q", nil, "question")) != nil {
+			t.Fatalf("duplicate delivery after %v", status)
+		}
+	}
+}

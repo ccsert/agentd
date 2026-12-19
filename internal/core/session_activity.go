@@ -27,10 +27,12 @@ func (ar *activeRun) observeTurn(rec *pb.RecordEnvelope) {
 			ar.pendingTurns--
 		}
 		ar.turn = turnGenerating
+		ar.turnStartSeq, ar.turnID = rec.Seq, rec.TurnId
 		ar.stopMu.Unlock()
 	case pb.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED:
 		ar.stopMu.Lock()
 		ar.turn = turnIdle
+		ar.turnStartSeq, ar.turnID = 0, ""
 		ar.warmTurn = ctl.GetRunState() == pb.RunState_RUN_STATE_SUCCEEDED
 		ar.closeIfIdleLocked()
 		ar.stopMu.Unlock()

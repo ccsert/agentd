@@ -66,6 +66,32 @@ func TestQueueAndAbort(t *testing.T) {
 	if err := s.AnswerInteraction(ctx, answer); err == nil {
 		t.Fatal("stale answer accepted")
 	}
+	var turn string
+	if err := s.call(ctx, func() error { turn = s.turn; return nil }); err != nil || turn == "" {
+		t.Fatalf("missing active turn: %v", err)
+	}
+	if err := s.InterruptTurn(ctx, "stale"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.call(ctx, func() error {
+		if s.interruptID != "" {
+			return errors.New("stale request interrupted a later turn")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.InterruptTurn(ctx, turn); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.call(ctx, func() error {
+		if s.interruptID == "" || len(s.queue) != maxQueue-1 {
+			return errors.New("targeted interrupt lost queued input")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	n, err := s.AbortWithQueueReport(ctx, "test")
 	if err != nil || n != maxQueue-1 {
 		t.Fatalf("abort: %d %v", n, err)

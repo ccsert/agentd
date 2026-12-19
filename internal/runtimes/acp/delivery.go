@@ -268,6 +268,17 @@ func (s *acpSession) interrupt(ctx context.Context, input promptInput, result *a
 }
 
 func (s *acpSession) Abort(ctx context.Context, _ string) error {
+	return s.abortPrompt(ctx, "")
+}
+
+func (s *acpSession) InterruptTurn(ctx context.Context, id string) error {
+	if id == "" {
+		return errors.New("missing target turn")
+	}
+	return s.abortPrompt(ctx, id)
+}
+
+func (s *acpSession) abortPrompt(ctx context.Context, id string) error {
 	ctx, cancel := context.WithTimeout(ctx, turnActionTimeout)
 	defer cancel()
 	turn, err := s.beginAction(ctx)
@@ -275,7 +286,7 @@ func (s *acpSession) Abort(ctx context.Context, _ string) error {
 		return err
 	}
 	defer s.endAction()
-	if turn == nil {
+	if turn == nil || (id != "" && id != turn.turnID) {
 		return nil
 	}
 	return s.cancelTurn(ctx, turn)

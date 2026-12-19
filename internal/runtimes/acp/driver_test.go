@@ -532,3 +532,29 @@ func TestACPUnexpectedExit(t *testing.T) {
 		t.Fatalf("cleanup after crash = %s, terminal state = %s", state, ev.GetCleanupState())
 	}
 }
+
+func TestACPInterruptTurnRetainsQueuedPrompt(t *testing.T) {
+	s, records := openFake(t, "queue", false, &agentdv1.RunSpec{}, nil)
+	ctx := t.Context()
+	send(t, s, ctx, "one", "hold", whenIdle, agentdv1.DeliveryStatus_DELIVERY_STATUS_STARTED)
+	start := records.waitFor(func(r *agentdv1.RecordEnvelope) bool { return r.GetControlEvent().GetKind() == turnStarted })
+	records.text("prompt:hold")
+	send(t, s, ctx, "two", "next", afterTurn, agentdv1.DeliveryStatus_DELIVERY_STATUS_QUEUED_LOCAL_WAL)
+	var target spi.TurnInterruptSession = s
+	if err := target.InterruptTurn(ctx, "unrelated"); err != nil {
+		t.Fatal(err)
+	}
+	if err := target.InterruptTurn(ctx, start.TurnId); err != nil {
+		t.Fatal(err)
+	}
+	end := records.waitFor(func(r *agentdv1.RecordEnvelope) bool { return r.GetControlEvent().GetKind() == turnEnded })
+	if start.TurnId == "" || end.TurnId != start.TurnId || end.GetControlEvent().RunState != agentdv1.RunState_RUN_STATE_CANCELLED {
+		t.Fatalf("wrong turn interrupted: %v -> %v", start, end)
+	}
+	if next := records.control(turnStarted); next.InputId != "two" {
+		t.Fatalf("lost queued prompt: %v", next)
+	}
+	records.text("prompt:next")
+	records.control(turnEnded)
+	assertClose(t, s, records)
+}

@@ -9,12 +9,14 @@ import (
 	"agentd.dev/agentd/internal/spi"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 	acpsdk "github.com/coder/acp-go-sdk"
+	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
 )
 
 var errSessionClosed = errors.New("ACP session is closed")
 
 type promptTurn struct {
+	turnID string
 	promptInput
 	sent         chan struct{}
 	done         chan struct{}
@@ -86,7 +88,11 @@ func (s *acpSession) Events() <-chan *agentdv1.RecordEnvelope {
 }
 
 func (s *acpSession) controlLocked(event *agentdv1.ControlEvent) {
-	s.recordLocked(&agentdv1.RecordEnvelope{Payload: &agentdv1.RecordEnvelope_ControlEvent{ControlEvent: event}})
+	rec := &agentdv1.RecordEnvelope{Payload: &agentdv1.RecordEnvelope_ControlEvent{ControlEvent: event}}
+	if s.active != nil && (event.Kind == agentdv1.ControlEventKind_CONTROL_EVENT_KIND_TURN_STARTED || event.Kind == agentdv1.ControlEventKind_CONTROL_EVENT_KIND_TURN_ENDED) {
+		rec.TurnId = s.active.turnID
+	}
+	s.recordLocked(rec)
 }
 
 func (s *acpSession) recordLocked(env *agentdv1.RecordEnvelope) {
@@ -130,6 +136,7 @@ func (s *acpSession) startLocked(input promptInput) {
 	}
 	s.prompted = true
 	s.active = &promptTurn{
+		turnID:       uuid.NewString(),
 		promptInput:  input,
 		sent:         make(chan struct{}),
 		done:         make(chan struct{}),

@@ -17,6 +17,7 @@ import (
 const interruptTimeout = 5 * time.Second
 
 type turnState struct {
+	inputID               string
 	id                    string
 	model                 string
 	ready, ended, settled chan struct{}
@@ -98,6 +99,7 @@ func (s *session) resolveTurnModelOptionsLocked(req turnOptions) (turnOptions, e
 
 func (s *session) startTurn(ctx context.Context, turn *turnState, input delivery, override *turnOptions) (string, error) {
 	s.mu.Lock()
+	turn.inputID = input.inputID
 	threadID := s.nativeID
 	selected := turnOptions{model: s.turnModel, effort: s.effort, serviceTier: s.serviceTier}
 	if override != nil {
@@ -393,6 +395,19 @@ func (s *session) interrupt(ctx context.Context, target *turnState) error {
 		}
 	}
 	return err
+}
+
+func (s *session) InterruptTurn(ctx context.Context, id string) error {
+	s.mu.Lock()
+	target := s.currentTurnLocked()
+	match := target != nil && id != "" && target.id == id
+	s.mu.Unlock()
+	if !match {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, interruptTimeout)
+	defer cancel()
+	return s.interrupt(ctx, target)
 }
 
 func (s *session) Abort(ctx context.Context, reason string) error {

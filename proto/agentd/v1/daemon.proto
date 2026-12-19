@@ -565,6 +565,18 @@ message ImportWorkspaceSnapshotResponse {
   WorkspaceSnapshotRef snapshot = 4;
 }
 
+// Interrupt only the root turn observed by the caller. Preserve queued inputs.
+message InterruptTurnRequest {
+  string run_id = 1;
+  string command_id = 2;
+  string stream_id = 3;
+  uint64 after_seq = 4;
+}
+
+message InterruptTurnResponse {
+  CommandResult result = 1;
+}
+
 service DaemonService {
   rpc CheckWorkspaceAccess(CheckWorkspaceAccessRequest) returns (CheckWorkspaceAccessResponse);
   rpc GrantWorkspaceAccess(GrantWorkspaceAccessRequest) returns (GrantWorkspaceAccessResponse);
@@ -606,4 +618,5 @@ service DaemonService {
   rpc ListWorkspaceSnapshots(ListWorkspaceSnapshotsRequest) returns (ListWorkspaceSnapshotsResponse);
   rpc ExportWorkspaceSnapshot(ExportWorkspaceSnapshotRequest) returns (stream ExportWorkspaceSnapshotResponse);
   rpc ImportWorkspaceSnapshot(ImportWorkspaceSnapshotRequest) returns (ImportWorkspaceSnapshotResponse);
+  rpc InterruptTurn(InterruptTurnRequest) returns (InterruptTurnResponse);
 }

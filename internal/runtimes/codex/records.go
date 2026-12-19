@@ -298,6 +298,9 @@ func (s *session) projectTurnLocked(method string, info turnInfo, at recordLocat
 			}
 			if s.active != nil {
 				s.setTurnIDLocked(s.active, at.turnID)
+				if s.active.id == at.turnID {
+					event.InputId = s.active.inputID
+				}
 			}
 		}
 		s.emitLocked(at, event)

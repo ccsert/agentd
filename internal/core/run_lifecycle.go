@@ -46,10 +46,12 @@ type activeRun struct {
 	closeAfterTurn   bool
 	hasModelProvider bool
 	turn             turnProgress
-	pendingTurns   int
-	usageSeq       uint64
-	usageSnapshot  *agentdv1.UsageMetrics
-	delivering     bool
+	turnStartSeq     uint64
+	turnID           string
+	pendingTurns     int
+	usageSeq         uint64
+	usageSnapshot    *agentdv1.UsageMetrics
+	delivering       bool
 
 	commandGate   chan struct{}
 	stopMu        sync.Mutex
