@@ -56,6 +56,7 @@ type session struct {
 	window                      int64
 	paths                       map[string][]string
 	pending                     map[string]*interaction
+	models                      map[string]string
 }
 
 func newSession(req spi.OpenRequest, handle string, persistent bool) *session {
@@ -69,7 +70,7 @@ func newSession(req spi.OpenRequest, handle string, persistent bool) *session {
 		persistent: persistent, resume: spec.GetNativeSessionHandle() != "", approval: spec.GetApprovalMode(), questions: spi.EffectiveUserQuestionsMode(spec),
 		ttl: time.Duration(spec.GetInteractionTimeoutSeconds()) * time.Second, hostDeadline: req.HostManagesInteractionDeadlines,
 		events: make(chan *pb.RecordEnvelope, 1026), stop: make(chan struct{}), done: make(chan struct{}), writes: make(chan any, 64), commands: make(chan command),
-		paths: map[string][]string{handle: nil}, pending: make(map[string]*interaction),
+		paths: map[string][]string{handle: nil}, pending: make(map[string]*interaction), models: make(map[string]string),
 		state: pb.RunState_RUN_STATE_SUCCEEDED,
 	}
 }

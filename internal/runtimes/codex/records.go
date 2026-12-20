@@ -96,13 +96,13 @@ func (n notification) itemID() string {
 }
 
 type childLink struct {
-	parent, span string
-	path         []string
+	parent, span, model string
+	path                []string
 }
 
 func (s *session) recordLinksLocked(method string, n notification) []string {
 	var added []string
-	add := func(child, parent, span string, path []string) {
+	add := func(child, parent, span string, path []string, model string) {
 		if child == "" || child == s.nativeID || child == parent || (parent == "" && len(path) == 0) {
 			return
 		}
@@ -112,6 +112,9 @@ func (s *session) recordLinksLocked(method string, n notification) []string {
 		}
 		if link.span == "" {
 			link.span = span
+		}
+		if link.model == "" {
+			link.model = model
 		}
 		if len(path) != 0 {
 			link.path = path
@@ -128,6 +131,8 @@ func (s *session) recordLinksLocked(method string, n notification) []string {
 				Spawn struct {
 					ParentID string     `json:"parent_thread_id"`
 					Path     nativePath `json:"agent_path"`
+					Model    string     `json:"model"`
+					ModelID  string     `json:"modelId"`
 				} `json:"thread_spawn"`
 			} `json:"subAgent"`
 		}
@@ -137,7 +142,11 @@ func (s *session) recordLinksLocked(method string, n notification) []string {
 		if parent == "" {
 			parent = spawn.ParentID
 		}
-		add(n.Thread.ID, parent, "", spawn.Path)
+		model := spawn.Model
+		if model == "" {
+			model = spawn.ModelID
+		}
+		add(n.Thread.ID, parent, "", spawn.Path, model)
 	case "item/started", "item/completed":
 		var item itemInfo
 		_ = json.Unmarshal(n.Item, &item)
@@ -148,10 +157,10 @@ func (s *session) recordLinksLocked(method string, n notification) []string {
 		switch {
 		case item.Type == "collabAgentToolCall" && item.Tool == "spawnAgent":
 			for _, child := range item.ReceiverIDs {
-				add(child, parent, item.ID, nil)
+				add(child, parent, item.ID, nil, "")
 			}
 		case item.Type == "subAgentActivity":
-			add(item.AgentID, parent, item.ID, item.AgentPath)
+			add(item.AgentID, parent, item.ID, item.AgentPath, "")
 		}
 	}
 	return added
@@ -216,8 +225,16 @@ func (s *session) emitChildLocked(location recordLocation, span, child string) {
 	location.threadID, location.spanID, location.path = child, span, s.pathLocked(child)
 	s.emitLocked(location, &agentdv1.SemanticEvent{
 		Kind: agentdv1.SemanticEventKind_SEMANTIC_EVENT_KIND_SUBAGENT_LINKED, ChildSessionId: child,
+		TurnModel:  childTurnModel(link.model),
 		Attributes: map[string]string{"parent_thread_id": link.parent},
 	})
+}
+
+func childTurnModel(model string) *agentdv1.TurnModelOptions {
+	if model == "" {
+		return nil
+	}
+	return &agentdv1.TurnModelOptions{Model: model}
 }
 
 func (s *session) projectLocked(method string, n notification, at recordLocation, raw json.RawMessage) {

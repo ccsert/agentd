@@ -43,30 +43,30 @@ type session struct {
 	waitErr                          error
 	cleanup                          agentdv1.CleanupState
 
-	mu                             sync.Mutex
-	serviceTier                    string
-	effort, modelID, turnModel     string
-	providerID, customProvider     string
-	modelExplicit                  bool
-	managed                        bool
-	nativeID            string
-	seq                 uint64
-	nextID              int64
-	privateReplies      map[int64]struct{}
-	calls               map[int64]rpcCall
-	children            map[string]childLink
-	interactions        map[string]*interaction
-	hostIDs             runtimes.InteractionIDs
-	active, starting    *turnState
-	interrupting        bool
-	queue               []delivery
-	lastState           agentdv1.RunState
-	lastFailure         *agentdv1.FailureDetail
-	lastTurnID          string
-	turnFailures        map[turnKey]*agentdv1.FailureDetail
-	eventsClosed        bool
-	parked, resumedWarm bool
-	previousWarmTurnID  string
+	mu                         sync.Mutex
+	serviceTier                string
+	effort, modelID, turnModel string
+	providerID, customProvider string
+	modelExplicit              bool
+	managed                    bool
+	nativeID                   string
+	seq                        uint64
+	nextID                     int64
+	privateReplies             map[int64]struct{}
+	calls                      map[int64]rpcCall
+	children                   map[string]childLink
+	interactions               map[string]*interaction
+	hostIDs                    runtimes.InteractionIDs
+	active, starting           *turnState
+	interrupting               bool
+	queue                      []delivery
+	lastState                  agentdv1.RunState
+	lastFailure                *agentdv1.FailureDetail
+	lastTurnID                 string
+	turnFailures               map[turnKey]*agentdv1.FailureDetail
+	eventsClosed               bool
+	parked, resumedWarm        bool
+	previousWarmTurnID         string
 }
 
 func newSession(req spi.OpenRequest) *session {
@@ -148,7 +148,11 @@ func (s *session) appendLocked(location recordLocation, payload proto.Message) {
 		// The kernel redacts received records in place.
 		record.Payload = &agentdv1.RecordEnvelope_ControlEvent{ControlEvent: proto.CloneOf(event)}
 	case *agentdv1.SemanticEvent:
-		record.Payload = &agentdv1.RecordEnvelope_SemanticEvent{SemanticEvent: proto.CloneOf(event)}
+		semantic := proto.CloneOf(event)
+		if semantic.GetTurnModel().GetModel() == "" && len(location.path) > 0 {
+			semantic.TurnModel = childTurnModel(s.children[location.threadID].model)
+		}
+		record.Payload = &agentdv1.RecordEnvelope_SemanticEvent{SemanticEvent: semantic}
 	case *agentdv1.NativeFrame:
 		record.Payload = &agentdv1.RecordEnvelope_NativeFrame{NativeFrame: event}
 	}

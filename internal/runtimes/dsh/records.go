@@ -11,6 +11,8 @@ import (
 
 type notification struct {
 	SessionID, ParentSessionID, ChildSessionID, Status string
+	Model                                              string `json:"model"`
+	ModelID                                            string `json:"modelId"`
 	RequestID, ToolName, Reason                        string
 	Questions                                          []question
 	Event                                              struct {
@@ -55,7 +57,18 @@ func (s *session) notification(f frame, line string) {
 			return
 		}
 		s.paths[child] = append(slices.Clone(path), child)
-		s.semantic(id, &pb.SemanticEvent{Kind: pb.SemanticEventKind_SEMANTIC_EVENT_KIND_SUBAGENT_LINKED, ChildSessionId: child})
+		model := p.Model
+		if model == "" {
+			model = p.ModelID
+		}
+		if model != "" {
+			s.models[child] = model
+		}
+		event := &pb.SemanticEvent{Kind: pb.SemanticEventKind_SEMANTIC_EVENT_KIND_SUBAGENT_LINKED, ChildSessionId: child}
+		if model != "" {
+			event.TurnModel = &pb.TurnModelOptions{Model: model}
+		}
+		s.semantic(id, event)
 	case "session.event":
 		if s.turn != "" {
 			s.project(id, p.Event.Type, p.Event.Data)
@@ -154,6 +167,11 @@ func (s *session) native(id, method, line string) {
 }
 
 func (s *session) semantic(id string, event *pb.SemanticEvent) {
+	if event.GetTurnModel().GetModel() == "" {
+		if model := s.models[id]; model != "" {
+			event.TurnModel = &pb.TurnModelOptions{Model: model}
+		}
+	}
 	rec := s.envelope(id)
 	rec.Payload = &pb.RecordEnvelope_SemanticEvent{SemanticEvent: event}
 	s.emit(rec)
