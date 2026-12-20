@@ -38,6 +38,13 @@ func (k *Kit) DeliverInput(ctx context.Context, runID, commandID string, sender 
 		Command: &pb.CommandEnvelope_DeliverInput{DeliverInput: input}})
 }
 
+// AbortTurn queues an active-turn abort command for the daemon and waits for its receipt.
+// Use a stable commandID to resume waiting after cancellation or a timeout.
+func (k *Kit) AbortTurn(ctx context.Context, runID, commandID string, sender *pb.ActorRef, reason string) (*pb.CommandResult, error) {
+	return k.dispatch(ctx, &pb.CommandEnvelope{RunId: runID, CommandId: commandID, Sender: sender,
+		Command: &pb.CommandEnvelope_Abort{Abort: &pb.AbortCommand{Reason: reason}}})
+}
+
 // CancelRun cancels an unclaimed Run immediately or waits for a daemon receipt.
 // An accepted receipt confirms delivery. Use WatchRun for terminal completion.
 func (k *Kit) CancelRun(ctx context.Context, runID, commandID string, sender *pb.ActorRef, reason string, force bool) (*pb.CommandResult, error) {

@@ -381,3 +381,74 @@ func TestClaimRunsDoesNotFenceOwnCompletedRun(t *testing.T) {
 		t.Fatalf("expected other machine released, got %v", got.GetReleaseRunIds())
 	}
 }
+
+func TestAbortTurnAndWaitRunEvents(t *testing.T) {
+	k, client := testKit(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	register(t, ctx, client, "worker")
+	if _, err := k.StartRun(&pb.RunSpec{RunId: "chat-1", RuntimeId: "fixture"}, "worker"); err != nil {
+		t.Fatal(err)
+	}
+	epoch := claim(t, ctx, client, "worker").GetRuns()[0].GetLease().GetLeaseEpoch()
+
+	// WaitRunEvents returns empty on deadline expiry without error.
+	shortCtx, shortCancel := context.WithTimeout(ctx, 40*time.Millisecond)
+	defer shortCancel()
+	if evs, next, _, err := k.WaitRunEvents(shortCtx, "chat-1", 0, 10); err != nil || len(evs) != 0 || next != 0 {
+		t.Fatalf("expected empty timeout return: len=%d next=%d err=%v", len(evs), next, err)
+	}
+
+	// WaitRunEvents wakes immediately when PushEvents arrives.
+	waitCh := make(chan struct {
+		count int
+		next  int
+		err   error
+	}, 1)
+	go func() {
+		evs, next, _, err := k.WaitRunEvents(ctx, "chat-1", 0, 10)
+		waitCh <- struct {
+			count int
+			next  int
+			err   error
+		}{len(evs), next, err}
+	}()
+	time.Sleep(20 * time.Millisecond)
+	rec := record(1, requested, "hello")
+	rec.RunId, rec.StreamId = "chat-1", "wal-1"
+	if _, err := client.PushEvents(ctx, request("worker", &pb.PushEventsRequest{
+		MachineId: "worker", RunId: "chat-1", StreamId: "wal-1", LeaseEpoch: epoch,
+		Records: []*pb.RecordEnvelope{rec},
+	})); err != nil {
+		t.Fatal(err)
+	}
+	w := <-waitCh
+	if w.err != nil || w.count != 1 || w.next != 1 {
+		t.Fatalf("WaitRunEvents unexpected: %+v", w)
+	}
+
+	// AbortTurn dispatches via PollCommands and resolves on AckCommand.
+	abortCh := make(chan error, 1)
+	go func() {
+		res, err := k.AbortTurn(ctx, "chat-1", "cmd-abort-1", &pb.ActorRef{ActorId: "lead", Kind: "human"}, "stop")
+		if err == nil && !res.GetAccepted() {
+			err = errors.New("abort not accepted")
+		}
+		abortCh <- err
+	}()
+	polled, err := client.PollCommands(ctx, request("worker", &pb.PollCommandsRequest{
+		MachineId: "worker", ActiveRunIds: []string{"chat-1"}, WaitSeconds: 2,
+	}))
+	if err != nil || len(polled.Msg.GetCommands()) != 1 || polled.Msg.GetCommands()[0].GetAbort().GetReason() != "stop" {
+		t.Fatalf("unexpected polled abort command: %+v err=%v", polled, err)
+	}
+	if _, err := client.AckCommand(ctx, request("worker", &pb.AckCommandRequest{
+		MachineId: "worker", LeaseEpoch: epoch,
+		Result: &pb.CommandResult{RunId: "chat-1", CommandId: "cmd-abort-1", Accepted: true},
+	})); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-abortCh; err != nil {
+		t.Fatalf("AbortTurn failed: %v", err)
+	}
+}

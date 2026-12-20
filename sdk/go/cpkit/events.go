@@ -87,6 +87,57 @@ func (k *Kit) ReadRunEvents(runID string, afterIndex int, limit int) ([]*pb.Reco
 	return out, end, snap, nil
 }
 
+// WaitRunEvents returns immediately when events after afterIndex are available
+// or the Run has completed. Otherwise it blocks until new events arrive, the
+// Run completes, or ctx expires, returning the latest snapshot without error on
+// context expiry so interactive long-poll loops can return cleanly.
+func (k *Kit) WaitRunEvents(ctx context.Context, runID string, afterIndex, limit int) ([]*pb.RecordEnvelope, int, Run, error) {
+	if afterIndex < 0 {
+		afterIndex = 0
+	}
+	if limit <= 0 || limit > 200 {
+		limit = 100
+	}
+	for {
+		k.mu.Lock()
+		r := k.runs[runID]
+		if r == nil {
+			k.mu.Unlock()
+			return nil, afterIndex, Run{}, missing("run")
+		}
+		k.expireLocked(r, time.Now())
+		available := len(r.events) > afterIndex
+		done := r.walDone
+		changed := k.changed
+		if available || done || ctx.Err() != nil {
+			end := min(len(r.events), afterIndex+limit)
+			if end < afterIndex {
+				end = afterIndex
+			}
+			out := make([]*pb.RecordEnvelope, 0, end-afterIndex)
+			if afterIndex < len(r.events) {
+				for _, rec := range r.events[afterIndex:end] {
+					out = append(out, proto.CloneOf(rec))
+				}
+			}
+			snap := Run{
+				ID: runID, MachineID: r.machine, RuntimeID: r.spec.GetRuntimeId(), Model: r.spec.GetModel(),
+				State: r.state, CompletionReady: r.walDone,
+			}
+			k.mu.Unlock()
+			return out, end, snap, nil
+		}
+		k.mu.Unlock()
+		if err := waitChange(ctx, changed, time.Time{}); err != nil {
+			out, next, snap, readErr := k.ReadRunEvents(runID, afterIndex, limit)
+			if readErr != nil {
+				return nil, afterIndex, Run{}, readErr
+			}
+			return out, next, snap, nil
+		}
+	}
+}
+
 // WatchRun replays a Run's contiguous event history, then follows live events.
 // Each invocation starts at the beginning. Callbacks run outside the Kit lock
 // and receive copies. A callback that waits for an acknowledgment should use
