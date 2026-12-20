@@ -274,3 +274,78 @@ func TestMachinesBundlesAndLeaseExpiry(t *testing.T) {
 		t.Fatalf("cancelled run offered: %v", got)
 	}
 }
+
+func TestDeliverInputAndReadRunEvents(t *testing.T) {
+	k, client := testKit(t)
+	ctx := t.Context()
+	register(t, ctx, client, "worker")
+	if _, err := k.StartRun(&pb.RunSpec{RunId: "run-1", RuntimeId: "fixture", Model: "gpt-6.1-terra"}, "worker"); err != nil {
+		t.Fatal(err)
+	}
+	epoch := claim(t, ctx, client, "worker").GetRuns()[0].GetLease().GetLeaseEpoch()
+
+	// Empty input is rejected.
+	if _, err := k.DeliverInput(ctx, "run-1", "cmd-empty", nil, &pb.DeliverInputCommand{Content: "   "}); connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Fatalf("expected invalid argument for empty content, got %v", err)
+	}
+
+	// Push 3 contiguous events and verify incremental cursor pagination.
+	var records []*pb.RecordEnvelope
+	for seq := uint64(1); seq <= 3; seq++ {
+		records = append(records, &pb.RecordEnvelope{
+			StreamId: "s-1", RunId: "run-1", Seq: seq,
+			Payload: &pb.RecordEnvelope_SemanticEvent{SemanticEvent: &pb.SemanticEvent{
+				Kind: pb.SemanticEventKind_SEMANTIC_EVENT_KIND_ASSISTANT_TEXT_DELTA,
+				Text: "chunk",
+			}},
+		})
+	}
+	if _, err := client.PushEvents(ctx, request("worker", &pb.PushEventsRequest{
+		MachineId: "worker", RunId: "run-1", LeaseEpoch: epoch, StreamId: "s-1", Records: records,
+	})); err != nil {
+		t.Fatal(err)
+	}
+	page1, next1, snap, err := k.ReadRunEvents("run-1", 0, 2)
+	if err != nil || len(page1) != 2 || next1 != 2 || snap.RuntimeID != "fixture" || snap.Model != "gpt-6.1-terra" {
+		t.Fatalf("page1 unexpected: len=%d next=%d snap=%+v err=%v", len(page1), next1, snap, err)
+	}
+	page2, next2, _, err := k.ReadRunEvents("run-1", next1, 2)
+	if err != nil || len(page2) != 1 || next2 != 3 {
+		t.Fatalf("page2 unexpected: len=%d next=%d err=%v", len(page2), next2, err)
+	}
+	page3, next3, _, err := k.ReadRunEvents("run-1", next2+5, 10)
+	if err != nil || len(page3) != 0 || next3 != 3 {
+		t.Fatalf("page3 unexpected: len=%d next=%d err=%v", len(page3), next3, err)
+	}
+
+	// DeliverInput -> PollCommands -> AckCommand -> receipt.
+	doneCh := make(chan struct {
+		res *pb.CommandResult
+		err error
+	}, 1)
+	go func() {
+		res, err := k.DeliverInput(ctx, "run-1", "cmd-steer-1", &pb.ActorRef{ActorId: "alice", Kind: "human"}, &pb.DeliverInputCommand{
+			InputId: "cmd-steer-1", Content: "focus on tests", Mode: pb.DeliveryMode_DELIVERY_MODE_NOW,
+		})
+		doneCh <- struct {
+			res *pb.CommandResult
+			err error
+		}{res, err}
+	}()
+	polled, err := client.PollCommands(ctx, request("worker", &pb.PollCommandsRequest{
+		MachineId: "worker", ActiveRunIds: []string{"run-1"}, WaitSeconds: 2,
+	}))
+	if err != nil || len(polled.Msg.GetCommands()) != 1 || polled.Msg.GetCommands()[0].GetDeliverInput().GetContent() != "focus on tests" {
+		t.Fatalf("unexpected polled commands: %+v err=%v", polled, err)
+	}
+	if _, err := client.AckCommand(ctx, request("worker", &pb.AckCommandRequest{
+		MachineId: "worker", LeaseEpoch: epoch,
+		Result: &pb.CommandResult{RunId: "run-1", CommandId: "cmd-steer-1", Accepted: true, DeliveryStatus: pb.DeliveryStatus_DELIVERY_STATUS_INJECTED},
+	})); err != nil {
+		t.Fatal(err)
+	}
+	got := <-doneCh
+	if got.err != nil || !got.res.GetAccepted() || got.res.GetDeliveryStatus() != pb.DeliveryStatus_DELIVERY_STATUS_INJECTED {
+		t.Fatalf("unexpected DeliverInput receipt: %+v err=%v", got.res, got.err)
+	}
+}

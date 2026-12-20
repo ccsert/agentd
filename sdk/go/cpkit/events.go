@@ -36,7 +36,10 @@ func (k *Kit) GetRun(runID string) (Run, error) {
 		return Run{}, missing("run")
 	}
 	k.expireLocked(r, time.Now())
-	result := Run{ID: runID, MachineID: r.machine, State: r.state, Completion: proto.CloneOf(r.completion), CompletionReady: r.walDone}
+	result := Run{
+		ID: runID, MachineID: r.machine, RuntimeID: r.spec.GetRuntimeId(), Model: r.spec.GetModel(),
+		State: r.state, Completion: proto.CloneOf(r.completion), CompletionReady: r.walDone,
+	}
 	keys := make([]interactionKey, 0, len(r.interactions))
 	for key := range r.interactions {
 		keys = append(keys, key)
@@ -51,6 +54,37 @@ func (k *Kit) GetRun(runID string) (Run, error) {
 		result.Pending = append(result.Pending, proto.CloneOf(r.interactions[key]))
 	}
 	return result, nil
+}
+
+// ReadRunEvents returns a bounded slice of contiguous event copies starting at afterIndex.
+// It returns the next index cursor and a snapshot of the Run metadata.
+func (k *Kit) ReadRunEvents(runID string, afterIndex int, limit int) ([]*pb.RecordEnvelope, int, Run, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	r := k.runs[runID]
+	if r == nil {
+		return nil, 0, Run{}, missing("run")
+	}
+	k.expireLocked(r, time.Now())
+	if afterIndex < 0 {
+		afterIndex = 0
+	}
+	if afterIndex > len(r.events) {
+		afterIndex = len(r.events)
+	}
+	if limit <= 0 || limit > 200 {
+		limit = 100
+	}
+	end := min(len(r.events), afterIndex+limit)
+	out := make([]*pb.RecordEnvelope, 0, end-afterIndex)
+	for _, rec := range r.events[afterIndex:end] {
+		out = append(out, proto.CloneOf(rec))
+	}
+	snap := Run{
+		ID: runID, MachineID: r.machine, RuntimeID: r.spec.GetRuntimeId(), Model: r.spec.GetModel(),
+		State: r.state, CompletionReady: r.walDone,
+	}
+	return out, end, snap, nil
 }
 
 // WatchRun replays a Run's contiguous event history, then follows live events.

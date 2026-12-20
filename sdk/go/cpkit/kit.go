@@ -47,10 +47,11 @@ type Machine struct {
 }
 
 type Run struct {
-	ID, MachineID string
-	State         pb.RunState
-	Pending       []*pb.InteractionRequest
-	Completion    *pb.CompleteRunRequest
+	ID, MachineID    string
+	RuntimeID, Model string
+	State            pb.RunState
+	Pending          []*pb.InteractionRequest
+	Completion       *pb.CompleteRunRequest
 	// CompletionReady is true once WatchRun can deliver OnComplete.
 	CompletionReady bool
 }

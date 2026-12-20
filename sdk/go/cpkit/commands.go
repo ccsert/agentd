@@ -3,6 +3,7 @@ package cpkit
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
@@ -25,6 +26,16 @@ func (k *Kit) AnswerInteraction(ctx context.Context, runID, commandID string, se
 	}
 	return k.dispatch(ctx, &pb.CommandEnvelope{RunId: runID, CommandId: commandID, Sender: sender,
 		Command: &pb.CommandEnvelope_AnswerInteraction{AnswerInteraction: answer}})
+}
+
+// DeliverInput queues a follow-up or steer input for the daemon and waits for its receipt.
+// Use a stable commandID to resume waiting after cancellation or a timeout.
+func (k *Kit) DeliverInput(ctx context.Context, runID, commandID string, sender *pb.ActorRef, input *pb.DeliverInputCommand) (*pb.CommandResult, error) {
+	if strings.TrimSpace(input.GetContent()) == "" && len(input.GetParts()) == 0 {
+		return nil, invalid("input content or parts required")
+	}
+	return k.dispatch(ctx, &pb.CommandEnvelope{RunId: runID, CommandId: commandID, Sender: sender,
+		Command: &pb.CommandEnvelope_DeliverInput{DeliverInput: input}})
 }
 
 // CancelRun cancels an unclaimed Run immediately or waits for a daemon receipt.
