@@ -48,7 +48,12 @@ func TestStructuredOutputTerminalPersistence(t *testing.T) {
 		strict, valid                           bool
 	}{
 		{name: "raw JSON", schema: schema, output: good, wantJSON: goodRedacted, strict: true, valid: true},
+		{name: "raw JSON with surrounding whitespace", schema: schema, output: "\n  " + good + "  \n", wantJSON: goodRedacted, strict: true, valid: true},
 		{name: "last fenced block", schema: schema, output: "before\n```json\n{}\n```\n\n```\n" + good + "\n```\nend", wantJSON: goodRedacted, valid: true},
+		{name: "prose with inline json fence", schema: schema, output: "Now let me verify.```json\n" + good + "\n```", wantJSON: goodRedacted, strict: true, valid: true},
+		{name: "pre-tool prose with raw JSON", schema: schema, output: "我先检查文件 " + good, wantJSON: goodRedacted, strict: true, valid: true},
+		{name: "prose with stray brace and escaped quotes", schema: `{"type":"object","required":["msg"],"properties":{"msg":{"type":"string"}}}`, output: "checking {draft}...\n{\"msg\":\"hi \\\"there\\\" {ok}\"}", wantJSON: `{"msg":"hi \"there\" {ok}"}`, strict: true, valid: true},
+		{name: "trailing note after raw JSON", schema: schema, output: "Done: " + good + "\nVerification finished.", wantJSON: goodRedacted, strict: true, valid: true},
 		{name: "non strict readback", schema: schema, output: wrong, wantJSON: wrong, failure: "maximum"},
 		{name: "strict failure", schema: schema, output: wrong, wantJSON: wrong, failure: "maximum", strict: true},
 		{name: "invalid final summary", schema: schema, output: "plain text", failure: "valid JSON", strict: true},

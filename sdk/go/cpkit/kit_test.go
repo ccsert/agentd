@@ -349,3 +349,35 @@ func TestDeliverInputAndReadRunEvents(t *testing.T) {
 		t.Fatalf("unexpected DeliverInput receipt: %+v err=%v", got.res, got.err)
 	}
 }
+
+func TestClaimRunsDoesNotFenceOwnCompletedRun(t *testing.T) {
+	k, client := testKit(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	register(t, ctx, client, "worker")
+	register(t, ctx, client, "other")
+
+	if _, err := k.StartRun(&pb.RunSpec{RunId: "run-done", RuntimeId: "fixture"}, "worker"); err != nil {
+		t.Fatal(err)
+	}
+	cl := claim(t, ctx, client, "worker").GetRuns()
+	if len(cl) != 1 {
+		t.Fatalf("expected 1 claim, got %d", len(cl))
+	}
+	epoch := cl[0].GetLease().GetLeaseEpoch()
+	comp, err := client.CompleteRun(ctx, request("worker", &pb.CompleteRunRequest{
+		MachineId: "worker", RunId: "run-done", LeaseEpoch: epoch,
+		TerminalState: succeeded, CompletedAt: timestamppb.Now(),
+	}))
+	if err != nil || !comp.Msg.GetAccepted() {
+		t.Fatalf("complete failed: %+v err=%v", comp, err)
+	}
+	// Same worker reconciling its own just-completed run must NOT be fenced.
+	if got := claim(t, ctx, client, "worker", "run-done", "unknown"); !slices.Equal(got.GetReleaseRunIds(), []string{"unknown"}) {
+		t.Fatalf("expected only unknown released for owning worker, got %v", got.GetReleaseRunIds())
+	}
+	// A different machine claiming to hold the run must still be told to release it.
+	if got := claim(t, ctx, client, "other", "run-done"); !slices.Equal(got.GetReleaseRunIds(), []string{"run-done"}) {
+		t.Fatalf("expected other machine released, got %v", got.GetReleaseRunIds())
+	}
+}

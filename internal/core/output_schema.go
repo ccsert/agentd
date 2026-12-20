@@ -337,28 +337,92 @@ func truncateOutputError(message string) string {
 }
 
 func outputJSONRange(summary string) (int, int) {
-	if json.Valid([]byte(summary)) {
-		return 0, len(summary)
+	if trimmed := strings.TrimSpace(summary); trimmed != "" && json.Valid([]byte(trimmed)) {
+		start := strings.Index(summary, trimmed)
+		return start, start + len(trimmed)
 	}
+	if start, end := lastFencedJSONRange(summary); end > start {
+		return start, end
+	}
+	return lastBalancedJSONRange(summary)
+}
+
+func lastFencedJSONRange(summary string) (int, int) {
 	var lastStart, lastEnd int
 	var start, fence int
 	var jsonFence bool
 	offset := 0
 	for line := range strings.SplitSeq(summary, "\n") {
-		trimmed := strings.TrimSpace(line)
-		count := len(trimmed) - len(strings.TrimLeft(trimmed, "`"))
-		if fence == 0 && count >= 3 {
-			fence = count
-			tag := strings.TrimSpace(trimmed[count:])
-			jsonFence = tag == "" || strings.EqualFold(tag, "json")
-			start = offset + len(line) + 1
-		} else if fence != 0 && count >= fence && trimmed[count:] == "" {
-			if jsonFence {
-				lastStart, lastEnd = start, offset
+		if fence == 0 {
+			if idx := strings.Index(line, "```"); idx >= 0 {
+				tail := line[idx:]
+				count := len(tail) - len(strings.TrimLeft(tail, "`"))
+				tag := strings.TrimSpace(tail[count:])
+				fence = count
+				jsonFence = tag == "" || strings.EqualFold(tag, "json")
+				start = offset + len(line) + 1
 			}
-			fence = 0
+		} else {
+			trimmed := strings.TrimSpace(line)
+			count := len(trimmed) - len(strings.TrimLeft(trimmed, "`"))
+			if count >= fence && trimmed[count:] == "" {
+				if jsonFence && offset > start {
+					if cand := strings.TrimSpace(summary[start:offset]); cand != "" && json.Valid([]byte(cand)) {
+						rel := strings.Index(summary[start:offset], cand)
+						lastStart, lastEnd = start+rel, start+rel+len(cand)
+					}
+				}
+				fence = 0
+			}
 		}
 		offset += len(line) + 1
 	}
 	return lastStart, lastEnd
+}
+
+func lastBalancedJSONRange(summary string) (int, int) {
+	var lastStart, lastEnd int
+	for i := 0; i < len(summary); i++ {
+		open := summary[i]
+		if open != '{' && open != '[' {
+			continue
+		}
+		end := matchJSONContainer(summary, i)
+		if end > i && json.Valid([]byte(summary[i:end])) {
+			lastStart, lastEnd = i, end
+			i = end - 1
+		}
+	}
+	return lastStart, lastEnd
+}
+
+func matchJSONContainer(s string, start int) int {
+	depth := 0
+	inString := false
+	escaped := false
+	for i := start; i < len(s); i++ {
+		c := s[i]
+		if inString {
+			if escaped {
+				escaped = false
+			} else if c == '\\' {
+				escaped = true
+			} else if c == '"' {
+				inString = false
+			}
+			continue
+		}
+		switch c {
+		case '"':
+			inString = true
+		case '{', '[':
+			depth++
+		case '}', ']':
+			depth--
+			if depth == 0 {
+				return i + 1
+			}
+		}
+	}
+	return 0
 }

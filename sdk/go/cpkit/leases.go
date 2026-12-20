@@ -151,6 +151,10 @@ func (k *Kit) reconcileLocked(id string, held []string, now time.Time) []string 
 	for _, runID := range held {
 		r := k.runs[runID]
 		if !r.active(id, now) {
+			if r != nil && r.completion != nil && r.completion.GetMachineId() == id &&
+				r.completion.GetFailure().GetCode() != pb.FailureCode_FAILURE_CODE_LEASE_EXPIRED {
+				continue
+			}
 			release = append(release, runID)
 			continue
 		}
