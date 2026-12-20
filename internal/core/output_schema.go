@@ -301,28 +301,49 @@ func validateAlternatives(alternatives []*outputSchema, value outputJSON, budget
 }
 
 func (s *outputSchema) validateSummary(summary string, redactor *Redactor) (*pb.StructuredOutputResult, string) {
-	result := &pb.StructuredOutputResult{Validated: true}
-	start, end := outputJSONRange(summary)
-	payload, changed := redactor.scrubJSON(summary[start:end])
-	if changed {
-		summary = summary[:start] + payload + summary[end:]
+	candidates := outputJSONCandidates(summary)
+	if len(candidates) == 0 {
+		return &pb.StructuredOutputResult{
+			Validated:       true,
+			ValidationError: "final summary does not contain a valid JSON payload",
+		}, summary
 	}
-	value, err := readOutputJSON(payload)
-	if err != nil {
-		result.ValidationError = "final summary does not contain a valid JSON payload"
-		return result, summary
-	}
-	var compact bytes.Buffer
-	if json.Compact(&compact, []byte(payload)) == nil && compact.Len() <= maxStructuredPayloadBytes {
-		result.JsonPayload = compact.String()
-	}
-	budget := 250000
-	if err := s.validate(value, &budget); err != nil {
-		result.ValidationError = truncateOutputError(scrub(redactor, err.Error()))
-	} else {
+	var fallback *pb.StructuredOutputResult
+	fallbackSummary := summary
+	for _, span := range candidates {
+		payload, changed := redactor.scrubJSON(summary[span.start:span.end])
+		candidateSummary := summary
+		if changed {
+			candidateSummary = summary[:span.start] + payload + summary[span.end:]
+		}
+		value, err := readOutputJSON(payload)
+		if err != nil {
+			continue
+		}
+		result := &pb.StructuredOutputResult{Validated: true}
+		var compact bytes.Buffer
+		if json.Compact(&compact, []byte(payload)) == nil && compact.Len() <= maxStructuredPayloadBytes {
+			result.JsonPayload = compact.String()
+		}
+		budget := 250000
+		if err := s.validate(value, &budget); err != nil {
+			result.ValidationError = truncateOutputError(scrub(redactor, err.Error()))
+			if fallback == nil {
+				fallback = result
+				fallbackSummary = candidateSummary
+			}
+			continue
+		}
 		result.Valid = true
+		return result, candidateSummary
 	}
-	return result, summary
+	if fallback != nil {
+		return fallback, fallbackSummary
+	}
+	return &pb.StructuredOutputResult{
+		Validated:       true,
+		ValidationError: "final summary does not contain a valid JSON payload",
+	}, summary
 }
 
 func truncateOutputError(message string) string {
@@ -334,95 +355,4 @@ func truncateOutputError(message string) string {
 		end--
 	}
 	return strings.Clone(message[:end])
-}
-
-func outputJSONRange(summary string) (int, int) {
-	if trimmed := strings.TrimSpace(summary); trimmed != "" && json.Valid([]byte(trimmed)) {
-		start := strings.Index(summary, trimmed)
-		return start, start + len(trimmed)
-	}
-	if start, end := lastFencedJSONRange(summary); end > start {
-		return start, end
-	}
-	return lastBalancedJSONRange(summary)
-}
-
-func lastFencedJSONRange(summary string) (int, int) {
-	var lastStart, lastEnd int
-	var start, fence int
-	var jsonFence bool
-	offset := 0
-	for line := range strings.SplitSeq(summary, "\n") {
-		if fence == 0 {
-			if idx := strings.Index(line, "```"); idx >= 0 {
-				tail := line[idx:]
-				count := len(tail) - len(strings.TrimLeft(tail, "`"))
-				tag := strings.TrimSpace(tail[count:])
-				fence = count
-				jsonFence = tag == "" || strings.EqualFold(tag, "json")
-				start = offset + len(line) + 1
-			}
-		} else {
-			trimmed := strings.TrimSpace(line)
-			count := len(trimmed) - len(strings.TrimLeft(trimmed, "`"))
-			if count >= fence && trimmed[count:] == "" {
-				if jsonFence && offset > start {
-					if cand := strings.TrimSpace(summary[start:offset]); cand != "" && json.Valid([]byte(cand)) {
-						rel := strings.Index(summary[start:offset], cand)
-						lastStart, lastEnd = start+rel, start+rel+len(cand)
-					}
-				}
-				fence = 0
-			}
-		}
-		offset += len(line) + 1
-	}
-	return lastStart, lastEnd
-}
-
-func lastBalancedJSONRange(summary string) (int, int) {
-	var lastStart, lastEnd int
-	for i := 0; i < len(summary); i++ {
-		open := summary[i]
-		if open != '{' && open != '[' {
-			continue
-		}
-		end := matchJSONContainer(summary, i)
-		if end > i && json.Valid([]byte(summary[i:end])) {
-			lastStart, lastEnd = i, end
-			i = end - 1
-		}
-	}
-	return lastStart, lastEnd
-}
-
-func matchJSONContainer(s string, start int) int {
-	depth := 0
-	inString := false
-	escaped := false
-	for i := start; i < len(s); i++ {
-		c := s[i]
-		if inString {
-			if escaped {
-				escaped = false
-			} else if c == '\\' {
-				escaped = true
-			} else if c == '"' {
-				inString = false
-			}
-			continue
-		}
-		switch c {
-		case '"':
-			inString = true
-		case '{', '[':
-			depth++
-		case '}', ']':
-			depth--
-			if depth == 0 {
-				return i + 1
-			}
-		}
-	}
-	return 0
 }

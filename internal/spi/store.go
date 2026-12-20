@@ -193,6 +193,7 @@ type HybridSyncStore interface {
 	ListPendingTerminals(ctx context.Context, limit int64) ([]*agentdv1.CompleteRunRequest, error)
 	ListReadyTerminalAttempts(ctx context.Context, limit int64) ([]TerminalAttempt, error)
 	MarkTerminalAcked(ctx context.Context, runID string) error
+	IsTerminalAcked(ctx context.Context, runID string) (bool, error)
 	RecordTerminalFailure(ctx context.Context, runID, errMsg string, quarantine bool, retryAfter time.Duration) error
 }
 

@@ -93,6 +93,11 @@ func (t *TunnelClient) claimRuns(ctx context.Context, reg *registration) error {
 	}
 	for _, runID := range resp.Msg.GetReleaseRunIds() {
 		unlock := t.lockRun(runID, true)
+		if acked, ackErr := t.store.IsTerminalAcked(ctx, runID); ackErr == nil && acked {
+			t.leases.Delete(runID)
+			unlock()
+			continue
+		}
 		err := t.fenceRun(ctx, runID)
 		unlock()
 		if err != nil {

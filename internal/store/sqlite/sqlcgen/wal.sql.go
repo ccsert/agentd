@@ -257,6 +257,19 @@ func (q *Queries) GetRun(ctx context.Context, runID string) (Run, error) {
 	return i, err
 }
 
+const getTerminalOutboxStatus = `-- name: GetTerminalOutboxStatus :one
+SELECT status
+FROM terminal_outbox
+WHERE run_id = ?
+`
+
+func (q *Queries) GetTerminalOutboxStatus(ctx context.Context, runID string) (string, error) {
+	row := q.db.QueryRowContext(ctx, getTerminalOutboxStatus, runID)
+	var status string
+	err := row.Scan(&status)
+	return status, err
+}
+
 const listEventsAfterSeq = `-- name: ListEventsAfterSeq :many
 SELECT stream_id, seq, run_id, session_id, observed_at, redacted, payload_proto
 FROM event_wal

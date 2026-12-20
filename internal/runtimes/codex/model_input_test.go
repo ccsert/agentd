@@ -15,10 +15,11 @@ import (
 )
 
 type modelSwitchTurn struct {
-	Model       string `json:"model"`
-	Effort      string `json:"effort"`
-	ServiceTier string `json:"serviceTier"`
-	Text        string `json:"text"`
+	Model        string `json:"model"`
+	Effort       string `json:"effort"`
+	ServiceTier  string `json:"serviceTier"`
+	Text         string `json:"text"`
+	OutputSchema string `json:"outputSchema,omitempty"`
 }
 
 func (s *fakeServer) modelSwitchSession(msg rpcMessage) {
@@ -38,11 +39,12 @@ func (s *fakeServer) modelSwitchSession(msg rpcMessage) {
 		})
 	case "turn/start":
 		var p struct {
-			ThreadID    string
-			Model       string
-			Effort      string
-			ServiceTier string
-			Input       []struct{ Type, Text string }
+			ThreadID     string
+			Model        string
+			Effort       string
+			ServiceTier  string
+			OutputSchema json.RawMessage
+			Input        []struct{ Type, Text string }
 		}
 		if err := json.Unmarshal(msg.Params, &p); err != nil || p.ThreadID != "root" || len(p.Input) != 1 || s.active != "" {
 			s.t.Fatalf("bad turn/start request: %s", msg.Params)
@@ -89,7 +91,7 @@ func (s *fakeServer) modelSwitchSession(msg rpcMessage) {
 		// Encode the observed turn/start options into an assistant delta so tests
 		// can assert exact wire values without side-channel files.
 		encoded, err := json.Marshal(modelSwitchTurn{
-			Model: p.Model, Effort: p.Effort, ServiceTier: p.ServiceTier, Text: text,
+			Model: p.Model, Effort: p.Effort, ServiceTier: p.ServiceTier, Text: text, OutputSchema: string(p.OutputSchema),
 		})
 		if err != nil {
 			s.t.Fatal(err)
@@ -206,8 +208,22 @@ func TestCodexDeliverModelInputDefaultModelSession(t *testing.T) {
 		t.Fatalf("explicit-model: res=%v err=%v", res, err)
 	}
 	got, usageModel = readObservedTurn(t, r, "turn-2")
-	if got.Model != "model-x" || got.Effort != "high" || usageModel != "model-x" {
+	if got.Model != "model-x" || got.Effort != "high" || usageModel != "model-x" || len(got.OutputSchema) != 0 {
 		t.Fatalf("turn-2 got=%+v usageModel=%q", got, usageModel)
+	}
+}
+
+func TestCodexTurnStartPassesOutputSchema(t *testing.T) {
+	const rawSchema = `{ "type": "object", "required": ["verdict"], "properties": { "verdict": { "type": "string" } } }`
+	const compactSchema = `{"type":"object","required":["verdict"],"properties":{"verdict":{"type":"string"}}}`
+	s := openFake(t, fakeDriver(t, "model-switch"), &pb.RunSpec{
+		RunId: "run", SessionId: "session", Prompt: "hello", OutputSchemaJson: rawSchema,
+	}, nil).(*session)
+	r := &eventReader{t: t, ch: s.Events()}
+	r.control(pb.ControlEventKind_CONTROL_EVENT_KIND_SESSION_OPENED, "")
+	got, _ := readObservedTurn(t, r, "turn-1")
+	if string(got.OutputSchema) != compactSchema {
+		t.Fatalf("outputSchema = %q, want %q", string(got.OutputSchema), compactSchema)
 	}
 }
 

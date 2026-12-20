@@ -2,6 +2,8 @@ package sqlite
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 
@@ -87,6 +89,17 @@ func (s *Store) MarkTerminalAcked(ctx context.Context, runID string) error {
 		UpdatedAt: now,
 		RunID:     runID,
 	})
+}
+
+func (s *Store) IsTerminalAcked(ctx context.Context, runID string) (bool, error) {
+	status, err := s.readQueries.GetTerminalOutboxStatus(ctx, runID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return status == "acked", nil
 }
 
 func (s *Store) RecordTerminalFailure(ctx context.Context, runID, errMsg string, quarantine bool, retryAfter time.Duration) error {

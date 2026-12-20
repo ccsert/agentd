@@ -35,9 +35,12 @@ func confirmGroupCleanup(cmd *exec.Cmd, state agentdv1.CleanupState, grace time.
 	if err := syscall.Kill(group, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
 		return state
 	}
-	time.Sleep(50 * time.Millisecond)
-	if errors.Is(syscall.Kill(group, 0), syscall.ESRCH) {
-		return agentdv1.CleanupState_CLEANUP_STATE_CONFIRMED
+	killDeadline := time.Now().Add(250 * time.Millisecond)
+	for time.Now().Before(killDeadline) {
+		if errors.Is(syscall.Kill(group, 0), syscall.ESRCH) {
+			return agentdv1.CleanupState_CLEANUP_STATE_CONFIRMED
+		}
+		time.Sleep(25 * time.Millisecond)
 	}
 	return agentdv1.CleanupState_CLEANUP_STATE_TIMEOUT
 }

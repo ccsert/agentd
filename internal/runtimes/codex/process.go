@@ -102,6 +102,8 @@ func (s *session) supervise(cmd *exec.Cmd, stdin, stdout *os.File, configDir str
 		s.processFailure("codex app-server exited unexpectedly")
 	}
 
+	// Closing stdin first gives codex app-server an immediate EOF to exit cleanly.
+	stdin.Close()
 	grace := cleanupGrace
 	if s.reason.force {
 		grace = 0
@@ -118,7 +120,6 @@ func (s *session) supervise(cmd *exec.Cmd, stdin, stdout *os.File, configDir str
 		timer.Stop()
 		s.cleanup = confirmGroupCleanup(cmd, s.cleanup, grace)
 	}
-	stdin.Close()
 	timer := time.NewTimer(cleanupGrace)
 	select {
 	case <-s.readDone:

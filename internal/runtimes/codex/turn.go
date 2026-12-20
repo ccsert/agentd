@@ -101,6 +101,7 @@ func (s *session) startTurn(ctx context.Context, turn *turnState, input delivery
 	s.mu.Lock()
 	turn.inputID = input.inputID
 	threadID := s.nativeID
+	schema := s.outputSchema
 	selected := turnOptions{model: s.turnModel, effort: s.effort, serviceTier: s.serviceTier}
 	if override != nil {
 		selected = *override
@@ -108,10 +109,11 @@ func (s *session) startTurn(ctx context.Context, turn *turnState, input delivery
 	s.mu.Unlock()
 	params := struct {
 		turnInput
-		Model       string `json:"model,omitempty"`
-		Effort      string `json:"effort,omitempty"`
-		ServiceTier string `json:"serviceTier,omitempty"`
-	}{turnInput{threadID, input.items}, selected.model, selected.effort, selected.serviceTier}
+		Model        string          `json:"model,omitempty"`
+		Effort       string          `json:"effort,omitempty"`
+		ServiceTier  string          `json:"serviceTier,omitempty"`
+		OutputSchema json.RawMessage `json:"outputSchema,omitempty"`
+	}{turnInput{threadID, input.items}, selected.model, selected.effort, selected.serviceTier, schema}
 	var result struct {
 		Turn turnInfo `json:"turn"`
 	}

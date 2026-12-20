@@ -1,9 +1,12 @@
 package codex
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 
 	"agentd.dev/agentd/internal/runtimes"
@@ -47,6 +50,7 @@ type session struct {
 	serviceTier                string
 	effort, modelID, turnModel string
 	providerID, customProvider string
+	outputSchema               json.RawMessage
 	modelExplicit              bool
 	managed                    bool
 	nativeID                   string
@@ -70,10 +74,18 @@ type session struct {
 }
 
 func newSession(req spi.OpenRequest) *session {
+	var schema json.RawMessage
+	if raw := strings.TrimSpace(req.Spec.GetOutputSchemaJson()); raw != "" && json.Valid([]byte(raw)) {
+		var compact bytes.Buffer
+		if json.Compact(&compact, []byte(raw)) == nil {
+			schema = compact.Bytes()
+		}
+	}
 	return &session{
 		streamID: uuid.NewString(), sessionID: req.Spec.GetSessionId(), runID: req.Spec.GetRunId(),
 		serviceTier: req.Spec.GetServiceTier(), effort: req.Spec.GetReasoningEffort(), host: req.Host,
 		modelID: req.Spec.GetModel(), providerID: req.Spec.GetModelProvider().GetProviderId(),
+		outputSchema:  schema,
 		diagnostics:   runtimes.NewDiagnosticScrubber(req.Spec),
 		hostQuestions: spi.EffectiveUserQuestionsMode(req.Spec) == "host", approvalMode: req.Spec.GetApprovalMode(),
 		events: make(chan *agentdv1.RecordEnvelope, eventBuffer+terminalSlots),

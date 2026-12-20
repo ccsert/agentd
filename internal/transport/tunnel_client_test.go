@@ -870,3 +870,41 @@ func TestTunnelExpiresLeaseWithoutRenewal(t *testing.T) {
 		return session.forced.Load() && run.GetFailure().GetCode() == agentdv1.FailureCode_FAILURE_CODE_FENCING_REJECTED
 	})
 }
+
+func TestClaimRunsReleaseDoesNotFenceAckedTerminalRun(t *testing.T) {
+	var assigned, acked, released atomic.Bool
+	plane := &testPlane{}
+	plane.claim = func(req *agentdv1.ClaimRunsRequest) (*agentdv1.ClaimRunsResponse, error) {
+		if assigned.CompareAndSwap(false, true) {
+			return &agentdv1.ClaimRunsResponse{Runs: []*agentdv1.ClaimedRun{claimedRun("acked-done")}}, nil
+		}
+		if acked.Load() && released.CompareAndSwap(false, true) {
+			return &agentdv1.ClaimRunsResponse{ReleaseRunIds: []string{"acked-done"}}, nil
+		}
+		return &agentdv1.ClaimRunsResponse{}, nil
+	}
+	plane.complete = func(*agentdv1.CompleteRunRequest) (*agentdv1.CompleteRunResponse, error) {
+		acked.Store(true)
+		return &agentdv1.CompleteRunResponse{Accepted: true}, nil
+	}
+	server := servePlane(t, plane, true, nil)
+	tunnel, kernel, store, driver := tunnelFixture(t, server.URL)
+	runTunnel(t, tunnel)
+	session := receive(t, driver.sessions)
+	session.emitText("all good")
+	session.succeed()
+	eventually(t, "terminal acked", func() bool {
+		ok, err := store.IsTerminalAcked(t.Context(), "acked-done")
+		return err == nil && ok
+	})
+	eventually(t, "release processed", released.Load)
+	time.Sleep(150 * time.Millisecond)
+	run, err := kernel.GetRun(t.Context(), "acked-done")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.GetState() != agentdv1.RunState_RUN_STATE_SUCCEEDED ||
+		run.GetFailure().GetCode() == agentdv1.FailureCode_FAILURE_CODE_FENCING_REJECTED {
+		t.Fatalf("acked terminal run was retroactively fenced: state=%v failure=%v", run.GetState(), run.GetFailure())
+	}
+}

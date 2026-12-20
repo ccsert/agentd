@@ -167,6 +167,11 @@ UPDATE terminal_outbox
 SET lease_epoch = sqlc.arg(new_epoch)
 WHERE run_id = sqlc.arg(run_id) AND lease_epoch = sqlc.arg(previous_epoch) AND status = 'pending';
 
+-- name: GetTerminalOutboxStatus :one
+SELECT status
+FROM terminal_outbox
+WHERE run_id = ?;
+
 -- name: MarkTerminalOutboxAcked :exec
 UPDATE terminal_outbox
 SET status = 'acked', updated_at = ?
