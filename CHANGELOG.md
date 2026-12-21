@@ -8,12 +8,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
-## [Unreleased]
+## [0.22.0] - 2026-12-21
 
+### Added
 - Discover native skills, commands, MCP servers and tools with explicit per-section completeness.
 - Fork supported Codex and Claude sessions at a verified root turn. Read back Pi reasoning effort on idle sessions.
 - Add TypeScript session trees, turn groups and diagnostics, and an opt-in Go Responses namespace adapter.
 - Exercise two pinned CLI sets with isolated model and MCP fixtures.
+- Add built-in isolated `dsh`, `kimi` and `qwen` drivers, an optional Cursor SDK bridge, and native session integrations for `bottega`, `droid`, `muse` and `qoder`.
+- Add opt-in lightweight node registration and heartbeat-only connection mode (`feature/heartbeat-only`).
+- Add desktop host and local session SDK with dynamic directory authorization, tiered runtime probing, and unified session/turn status and action hints.
+- Extend `sdk/go/cpkit` with `DeliverInput`, cursor-based `ReadRunEvents`, `WaitRunEvents`, `AbortTurn`, and confirmed completion state for polling consumers.
+- Support live session model switching, local catalog previews, live answer previews, turn-scoped interruption preserving queued inputs, persisted personal concurrency limits, Codex priority service tiers, native Codex `outputSchema` forwarding in `turn/start`, verified local Git merges without moving refs or staging changes, per-run ephemeral bearer tokens for opted-in locked HTTP MCP services, and persisted root usage exposure for active runs.
+
+### Changed
+- Separate model discovery from account and quota diagnostics, reuse usable partial catalogs, prepare one-shot local processes, bound DSH catalog waits, and keep bounded prior context separate from current user input.
+- Manage pending local inputs under the driver dequeue lock and preserve synchronized DSH settings.
+
+### Fixed
+- Harden structured JSON output extraction (`output_schema.go`) with multi-candidate schema-valid selection, avoid fencing a machine's own completed runs in `cpkit`, and guard already-acked terminal runs (`IsTerminalAcked`) against retroactive fencing in the tunnel poller.
+- Harden Codex process shutdown by closing stdin before process-group termination and waiting briefly after `SIGKILL` to prevent `CLEANUP_STATE_TIMEOUT`.
+- Release node capacity for idle resident sessions, preserve native child model metadata, confirm scoped Codex writes and guard retained worktree removal, preserve one-time ACP host denial without cancelling the turn, isolate macOS login keyring from temporary `HOME` and unattended profiles, enforce host decisions before OpenCode injected HTTP MCP tool calls, accept tool catalogs on multi-capability approval endpoints, recover missing context usage from verified DSH session snapshots, and initialize inventory scratch space on first use.
 
 ## [0.21.0] - 2026-12-14
 

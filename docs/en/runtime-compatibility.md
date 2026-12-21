@@ -1,6 +1,6 @@
 # Runtime compatibility matrix
 
-Applies to `agentd 0.22.0-dev`. Live evidence is recorded by CLI version and test scope. Driver implementation reflects the current source and automated tests. ACP session capabilities depend on the handshake with the running process.
+Applies to `agentd v0.22.0`. Live evidence is recorded by CLI version and test scope. Driver implementation reflects the current source and automated tests. ACP session capabilities depend on the handshake with the running process.
 
 ## Local verification levels
 
