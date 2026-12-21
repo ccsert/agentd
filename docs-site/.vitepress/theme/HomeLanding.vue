@@ -15,18 +15,18 @@ const copy = computed(() => english.value ? {
   sdk: 'Explore the SDKs',
   metrics: [
     ['Pure Go', 'Static builds for macOS, Linux & Windows'],
-    ['5 families', 'Built-in drivers with ACP & plugin extensions'],
-    ['agentd.v1', 'Shared Protobuf contract across all SDKs'],
-    ['SQLite WAL', 'Persisted records with cursor-based replay'],
+    ['12 families', '20 built-in runtimes + YAML ACP & plugins'],
+    ['78 RPCs', 'agentd.v1 across 5 services & 3 SDKs'],
+    ['SQLite WAL', 'Persisted stream, replay & recovery handoff'],
   ],
   featuresTitle: 'Run, integrate, and operate agents',
   features: [
-    ['Five built-in families & plugin SPIs', 'Codex, Claude Code, Pi, Cursor, and ACP, with zero-code YAML registration and polyglot go-plugin extensions.'],
-    ['Three deployment topologies & hybrid sync', 'Local direct, outbound tunnel, and asynchronous local-first sync. No public inbound port required.'],
-    ['SQLite WAL & long-running reliability', 'One lossless stream, cursor-based replay, stall detection, recovery handoff, and lease fencing.'],
-    ['Parallel worktrees & snapshots', 'Local Git and non-Git shadow worktrees, three-way merge checks, portable .tar.gz snapshots, and Docker companion containers for host workdirs.'],
-    ['Credential redaction & per-Profile vault', 'Mandatory Redactor, named secret placeholders, and credential references in subprocess environments.'],
-    ['First-class SDKs & a Protobuf contract', 'Connect, gRPC, and gRPC-Web on one port, with Go, TypeScript, and Java 17 SDKs.'],
+    ['12 built-in families & plugin SPIs', 'Codex, Claude Code, Pi, Cursor, ACP (OpenCode, Gemini, Antigravity, Grok, Devin, CodeBuddy, etc.), plus native DSH, Kimi, Qwen, Bottega, Droid, Muse, and Qoder. Includes native inventories, turn-anchored forks, live effort, idle model switching, YAML registration, and go-plugin extensions.'],
+    ['Four topologies & desktop host SDK', 'Local direct, full outbound tunnel, local-first hybrid sync, and heartbeat-only mode with zero inbound ports. Includes sdk/go/local dynamic workspace grants, idle session capacity release, and pre-warmed processes.'],
+    ['SQLite WAL & long-running reliability', 'One lossless stream, cursor-based replay, stall watchdog, recovery handoff, per-Run locks, command_ack_outbox, lease fencing, and terminal anti-fencing guards.'],
+    ['Parallel worktrees, safe merge & snapshots', 'Local directories, ephemeral per-Run workspaces, linked and Shadow Git worktrees, and Docker companion containers. Provides three-way merge checks, verified local/shadow write-back, workspace-push verification, 32 KiB terminal patch previews, and .tar.gz snapshots.'],
+    ['Redaction, Secret Vault & isolation', 'Mandatory Redactor, encrypted-at-rest Profile vault, named placeholders, env-ref provider configs, ephemeral per-Run HTTP MCP bearer tokens, and automatic macOS keyring isolation.'],
+    ['Polyglot SDKs & control-plane kit', 'Connect, gRPC, and gRPC-Web on one port. Provides Go (connect-go, sdk/go/local, sdk/go/cpkit, sdk/go/responsebridge), TypeScript (@agentd/sdk with observeRun/diagnoseRun), and Java 17 SDKs.'],
   ],
   diagramsTitle: 'Architecture & durability',
   diagrams: [
@@ -40,8 +40,8 @@ const copy = computed(() => english.value ? {
   cli: 'CLI command reference',
   sdkTitle: 'Polyglot SDKs & control planes',
   sdkNotes: [
-    'Connect on TCP, or supply a local socket transport.',
-    'Generated Protobuf and Connect descriptors for Node and browser clients.',
+    'Local host sessions, dynamic grants, cpkit polling control plane, and responsebridge adapter.',
+    'Generated descriptors plus observeRun, diagnoseRun, and SessionTree helpers for Node and browsers.',
     'gRPC client for local APIs and stubs for control-plane services.',
     'Extend runtimes, workspaces, or hooks from a separate process.',
   ],
@@ -53,18 +53,18 @@ const copy = computed(() => english.value ? {
   sdk: '多语言 SDK 指南',
   metrics: [
     ['纯 Go', 'macOS、Linux 和 Windows 静态构建'],
-    ['5 个协议族', '内置驱动、ACP 与外置插件扩展'],
-    ['agentd.v1', '各语言 SDK 共享 Protobuf 契约'],
-    ['SQLite WAL', '任务记录持久化并按游标回放'],
+    ['12 个协议族', '20 个内置运行时 + YAML ACP 与外置插件'],
+    ['78 个 RPC', '5 大服务与 Go / TS / Java 共享契约'],
+    ['SQLite WAL', '持久事件流、游标回放与崩溃恢复交接'],
   ],
   featuresTitle: '运行、接入与运维',
   features: [
-    ['5 大内置协议族与插件 SPI', 'Codex、Claude Code、Pi、Cursor、ACP，支持 YAML 零代码接入与多语言 go-plugin 扩展。'],
-    ['三类部署拓扑与混合同步', '纯本机直连、主动出站隧道与本地优先异步融合，零入站端口暴露。'],
-    ['SQLite WAL 与长任务可靠性', '无损单流、断线游标续传、停滞看门狗、结构化崩溃恢复交接与租约围栏。'],
-    ['并发 Worktree 与快照', '本地与非 Git 影子 Worktree、三方合并预检、便携 .tar.gz 快照，以及挂载宿主工作目录的 Docker 伴生容器。'],
-    ['记录脱敏与 Profile 密钥库', '记录落盘前统一脱敏，支持具名密钥占位符与子进程环境变量引用。'],
-    ['三语言一等 SDK 与 Protobuf 契约', '单端口兼容 Connect / gRPC / gRPC-Web，提供 Go、TypeScript 与 Java 17 SDK。'],
+    ['12 大内置协议族与插件 SPI', '覆盖 Codex、Claude Code、Pi、Cursor、ACP（OpenCode/Gemini/Antigravity/Grok/Devin/CodeBuddy 等）以及 DSH/Kimi/Qwen/Bottega/Droid/Muse/Qoder 原生入口；支持原生清单发现、按轮分叉、在线调档与空闲热切模型，并支持 runtimes.d YAML 与多语言 go-plugin。'],
+    ['四类运行拓扑与桌面宿主接入', '纯本机直连、出站全功能隧道、本地优先混合同步与轻量心跳模式（--heartbeat-only），零公网入站端口；提供 sdk/go/local 动态目录授权、空闲会话容量释放与首轮前进程准备。'],
+    ['SQLite WAL、命令回执与长任务可靠性', '无损单流、游标续传、停滞看门狗、结构化恢复交接、独立 Run 锁与 command_ack_outbox、租约围栏与终态防误围栏保护。'],
+    ['并行工作区、安全合并与便携快照', '支持本机目录、逐 Run 临时工作区（ephemeral）、本机/影子 Git Worktree 与 Docker 伴生容器；提供三方冲突预检、受检本地/影子回写、workspace-push 远端验证、32 KiB 终态补丁预览与 .tar.gz 快照。'],
+    ['全链路脱敏、密钥库与凭据隔离', '强制内置 Redactor、静态加密 Profile 密钥库、具名占位符与环境变量引用、锁定 HTTP MCP 逐 Run 临时 Bearer Token 与 macOS 钥匙串自动隔离。'],
+    ['多语言 SDK 与控制面套件', '单端口兼容 Connect / gRPC / gRPC-Web；提供 Go（connect-go、sdk/go/local、sdk/go/cpkit、sdk/go/responsebridge）、TypeScript（@agentd/sdk 含 observeRun/diagnoseRun）与 Java 17 SDK。'],
   ],
   diagramsTitle: '架构与持久性',
   diagrams: [
@@ -78,8 +78,8 @@ const copy = computed(() => english.value ? {
   cli: 'CLI 命令参考',
   sdkTitle: '多语言 SDK 与控制面',
   sdkNotes: [
-    '通过 TCP 使用 Connect，也可接入本机套接字传输。',
-    '为 Node 与浏览器客户端提供生成的 Protobuf 与 Connect 描述符。',
+    '提供本机宿主会话、动态目录授权、cpkit 轮询控制面与 responsebridge 适配器。',
+    '提供生成描述符与 observeRun、diagnoseRun、SessionTree 工具，适配 Node 与浏览器。',
     '通过 gRPC 调用本机 API，或用生成的服务接口实现控制面。',
     '在独立进程中扩展驱动、工作区或生命周期钩子。',
   ],
@@ -98,7 +98,7 @@ const diagrams = [
   { name: 'architecture', link: '/architecture' },
   { name: 'durability', link: '/protocol-v1' },
 ] as const
-const sdkNames = ['Go · connect-go', 'TypeScript · @agentd/sdk', 'Java 17 · grpc-java', 'Plugins · hashicorp/go-plugin']
+const sdkNames = ['Go · connect-go · local · cpkit', 'TypeScript · @agentd/sdk · observeRun', 'Java 17 · grpc-java', 'Plugins · hashicorp/go-plugin']
 
 const quickstart = computed(() => [
   'agentd daemon run --local',

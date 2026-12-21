@@ -201,28 +201,52 @@ class WatchRun {
 
 ## Go 控制面套件与现场诊断
 
-Go 控制面可通过 `sdk/go/cpkit` 嵌入轮询协议处理器。套件负责心跳、Bundle、租约、命令回执、连续 WAL 和交互投影，状态与确认游标保存在内存中。重启会更换租约 epoch。接入方负责机器鉴权、TLS、凭据发放和任务编排。需要持久事件确认时，需提供持久化协议后端。参见 [Go 包说明](../sdk/go/cpkit/README.md)。
+Go 控制面可通过 `sdk/go/cpkit` 嵌入轮询协议处理器。套件负责心跳（跟踪 `ActiveRunCount` 与 `Labels`）、Bundle、租约、命令回执、连续 WAL 和交互投影，状态与确认游标保存在内存中，重启会更换租约 epoch。接入方负责机器鉴权、TLS、凭据发放和任务编排。需要持久事件确认时，需提供持久化协议后端。参见 [Go 包说明](../sdk/go/cpkit/README.md)。
+
+| `cpkit` 能力 | 公开方法 |
+| --- | --- |
+| 车队与任务快照 | `Machines()`、`Machine(id)`、`Machine.Online(now, staleAfter)`、`ListRuns()`、`GetRun(runID)` |
+| 交互式远程控制 | `StartRun`、`DeliverInput`、`AbortTurn`、`WithdrawInput`、`CompactSession`、`AnswerInteraction`、`CancelRun` |
+| 事件消费与长轮询 | `WatchRun`、`ReadRunEvents(runID, afterIndex, limit)`、`WaitRunEvents(ctx, runID, afterIndex, limit)` |
+| 能力包下发 | `SetBundle(machineID, bundle)`、`Bundle(machineID)`（深拷贝读取生效包，无覆盖回退默认，未设置返回 `nil`；新版本空条目可清除节点缓存） |
 
 依据节点的 `RuntimeCapabilities` 与 `refused_options` 选择逐 Run 审批、MCP 工具白名单和用户配置模式。`ListRuntimeSessions` 依赖驱动的原生会话发现能力。`ListRuns` 读取守护进程的 Run 记录。参见[兼容性矩阵](runtime-compatibility.md)。
 
 `ProbeRuntimes` 尽力报告安装、登录与上游原生模型目录。统一限流、路由、日志与 `allowed_models` 建议由外部模型或 MCP 网关执行。
 
-### 从事件恢复界面状态
+### 从事件恢复界面状态（TypeScript）
 
-TypeScript 的 `observeRun(records)` 接收单条事件流按序排列的记录，包括重连重复段。返回最后序号、缺页标记、协商能力、待处理交互、根上下文、工具及子会话。传入混合流时抛错。断点后的局部历史可能缺少早期能力和活动，发现 `hasGap` 时应回补缺失记录再计算。只以根 RUN_TERMINAL 判定结束。上下文未知字段保持 undefined。工具成功只表示外层调用结束，嵌套 MCP 需要独立回执。
+TypeScript 的 `observeRun(records)` 接收单条事件流按序排列的记录，包括重连重复段。返回最后序号、缺页标记、`gaps`、协商能力与 `capabilityHistory`、待处理交互、根上下文、工具、子会话 `sessionTree`、轮次分组 `turns`（含 `forkAnchor`）、`phase` 与 `failure`。传入混合流时抛错。断点后的局部历史可能缺少早期能力和活动，发现 `hasGap` 时应回补缺失记录再计算。只以根 `RUN_TERMINAL` 判定结束。上下文未知字段保持 `undefined`。工具成功只表示外层调用结束，嵌套 MCP 需要独立回执。
 
 ```ts
-import { observeRun, type RecordEnvelope } from "@agentd/sdk";
+import { diagnoseRun, observeRun, type RecordEnvelope } from "@agentd/sdk";
 
 function inspect(records: RecordEnvelope[]) {
   const view = observeRun(records);
-  return { pending: view.pending, steer: view.capabilities?.supportsSteer,
-    tools: view.tools, children: view.children, context: view.context, terminal: view.terminal };
+  const advice = diagnoseRun(view, { nowMs: Date.now(), stallAfterMs: 60_000 });
+  return {
+    pending: view.pending,
+    steer: view.capabilities?.supportsSteer,
+    turns: view.turns,
+    sessionTree: view.sessionTree,
+    context: view.context,
+    terminal: view.terminal,
+    advice,
+  };
 }
 ```
 
-### 开发版的运行时适配
+### 高阶本机交互与运行时适配速查
 
-- 三端生成客户端支持 GetRuntimeInventory 与 SetReasoningEffort。使用 ForkRun 前，对来源运行时执行 ProbeRuntimes，只有 supports_fork_anchor 为真才传入 fork_anchor。旧协议可能忽略未知字段。
-- TS 的 `observeRun` 同时提供 turns、sessionTree、gaps、capabilityHistory、phase 与 failure。按轮工具记录与 forkAnchor 位于 turns。sessionTree.unlinked 保留缺少父边或成环的子任务。按 `diagnoseRun(view, { nowMs: Date.now(), stallAfterMs: 60000 })` 获取建议。pending、缺页和排空分开处理，SDK 不主动中断或重发。
-- Go 的 `agentd.dev/agentd/sdk/go/responsebridge` 为只接受扁平函数名的模型网关提供可选适配。每个请求调用 `FlattenRequest(body, aliases)`，别名表以 Tool{Namespace, Name} 为键。只有当前请求实际声明且被显式选择的成员才会转换。对该次响应使用返回对象的 RestoreSSELine 或 RestoreResponse；每行须含一个完整事件，错误时停止转发，禁止跨请求复用。工具权限仍由运行时与 MCP 服务校验。
+| 场景 | RPC / SDK 入口 | 说明 |
+| --- | --- | --- |
+| 桌面宿主与动态目录授权 | `sdk/go/local`（`EnsureLocal` / `Grant` / `NewSession` / `Activity`） | 管理专用 Profile 私有连接、临时/持久授权、会话事件续读与按钮提示 |
+| 原生清单与按轮分叉 | `GetRuntimeInventory` / `ForkRun`（`fork_anchor`） | 分别报告 `skills`/`commands`/`mcp_servers`/`tools` 完整性；先确认 `supports_fork_anchor` |
+| 空闲会话在线调档与换模 | `SetReasoningEffort` / `DeliverModelInput` | 不重启底层进程切换推理档位或按轮切换 `TurnModelOptions` |
+| 单轮定向中断与队列编辑 | `InterruptTurn` / `UpdateQueuedInput` | 仅中断已观测根轮次并保留队列；同锁编辑、撤回或移动待发输入 |
+| 首轮前预热与实时正文预览 | `PrepareRuntime` / `include_assistant_preview` | 私有空目录预热（`allow_prepared_process`）；按需获取已脱敏的生成中正文 |
+| 快速目录预览 | `ProbeRuntimes` / `StreamRuntimeProbes`（`catalog_only`） | `MODELS` 跳过账号/配额补查；`LOCAL` 返回短 TTL `PARTIAL` 本地预览 |
+| 个人并发上限动态调整 | `SetLocalConcurrency` | 个人独立节点持久化调整 `max_concurrent_runs`（1–64），配合空闲会话释放容量 |
+| 扁平函数名网关适配 | `sdk/go/responsebridge` | `FlattenRequest` / `RestoreSSELine` / `RestoreResponse`（逐请求隔离，严禁跨请求复用） |
+
+> 三端 SDK 均已从 `proto/agentd/v1` 同步生成全部 5 个服务 / 78 个 RPC。`sessionTree.unlinked` 保留缺少父边或成环的子任务；`diagnoseRun` 分别报告未决交互、缺页与排空状态，SDK 不主动中断或重发。

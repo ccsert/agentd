@@ -35,7 +35,11 @@ make build
 
 `agentd` 采用 **Multi-Profile** 隔离模型，默认 Profile 名为 `default`，配置目录位于 `~/.agentd/profiles/<profile>/`。
 
-创建 `~/.agentd/profiles/default/config.yaml`（将路径替换为你的实际项目根目录）：
+可先运行一键初始化命令生成默认本机配置，或手动创建 `~/.agentd/profiles/default/config.yaml`（将路径替换为你的实际项目根目录）：
+
+```bash
+agentd init --mode local
+```
 
 ```yaml
 listen_addr: auto
@@ -66,12 +70,17 @@ agentd daemon run --local
 ```bash
 # 一键检查守护进程、Profile 路径、权限、插件与已安装的 Runtime
 agentd doctor
+agentd diag
 
 # 列出所有内置、YAML 声明与插件 Runtime（默认 local 级零联网探测）
 agentd runtime list --level local
 
-# 如需同时检查账号登录态（可能触发 CLI 认证检查）
+# 如需同时检查账号登录态或模型目录（可能触发 CLI 认证/目录检查）
 agentd runtime list --level account
+agentd runtime list --level models
+
+# 查看某个 Runtime 的原生 Skills、命令、MCP 服务与工具清单（仅传受信任目录）
+agentd runtime inventory codex --workdir "$PWD"
 ```
 
 如果你有自定义的 ACP 兼容 CLI，无需写 Go 代码，直接按 [examples/runtimes.d/README.md](../examples/runtimes.d/README.md) 在 `~/.agentd/runtimes.d/` 下放置 YAML 清单即可。
@@ -161,13 +170,15 @@ agentd run --runtime codex --workdir "$PWD" \
 ### 5.4 连接控制面或使用多语言 SDK
 
 - **体验参考控制面**：运行 `bin/minimal-control-plane` 并启动 `AGENTD_CONTROL_PLANE_ENDPOINT=http://127.0.0.1:17430 bin/agentd daemon run`，详见 [examples/minimal-control-plane/README.md](../examples/minimal-control-plane/README.md)。
-- **Go / TypeScript / Java SDK 接入**：见 [多语言 SDK 与控制面接入指南](sdk-guide.md)。
+- **轻量心跳入网**：只需上报节点在线状态与运行时清单时，可使用独立 Profile 执行 `agentd connect <url> --profile inventory --heartbeat-only --enroll-token "<once>"`，详见 [接入模式与一键入网](integration-modes.md)。
+- **桌面宿主与多语言 SDK 接入**：Go 桌面应用优先查看 [本机会话 SDK `sdk/go/local`](../sdk/go/local/README.md)；Go 轮询控制面查看 [`sdk/go/cpkit`](../sdk/go/cpkit/README.md)；跨语言接入见 [多语言 SDK 与控制面接入指南](sdk-guide.md)。
 
 ---
 
 ## 下一步阅读
 
-- [CLI 命令参考](cli-reference.md)：查询全部 30+ 子命令与标志
+- [CLI 命令参考](cli-reference.md)：查询全部子命令与标志（含 `init`、`diag`、`run inspect`、`runtime inventory`、`effort`、`workspace-push`）
 - [Profile 配置参考](configuration.md)：了解 `config.yaml` 全部配置项与 `AGENTD_*` 环境变量
-- [运维与隔离验证手册](operations.md)：生产部署、混合同步、快照回退、Secret Vault 与插件热重载
-- [系统架构规格](architecture.md) · [协议规格](protocol-v1.md) · [Runtime Driver 规范](driver-spec.md)
+- [运维与隔离验证手册](operations.md)：生产部署、混合同步、快照回退、Secret Vault、插件热重载与回环验证
+- [系统架构规格](architecture.md) · [协议规格](protocol-v1.md) · [宿主交互与审批恢复](host-interactions.md) · [模型目录探测](model-catalog.md)
+- [Runtime Driver 规范](driver-spec.md) · [Runtime 兼容性矩阵](runtime-compatibility.md)（12 个内置协议族 / 20 个内置运行时）

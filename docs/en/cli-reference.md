@@ -24,15 +24,19 @@ When overriding the listener with `daemon run --listen`, use the matching endpoi
 
 | Command | Purpose |
 |---|---|
-| `agentd daemon run [--local] [--listen <addr>] [--local-auth]` | Start the foreground daemon. Only one daemon can own a Profile data directory. `--local` disables the outbound control-plane connection. |
+| `agentd daemon run [--local] [--listen <addr>] [--local-auth] [--workspace-grants] [--wait-for-lock <duration>]` | Start the foreground daemon. Only one daemon can own a Profile data directory. `--local` disables the outbound tunnel; `--workspace-grants` enables dynamic directory grants on personal local daemons; `--wait-for-lock` waits for a draining daemon to release the lock. |
 | `agentd daemon install` / `agentd daemon uninstall` | Register or remove the current Profile's OS background service. |
 | `agentd daemon status` | Inspect the OS service, local RPC, version, active Runs, and tunnel status. |
 | `agentd daemon logs [-n 100] [-f]` | Read or follow Profile logs. The default file is `<data_dir>/logs/agentd.log`. |
+| `agentd init --mode local\|control-plane [--endpoint <url>]` | Create a Profile configuration for local direct use or control-plane binding. |
 | `agentd version` | Print the binary version and build commit. |
-| `agentd doctor [--deep]` | Check Profile configuration, paths, local RPC, plugins, and runtimes. `--deep` includes account and handshake checks. Failed checks return a nonzero exit code. |
+| `agentd doctor [--deep] [--explain-config]` | Check Profile configuration, paths, local RPC, plugins, and runtimes. `--deep` checks accounts; `--explain-config` prints setting sources. Failed checks return a nonzero exit code. |
+| `agentd diag [run_id]` | Check Profile health, control-plane connectivity, bundle sources, and Tier-1 runtimes; pass `run_id` for a redacted Run diagnostic (compat alias). |
 | `agentd profile show` | Print the resolved Profile configuration as JSON. |
-| `agentd runtime list [--level local\|account\|models]` | Discover built-in, manifest, and plugin runtimes and probe capabilities at the selected level. |
-| `agentd status [run_id]` | Show daemon status or details of a Run, including workspace, Skill application, and recovery handoff. |
+| `agentd runtime list [--level local\|account\|models]` | Discover built-in, manifest, and plugin runtimes and probe capabilities, auth state, and catalog state at the selected level. |
+| `agentd runtime inventory <runtime> [--workdir <dir>]` | Independently inspect native `skills`, `commands`, `mcp_servers`, and `tools` catalogs (up to 512 entries per section; pass trusted directories only). |
+| `agentd status [run_id]` | Show daemon status or details of a Run, including `activity`, workspace, Skill application, and recovery handoff. |
+| `agentd run inspect <run_id>` | Show Run state, pending interactions, applied policy, and recent key events. |
 | `agentd capabilities` | Show the effective capabilities, policy, sync and dispatch settings, and control-plane bundle version. |
 
 ## Runs and native sessions
@@ -43,16 +47,17 @@ When overriding the listener with `daemon run --listen`, use the matching endpoi
 | `agentd chat --runtime <runtime> [--keep-alive]` | Open a multi-turn session. Use `/help` to list commands and `/detach` to leave the Run active. `--keep-alive` preserves the Run when chat exits. |
 | `agentd watch [run-id] [--after-seq <n>] [--follow=false] [--reveal-secrets]` | Replay and follow WAL records. Use `--stream <id>` to address a stream directly. The reveal flag substitutes locally stored plaintext, so use it only in a trusted terminal. |
 | `agentd steer <run_id> <message> [--mode now\|after_turn\|when_idle\|interrupt]` | Deliver input to a Run and return its delivery receipt. |
+| `agentd effort <run_id> <level>` | Update reasoning effort on an idle long-lived session and confirm via readback (`effective_reasoning_effort`). |
 | `agentd abort <run_id>` | Abort the current turn and leave the session available for further interaction. |
 | `agentd cancel <run_id> [--complete-if-idle] [--force]` | Close the Run. Complete an idle Run successfully, or force process-tree cleanup. |
 | `agentd compact <run_id> [--instructions <text>]` | Request native context compaction. |
 | `agentd withdraw <run_id> <input_id>` | Withdraw an input that is still queued. |
 | `agentd answer <run_id> <request_id>` | Answer a user question or permission request. Use `--text`, `--option`, `--approve`, or `--deny` as appropriate. |
-| `agentd fork <source_run_id> [prompt]` | Create an independent Run from a native session that supports forking. Keep the source checkout available when forking a local worktree, or supply `--workdir` explicitly. |
+| `agentd fork <source_run_id> [--anchor <fork_anchor>] [prompt]` | Create an independent Run from a native session or a specific root turn `fork_anchor`. Keep the source checkout available when forking a local worktree, or supply `--workdir` explicitly. |
 | `agentd sessions --runtime <runtime> [--workdir <dir>] [--limit 20] [--cursor <cursor>]` | Page through a runtime's discoverable native session history. |
 | `agentd runs [--origin local\|control_plane] [--limit 20] [--cursor <cursor>]` | Page through active and historical Runs known to the daemon. |
 
-Common `run` flags include `--workdir`, `--local-worktree`, `--shadow-git`, `--worktree-cleanup keep|on_success|always`, `--docker-image`, `--workspace-plugin`, `--provider-api-key-env`, `--provider-api-key-secret`, `--skill`, `--skill-bundle`, `--mcp`, `--secret`, and `--auto-vault-secrets`. Use `--idle-timeout`, `--tool-idle-timeout`, or `--interaction-timeout` for watchdog overrides, `--output-schema` and `--strict-output-schema` for structured results, and `--close-after-turn` for single-turn execution with cleanup. Use `--watch=false` to return after submission and manage the session separately. `--close-after-turn` requires a prompt or attachment and watches the initial turn until it ends.
+Common `run` flags include `--workdir`, `--approval auto|ask|auto_safe|unattended`, `--user-questions`, `--warm-idle-seconds`, `--local-worktree`, `--shadow-git`, `--worktree-path`, `--reuse-worktree`, `--detach-head`, `--worktree-cleanup keep|on_success|always`, `--repo-credentials-ref`, `--snapshot-before-cleanup`, `--restore-snapshot`, `--docker-image`, `--workspace-plugin`, `--provider-api-key-env`, `--provider-api-key-secret`, `--skill`, `--skill-bundle`, `--mcp`, `--secret`, and `--auto-vault-secrets`. Use `--idle-timeout`, `--tool-idle-timeout`, or `--interaction-timeout` for watchdog overrides, `--output-schema` and `--strict-output-schema` for structured results, and `--close-after-turn` for single-turn execution with cleanup. Use `--watch=false` to return after submission and manage the session separately. `--close-after-turn` requires a prompt or attachment and watches the initial turn until it ends.
 
 `agentd sessions` reads native sessions discoverable by the driver. Codex and Pi support pagination. Antigravity filters by the requested `--workdir`. Use `--workdir` to select the project directory when listing Gemini session history. The Claude driver currently lacks native listing. Use `agentd runs` for daemon records of local and remote Runs. With ACP, `agentd withdraw` applies to input still queued in agentd. See the [compatibility matrix](runtime-compatibility.md) for CLI and driver coverage.
 
@@ -66,7 +71,7 @@ Common `run` flags include `--workdir`, `--local-worktree`, `--shadow-git`, `--w
 |---|---|
 | `agentd diff <run_id> [--patch]` | Summarize uncommitted workspace changes. `--patch` includes the redacted unified diff. |
 | `agentd merge-check <run_id...> [--base <ref>]` | Calculate a three-way merge without applying it. A successful check returns `merged_tree_sha`. |
-| `agentd merge-apply <run_id...> --expected-tree <sha>` | Apply the verified tree back to the original directory for Shadow Git workspaces. Use ordinary Git merges for local Git worktrees. |
+| `agentd merge-apply <run_id...> --expected-tree <sha>` | Apply the verified tree back to Shadow Git original directories or newly created managed local Git worktrees (verifying shared base, unmoved branch/HEAD, clean tree/index, and authorization; preserves permissions and rollback journal without staging, committing, or moving refs). Use ordinary Git merges for externally reused worktrees, remote clones, and restored snapshots. |
 | `agentd siblings --run-id <run_id>` | List visible Runs in the same workspace group. |
 | `agentd run --runtime <runtime> --repo-url <url> --repo-credentials-ref vault:reader <prompt>` | Prepare a private repository with a matching read grant. |
 | `agentd workspace-push <run_id> --expected-head-sha <sha> --target-ref refs/heads/review/example --repo-credentials-ref vault:publisher` | An authenticated local operator can publish the recorded commit from a successful Run. Success requires an independent remote SHA check. Check the remote before retrying an unconfirmed result. |
@@ -98,6 +103,7 @@ Common `run` flags include `--workdir`, `--local-worktree`, `--shadow-git`, `--w
 | `--local-sync` | `off`, `metadata_usage`, `full_redacted` |
 | `--heartbeat-only` | Require negotiated registration and heartbeats, with optional capability sync and no dispatch or Run upload |
 | `--remote-dispatch` | `disabled`, `isolated_only`, `allow_all` |
+| `--probe-level` | `none`, `local`, `account`, `models` (defaults to `models` on initial enrollment when unset) |
 | `--install-service` | Register the OS background service |
 
 Explicit sync and dispatch flags take precedence over control plane recommendations. Restart a running daemon to load binding changes. Revoke machine credentials on the control plane. See [integration modes and machine enrollment](integration-modes.md) for examples.

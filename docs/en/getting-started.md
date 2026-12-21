@@ -17,7 +17,7 @@ This produces `bin/agentd`, the official `bin/agentd-hook-secret-vault` plugin, 
 
 ## 2. Configure a Profile and start the daemon
 
-The default Profile is `default`. Create `~/.agentd/profiles/default/config.yaml` with an absolute path to the projects this Profile can open.
+The default Profile is `default`. Run `agentd init --mode local` to scaffold a local configuration, or create `~/.agentd/profiles/default/config.yaml` with an absolute path to the projects this Profile can open.
 
 ```yaml
 listen_addr: auto
@@ -40,8 +40,11 @@ In a second terminal, inspect Profile paths, daemon connectivity, tools, plugins
 
 ```bash
 agentd doctor
+agentd diag
 agentd runtime list --level local
 agentd runtime list --level account
+agentd runtime list --level models
+agentd runtime inventory codex --workdir "$PWD"
 ```
 
 The local probe discovers binaries and capabilities. The account probe can contact the provider. ACP-compatible executables can be registered with a [YAML manifest](../../examples/runtimes.d/README.md) in `~/.agentd/runtimes.d/`.
@@ -106,11 +109,12 @@ agentd run --runtime codex --workdir "$PWD" \
 
 ### Control planes and SDKs
 
-For a local reference control plane, run `bin/minimal-control-plane`, then start the daemon with `AGENTD_CONTROL_PLANE_ENDPOINT=http://127.0.0.1:17430 bin/agentd daemon run`. The [reference implementation](../../examples/minimal-control-plane/README.md) includes a full walkthrough. The [SDK guide](sdk-guide.md) covers Go, TypeScript, and Java clients.
+For a local reference control plane, run `bin/minimal-control-plane`, then start the daemon with `AGENTD_CONTROL_PLANE_ENDPOINT=http://127.0.0.1:17430 bin/agentd daemon run`. The [reference implementation](../../examples/minimal-control-plane/README.md) includes a full walkthrough. For inventory-only nodes, enroll a separate Profile with `agentd connect <url> --profile inventory --heartbeat-only --enroll-token "<once>"`. For desktop apps, see [`sdk/go/local`](../../sdk/go/local/README.md); for Go polling control planes, see [`sdk/go/cpkit`](../../sdk/go/cpkit/README.md). The [SDK guide](sdk-guide.md) covers Go, TypeScript, and Java clients.
 
 ## Further reading
 
 - [CLI commands and flags](cli-reference.md)
 - [Profile configuration](configuration.md)
 - [Operations and hardening](operations.md)
-- [Architecture](architecture.md) · [Protocol](protocol-v1.md) · [Runtime driver specification](driver-spec.md)
+- [Architecture](architecture.md) · [Protocol](protocol-v1.md) · [Host interaction recovery](host-interactions.md) · [Runtime model discovery](model-catalog.md)
+- [Runtime driver specification](driver-spec.md) · [Runtime compatibility matrix](runtime-compatibility.md) (12 built-in families / 20 built-in IDs)

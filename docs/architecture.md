@@ -1,6 +1,6 @@
 # agentd 系统架构规格说明书
 
-> **状态**：v1.8（覆盖 `v0.18.2` 混合直连同步、插件热重载、密钥库、托管存储快照、通用网关兼容与长任务可靠性规格）
+> **状态**：v0.22+（覆盖 12 个内置协议族、四类运行拓扑与轻量心跳、混合直连同步、插件热重载、密钥库、托管存储快照、通用网关兼容、桌面宿主与低延迟本机交互规格）
 >
 > **定位**：100% 业务无关、开放、纯原生 Go 单二进制（`CGO_ENABLED=0`）的通用 AI Agent 执行守护进程、CLI 与多语言 SDK 底座。
 
@@ -16,7 +16,7 @@
    - 整个守护进程与 CLI 合并为单个静态二进制 `agentd`，编译目标覆盖 `darwin/{arm64,amd64}`、`linux/{arm64,amd64}`、`windows/amd64`。
    - 默认运行态不依赖 Node.js、Python 或本地 C 编译器。
 3. **成熟开源框架优先（No Wheel Reinvention）**：
-   - 协议编解码、跨语言 SDK、ACP/MCP 传输、插件隔离、本地 WAL 存储、配置加载、系统自启与钥匙串一律采用宽松协议的成熟开源框架，团队只专注精写核心执行状态机与 2 个非 ACP 原生 Driver。
+   - 协议编解码、跨语言 SDK、ACP/MCP 传输、插件隔离、本地 WAL 存储、配置加载、系统自启与钥匙串一律采用宽松协议的成熟开源框架，团队只专注精写核心执行状态机与 12 个纯 Go 内置协议族（20 个内置 Runtime ID）。
 4. **Clean-Room 许可洁净**：
    - 全仓采用 **Apache-2.0**。
    - 借鉴 OAR（Apache-2.0）的无损记录流、能力诚实声明与投递语义规范；所有 Go Driver 均直接依据上游 CLI 公开协议独立编写，不复制任何限制商业嵌入/托管许可证项目的源码或测试夹具。
@@ -49,7 +49,7 @@ internal/
 ├── events/              # 轻量线程安全进程内 EventBus
 ├── procgroup/           # 跨平台进程组隔离与树回收（Unix Setpgid / Windows Job Object）
 ├── runtimes/            # 自治 Runtime 插件包（acp / codex / claude / pi / cursor / dsh / kimi / qwen / bottega / droid / muse / qoder / plugin），禁止互引与直连 SQL/传输
-├── workspaces/          # 自治工作区/沙箱插件包（localdir / gitworktree / docker / plugin）
+├── workspaces/          # 自治工作区/沙箱插件包（localdir / ephemeral / gitworktree / docker / plugin）
 ├── storage/             # 自治制品存储后端（localfs），经 spi.ArtifactStore 解耦
 ├── hooks/               # 声明式与外置生命周期钩子适配器
 ├── pluginmgr/           # 离线原子安装、升级、回滚与 Profile 状态管理
@@ -58,7 +58,7 @@ internal/
 ├── store/sqlite/        # 单一持久层实现 spi.Store（modernc.org/sqlite WAL + sqlcgen）
 ├── transport/           # Connect/gRPC DaemonServer 与出站 TunnelClient（仅依赖 spi + core）
 ├── mcpbroker/           # 官方 modelcontextprotocol/go-sdk 回环 HTTP Broker
-├── app/                 # 单一组合根：装配所有注册表、插件热重载排空与 SIGTERM 分阶段优雅收尾
+├── app/                 # 单一组合根：装配注册表、单实例 daemon.lock、可选 --workspace-grants、autoGC 调度、插件热重载排空与 SIGTERM 分阶段优雅收尾
 ├── cli/                 # 薄 Cobra CLI（委托 internal/app 与 sdk/go）
 └── archtest/            # Go AST 架构护栏测试（每次 go test 强制校验全仓工程红线）
 ```
@@ -74,7 +74,7 @@ internal/
 3. 关闭已加载的外置 `hashicorp/go-plugin` 子进程；
 4. 最后关闭 SQLite WAL 连接，保证零半写与零游标丢失。
 
-## 4. 系统拓扑与三类融合运行模式
+## 4. 系统拓扑与四类运行模式
 
 ```mermaid
 flowchart LR
@@ -142,10 +142,16 @@ flowchart LR
   - **跨机交接**：若原机器离线需在其他机器接力，平台基于已同步的 `full_redacted` 完整事件流构建交接上下文并配合 Git 远端分支续作，脱敏机制恰好防止原机器私人凭据跨机泄漏。
   - **平台侧交互续聊前提**：仅当本地会话满足 `local_sync_mode = full_redacted`（确保人类与协作者在平台侧可见完整对话与事件流，且内核保证 `USER_INPUT` 统一入 WAL）并显式开启 `COLLABORATION_MODE_SHARED`（或为平台派发 Run）时，平台侧才允许直接继续对话或接入协同。
 
-### 远端接单保护边界（Resource & Isolation Guardrails）
+### 模式 D：轻量直连模式（Heartbeat-Only）
+- 通过 `agentd connect --heartbeat-only` 或 Profile `heartbeat_only: true` 显式启用，并在入网和每次 `RegisterMachine` 时与服务端协商确认（缺失 `heartbeat_only` 能力确认则拒绝保存凭据或启动隧道）。
+- 仅发送携带运行时探测清单与总占用数的单次心跳，以及双方均声明支持 `sync_capability_bundle` 时的能力包同步；**严格禁止** `Attach`、远程派单、租约traffic、命令轮询与本地 Run 事件上传（固定 `local_sync_mode: off`、`remote_dispatch_mode: disabled`）。
+- 适用于只需机器在线状态与运行时清单的轻量节点注册场景，任务编排仍由接入方负责。
+
+### 远端接单保护边界与空闲会话容量释放
 - 每个 Profile 可独立配置远端派单保护策略，确保多端协作绝不拖垮或污染本地开发工作流：
   - `remote_dispatch_mode`：`disabled`（仅同步与拉取能力，不接收平台派单）/ `isolated_only`（默认：接收平台派单，拒绝 `LOCAL_DIR` 模式。Worktree、Docker 等模式仍按各自的路径规则准备工作目录）/ `allow_all`；
   - `max_remote_concurrent_runs`：独立于总 `max_concurrent_runs` 的远端并发上限，为本地直连编排保留专属执行槽位。
+- **本地空闲常驻会话容量释放**：本机多轮运行完成一轮并进入 `IDLE`（保留原生会话等待追问）后，释放 `active_run_count` 与新的启动准入槽位；远端控制面及持有租约的运行、尚未完成首轮的空会话、存在未结束工具调用或活跃子任务的运行，以及正在启动/生成/排队/等待交互/停止中的运行继续占用槽位。空闲会话被追问唤醒时与 `StartRun` 共用并发准入检查，个人节点还可通过 `SetLocalConcurrency`（1–64）在线持久化调整 `max_concurrent_runs` 而无需重启活跃运行。
 
 ---
 
@@ -181,6 +187,12 @@ flowchart LR
    - 每条同步队列最多同时发送四个请求，同一运行的元数据按修订单独串行。事件上传和终态重报跳过已被占用的运行锁，释放锁时唤醒等待的队列，退出时取消并回收在途请求。
    - 仅启用同步的本地 Run 进入元数据同步队列。仅 `full_redacted` 本地 Run 的未确认事件流进入本地事件上传队列，沿用 `event_streams.acked_seq`。
    - `capability_bundles` 按 Profile 存储最后获取的版本和 Protobuf 载荷，供离线读取。
+5. **SQLite 演进与终态防误围栏（`0008`–`0012`）**：
+   - `0008_run_interactions.sql`：在 `runs` 表保存已应用交互策略，并在同一 WAL 事务内维护未决交互投影与序号索引；
+   - `0009_local_stream_rejection_recovery.sql`：记录本地事件流的永久拒绝原因（`not_found` / `permission_denied`），未确认记录受 GC 保护；
+   - `0010_command_ack_outbox.sql` 与 `0011_command_delivery.sql`：持久化轮询命令去重结果的脱敏回执引用、目标摘要与原租约代次，终态后仍可退避重报；
+   - `0012_local_sync_retry.sql`：记录本地元数据当前修订的重试时间与失败次数，进程重启后保留指数退避；
+   - **已确认终态防围栏（`IsTerminalAcked`）**：隧道轮询器与控制面套件跳过已在本地确认终态的 Run，避免在重连或续租边界触发事后误围栏。
 
 ---
 
@@ -220,32 +232,38 @@ flowchart LR
 6. **子进程树回收**：Agent 派生长时间后台子 Shell，收到 `CancelRun` 后验证孙进程在宽限期内全部退出并上报 `CLEANUP_CONFIRMED`。
 7. **双 Profile 强隔离**：同机运行两个 Profile，验证凭据、SQLite 状态、Worktree 路径与事件流零交叉。
 
-## 本机宿主与授权边界
+## 8. 桌面宿主、动态目录授权与低延迟本机交互
 
-本机客户端可附着现有服务，只有自己创建的子进程才可由该宿主停止。就绪以带凭据的 GetStatus(skip_runtime_probe=true) 为准。守护进程关闭监听后仍需排空，锁文件持续存在，等待应依据子进程退出或重新握手。不要通过文件是否存在、PID 扫描或删除锁判断归属。
+### 8.1 本机宿主与动态授权边界
 
-动态授权仅限显式启用的个人本机服务，要求私有 socket 或命名管道、本机 Bearer 和关闭远程隧道。默认仅当前进程有效。显式持久化时由 SQLite 保存 Profile 与真实路径，已卸载的目录仍可按登记路径撤销。变更只影响新的目录准入，已有进程已获得的文件系统权限不受影响。静态配置不可通过撤销动态授权来改写。
+本机客户端可附着现有服务，只有自己创建的子进程才可由该宿主停止。就绪以带凭据的 `GetStatus(skip_runtime_probe=true)` 为准。守护进程关闭监听后仍需排空，锁文件持续存在，等待应依据子进程退出或重新握手。不要通过文件是否存在、PID 扫描或删除锁判断归属。
+
+动态授权仅限显式启用的个人本机服务（`daemon run --local --local-auth --listen auto --workspace-grants`），要求私有 socket 或命名管道、本机 Bearer 和关闭远程隧道。默认仅当前进程有效。显式持久化时由 SQLite 保存 Profile 与真实路径，已卸载的目录仍可按登记路径撤销。变更只影响新的目录准入，已有进程已获得的文件系统权限不受影响。静态配置不可通过撤销动态授权来改写。
 
 桌面宿主示例见 [Go 本机 SDK 接入指南](../sdk/go/local/README.md)，包含并发启动、分级探测、目录授权和会话结束条件。
 
-### Go 会话客户端
+### 8.2 Go 会话客户端（`sdk/go/local`）
 
-`sdk/go/local` 的 Host 复用已有连接。Runtimes 查询本机安装，Models 只查询指定运行时，保留模型目录状态、推理档位与上游诊断。NewSession 只接受用户已经选择的本机绝对目录，允许授权时按规范路径检查并按需追加当前进程授权。空目录使用逐 Run 的临时工作区。旧服务继续执行原有目录限制。客户端不自动改配置、重启或放宽审批。
+`sdk/go/local` 的 Host 复用已有连接。`Runtimes` 查询本机安装，`Models` 只查询指定运行时，保留模型目录状态、推理档位与上游诊断。`NewSession` 只接受用户已经选择的本机绝对目录，允许授权时按规范路径检查并按需追加当前进程授权。空目录使用逐 Run 的临时工作区。旧服务继续执行原有目录限制。客户端不自动改配置、重启或放宽审批。
 
-首次 Send 启动 Run，后续输入进入同一 Run。默认在当前轮结束后投递。交互审批与用户提问保留独立策略。每次命令都生成独立 ID，调用方可在重试时复用输入 ID。SDK 检查 accepted 和 FailureDetail，保留原始错误链。
+首次 `Send` 启动 Run，后续输入进入同一 Run。默认在当前轮结束后投递。交互审批与用户提问保留独立策略。每次命令都生成独立 ID，调用方可在重试时复用输入 ID。SDK 检查 `accepted` 和 `FailureDetail`，保留原始错误链。
 
-订阅绑定 run_id 和 stream_id，仅在传输中断时做有界退避，从已交付的 after_seq 继续读取。断线不重发输入，不在后台启动替代任务。根 TURN_ENDED 表示本轮结束，根 RUN_TERMINAL 表示任务结束。应用持久化成功处理的游标即可在重开界面时恢复订阅。原生上下文续接需另行显式指定已结束的来源，并验证运行时、工作目录和原生句柄。
+订阅绑定 `run_id` 和 `stream_id`，仅在传输中断时做有界退避，从已交付的 `after_seq` 继续读取。断线不重发输入，不在后台启动替代任务。根 `TURN_ENDED` 表示本轮结束，根 `RUN_TERMINAL` 表示任务结束。应用持久化成功处理的游标即可在重开界面时恢复订阅。原生上下文续接需另行显式指定已结束的来源，并验证运行时、工作目录和原生句柄。
 
-### 会话活动状态
+### 8.3 会话活动状态与定向轮次中断
 
-内核用同一份根轮次进度、队列、待处理交互和停止信号计算会话状态。详情和列表共用投影，读取无需扫描历史消息或为列表逐项查询数据库。根轮次切换先更新进度再发布事件。子任务的轮次事件不改变主会话进度。重启后尚未核实的记录显示恢复中，禁止推测为可发送。
+内核用同一份根轮次进度、队列、待处理交互和停止信号计算 `SessionActivity` 状态。详情和列表共用投影，读取无需扫描历史消息或为列表逐项查询数据库。根轮次切换先更新进度再发布事件。子任务的轮次事件不改变主会话进度。重启后尚未核实的记录显示恢复中，禁止推测为可发送。
 
-本地定向中断以流和已持久化的根轮次起点为边界。执行命令时重新核对轮次，驱动在自身锁内核对目标。不会持有进度锁等待原生响应，也不会撤回或重新投递队列中的输入。
+本地定向中断（`InterruptTurn`）以流和已持久化的根轮次起点为边界。执行命令时重新核对轮次，驱动在自身锁内核对目标。不会持有进度锁等待原生响应，也不会撤回或重新投递队列中的输入。
 
-### 首次打开前的进程准备
+### 8.4 首次打开前的进程准备（`PrepareRuntime`）
 
 进程准备按内核实例与驱动实例隔离，每种驱动最多一个，合计最多两个。沿用启动准入、停机取消与等待机制，初始化限时，空闲 90 秒销毁。只为本地普通新会话启用。消费发生在运行策略、工作区、钩子与授权处理之后。拒绝对恢复、外部插件、运行凭据、环境覆盖、外部模型配置、工具注入和共享运行使用准备进程。没有合适进程时保持原启动行为。
 
-### 生成中正文
+### 8.5 生成中正文预览
 
-内核通过可选的 spi.AssistantPreviewSource 获取可覆盖的单次生成正文与版本变更通知。本机操作员显式请求后，内核按执行与流归属校验，应用当前 Redactor 后才可返回。临时内容不进历史、总线或控制面，正式记录仍经原始管道。等待通知与订阅共用现有生命周期。
+内核通过可选的 `spi.AssistantPreviewSource` 获取可覆盖的单次生成正文与版本变更通知。本机操作员显式请求后，内核按执行与流归属校验，应用当前 `Redactor` 后才可返回。临时内容不进历史、总线或控制面，正式记录仍经原始管道。等待通知与订阅共用现有生命周期。
+
+### 8.6 有界参考上下文与驱动队列锁内管理
+
+本机独占新会话可通过 `RunSpec.prior_context`（最多 16 KiB）将有限的前序参考文字仅在打开驱动边界合成到本次输入前，语义 `USER_INPUT` 记录仍保留用户原始正文与 `input_id`。对驱动自有待发队列，内核通过可选 `spi.InputQueueSession.WithInputQueue` 在与实际出队相同的锁内提供快照与原子变更（编辑文字、撤回、前移/后移），避免竞态误改已出队输入。

@@ -27,3 +27,11 @@ The registry shares three concurrent probe slots. The per-driver heartbeat budge
 An explicit empty list takes effect immediately. The heartbeat cache discards older entries on a second consecutive miss. Stale catalogs cannot qualify for a warm registration. A changed runtime installation, a different account or an explicit sign-out invalidates earlier observations.
 
 Use `make test-probe-matrix` to run isolated metadata probes for the installed Codex, Pi, Claude, OpenCode and Gemini CLIs. Each gets a fresh temporary working directory and home. Missing tools and failed probes fail the target. An unauthenticated account can legitimately return an empty model list. See [operations](operations.md) for profile isolation and [protocol compatibility](protocol-v1.md) for client details.
+
+## Fast UI catalog reads (`catalog_only`)
+
+`ProbeRuntimesRequest` and `StreamRuntimeProbesRequest` support the optional `catalog_only` flag only on explicit `PROBE_LEVEL_LOCAL` and `PROBE_LEVEL_MODELS` requests. It is ignored on `PROBE_LEVEL_ACCOUNT` and `PROBE_LEVEL_UNSPECIFIED` (even though the latter normalizes to `LOCAL`).
+
+- **At `PROBE_LEVEL_MODELS`**: Supporting drivers skip separate account, auth, and quota lookups while keeping catalog metadata (models, default selection, reasoning efforts, and context windows). Without independent auth evidence, `auth_state` remains `NOT_PROBED`; callers must not infer login or logout state. Other drivers and older daemons fall back to normal full probing.
+- **At `PROBE_LEVEL_LOCAL`**: Supporting drivers may return a read-only `PARTIAL` local cache preview only when `installed = true`, no error or issue code occurred, the list is non-empty, and every model entry has a non-empty ID. Previews are capped at a 15-second TTL and never represent auth state or catalog completeness; all other cases revert to `NOT_PROBED`.
+- **Cache isolation and heartbeat boundary**: Cache keys strictly include `(runtime_id, level, catalog_only)`, preventing previews from leaking into ordinary `LOCAL` results or full `MODELS` probes. `max_age_seconds = 0` always forces a refresh. `GetStatus`, `ProbeHeartbeat`, and remote heartbeat paths never set `catalog_only`.

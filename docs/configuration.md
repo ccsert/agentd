@@ -71,7 +71,7 @@
 
 | 字段 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
-| `runtimes_dir` | `string` | `~/.agentd/runtimes.d` | 零代码声明式 ACP Runtime 清单目录（`*.yaml`） |
+| `runtimes_dir` | `string` | `~/.agentd/runtimes.d` | 零代码声明式 ACP Runtime 清单目录（`*.yaml`；支持 `spec.capabilitiesOverride.disableMcp: true` 禁止注入 MCP） |
 | `plugins_dir` | `string` | `~/.agentd/plugins` | 外置 `hashicorp/go-plugin` 插件目录（`agentd-driver-*` / `agentd-workspace-*` / `agentd-hook-*`） |
 | `hooks_dir` | `string` | `~/.agentd/hooks.d` | 声明式 ProtoJSON stdio 生命周期钩子目录（`*.yaml`） |
 | `skills_dir` | `string` | `~/.agentd/skills` | 裸包名 `--skill <name>` 的默认 Skill 包搜索目录 |
@@ -82,6 +82,7 @@
 | 字段 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
 | `control_plane_endpoint` | `string` | `""` | 远程控制面端点 URL；留空或启动时加 `--local` 则仅运行本机直连模式 |
+| `heartbeat_only` | `bool` | `false` | 显式启用轻量注册与心跳模式（固定 `local_sync_mode: off`、`remote_dispatch_mode: disabled`，须经服务端协商确认） |
 | `local_sync_mode` | `string` | `off` | 本地发起 Run 的异步上报模式：`off`、`metadata_usage`、`full_redacted` |
 | `remote_dispatch_mode` | `string` | `isolated_only` | 远端派单工作区模式策略，可选 `disabled`、`isolated_only`、`allow_all` |
 | `max_remote_concurrent_runs` | `int` | `0` | 远端派单独立并发上限（`0` 表示继承 `max_concurrent_runs`） |
@@ -141,6 +142,14 @@ allowed_artifact_hosts:
 | `AGENTD_CONTROL_PLANE_ENDPOINT` | 覆盖 `control_plane_endpoint` 配置 |
 | `AGENTD_LISTEN_ADDR` | 覆盖 `listen_addr` 配置 |
 | `AGENTD_LOG_LEVEL` | 覆盖 `log_level` 配置 |
+| `AGENTD_MAX_CONCURRENT_RUNS` | 覆盖 `max_concurrent_runs`（设置时会锁定在线 `SetLocalConcurrency` 修改） |
+| `AGENTD_AUTO_GC_ENABLED` | 覆盖 `auto_gc_enabled`（`true` / `false`） |
+| `AGENTD_DISABLE_KEYRING` | 设为 `1` 时禁用 OS 钥匙串，用于隔离测试或无交互环境（macOS 下使用非登录 `HOME` 亦自动跳过系统钥匙串） |
+| `AGENTD_MASTER_KEY` | 可选静态加密主密钥（32 字节 hex 或标准 Base64，优先于 OS 钥匙串与 `.dek.key`） |
+| `AGENTD_LANG` | 默认 CLI 显示语言（`auto` / `zh` / `en`） |
+| `NO_COLOR` / `CLICOLOR_FORCE` | 控制终端 ANSI 着色（`--color` 显式指定优先） |
+
+个人独立节点（启用本机鉴权、未配置 `control_plane_endpoint` 且未被 `AGENTD_MAX_CONCURRENT_RUNS` 覆盖）可通过 `SetLocalConcurrency` 在线持久化更新 `max_concurrent_runs`（范围 1–64），无需重启活跃运行。
 
 ## 8. 排查配置来源
 

@@ -24,7 +24,7 @@
 ## Quickstart
 
 1. [Download the latest release](https://github.com/ccsert/agentd/releases/latest) for macOS, Linux, or Windows. Verify the archive against `checksums.txt`, then put `agentd` on your `PATH`. [Installation and source builds](docs/en/getting-started.md#1-install-agentd)
-2. Install and authenticate the agent CLI you plan to use. [Configure a local Profile](docs/en/getting-started.md#2-configure-a-profile-and-start-the-daemon) with an allowed workspace root, then start the daemon in one terminal.
+2. Install and authenticate the agent CLI you plan to use. Run `agentd init --mode local` or [configure a local Profile](docs/en/getting-started.md#2-configure-a-profile-and-start-the-daemon) with an allowed workspace root, then start the daemon in one terminal.
 
    ```bash
    agentd daemon run --local
@@ -38,32 +38,32 @@
      --close-after-turn "Summarize this repository's structure."
    ```
 
-Use `agentd watch <run_id> --follow=false` to replay the recorded events or `agentd chat --runtime codex --workdir "$PWD"` to start an interactive session. See the [full quickstart](docs/en/getting-started.md) for configuration, worktree cleanup, and troubleshooting.
+Use `agentd watch <run_id> --follow=false` to replay the recorded events, `agentd chat --runtime codex --workdir "$PWD"` to start an interactive session, `agentd diag` / `agentd run inspect <run_id>` for redacted diagnostics, or `agentd runtime inventory codex --workdir "$PWD"` to inspect native skills, commands, MCP servers, and tools. See the [full quickstart](docs/en/getting-started.md) for configuration, worktree cleanup, and troubleshooting.
 
 ## What you can build with agentd
 
 | Use case | What agentd provides |
 | --- | --- |
-| Run agents locally | A daemon and CLI in one static binary, with local authentication, runtime discovery, and session controls. |
-| Run tasks in parallel | Local directories, Git worktrees, and Docker workspace support. Inspect diffs and check merges before writing changes back. |
-| Record and recover runs | A sequenced event stream backed by SQLite WAL, with credential redaction, cursor-based replay, and structured recovery handoffs. |
-| Connect a control plane | Outbound machine connections, remote run claims, and asynchronous sync of redacted events from local runs. |
-| Extend the execution host | YAML registration for ACP runtimes and out-of-process plugins for drivers, workspaces, and lifecycle hooks. |
+| Run agents locally | A daemon and CLI in one static binary, with local authentication, dynamic workspace grants for desktop hosts (`--workspace-grants`), idle resident session capacity release, and pre-warmed local sessions. |
+| Run tasks in parallel | Local directories, ephemeral per-Run workspaces, Git linked and Shadow Git worktrees, and Docker companion containers. Inspect diffs, check merges, apply verified local/shadow merges, and verify remote branch pushes (`workspace-push`). |
+| Record and recover runs | A sequenced event stream backed by SQLite WAL, with mandatory credential redaction, cursor-based replay, interaction projection, `command_ack_outbox`, terminal anti-fencing guards, and structured recovery handoffs. |
+| Connect a control plane | Outbound full tunnels, local-first hybrid sync, or opt-in lightweight `--heartbeat-only` mode, plus the embeddable `sdk/go/cpkit` polling control-plane kit. |
+| Extend the execution host | YAML registration for ACP runtimes and out-of-process gRPC plugins for drivers, workspaces, and lifecycle hooks with staged drain-safe reloads. |
 
 ## Runtime compatibility
 
-The built-in protocol families are **Codex app-server**, **Claude stream-json**, **Pi RPC**, **Cursor stream-json**, **DSH SDK**, **Kimi KAP**, **Qwen SDK**, **Bottega serve**, **Factory Droid**, **Muse MSP**, **Qoder daemon v2**, and **ACP**. ACP presets include OpenCode, Antigravity, Gemini CLI, Qwen Code, Kimi, Grok, DeepSeek Harness, Devin, and CodeBuddy.
+The 12 built-in protocol families (20 built-in Runtime IDs) are **Codex app-server**, **Claude stream-json**, **Pi RPC**, **Cursor stream-json**, **DSH SDK**, **Kimi KAP**, **Qwen SDK**, **Bottega serve**, **Factory Droid**, **Muse MSP**, **Qoder daemon v2**, and **ACP**. ACP presets include OpenCode, Antigravity, Gemini CLI, Qwen Code, Kimi, Grok, DeepSeek Harness, Devin, and CodeBuddy.
 
 Select `dsh-native`, `kimi-native` or `qwen-native` explicitly. The original ACP IDs remain available. Cursor supports print mode and an optional [external SDK adapter](examples/cursor-sdk/README.md). The [compatibility matrix](docs/en/runtime-compatibility.md) distinguishes protocol tests, real CLI loopback and live inference.
 
 ## SDKs and integration
 
-Go, TypeScript, and Java SDKs share the [`agentd.v1` Protobuf contract](proto/agentd/v1). The daemon serves Connect, gRPC, and gRPC-Web.
+Go, TypeScript, and Java SDKs share the [`agentd.v1` Protobuf contract](proto/agentd/v1) (**5 services / 78 RPCs**). The daemon serves Connect, gRPC, and gRPC-Web.
 
 | Integration | Start here |
 | --- | --- |
-| Go | [Local session SDK](sdk/go/local/README.md) · [Minimal chat client](examples/go-local-chat/main.go) · [Generated RPC types](sdk/go/agentd/v1) · [Polling control-plane kit](sdk/go/cpkit/README.md) · [Minimal control plane example](examples/minimal-control-plane/README.md) |
-| TypeScript | [TypeScript SDK](sdk/ts) · [Direct client example](examples/ts-direct-client/README.md) |
+| Go | [Local session SDK (`local`)](sdk/go/local/README.md) · [Minimal chat client](examples/go-local-chat/main.go) · [Polling control-plane kit (`cpkit`)](sdk/go/cpkit/README.md) · [Responses adapter (`responsebridge`)](sdk/go/responsebridge) · [Generated RPC types](sdk/go/agentd/v1) · [Minimal control plane example](examples/minimal-control-plane/README.md) |
+| TypeScript | [TypeScript SDK (`@agentd/sdk`)](sdk/ts) (includes `observeRun`, `diagnoseRun`, `SessionTree`) · [Direct client example](examples/ts-direct-client/README.md) |
 | Java 17+ | [Java SDK](sdk/java) · [Direct client example](examples/java-direct-client/README.md) |
 | Plugins | [Plugin examples](examples/plugins/README.md) · [Secret Vault hook](cmd/agentd-hook-secret-vault/README.md) |
 

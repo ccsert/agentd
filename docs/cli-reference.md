@@ -26,7 +26,7 @@
 
 | 命令 | 说明 |
 |---|---|
-| `agentd daemon run [--local] [--listen <addr>] [--local-auth]` | 前台运行 `agentd` 守护进程。同一个 Profile 数据目录只允许一个守护进程。`--local` 禁用出站控制面隧道仅开放本机 API |
+| `agentd daemon run [--local] [--listen <addr>] [--local-auth] [--workspace-grants] [--wait-for-lock <duration>]` | 前台运行 `agentd` 守护进程。同一 Profile 数据目录只允许一个守护进程。`--local` 禁用出站隧道；`--workspace-grants` 为个人本机服务开启动态目录授权；`--wait-for-lock` 等待排空中的旧实例释放锁 |
 | `agentd daemon install` | 注册当前 Profile 为 OS 后台服务（macOS `launchd` / Linux `systemd` / Windows Service） |
 | `agentd daemon uninstall` | 卸载当前 Profile 的 OS 后台服务 |
 | `agentd daemon status` | 同时查询 OS 服务状态与本机 API 连通性、版本、活跃 Run 数与隧道状态 |
@@ -40,11 +40,15 @@
 
 | 命令 | 说明 |
 |---|---|
+| `agentd init --mode local\|control-plane [--endpoint <url>]` | 按场景初始化当前 Profile 配置（本机直连或连接控制面） |
 | `agentd version` | 打印版本与构建 commit（支持 `--json`） |
-| `agentd doctor [--deep]` | 一键自检 Profile 配置、目录权限、守护进程连通性、插件状态与已安装 Runtime（`--deep` 同时执行账号与握手探测；存在失败项时返回非零退出码） |
+| `agentd doctor [--deep] [--explain-config]` | 一键自检 Profile 配置、目录权限、守护进程连通性、插件状态与已安装 Runtime（`--deep` 检查账号；`--explain-config` 列出配置来源；失败项返回非零退出码） |
+| `agentd diag [run_id]` | 不带参数时检查 Profile 健康、控制面连接、Bundle 来源与 Tier-1 Runtime；传入 `run_id` 时输出已脱敏的 Run 诊断（兼容入口） |
 | `agentd profile show` | 打印解析合并后的当前 Profile 完整配置（JSON） |
-| `agentd runtime list [--level local\|account\|models]` | 探测并列出所有内置、`runtimes.d/*.yaml` 与插件 Runtime 及其能力与认证状态 |
-| `agentd status [run_id]` | 不带参数时查看守护进程状态；传入 `run_id` 时查看该 Run 的详情、工作区摘要、应用 Skill 与恢复交接信息 |
+| `agentd runtime list [--level local\|account\|models]` | 探测并列出所有内置、`runtimes.d/*.yaml` 与插件 Runtime 及其能力、认证与模型目录状态 |
+| `agentd runtime inventory <runtime> [--workdir <dir>]` | 独立检查原生 `skills`、`commands`、`mcp_servers` 与 `tools` 清单（每类最多 512 项；仅传受信任目录） |
+| `agentd status [run_id]` | 不带参数时查看守护进程状态；传入 `run_id` 时查看该 Run 的详情、`activity`、工作区摘要、应用 Skill 与恢复交接信息 |
+| `agentd run inspect <run_id>` | 查看 Run 状态、未决交互、生效策略与近期关键事件摘要 |
 | `agentd capabilities` | 查看当前 Profile 合并后的有效能力、同步/派单策略与平台能力包版本 |
 
 ---
@@ -53,16 +57,17 @@
 
 | 命令 | 说明 |
 |---|---|
-| `agentd run [flags] <prompt>` | 发起新 Run（支持 `--runtime`、`--model`、`--workdir`、Worktree/Docker/Plugin 工作区、模型供应商 `--provider-*`、`--skill`、`--skill-bundle`、`--mcp`、`--secret`、`--auto-vault-secrets`、超时看门狗 `--idle-timeout`/`--tool-idle-timeout`/`--interaction-timeout`、`--output-schema`/`--strict-output-schema`、`--close-after-turn`、`--sync-mode` 等） |
+| `agentd run [flags] <prompt>` | 发起新 Run（常用标志：`--runtime`、`--model`、`--effort`、`--approval auto\|ask\|auto_safe\|unattended`、`--user-questions`、`--warm-idle-seconds`、`--workdir`、Worktree/Docker/Plugin 工作区、`--worktree-path`/`--reuse-worktree`/`--detach-head`/`--worktree-cleanup`、`--repo-credentials-ref`、`--snapshot-before-cleanup`/`--restore-snapshot`、`--provider-*`、`--skill`/`--skill-bundle`、`--mcp`、`--secret`/`--auto-vault-secrets`、`--idle-timeout`/`--tool-idle-timeout`/`--interaction-timeout`、`--output-schema`/`--strict-output-schema`、`--close-after-turn`、`--sync-mode`） |
 | `agentd chat --runtime <runtime> [--keep-alive]` | 启动多轮会话。用 `/help` 查看会话命令，`/detach` 退出并保留后台任务。`--keep-alive` 在聊天退出时保留任务 |
 | `agentd watch <run_id> [--after-seq <n>] [--follow=false] [--reveal-secrets]` | 从 SQLite WAL 游标持续流式观看或回放 Run 事件（`--reveal-secrets` 仅在受信本地终端显式还原 Vault 占位符） |
 | `agentd steer <run_id> <message> [--mode now\|after_turn\|when_idle\|interrupt]` | 向活跃或排队中的 Run 投递输入（支持投递模式与 `--auto-vault-secrets`） |
+| `agentd effort <run_id> <level>` | 在空闲长期会话上在线修改推理档位并回读确认（`effective_reasoning_effort`） |
 | `agentd abort <run_id>` | 中止当前正在执行的 Turn（保持会话可继续交互） |
 | `agentd cancel <run_id> [--complete-if-idle] [--force]` | 结束整个 Run；`--complete-if-idle` 在空闲时保留成功终态，`--force` 强制回收进程树 |
 | `agentd compact <run_id> [--instructions <text>]` | 触发底层 Runtime 原生上下文压缩 |
 | `agentd withdraw <run_id> <input_id>` | 撤回尚未进入执行的排队输入 |
 | `agentd answer <run_id> <request_id>` | 应答 Agent 发出的用户提问或受控审批请求 |
-| `agentd fork <source_run_id> [prompt]` | 基于已有 Run 的原生会话句柄派生独立会话。从本地 worktree 派生时，需保留源工作区或显式指定 `--workdir` |
+| `agentd fork <source_run_id> [--anchor <fork_anchor>] [prompt]` | 基于已有 Run 的原生会话句柄或指定根轮次 `fork_anchor` 派生独立会话。从本地 worktree 派生时，需保留源工作区或显式指定 `--workdir` |
 | `agentd sessions --runtime <runtime> [--workdir <dir>] [--limit 20] [--cursor <c>]` | 分页发现底层 Runtime 的历史原生会话列表 |
 | `agentd runs [--origin local\|control_plane] [--limit 20]` | 分页列出本机全部活跃与历史 Run |
 
@@ -82,7 +87,7 @@
 |---|---|
 | `agentd diff <run_id> [--patch]` | 查看工作区未提交改动的摘要，使用 `--patch` 查看脱敏补丁 |
 | `agentd merge-check <run_id...> [--base <ref>]` | 基于 `git merge-tree` 无副作用预检多个并行 Run 的三方合并冲突并输出 `merged_tree_sha` |
-| `agentd merge-apply <run_id...> --expected-tree <sha>` | 将预检通过的合并树回写到 Shadow Git 的原始目录。普通 Git worktree 使用标准 Git 合并 |
+| `agentd merge-apply <run_id...> --expected-tree <sha>` | 将预检通过的合并树写回 Shadow Git 原目录，或受检写回新建的本机托管 Git 工作树源目录（校验共享基线、分支与 HEAD 未移动、工作区与索引干净及目录授权，保留权限与回滚日志，不暂存、不提交、不移动引用）。外部复用、远端克隆与恢复快照仍使用常规 Git 合并 |
 | `agentd siblings --run-id <run_id>` | 列出同一 `workspace_group` 下的同伴 Run |
 | `agentd run --runtime <runtime> --repo-url <url> --repo-credentials-ref vault:reader <prompt>` | 准备私有工作区。凭据必须授权该仓库的读取操作。 |
 | `agentd workspace-push <run_id> --expected-head-sha <sha> --target-ref refs/heads/review/example --repo-credentials-ref vault:publisher` | 限已认证的本机操作员，推送成功任务中保留的指定提交。远端 SHA 核对一致后返回成功。若结果未确认，请先检查远端分支。 |

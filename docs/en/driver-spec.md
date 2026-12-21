@@ -144,3 +144,23 @@ The manifest option `spec.capabilitiesOverride.disableMcp` rejects required MCP 
 ## OpenCode host approvals
 
 In explicit ask mode, each injected HTTP MCP tools/call requires a one-time host decision before forwarding, including on resume. The loopback adapter exposes only tools even when an upstream gateway also advertises prompts, resources or completions. Discovery needs no decision. A required gateway that cannot be guarded fails startup. CLI-native actions, local reads and stdio still depend on the upstream permission callbacks. The adapter preserves local permissions and leaves other approval modes unchanged.
+
+## Optional runtime SPIs and v0.22+ driver behaviors
+
+| Optional SPI | Purpose and key invariants |
+|---|---|
+| `spi.RuntimeInventoryReader` | Independently lists native Skills, commands, MCP servers, and tools (`GetRuntimeInventory`) with explicit per-section states (`AVAILABLE`, `PARTIAL`, `FAILED`, `UNSUPPORTED`). Never runs inference or exposes secrets. |
+| `spi.EffortSession` | Applies `SetReasoningEffort(ctx, level)` serially on an idle long-lived session and confirms via readback. Rejects unsupported levels or busy sessions without reopening the session. |
+| `spi.ContextUsageReader` | Read-only fallback used during `GetRun` to fill missing `context_used_tokens` / `context_window_tokens` from the driver's verified local cache (e.g. DSH session snapshots), scoped strictly to the Run's time window and never overwriting existing samples. |
+| `spi.ModelInputSession` | Delivers a `WHEN_IDLE` turn with explicit `TurnModelOptions` (`DeliverModelInput`) without restarting the process. Must return `DELIVERY_STATUS_REJECTED_UNSUPPORTED` before sending any message if unsupported. |
+| `spi.TurnInterruptSession` | Interrupts only the observed root `turn_id` (`InterruptTurn`) while preserving queued inputs (implemented by Codex, ACP, and Qwen). |
+| `spi.ProcessPreparer` | Initializes an isolated empty process ahead of `OpenSession` (`PrepareRuntime`). Never creates a native session or submits input. DSH applies a 600 ms default-catalog request cap and defers legacy `settings.yaml` migration until real startup. |
+| `spi.AssistantPreviewSource` | Streams replaceable, Redactor-filtered in-flight assistant answer previews (DSH `agent/assistant-stream`) without entering WAL or remote sync. |
+| `spi.InputQueueSession` | Exposes snapshots and atomic single-action edits, withdrawals, or moves (`UpdateQueuedInput`) under the exact driver dequeue lock. |
+
+Additional driver guarantees:
+
+- **ACP explicit host denial**: When the host explicitly denies without specifying an option, ACP prefers `reject_once` and falls back to cancel rather than picking a permanent denial. Timeouts are marked on context via `spi.InteractionTimedOut` without changing wire fields.
+- **Codex turn options and shutdown**: `serviceTiers` exposes `priority` (with `additionalSpeedTiers` compatibility for `fast`) and sends `serviceTier` only when requested. `turn/start` forwards native `outputSchema`. `require_workspace_write` confirms `workspace-write` before sending the first prompt. Shutdown closes `stdin` before terminating the process group and waits briefly after `SIGKILL` to prevent spurious `CLEANUP_STATE_TIMEOUT`. Both Codex and DSH preserve native child model metadata.
+- **Verified local Git merge write-back**: For newly created managed local Git worktrees, `ApplyWorkspaceMerge` checks shared base, unmoved source branch and HEAD, clean working tree and index, directory authorization, and `expected_merged_tree_sha`, then writes regular files with preserved permissions and a rollback journal without staging, committing, or moving refs.
+- **Bounded `prior_context`**: Synthesized as reference text immediately before the current user input only at the driver boundary; semantic `USER_INPUT` records preserve the user's original text and `input_id`.

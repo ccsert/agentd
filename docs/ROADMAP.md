@@ -27,6 +27,11 @@
 
 > **微内核边界冻结原则（自 `v0.18.x` 起）**：`internal/core` 已覆盖执行可靠性所需的完整原语闭环，原则上进入**功能范围冻结**。后续演进优先推进 [Runtime 兼容性矩阵](runtime-compatibility.md) 的跨 OS 实机验证、外置沙箱/驱动插件生态与独立控制面 SDK，严控核心包膨胀。
 
+### `v0.22.0` 之后 `main` 分支增量进展
+
+- `sdk/go/cpkit` 新增 `WithdrawInput`、`CompactSession` 交互控制辅助方法，补齐 `Machines`、`ListRuns`、`Machine.Online` 车队快照查询，完善心跳 `active_run_count` 与 `labels` 跟踪及防虚假唤醒保护。
+- 补充 `cpkit` 撤回/压缩轮询与远端终态补丁预览隔离集成测试（`internal/transport/cpkit_commands_test.go`），以及 `gitworktree` 远端裸仓与 HTTP 非默认分支生命周期测试（`internal/workspaces/gitworktree/remote_test.go`）。
+
 ---
 
 ## 二、版本里程碑规划
@@ -67,12 +72,12 @@
 
 ### `v1.0.0` 前的契约与维护范围收敛
 
-1. **守护进程服务拆分评估。** 当前 `DaemonService` 有 34 个 RPC。GA 前按运行与事件流、工作区 Diff / Merge / 清理、插件运维以及制品盘点 / 快照 / 回收评估 `RunService`、`WorkspaceService`、`PluginService` 和 `StorageService`，并明确状态、探测等公共入口的归属。GA 保留 `agentd.v1.DaemonService` 的既有路径、字段和语义，验收以 `v0.18.2` 契约和旧客户端回归为基线。若拆分有明确收益，可评估共享现有处理实现的增量服务，或在 `v2` 提供新契约与迁移路径。新调用从 `CheckMergeWorkspacesRequest.apply_to_local_path` 迁移至 `CheckMergeWorkspaces` 预检与 `ApplyWorkspaceMerge` 显式回写（使用 `expected_merged_tree_sha` 和幂等键）。现有字段在 v1 继续兼容，后续评估标记弃用，在下一主版本清理时保留字段号和名称。
+1. **守护进程服务拆分评估。** 当前 `DaemonService` 有 44 个 RPC（全协议共 5 个服务、78 个 RPC）。GA 前按运行与事件流、工作区 Diff / Merge / 清理、插件运维以及制品盘点 / 快照 / 回收评估 `RunService`、`WorkspaceService`、`PluginService` 和 `StorageService`，并明确状态、探测等公共入口的归属。GA 保留 `agentd.v1.DaemonService` 的既有路径、字段和语义，验收以 `v0.18.2` 契约和旧客户端回归为基线。若拆分有明确收益，可评估共享现有处理实现的增量服务，或在 `v2` 提供新契约与迁移路径。新调用从 `CheckMergeWorkspacesRequest.apply_to_local_path` 迁移至 `CheckMergeWorkspaces` 预检与 `ApplyWorkspaceMerge` 显式回写（使用 `expected_merged_tree_sha` 和幂等键）。现有字段在 v1 继续兼容，后续评估标记弃用，在下一主版本清理时保留字段号和名称。
 2. **Docker 工作区的安全边界。** `WORKSPACE_MODE_DOCKER`（`agentd run --docker-image`）启动伴生容器，把校验过的宿主工作目录绑定挂载到容器内，并以 `sleep infinity` 保持容器运行。Codex、Claude、Pi 和 ACP 等内置 Runtime 仍在 `agentd` 所在宿主环境启动。容器镜像、挂载路径和网络配置只作用于伴生容器。生产环境需要进程级隔离时，将 `agentd` 和 Runtime 一起部署到独立容器或 VM，或由外置 WorkspacePlugin 准备隔离环境并配合 DriverPlugin 在其中启动 Runtime。 后续优先验证外置插件方案。若考虑内置容器执行，须通过显式新能力启用，评估 Runtime 启动和进程树回收、路径与权限映射、网络与短期凭据注入、崩溃对账和跨平台行为，并保留伴生模式兼容性。
 3. **Runtime 维护承诺。** Tier-1 聚焦 `codex`、`claude`、`pi` 和 `opencode`，按 macOS、Linux、Windows 与固定 CLI 版本开展实机验证，在[兼容性矩阵](runtime-compatibility.md)记录结果和未覆盖组合。Tier-2 中缺少持续实机证据的内置预设逐步收敛到外部 YAML 模板或社区插件，迁移前记录替代接入与兼容窗口。
 4. **热会话复用。** `warmEligible` 当前只允许满足条件的原地工作区，拒绝从快照恢复以及携带逐 Run 凭据、工作区环境变量或代供密钥及请求头的会话。评估将复用扩展到具有稳定路径和明确所有权的 worktree，要求租约与清理生命周期覆盖热会话。短期凭据须支持逐 Run 重新授权、撤销和隔离，复用前验证无跨 Run 残留，无法保证时使用冷启动。
 
-### 未发布的增量契约
+### 已合入 `v0.22.0` 的增量契约（归档）
 
 - 可选 `spi.QueueReportingSession` 让中止时释放本地队列的驱动报告实际丢弃数，避免自动收口等待已取消的轮次。现有协议和外置插件接口保持兼容。
 - 混合同步按 Run 隔离慢请求和锁等待。迁移 `0012` 保存本地元数据当前修订的重试时间和失败次数。验证任务中断时撤销过期审批、排队输入的取消和多任务连续运行。

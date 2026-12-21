@@ -23,7 +23,7 @@ const nav = [
   ['/cli-reference', 'CLI 参考', 'CLI'],
   ['/configuration', '配置参考', 'Config'],
   ['/sdk-guide', 'SDK 指南', 'SDK Guide'],
-  ['/architecture', '架构与驱动', 'Architecture'],
+  ['/architecture', '架构与协议', 'Architecture'],
   ['/protocol-reference', '契约参考', 'Contract Reference'],
 ]
 
@@ -36,7 +36,7 @@ const groups = [
     ],
   },
   {
-    label: ['使用与参考', 'Guides & Reference'],
+    label: ['使用与集成', 'Guides & Integration'],
     items: [
       ['/cli-reference', 'CLI 命令参考', 'CLI command reference'],
       ['/configuration', 'Profile 配置参考', 'Profile configuration'],
@@ -46,13 +46,33 @@ const groups = [
     ],
   },
   {
-    label: ['架构与规格', 'Architecture & Specifications'],
+    label: ['架构与协议', 'Architecture & Protocol'],
     items: [
       ['/architecture', '系统架构规格', 'System architecture'],
       ['/protocol-v1', '协议规格 agentd.v1', 'agentd.v1 protocol specification'],
+      ['/host-interactions', '宿主交互与审批恢复', 'Host interaction recovery'],
+      ['/model-catalog', '运行时模型目录探测', 'Runtime model discovery'],
+      ['/protocol-reference', 'Protobuf RPC 契约参考', 'Protobuf RPC reference'],
+    ],
+  },
+  {
+    label: ['Runtime 驱动与生态', 'Runtimes & Drivers'],
+    items: [
       ['/driver-spec', 'Runtime Driver 与扩展规范', 'Runtime drivers & extensions'],
       ['/runtime-compatibility', 'Runtime 兼容性矩阵', 'Runtime compatibility matrix'],
-      ['/protocol-reference', 'Protobuf RPC 契约参考', 'Protobuf RPC reference'],
+    ],
+  },
+  {
+    label: ['原生与独立进程驱动', 'Native & Dedicated Drivers'],
+    collapsed: true,
+    items: [
+      ['/dsh', 'DSH 原生驱动', 'DSH native driver'],
+      ['/qwen', 'Qwen 原生驱动', 'Qwen native driver'],
+      ['/kimi', 'Kimi KAP 驱动', 'Kimi KAP driver'],
+      ['/bottega', 'Bottega 原生驱动', 'Bottega driver'],
+      ['/droid', 'Factory Droid 驱动', 'Factory Droid driver'],
+      ['/muse', 'Muse Code 驱动', 'Muse Code driver'],
+      ['/qoder', 'Qoder SDK daemon', 'Qoder SDK daemon'],
     ],
   },
   {

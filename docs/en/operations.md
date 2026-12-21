@@ -192,3 +192,25 @@ For a local rehearsal, supply the two archives for your own platform and their r
 ```
 
 For installation or audit, verify downloaded archives against `checksums.txt`, review the corresponding SPDX SBOMs, and match `agentd version` to the release tag and commit. See the [changelog](../../CHANGELOG.md) and [contribution guide](../../CONTRIBUTING.md) for release history and development checks.
+
+## Heartbeat-only mode, keyring isolation, and concurrency
+
+- **Heartbeat-only Profiles**: Use a separate Profile with `agentd connect <url> --profile inventory --heartbeat-only --enroll-token "<once>"` when only node liveness, runtime inventory, and aggregate occupancy are needed. It locks `local_sync_mode: off` and `remote_dispatch_mode: disabled` and negotiates capability confirmation on enrollment and every registration. Stop and `disconnect` before changing modes or endpoints.
+- **Keyring isolation**: On macOS, starting `agentd` with a non-login `HOME` automatically skips the login keychain and falls back to Profile-scoped `0600` credential files. On other platforms or unattended scripts sharing login `HOME`, set `AGENTD_DISABLE_KEYRING=1` consistently across `connect`, `daemon`, and `disconnect`.
+- **Live local concurrency and idle capacity release**: Personal standalone Profiles (local auth enabled, no `control_plane_endpoint`, and no `AGENTD_MAX_CONCURRENT_RUNS` override) can persist live `max_concurrent_runs` changes (1–64) via `SetLocalConcurrency` without stopping active Runs. Idle resident local sessions release `active_run_count` and startup admission slots until woken by a follow-up turn.
+- **Automatic GC and config provenance**: Periodic collection is enabled by default (`auto_gc_enabled: true`, every 360 min, 14-day retention, 5 GiB watermark triggering an extra half-retention pass floored at 24 h) while protecting active Runs, in-use workspaces, and pending sync records. Use `agentd doctor --explain-config`, `agentd diag`, and `agentd run inspect <run_id>` to troubleshoot configuration and Runs.
+
+## Verification targets
+
+| Command | Scope |
+| --- | --- |
+| `make verify` | `lint-proto`, `version-check`, `check-drift`, `vet`, Go (`-race`), TS, Java, and direct-client checks |
+| `make test-direct-clients` | TS Connect and Java gRPC loopback and cross-client event replay |
+| `make test-native-loopback` | Isolated Codex, Claude, and Pi CLI loopback, MCP, and anchored-fork checks |
+| `make test-opencode-loopback` | OpenCode v2 HTTP MCP Code Mode and cold resume |
+| `make test-sdk-loopback` | `dsh-native`, `kimi-native`, `qwen-native`, and optional `cursor-sdk` loopback |
+| `make test-protocol-loopback` | `bottega`, `droid`, `muse`, and signed-out `qoder` handshake loopback |
+| `make test-probe-matrix` | Isolated metadata probe matrix for Codex, Pi, Claude, OpenCode, and Gemini |
+| `make test-daemon-soak` | Multi-Run concurrency, disconnect, approval, and cancel soak test (macOS/Linux) |
+| `make test-upgrade-local` | Local upgrade, replay, Vault rotation, and rollback rehearsal |
+| `make docs-build DOCS_OUT=<dir>` | Bilingual VitePress build and full rendered link/anchor check |

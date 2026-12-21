@@ -4,13 +4,15 @@ The [Protobuf source](../../proto/agentd/v1) defines messages, RPCs, and wire co
 
 ## Service boundaries
 
-| Service | Direction and transport |
-|---|---|
-| [`DaemonService`](../../proto/agentd/v1/daemon.proto) | A local CLI or SDK calls the daemon via a platform socket or TCP and authenticates with the Profile bearer token. |
-| [`ControlPlaneService`](../../proto/agentd/v1/control_plane.proto) | The daemon calls a control plane over an outbound connection. Prefer bidirectional HTTP/2 `Attach`; HTTP/1.1 supports fallback claim, heartbeat, command polling, and event pushes. |
-| [`DriverPluginService`](../../proto/agentd/v1/driver_plugin.proto) | The daemon calls an external Runtime driver via local gRPC. |
-| [`WorkspacePluginService`](../../proto/agentd/v1/workspace_plugin.proto) | The daemon calls external workspace providers for preparation, inspection, and cleanup. |
-| [`HookPluginService`](../../proto/agentd/v1/hook_plugin.proto) | The daemon calls external lifecycle hooks. |
+`agentd.v1` defines **5 services and 78 RPCs** (see the generated [Protobuf RPC Reference](protocol-reference.md) for every method and message type):
+
+| Service | RPCs | Direction and transport |
+|---|---|---|
+| [`DaemonService`](../../proto/agentd/v1/daemon.proto) (with [`local_host.proto`](../../proto/agentd/v1/local_host.proto) messages) | 44 | A local CLI, desktop host (`sdk/go/local`), or SDK calls the daemon via a platform socket or TCP and authenticates with the Profile bearer token. |
+| [`ControlPlaneService`](../../proto/agentd/v1/control_plane.proto) | 13 | The daemon calls a control plane (`sdk/go/cpkit` or custom service) over an outbound connection. Prefer bidirectional HTTP/2 `Attach`; HTTP/1.1 supports fallback claim, heartbeat, command polling, and event pushes. |
+| [`DriverPluginService`](../../proto/agentd/v1/driver_plugin.proto) | 11 | The daemon calls an external Runtime driver via local gRPC. |
+| [`HookPluginService`](../../proto/agentd/v1/hook_plugin.proto) | 6 | The daemon calls external lifecycle hooks. |
+| [`WorkspacePluginService`](../../proto/agentd/v1/workspace_plugin.proto) | 4 | The daemon calls external workspace providers for preparation, inspection, and cleanup. |
 
 The local server accepts Connect, gRPC, and gRPC-Web. External plugin services use `hashicorp/go-plugin` with gRPC and a standard health service. See [driver and extension integration](driver-spec.md) for handshake and capability requirements.
 
@@ -146,3 +148,36 @@ ProtocolFamily adds BOTTEGA (10), MUSE (11), DROID (12), and QODER (13). Existin
 A client requesting this mode sets `MachineDescriptor.heartbeat_only` (field 11) at enrollment and every registration. Both responses must include `heartbeat_only` in `server_capabilities`. Reject missing confirmation before saving credentials or starting a tunnel. Servers must check the mode before consuming a token and reject dispatch for these machines. The default remains false. A server advertisement alone never changes the client mode. Heartbeat-only connections require a machine credential and reject endpoint changes and HTTP redirects.
 
 Only unary heartbeats with machine inventory and aggregate occupancy are sent. No held Run IDs, Attach, task sync, command polling or lease traffic are allowed. An additional `sync_capability_bundle` capability enables initial bundle delivery at enrollment or bundle sync at registration. Re-registration repeats negotiation. `GetStatus.machine` reports the active mode.
+
+## Terminal patch preview and verified local merge
+
+- **Managed worktree terminal patch preview**: Remote Runs may explicitly opt in per Run to receive a redacted patch preview (capped at 32 KiB) captured before managed worktree cleanup and delivered with terminal reporting. Local `GetRunDiff` and local sync boundaries remain unchanged.
+- **Verified local Git worktree write-back**: `ApplyWorkspaceMerge` supports both Shadow Git original directories and newly created local managed Git worktrees. For local managed worktrees, it verifies shared base commit, unmoved source branch and HEAD, clean working tree and index, directory authorization, and `expected_merged_tree_sha`, then writes regular files with preserved permissions and a rollback journal without staging, committing, or moving refs. Externally reused worktrees, remote clones, restored snapshots, and legacy unbound worktrees are rejected.
+
+## Runtime inventory, anchored fork, effort, and service tiers
+
+- **`GetRuntimeInventory`**: Queries a runtime's native `skills`, `commands`, `mcp_servers`, and `tools` catalogs independently, reporting `AVAILABLE`, `PARTIAL`, `FAILED`, or `UNSUPPORTED` per section (at most 512 entries per section). Optional `cwd` must be within authorized roots. Never invokes inference or returns secrets.
+- **Anchored fork (`fork_anchor`)**: Root `TURN_ENDED` events may carry an opaque `fork_anchor`. When `RuntimeCapabilities.supports_fork_anchor` is true, `ForkRun.override_spec.fork_anchor` forks strictly through that root turn. Unsupported or unknown anchors return an explicit error. Direct forks record `metadata["parent_run_id"]`.
+- **Live reasoning effort (`SetReasoningEffort`)**: Changes reasoning effort on an idle session for drivers declaring `supports_live_effort`. Succeeds only when runtime readback matches, returning `effective_reasoning_effort`.
+- **Optional service tier**: Check both `RuntimeCapabilities.supports_priority` and `ModelDescriptor.supports_priority` before setting `RunSpec.service_tier = "priority"`. Read back the requested tier from `GetRun.interaction_policy.service_tier`.
+- **Active-run root usage and subagent attribution**: Active `GetRun` and `ListRuns` return the latest persisted root context usage (`context_used_tokens`, `context_window_tokens`), ignoring child-agent samples. `SUBAGENT_LINKED` links child sessions with optional `parent_session_id` and lifecycle status attributes; child exits never terminate the root Run.
+
+## Desktop host APIs and local interactive controls
+
+- **Dynamic workspace grants**: Enabled only under `daemon run --local --local-auth --listen auto --workspace-grants` on a personal Profile. `GetStatus.workspace_grants_enabled` advertises availability, and `process_id` lets a desktop host verify its spawned child. `CheckWorkspaceAccess`, `GrantWorkspaceAccess`, `ListWorkspaceGrants`, and `RevokeWorkspaceAccess` require local admin authentication. Denied starts return `FailedPrecondition` with `FAILURE_CODE_WORKSPACE_ACCESS_DENIED`.
+- **Streaming and cached probes**: `ProbeRuntimes` accepts `max_age_seconds` (capped at 60 s; `0` forces refresh). `StreamRuntimeProbes` yields descriptors as each driver finishes without cancelling already-delivered results. Both support `catalog_only` on explicit `PROBE_LEVEL_LOCAL` and `PROBE_LEVEL_MODELS` requests; see [model discovery](model-catalog.md#fast-ui-catalog-reads-catalog-only).
+- **`SessionActivity` action hints**: `GetRunResponse` and `RunSummary` include optional `activity` with `SessionPhase` (`IDLE`, `STARTING`, `GENERATING`, `WAITING_APPROVAL`, `WAITING_INPUT`, `STOPPING`, `RECOVERING`, `FAILED`, `CLOSED`) and UI hints (`can_send`, `can_interrupt`, `is_generating`).
+- **Idle-session model switching (`DeliverModelInput`)**: Local admin RPC that switches `TurnModelOptions` (`model`, `reasoning_effort`, `service_tier`) on an idle `RUN_ORIGIN_LOCAL` session with `DELIVERY_MODE_WHEN_IDLE` without restarting the CLI process. Persists `turn_model` atomically inside `runs.interaction_policy_proto` on acceptance and attaches it to the corresponding `USER_INPUT` event while keeping `GetRunResponse.model` as the initial model. Unsupported drivers return `DELIVERY_STATUS_REJECTED_UNSUPPORTED` before sending input.
+- **Turn-scoped interruption (`InterruptTurn`)**: Accepts `run_id`, `command_id`, `stream_id`, and `after_seq`, interrupts only the persisted root turn boundary while preserving queued inputs, and rejects stale turns, pending interactions, or unsafe queue states. Never falls back to `AbortRun` or `CancelRun`.
+- **Pre-warmed processes (`PrepareRuntime`)**: Schedules an isolated empty-directory handshake for a runtime (at most 1 per driver, 2 total, 90 s idle TTL). Consumed only when a compatible local `StartRunRequest` sets `allow_prepared_process = true`.
+- **Live assistant preview**: Authenticated local operators owning a local-only Run may set `GetRunRequest.include_assistant_preview` and `SubscribeEventsRequest.after_assistant_preview_revision` to read Redactor-filtered replaceable preview text without writing to WAL or remote sync.
+- **Scoped workspace write and guarded cleanup**: `RunSpec.require_workspace_write` requires `supports_workspace_write` and confirms write policy before the first message. `CleanupRunWorkspaceRequest.require_unchanged` forbids force removal, branch deletion, or touching plain directories; `GetRunResponse.guarded_cleanup_supported` and `WorkspaceSummary.removed` expose eligibility and state.
+- **Bounded `prior_context`**: Up to 16 KiB of reference text for new private local Runs, synthesized only at the driver boundary while keeping semantic `USER_INPUT` records clean.
+- **Input queue editing (`UpdateQueuedInput`)**: Reads a versioned queue snapshot from `GetRun` and applies one atomic action (edit text, withdraw, move up/down) under the driver dequeue lock. Records redacted corrections correlated by `input_id`.
+- **Local concurrency limit and idle capacity release**: `SetLocalConcurrency` updates and persists `max_concurrent_runs` (1–64) atomically on personal standalone Profiles (checked against `expected_max_concurrent_runs`; locked if overridden by environment). Idle resident local sessions release `active_run_count` and startup admission slots until woken by a follow-up turn; remote leased Runs, incomplete first turns, active tools/subagents, and pending/queued/waiting/stopping Runs continue holding capacity.
+
+## Structured output, anti-fencing, and ephemeral MCP tokens
+
+- **Structured output validation**: Codex forwards native `outputSchema` in `turn/start`. The kernel validates candidate JSON fragments against `output_schema_json` and picks a schema-valid result, failing with `FAILURE_CODE_OUTPUT_SCHEMA_INVALID` under `strict_output_schema = true` when none match.
+- **Terminal anti-fencing (`IsTerminalAcked`)**: Tunnel polling skips Runs whose terminal state is already acknowledged locally, preventing retroactive fencing across reconnects or lease boundaries; `cpkit` likewise guards a machine's own completed Runs from fencing on subsequent `ClaimRuns`.
+- **Ephemeral HTTP MCP bearer tokens**: Locked HTTP MCP servers opted in via `allow_ephemeral_bearer_token` may receive per-Run bearer tokens through `BeforeStartRun` patch field `mcp_bearer_tokens`. Tokens stay in memory, never pass to downstream hooks, and are registered with the `Redactor`.

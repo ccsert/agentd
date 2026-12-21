@@ -559,6 +559,35 @@ agentd --profile recovery storage import ./workspace.tar.gz --json
 agentd --profile recovery workspace-restore "$imported_snapshot_id" --to /srv/workspaces/recovered
 ```
 
+## 13. 轻量心跳、凭据隔离、个人并发与排障（v0.19–v0.22+）
+
+### 13.1 轻量心跳模式（`--heartbeat-only`）
+只需上报机器在线状态、运行时清单与总占用数时，请为该用途创建**独立 Profile**（避免影响已有编排连接）：
+
+```bash
+agentd connect https://cp.example.com/rpc --profile inventory --heartbeat-only --enroll-token "<once>"
+agentd daemon run --profile inventory
+agentd status --profile inventory
+```
+
+该模式固定 `local_sync_mode: off`、`remote_dispatch_mode: disabled`，并在入网与每次注册时协商服务端能力。切换模式或控制面地址前，先停止守护进程并执行 `agentd disconnect --profile inventory`，或新建 Profile。
+
+### 13.2 macOS 登录钥匙串隔离与 `AGENTD_DISABLE_KEYRING`
+在 macOS 上使用非登录 `HOME`（例如临时测试目录或隔离环境）启动 `agentd` 时，系统会自动跳过登录钥匙串，改用 Profile 私有 `0600` 凭据文件。Linux / Windows 或使用登录 `HOME` 的无人值守脚本可显式设置 `AGENTD_DISABLE_KEYRING=1`，并确保 `connect`、`daemon`、`disconnect` 进程保持一致。
+
+### 13.3 在线并发上限与空闲常驻会话释放
+- 个人独立节点（开启本机鉴权、未配置 `control_plane_endpoint` 且未设置 `AGENTD_MAX_CONCURRENT_RUNS`）可通过 `SetLocalConcurrency` 在线持久化调整 `max_concurrent_runs`（1–64），调低时不会中断已有任务。
+- 本机多轮常驻会话完成一轮并进入 `IDLE` 后，会释放 `active_run_count` 与新启动准入名额；追问唤醒时重新检查准入。远端租约运行、未完成首轮的会话、活跃工具/子任务及待处理交互仍占用名额。
+
+### 13.4 自动存储回收水位线与配置溯源
+守护进程默认开启周期性存储回收（`auto_gc_enabled: true`，每 360 分钟执行一次，保留 14 天，容量水位线 5 GiB）；超水位线时额外执行一轮半期回收（最短保留 24 小时），并保护活跃 Run、在用工作区与待同步记录。排查配置覆写来源时执行：
+
+```bash
+agentd doctor --profile work --explain-config
+agentd diag
+agentd run inspect "$run_id"
+```
+
 ## 14. Run 可靠性、Runtime 就绪度与守护进程运维（v0.18.0）
 
 ### 14.1 空闲看门狗与人工交互超时
@@ -634,3 +663,18 @@ GC 同时报告清理的托管 worktree、bare-repo 缓存和 Skill 缓存数量
 计费和配额以中央 HTTP 网关的用量台账为准。请求取消、连接断开或进程退出时，上游可能已经处理并计费，Runtime 却还未收到最终用量。
 
 Pi 的临时模型配置使用 `${AGENTD_PI_API_KEY}` 和 `${AGENTD_PI_HEADER_<N>}` 引用子进程环境，需要使用支持该模板语法的 Pi 版本。未配置密钥时，Pi 需要一个公开占位值来选择自定义模型，免鉴权端点应忽略该值。OpenCode 的临时模型配置和内联覆盖同样从子进程环境读取凭据。
+
+## 15. 本地回环与回归验证入口速查
+
+| 命令 | 验证范围 | 依赖 |
+| --- | --- | --- |
+| `make verify` | `lint-proto` + `version-check` + `check-drift` + `vet` + Go (`-race`) / TS / Java / 直连示例 | Go / Node / pnpm / Java 17 / Maven |
+| `make test-direct-clients` | TS Connect 与 Java gRPC 双端回环及跨端事件续读 | Go / Node 24 / pnpm / Java 17 / Maven |
+| `make test-native-loopback` | Codex、Claude、Pi 真实 CLI 隔离回环与 MCP/分叉验收 | 对应已安装 CLI（零线上推理额度） |
+| `make test-opencode-loopback` | OpenCode v2 HTTP MCP Code Mode 与冷恢复 | 已安装 OpenCode CLI |
+| `make test-sdk-loopback` | `dsh-native`、`kimi-native`、`qwen-native` 与可选 `cursor-sdk` 回环 | 对应环境变量指定可执行路径 |
+| `make test-protocol-loopback` | `bottega`、`droid`、`muse` 与 `qoder`（未登录握手）回环 | 对应环境变量指定可执行路径 |
+| `make test-probe-matrix` | Codex / Pi / Claude / OpenCode / Gemini 隔离探测矩阵 | PATH 中已安装 5 种 CLI |
+| `make test-daemon-soak` | 隔离守护进程多任务并发、断连、审批及取消压测 | macOS / Linux |
+| `make test-upgrade-local` | 本地标签升级、回放、Vault 轮换与回滚演练 | 本地 Git 标签与 Go 模块缓存 |
+| `make docs-build DOCS_OUT=<dir>` | 双语 VitePress 文档站构建与全量死链/锚点检查 | Node / pnpm |

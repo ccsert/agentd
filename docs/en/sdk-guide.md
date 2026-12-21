@@ -24,7 +24,11 @@ All requests use `Authorization: Bearer <token>` when local auth is enabled. On 
 
 ### Go
 
-The generated package lives at `agentd.dev/agentd/sdk/go/agentd/v1`. Use `connect-go` on TCP, or provide a custom HTTP dialer for a Unix domain socket or Windows named pipe.
+The generated package lives at `agentd.dev/agentd/sdk/go/agentd/v1` (**5 services / 78 RPCs**). Use `connect-go` on TCP, or provide a custom HTTP dialer for a Unix domain socket or Windows named pipe.
+
+For desktop applications, start with the higher-level [local host & session SDK (`sdk/go/local`)](../../sdk/go/local/README.md) and the [minimal chat client](../../examples/go-local-chat/main.go). `EnsureLocal` manages private sockets, authentication, and Profile-scoped startup; `Grant` manages dynamic workspace grants; `NewSession` / `Resume` / `Send` / `Events` / `PendingInteractions` / `Activity` / `SetReasoningEffort` handle multi-turn local sessions.
+
+For low-level direct calls:
 
 ```go
 package main
@@ -180,10 +184,51 @@ Implement the [`ControlPlaneService` contract](../../proto/agentd/v1/control_pla
 
 The [reference control plane](../../examples/minimal-control-plane/README.md) exercises both transports. See the [protocol specification](protocol-v1.md) for delivery receipts and lease semantics.
 
-## Go control-plane kit and diagnostics
+## Go control-plane kit, TypeScript observers, and diagnostics
 
-Embed the polling protocol handler from `sdk/go/cpkit` in a Go control plane. The kit handles heartbeats, bundles, leases, command acknowledgments, contiguous WAL, and interaction projection. It keeps state and acknowledgment cursors in memory. Restarting it changes the lease epoch. The integrating application owns machine authentication, TLS, credential issuance, and orchestration. Durable event acknowledgments require a durable protocol backend. See the [Go package guide](../../sdk/go/cpkit/README.md).
+Embed the polling protocol handler from `sdk/go/cpkit` in a Go control plane. The kit handles heartbeats (tracking `ActiveRunCount` and `Labels`), bundles, leases, command acknowledgments, contiguous WAL, and interaction projection. It keeps state and acknowledgment cursors in memory. Restarting it changes the lease epoch. The integrating application owns machine authentication, TLS, credential issuance, and orchestration. Durable event acknowledgments require a durable protocol backend. See the [Go package guide](../../sdk/go/cpkit/README.md).
+
+| `cpkit` area | Methods |
+| --- | --- |
+| Fleet & Run snapshots | `Machines()`, `Machine(id)`, `Machine.Online(now, staleAfter)`, `ListRuns()`, `GetRun(runID)` |
+| Interactive commands | `StartRun`, `DeliverInput`, `AbortTurn`, `WithdrawInput`, `CompactSession`, `AnswerInteraction`, `CancelRun` |
+| Event consumption | `WatchRun`, `ReadRunEvents(runID, afterIndex, limit)`, `WaitRunEvents(ctx, runID, afterIndex, limit)` |
+| Policy bundles | `SetBundle(machineID, bundle)` (empty entries with a newer version clear cached bundles), `Bundle(machineID)` (deep copy of effective bundle, falling back to default `""`, or `nil`) |
 
 Use the machine's `RuntimeCapabilities` and `refused_options` to choose per-Run approvals, MCP tool allowlists, and user configuration modes. `ListRuntimeSessions` depends on the driver's native session discovery support. `ListRuns` reads the daemon's Run records. See the [compatibility matrix](runtime-compatibility.md).
 
 `ProbeRuntimes` gives best-effort evidence of installation, login, and upstream native model catalogs. Use an external model or MCP gateway to enforce shared rate limits, routing, logging, and `allowed_models`.
+
+### Reconstructing UI state in TypeScript
+
+`@agentd/sdk` exports `observeRun(records)` and `diagnoseRun(view, { nowMs, stallAfterMs })`. `observeRun` accepts ordered records from one stream (including reconnect duplicates) and returns the last sequence, `hasGap` / `gaps`, negotiated capabilities and `capabilityHistory`, pending interactions, root context, tools, `turns` (with `forkAnchor`), `sessionTree` (`unlinked` preserves missing parents or cycles), `phase`, and `failure`. Only a root `RUN_TERMINAL` ends a Run.
+
+```ts
+import { diagnoseRun, observeRun, type RecordEnvelope } from "@agentd/sdk";
+
+function inspect(records: RecordEnvelope[]) {
+  const view = observeRun(records);
+  const advice = diagnoseRun(view, { nowMs: Date.now(), stallAfterMs: 60_000 });
+  return {
+    pending: view.pending,
+    turns: view.turns,
+    sessionTree: view.sessionTree,
+    context: view.context,
+    terminal: view.terminal,
+    advice,
+  };
+}
+```
+
+### Advanced SDK & RPC patterns
+
+| Use case | API / package | Notes |
+| --- | --- | --- |
+| Desktop host & dynamic grants | `sdk/go/local` | `EnsureLocal`, `Grant`, `Discover`/`Models`, `NewSession`, `Activity` |
+| Native inventory & anchored fork | `GetRuntimeInventory` / `ForkRun` (`fork_anchor`) | Per-section completeness; check `supports_fork_anchor` before forking |
+| Live effort & idle model switch | `SetReasoningEffort` / `DeliverModelInput` | Switch effort or `TurnModelOptions` on idle sessions without restarting |
+| Turn-scoped interrupt & queue edits | `InterruptTurn` / `UpdateQueuedInput` | Keep queued inputs on interrupt; edit/withdraw/move under dequeue lock |
+| Pre-warming & live preview | `PrepareRuntime` / `include_assistant_preview` | Opt-in empty-directory warmup; Redactor-filtered preview text |
+| Fast UI catalog reads | `ProbeRuntimes` / `StreamRuntimeProbes` (`catalog_only`) | Skip auth/quota at `MODELS`; short-TTL `PARTIAL` preview at `LOCAL` |
+| Personal concurrency limit | `SetLocalConcurrency` | Persist `max_concurrent_runs` (1–64) live on standalone personal Profiles |
+| Flat tool-name gateway adapter | `sdk/go/responsebridge` | Per-request `FlattenRequest` and `RestoreSSELine` / `RestoreResponse` |

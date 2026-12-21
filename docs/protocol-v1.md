@@ -6,15 +6,17 @@
 
 ---
 
-## 1. 协议分层：三组清晰分离的 gRPC / Connect 服务
+## 1. 协议分层：五组清晰分离的 gRPC / Connect 服务（共 78 个 RPC）
 
-`agentd.v1` 将通信契约拆分为三组职责正交的服务，均由同一套 Protobuf 消息模型支撑：
+`agentd.v1` 将通信契约拆分为五组职责正交的服务，均由同一套 Protobuf 消息模型支撑（完整逐方法参考见自动生成的 [Protobuf RPC 契约参考](protocol-reference.md)）：
 
-| 服务 | 文件 | 方向与传输 | 消费方 |
-|---|---|---|---|
-| **`ControlPlaneService`** | [`control_plane.proto`](../proto/agentd/v1/control_plane.proto) | `agentd` → 控制面（主动出站 HTTP/2 Connect/gRPC，支持 HTTP/1.1 长轮询兜底） | 外部研发平台、Java/Spring Boot 平台、任意第三方控制面 |
-| **`DaemonService`** | [`daemon.proto`](../proto/agentd/v1/daemon.proto) | 本机客户端 → `agentd`（UDS / Named Pipe / Loopback HTTP+Bearer） | `agentd` CLI、本地脚本、桌面 IDE/应用 |
-| **`DriverPluginService`** | [`driver_plugin.proto`](../proto/agentd/v1/driver_plugin.proto) | `agentd` → 外置插件进程（`hashicorp/go-plugin` 本地 gRPC） | 社区/第三方非内置 Driver（Go/TS/Python/Rust，如可选 OAR Bridge） |
+| 服务 | 文件 | RPC 数 | 方向与传输 | 消费方 |
+|---|---|---|---|---|
+| **`DaemonService`** | [`daemon.proto`](../proto/agentd/v1/daemon.proto)（含 [`local_host.proto`](../proto/agentd/v1/local_host.proto) 消息） | 44 | 本机客户端 → `agentd`（UDS / Named Pipe / Loopback HTTP+Bearer） | `agentd` CLI、本地脚本、桌面 IDE/应用、`sdk/go/local` |
+| **`ControlPlaneService`** | [`control_plane.proto`](../proto/agentd/v1/control_plane.proto) | 13 | `agentd` → 控制面（主动出站 HTTP/2 Connect/gRPC，支持 HTTP/1.1 长轮询兜底） | 外部研发平台、Java/Spring Boot 平台、`sdk/go/cpkit` |
+| **`DriverPluginService`** | [`driver_plugin.proto`](../proto/agentd/v1/driver_plugin.proto) | 11 | `agentd` → 外置驱动插件（`hashicorp/go-plugin` 本地 gRPC） | 社区/第三方非内置 Driver（Go/TS/Python/Rust） |
+| **`HookPluginService`** | [`hook_plugin.proto`](../proto/agentd/v1/hook_plugin.proto) | 6 | `agentd` → 外置生命周期钩子插件（`hashicorp/go-plugin` 本地 gRPC） | 企业合规/审批/密钥库 Hook（如 `agentd-hook-secret-vault`） |
+| **`WorkspacePluginService`** | [`workspace_plugin.proto`](../proto/agentd/v1/workspace_plugin.proto) | 4 | `agentd` → 外置工作区插件（`hashicorp/go-plugin` 本地 gRPC） | 容器/MicroVM/远程构建沙箱扩展 |
 
 ### 多协议零代理互通
 - Go 服务端与客户端采用 **`connect-go`**，同一个 HTTP handler 同时原生处理 **Connect（HTTP/1.1 + HTTP/2 JSON/Binary）**、**标准 gRPC（HTTP/2）** 与 **gRPC-Web**。
@@ -494,3 +496,9 @@ GetRunResponse.supports_prior_context 指示本机独占对话可以向新启动
 GetStatus.machine.max_concurrent_runs 返回当前生效值，active_run_count 包含已预留的启动和仍在内核中的独立运行，每个运行只占一份。仅本机已认证的操作员、个人节点、无控制面连接配置且未由环境变量覆盖时，can_set_local_concurrency 为真。SetLocalConcurrency 要求目标值 1 至 64 及读取时的 expected_max_concurrent_runs。服务核对内存和当前配置文件，原子持久化 max_concurrent_runs，再更新准入检查。过期写入应拒绝，调用方须重新读取。调低时不终止任何任务。已占用数可暂时大于上限。排队消息、预热空进程和助手内部工具不独立计数。
 
 本机运行完成一轮后，仍保留原生会话以便继续追问的空闲运行不占用 active_run_count 和新的启动准入名额。远程控制面运行及持有租约的运行、尚未完成首轮的空会话、存在未结束工具调用或活跃子任务的运行，以及正在启动、生成、存在待投递排队消息或待落盘输入、等待用户回答或审批、停止中的运行继续占用名额。空闲运行仍可通过原有 run_id 接收追问，从空闲态唤醒与 StartRun 共用并发准入检查；满载时直接拒绝且不持久化失败回执，腾出名额后可用同一 command_id 重试并重新计入占用。已占用名额的运行继续接收排队或插话输入不重复消耗名额。守护进程不会因为释放名额而删除会话、工作区、历史事件或幂等回执。
+
+### 结构化输出校验、防误围栏与临时 MCP 令牌
+
+- **结构化输出校验与原生 `outputSchema` 透传**：当 `RunSpec.output_schema_json` 设置时，支持原生 Schema 的驱动（如 Codex `turn/start`）直接下发 `outputSchema`。内核校验器从多候选 JSON 片段中筛选通过 Schema 校验的有效结果；在 `strict_output_schema = true` 且无合法结果时以 `FAILURE_CODE_OUTPUT_SCHEMA_INVALID` 收尾。
+- **已确认终态防围栏（`IsTerminalAcked`）**：本地隧道轮询器跳过已在 WAL 中确认终态送达的 Run，防止在重连或续租边界出现事后误围栏；`cpkit` 同样保护同一机器已完成的 Run 不被其后续 `ClaimRuns` 误围栏。
+- **锁定 HTTP MCP 的逐 Run 临时 Bearer Token**：经 `allow_ephemeral_bearer_token` 显式授权的锁定 HTTP MCP 服务，可由 `BeforeStartRun` Hook 补丁通过 `mcp_bearer_tokens` 注入单次运行的临时 Bearer Token。令牌仅存在于当前进程内存与受控出站请求头中，不落盘、不进入后续 Hook 请求，并自动注册进 `Redactor`。

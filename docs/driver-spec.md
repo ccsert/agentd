@@ -181,7 +181,7 @@ spec:
    - `claude` 驱动在连续两次不可重试 `401 / authentication_error` 且无流式进展时自动快速失败并回收子进程，同时保留对 `429`/`503` 重试恢复的兼容；
    - `UsageMetrics` 诚实标注 `source`、`scope`、`complete`、`model_id`、`provider_id`、`reasoning_tokens` 与上下文窗口占用。
 3. **细粒度认证就绪探测与并行心跳刷新（`v0.18.0`）**：
-   - 全部 5 类内置驱动与外置插件上报 `RuntimeAuthState`（`AUTHENTICATED` / `UNAUTHENTICATED` / `NOT_PROBED` / `UNKNOWN` / `PROBE_FAILED`）、`probed_at` 与脱敏 `probe_error`（Codex 兼容解析可选 `quota_windows`，Cursor 诚实上报 `NOT_PROBED`）；
+   - 全部内置协议族与外置插件上报 `RuntimeAuthState`（`AUTHENTICATED` / `UNAUTHENTICATED` / `NOT_PROBED` / `UNKNOWN` / `PROBE_FAILED`）、`probed_at` 与脱敏 `probe_error`（Codex 兼容解析可选 `quota_windows`，Cursor 诚实上报 `NOT_PROBED`）；
    - `spi.RuntimeRegistry.ProbeAll` 限制并发，在驱动开始时分配独立探测预算。心跳异步刷新并对短暂失败去抖。ACP 内置预设优先采用可验证的原生模型及认证探测结果，再使用握手元数据补足；执行使用同一套 ACP 会话、多轮、取消和 MCP 入口。
 4. **Codex 探测预算与心跳去抖（`v0.19.0`）**：
    - 启动握手与账号查询分别最多等待 12、10 秒。`account/read` 出错后可用 `codex login status` 确认本机登录。模型列表（含分页）、配额和配置读取的上限分别为 6、3、2 秒。模型探测优先读取目录和默认选择，为进程清理预留时间。调用方的剩余时间不足以完成可选的额度查询时跳过该请求，保留账号查询已返回的额度，后续普通心跳再刷新。
@@ -191,7 +191,7 @@ spec:
 
 Codex、Claude、Pi 和 ACP 驱动支持 `auto`、`ask`、`unattended`、`auto_safe`。agentd 的 Cursor 驱动以显式命令 `cursor-agent` 启动 print 模式，仅接受 `auto` 或默认模式。
 
-- Codex 在原生和受管会话各自的 `CODEX_HOME` / `CODEX_SQLITE_HOME` 视图内执行、探测或列举相应会话。宿主审批校验 `approvalsReviewer=user`。Codex 配置负责执行逐服务 `allowed_tools`。自动放行 MCP elicitation 要求服务来自已核验的注册、服务锁定、无逐工具限制，且请求携带显式空表单。代供协议限于 `OPENAI_RESPONSES`。`0.175.0` 拒绝 `wire_api="chat"`，也缺少同时关闭全部用户配置并保留原会话存储视图的启动方式，驱动据此拒绝 `exclude`。
+- Codex 在原生和受管会话各自的 `CODEX_HOME` / `CODEX_SQLITE_HOME` 视图内执行、探测或列举相应会话。宿主审批校验 `approvalsReviewer=user`。Codex 配置负责执行逐服务 `allowed_tools`。自动放行 MCP elicitation 要求服务来自已核验的注册、服务锁定、无逐工具限制，且请求携带显式空表单。代供协议限于 `OPENAI_RESPONSES`。`0.175.0` 拒绝 `wire_api="chat"`，也缺少同时关闭全部用户配置并保留原会话存储视图的启动方式，驱动据此拒绝 `exclude`。在支持原生 Schema 的轮次，`turn/start` 直接透传 `outputSchema`；退出收尾时先关闭 `stdin` 再触发进程组终止，并在 `SIGKILL` 后短暂等待确认退出，避免误报 `CLEANUP_STATE_TIMEOUT`。Codex 与 DSH 均保留原生子模型元数据。
 - Codex 将 `item/tool/requestUserInput` 中每个 `isSecret=true` 的问题映射为 `kind=secret`。未声明或显式为 `false` 的问题仍为 `question`。同组各题沿用原请求 ID、顺序、选项和自由输入规则。含保密题的原生帧仅保留脱敏占位，宿主从逐题控制事件读取提示。开启宿主交互时，空答案表示拒绝该题，逐题收齐后才回复原生请求。关闭宿主交互时整组拒绝。
 - Claude 的逐服务 `allowed_tools` 要求 `exclude` 与唯一且无歧义的命名。首轮前回读 `get_settings` 确认有效的 `permissions.ask`，并通过 `mcp_status` 核对注册来源和原始工具名。审批依据结构化工具名。账号探测识别仅 `ANTHROPIC_API_KEY` 的配置，模型探测将 `get_context_usage` 的结果归到 `get_settings` 确认的实际模型。当前驱动未实现 `ListSessions`。
 - Pi 以受管配置和内嵌 `managed.ts` 提供审批、宿主提问、`exclude`、stdio 与 Streamable HTTP MCP。逐服务 `allowed_tools` 同时检查直调与 codemode。`ListSessions` 分页读取原生持久会话，分叉调用 `--fork`。离线 `auth check` 的 `ready` 只确认本地凭据可用。
@@ -307,7 +307,7 @@ DSH 若仍有未同步的旧版 settings.yaml，迁移必须等到正式启动�
 
 Codex 驱动仅在显式要求工作区写入时，为新建、恢复及分叉的线程设置 workspace-write。要求启动响应确认工作目录、工作区写入策略和审批方式，然后才交付第一条消息。预热阶段不授予写权限。auto 继续允许宿主接收问题，不授予主目录或其他会话的写入权限。未选择此项时沿用原生配置。
 
-工作树提供方只在显式恢复受管工作树时核验同一会话、源目录和 Git 注册信息。恢复沿用原始基线和保留策略。受保护的手动移除在工作树锁内复查归属、分支、基线及包含忽略文件的工作区状态，不强制删除、不删除分支、不清扫其他注册记录。
+工作树提供方只在显式恢复受管工作树时核验同一会话、源目录和 Git 注册信息。恢复沿用原始基线和保留策略。受保护的手动移除在工作树锁内复查归属、分支、基线及包含忽略文件的工作区状态，不强制删除、不删除分支、不清扫其他注册记录。对于新建的本机托管 Git 工作树，`ApplyWorkspaceMerge` 在核验共享基线、源分支与 HEAD 未移动、工作区和索引干净、目录授权以及 `expected_merged_tree_sha` 后，可直接回写普通文件（保留权限与回滚日志，不暂存、不提交、不移动引用）。
 
 本机 prior_context 作为同一条用户输入的参考前缀，仅在打开驱动时合成。原生会话可以保存合成后的实际输入。语义记录沿用用户原始正文与 input_id，不将历史伪装成新的操作或系统指令。
 

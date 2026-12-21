@@ -65,7 +65,7 @@ Use HTTPS or SSH. HTTP is limited to loopback. For SSH use `ssh_private_key` and
 
 | Key | Default | Behavior |
 |---|---|---|
-| `runtimes_dir` | `~/.agentd/runtimes.d` | Declarative ACP runtime YAML manifests. |
+| `runtimes_dir` | `~/.agentd/runtimes.d` | Declarative ACP runtime YAML manifests (supports `spec.capabilitiesOverride.disableMcp: true` to forbid MCP injection). |
 | `plugins_dir` | `~/.agentd/plugins` | External `agentd-driver-*`, `agentd-workspace-*`, and `agentd-hook-*` executables. |
 | `hooks_dir` | `~/.agentd/hooks.d` | Declarative ProtoJSON stdio lifecycle hooks. |
 | `skills_dir` | `~/.agentd/skills` | Default search directory for bare Skill names. |
@@ -76,6 +76,7 @@ Use HTTPS or SSH. HTTP is limited to loopback. For SSH use `ssh_private_key` and
 | Key | Default | Behavior |
 |---|---|---|
 | `control_plane_endpoint` | Empty | Control-plane URL. An empty endpoint or `daemon run --local` keeps the daemon in local-only mode. |
+| `heartbeat_only` | Boolean | `false` | Opt-in lightweight registration and heartbeat-only mode (forces `local_sync_mode: off` and `remote_dispatch_mode: disabled`; requires server negotiation). |
 | `local_sync_mode` | `off` | `off`, `metadata_usage`, or `full_redacted`. A Run may choose a lower sync level within Profile and cached policy limits. |
 | `remote_dispatch_mode` | `isolated_only` | `disabled`, `isolated_only`, or `allow_all`. The default requires a non-local workspace mode for remote dispatch. |
 | `max_remote_concurrent_runs` | `0` | Remote dispatch cap. Zero inherits the total concurrency limit. |
@@ -133,6 +134,14 @@ allowed_artifact_hosts:
 | `AGENTD_CONTROL_PLANE_ENDPOINT` | Overrides `control_plane_endpoint`. |
 | `AGENTD_LISTEN_ADDR` | Overrides `listen_addr`. |
 | `AGENTD_LOG_LEVEL` | Overrides `log_level`. |
+| `AGENTD_MAX_CONCURRENT_RUNS` | Overrides `max_concurrent_runs` (disables online `SetLocalConcurrency` updates while set). |
+| `AGENTD_AUTO_GC_ENABLED` | Overrides `auto_gc_enabled` (`true` / `false`). |
+| `AGENTD_DISABLE_KEYRING` | Set to `1` to bypass the OS keyring in isolated tests or unattended environments (non-login `HOME` on macOS also skips the login keychain automatically). |
+| `AGENTD_MASTER_KEY` | Optional 32-byte encryption master key (hex or standard Base64), overriding OS keyring and `.dek.key`. |
+| `AGENTD_LANG` | Default CLI display language (`auto` / `zh` / `en`). |
+| `NO_COLOR` / `CLICOLOR_FORCE` | Terminal ANSI color controls (overridden by explicit `--color`). |
+
+Standalone personal Profiles (local auth enabled, no `control_plane_endpoint`, and no `AGENTD_MAX_CONCURRENT_RUNS` override) can persist live `max_concurrent_runs` updates (1–64) via `SetLocalConcurrency` without restarting active Runs.
 
 ## Explain configuration sources
 

@@ -41,12 +41,12 @@
   <path class="dashed" d="M640 507V530H186V550M640 530H1094V550M490 530V550M792 530V550"/>
   <rect class="card" x="44" y="205" width="566" height="90" rx="8"/>
   <text class="card-title" x="60" y="233">Local clients &amp; SDKs</text>
-  <text class="mono" x="60" y="256">CLI / Go / TypeScript / Java → DaemonService</text>
+  <text class="mono" x="60" y="256">CLI / Go (local) / TS / Java → DaemonService</text>
   <text class="text" x="60" y="275">Unix domain socket · Named Pipe · Loopback + Bearer Token</text>
   <rect class="card" x="670" y="205" width="566" height="90" rx="8"/>
   <text class="card-title" x="686" y="233">Control plane</text>
   <text class="mono" x="686" y="256">ControlPlaneService · outbound HTTP/2 Connect / gRPC</text>
-  <text class="text" x="686" y="275">HTTP/1.1 fallback · claim, push, poll, and heartbeat</text>
+  <text class="text" x="686" y="275">HTTP/1.1 fallback · cpkit · heartbeat-only</text>
   <rect class="blue-card" x="44" y="321" width="1192" height="186" rx="8"/>
   <text class="card-title" x="64" y="353">agentd pure-Go microkernel</text>
   <text class="mono" x="64" y="377">spi + core  ·  registry dispatch, run lifecycle, and first-hook redaction</text>
@@ -64,12 +64,12 @@
   <text class="text" x="953" y="449">Durable store behind spi.Store</text>
   <rect class="card" x="44" y="550" width="280" height="91" rx="8"/>
   <text class="card-title" x="60" y="578">Pluggable drivers</text>
-  <text class="mono" x="60" y="601">codex / claude / pi / cursor / acp</text>
-  <text class="text" x="60" y="620">runtimes.d + go-plugin</text>
+  <text class="mono" x="60" y="601">12 families · codex / claude / pi / acp +8</text>
+  <text class="text" x="60" y="620">20 built-ins · runtimes.d · go-plugin</text>
   <rect class="card" x="348" y="550" width="280" height="91" rx="8"/>
   <text class="card-title" x="364" y="578">Workspaces</text>
-  <text class="mono" x="364" y="601">localdir / gitworktree / docker</text>
-  <text class="text" x="364" y="620">Shadow Git · workspace-plugin</text>
+  <text class="mono" x="364" y="601">localdir / ephemeral / gitworktree / docker</text>
+  <text class="text" x="364" y="620">Shadow Git · snapshots · workspace-plugin</text>
   <rect class="card" x="652" y="550" width="280" height="91" rx="8"/>
   <text class="card-title" x="668" y="578">Hooks &amp; Secret Vault</text>
   <text class="mono" x="668" y="601">agentd-hook-secret-vault</text>
