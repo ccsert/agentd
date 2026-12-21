@@ -118,6 +118,15 @@ func (k *Kit) SetBundle(machineID string, bundle *pb.CapabilityBundle) error {
 	return nil
 }
 
+// Bundle returns a deep copy of the effective capability bundle for a machine,
+// falling back to the default bundle ("") when no override exists. It returns
+// nil when neither is set.
+func (k *Kit) Bundle(machineID string) *pb.CapabilityBundle {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return proto.CloneOf(k.bundleLocked(machineID))
+}
+
 func (k *Kit) bundleLocked(machineID string) *pb.CapabilityBundle {
 	if bundle := k.bundles[machineID]; bundle != nil {
 		return bundle

@@ -970,3 +970,79 @@ func TestListRunsOrderAndIsolation(t *testing.T) {
 	}()
 	wg.Wait()
 }
+
+func TestBundleGetterAndIsolation(t *testing.T) {
+	k, _ := testKit(t)
+
+	if got := k.Bundle(""); got != nil {
+		t.Fatalf("expected nil default bundle when unset, got %+v", got)
+	}
+	if got := k.Bundle("machine-1"); got != nil {
+		t.Fatalf("expected nil machine bundle when unset, got %+v", got)
+	}
+
+	defaultBundle := &pb.CapabilityBundle{
+		BundleVersion: "default-v1",
+		Skills:        []*pb.SkillSpec{{Name: "review", Description: "Code review", Content: "check tests"}},
+		InstructionLayers: []*pb.InstructionLayer{
+			{Id: "base", Scope: "org", Priority: 10, Content: "be concise"},
+		},
+		McpServers: []*pb.McpServerSpec{{Name: "docs", Transport: "stdio"}},
+	}
+	if err := k.SetBundle("", defaultBundle); err != nil {
+		t.Fatal(err)
+	}
+
+	gotDefault := k.Bundle("any-machine")
+	if gotDefault == nil || gotDefault.GetBundleVersion() != "default-v1" ||
+		len(gotDefault.GetSkills()) != 1 || gotDefault.GetSkills()[0].GetName() != "review" ||
+		len(gotDefault.GetInstructionLayers()) != 1 || gotDefault.GetInstructionLayers()[0].GetContent() != "be concise" {
+		t.Fatalf("unexpected default bundle for arbitrary machine: %+v", gotDefault)
+	}
+
+	// Mutating the returned bundle must not mutate Kit's internal state.
+	gotDefault.BundleVersion = "mutated"
+	gotDefault.Skills[0].Content = "corrupted"
+	gotDefault.InstructionLayers[0].Content = "corrupted"
+	gotDefault.McpServers[0].Name = "corrupted"
+
+	againDefault := k.Bundle("other-machine")
+	if againDefault.GetBundleVersion() != "default-v1" ||
+		againDefault.GetSkills()[0].GetContent() != "check tests" ||
+		againDefault.GetInstructionLayers()[0].GetContent() != "be concise" ||
+		againDefault.GetMcpServers()[0].GetName() != "docs" {
+		t.Fatalf("default bundle internal state was mutated: %+v", againDefault)
+	}
+
+	// Machine-specific bundle overrides default without affecting other machines.
+	override := &pb.CapabilityBundle{
+		BundleVersion: "machine-1-v2",
+		McpServers:    []*pb.McpServerSpec{{Name: "special", Locked: true}},
+	}
+	if err := k.SetBundle("machine-1", override); err != nil {
+		t.Fatal(err)
+	}
+	gotOverride := k.Bundle("machine-1")
+	if gotOverride == nil || gotOverride.GetBundleVersion() != "machine-1-v2" ||
+		len(gotOverride.GetMcpServers()) != 1 || !gotOverride.GetMcpServers()[0].GetLocked() {
+		t.Fatalf("unexpected machine override bundle: %+v", gotOverride)
+	}
+	if other := k.Bundle("machine-2"); other.GetBundleVersion() != "default-v1" {
+		t.Fatalf("override leaked to other machine: %+v", other)
+	}
+
+	// Mutating override snapshot must not affect Kit's internal state.
+	gotOverride.BundleVersion = "tampered"
+	gotOverride.McpServers[0].Name = "tampered"
+	if check := k.Bundle("machine-1"); check.GetBundleVersion() != "machine-1-v2" || check.GetMcpServers()[0].GetName() != "special" {
+		t.Fatalf("machine override internal state was mutated: %+v", check)
+	}
+
+	// Removing override falls back to default bundle.
+	if err := k.SetBundle("machine-1", nil); err != nil {
+		t.Fatal(err)
+	}
+	if fallback := k.Bundle("machine-1"); fallback.GetBundleVersion() != "default-v1" {
+		t.Fatalf("expected fallback to default bundle after clearing override, got %+v", fallback)
+	}
+}
