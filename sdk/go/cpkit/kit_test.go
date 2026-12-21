@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -516,5 +517,279 @@ func TestWithdrawInputAndCompactSession(t *testing.T) {
 	}
 	if err := <-cCh; err != nil {
 		t.Fatalf("CompactSession failed: %v", err)
+	}
+}
+
+func TestHeartbeatUpdatesStateAndPreservesMetadata(t *testing.T) {
+	k, client := testKit(t)
+	ctx := t.Context()
+	regDesc := &pb.MachineDescriptor{
+		MachineId:         "node-1",
+		ProfileName:       "work",
+		Hostname:          "mac-studio",
+		Os:                "darwin",
+		Arch:              "arm64",
+		AgentdVersion:     "1.2.3",
+		TrustTier:         pb.TrustTier_TRUST_TIER_SHARED_ISOLATED,
+		MaxConcurrentRuns: 4,
+		HeartbeatOnly:     true,
+		Labels:            map[string]string{"env": "dev", "tier": "cpu"},
+		Runtimes: []*pb.RuntimeDescriptor{{
+			RuntimeId: "fixture",
+			Installed: true,
+			Version:   "0.9.0",
+			AuthState: pb.RuntimeAuthState_RUNTIME_AUTH_STATE_UNKNOWN,
+		}},
+	}
+	if _, err := client.RegisterMachine(ctx, request("node-1", &pb.RegisterMachineRequest{Machine: regDesc})); err != nil {
+		t.Fatal(err)
+	}
+
+	assertMetadata := func(m Machine) {
+		t.Helper()
+		d := m.Descriptor
+		if d.GetMachineId() != "node-1" || d.GetProfileName() != "work" || d.GetHostname() != "mac-studio" ||
+			d.GetOs() != "darwin" || d.GetArch() != "arm64" || d.GetAgentdVersion() != "1.2.3" ||
+			d.GetTrustTier() != pb.TrustTier_TRUST_TIER_SHARED_ISOLATED || d.GetMaxConcurrentRuns() != 4 ||
+			!d.GetHeartbeatOnly() {
+			t.Fatalf("descriptor metadata lost: %+v", d)
+		}
+	}
+
+	// Minimal heartbeat updates active_run_count and bundle without wiping runtimes or labels.
+	if _, err := client.Heartbeat(ctx, request("node-1", &pb.HeartbeatRequest{
+		MachineId:               "node-1",
+		ActiveRunCount:          3,
+		CapabilityBundleVersion: "b1",
+	})); err != nil {
+		t.Fatal(err)
+	}
+	m, ok := k.Machine("node-1")
+	if !ok || m.ActiveRunCount != 3 || m.BundleVersion != "b1" {
+		t.Fatalf("unexpected machine after minimal heartbeat: %+v ok=%t", m, ok)
+	}
+	assertMetadata(m)
+	if m.Descriptor.GetLabels()["env"] != "dev" || m.Descriptor.GetLabels()["tier"] != "cpu" || len(m.Descriptor.GetRuntimes()) != 1 {
+		t.Fatalf("minimal heartbeat cleared labels or runtimes: %+v", m.Descriptor)
+	}
+
+	// Updated heartbeat replaces runtimes (models, auth state, version) and labels, preserving descriptor metadata.
+	updatedRuntimes := []*pb.RuntimeDescriptor{{
+		RuntimeId:    "fixture",
+		Installed:    true,
+		Version:      "1.0.0",
+		AuthState:    pb.RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED,
+		DefaultModel: "m-2",
+		Models: []*pb.ModelDescriptor{
+			{Id: "m-1", DisplayName: "Model 1"},
+			{Id: "m-2", DisplayName: "Model 2", IsDefault: true},
+		},
+	}}
+	if _, err := client.Heartbeat(ctx, request("node-1", &pb.HeartbeatRequest{
+		MachineId:      "node-1",
+		ActiveRunCount: 2,
+		Labels:         map[string]string{"env": "prod", "region": "ap-east"},
+		Runtimes:       updatedRuntimes,
+	})); err != nil {
+		t.Fatal(err)
+	}
+	m, ok = k.Machine("node-1")
+	if !ok || m.ActiveRunCount != 2 {
+		t.Fatalf("unexpected active run count: %+v ok=%t", m, ok)
+	}
+	assertMetadata(m)
+	if got := m.Descriptor.GetLabels(); len(got) != 2 || got["env"] != "prod" || got["region"] != "ap-east" {
+		t.Fatalf("labels not updated: %v", got)
+	}
+	rts := m.Descriptor.GetRuntimes()
+	if len(rts) != 1 || rts[0].GetVersion() != "1.0.0" ||
+		rts[0].GetAuthState() != pb.RuntimeAuthState_RUNTIME_AUTH_STATE_AUTHENTICATED ||
+		rts[0].GetDefaultModel() != "m-2" || len(rts[0].GetModels()) != 2 {
+		t.Fatalf("runtimes not updated: %+v", rts)
+	}
+
+	// Mutating returned snapshot does not corrupt kit state.
+	m.Descriptor.Labels["env"] = "corrupted"
+	m.Descriptor.Runtimes[0].Version = "corrupted"
+
+	// Dropping active_run_count back to 0 updates cleanly; negative clamps to 0.
+	if _, err := client.Heartbeat(ctx, request("node-1", &pb.HeartbeatRequest{
+		MachineId:      "node-1",
+		ActiveRunCount: 0,
+	})); err != nil {
+		t.Fatal(err)
+	}
+	m, _ = k.Machine("node-1")
+	if m.ActiveRunCount != 0 || m.Descriptor.GetLabels()["env"] != "prod" || m.Descriptor.GetRuntimes()[0].GetVersion() != "1.0.0" {
+		t.Fatalf("unexpected state after zero heartbeat: %+v", m)
+	}
+
+	// Identical heartbeat does not trigger spurious waiters wakeup.
+	k.mu.Lock()
+	ch := k.changed
+	k.mu.Unlock()
+	if _, err := client.Heartbeat(ctx, request("node-1", &pb.HeartbeatRequest{
+		MachineId:      "node-1",
+		ActiveRunCount: -1,
+		Labels:         map[string]string{"env": "prod", "region": "ap-east"},
+		Runtimes:       updatedRuntimes,
+	})); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-ch:
+		t.Fatal("identical heartbeat unexpectedly signaled changed channel")
+	default:
+	}
+	if m, _ = k.Machine("node-1"); m.ActiveRunCount != 0 {
+		t.Fatalf("negative active_run_count was not clamped to 0: %d", m.ActiveRunCount)
+	}
+}
+
+func TestHeartbeatWakesClaimRunsForNewRuntime(t *testing.T) {
+	k, client := testKit(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if _, err := client.RegisterMachine(ctx, request("worker", &pb.RegisterMachineRequest{
+		Machine: &pb.MachineDescriptor{
+			MachineId:         "worker",
+			MaxConcurrentRuns: 1,
+			Runtimes:          []*pb.RuntimeDescriptor{{RuntimeId: "other", Installed: true}},
+		},
+	})); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := k.StartRun(&pb.RunSpec{RunId: "r-new-rt", RuntimeId: "fixture"}, "worker"); err != nil {
+		t.Fatal(err)
+	}
+	claimedCh := make(chan *pb.ClaimRunsResponse, 1)
+	go func() {
+		resp, err := client.ClaimRuns(ctx, request("worker", &pb.ClaimRunsRequest{
+			MachineId: "worker", MaxClaims: 1, WaitSeconds: 3,
+		}))
+		if err == nil {
+			claimedCh <- resp.Msg
+		}
+	}()
+	time.Sleep(30 * time.Millisecond)
+	if _, err := client.Heartbeat(ctx, request("worker", &pb.HeartbeatRequest{
+		MachineId: "worker",
+		Runtimes: []*pb.RuntimeDescriptor{
+			{RuntimeId: "other", Installed: true},
+			{RuntimeId: "fixture", Installed: true, Version: "2.0.0"},
+		},
+	})); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-claimedCh:
+		if len(got.GetRuns()) != 1 || got.GetRuns()[0].GetSpec().GetRunId() != "r-new-rt" {
+			t.Fatalf("unexpected claim: %+v", got)
+		}
+	case <-ctx.Done():
+		t.Fatal("ClaimRuns did not wake after Heartbeat added compatible runtime")
+	}
+}
+
+func TestConcurrentPushEventsAndCompleteRun(t *testing.T) {
+	const iterations = 20
+	for i := range iterations {
+		k, client := testKit(t)
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		register(t, ctx, client, "worker")
+		runID := "race-run"
+		if _, err := k.StartRun(&pb.RunSpec{RunId: runID, RuntimeId: "fixture"}, "worker"); err != nil {
+			t.Fatal(err)
+		}
+		epoch := claim(t, ctx, client, "worker").GetRuns()[0].GetLease().GetLeaseEpoch()
+		completedAt := timestamppb.Now()
+		const total = uint64(40)
+
+		var watchSeq []uint64
+		var watchDone bool
+		watchErr := make(chan error, 1)
+		go func() {
+			watchErr <- k.WatchRun(ctx, runID, Callbacks{
+				OnRecord: func(r *pb.RecordEnvelope) error {
+					watchSeq = append(watchSeq, r.GetSeq())
+					return nil
+				},
+				OnComplete: func(c *pb.CompleteRunRequest) error {
+					watchDone = c.GetTerminalState() == succeeded
+					return nil
+				},
+			})
+		}()
+
+		var wg sync.WaitGroup
+		wg.Add(3)
+		// PushEvents goroutine: sends contiguous events ending with root RUN_TERMINAL.
+		go func() {
+			defer wg.Done()
+			for seq := uint64(1); seq <= total; seq++ {
+				var rec *pb.RecordEnvelope
+				if seq == total {
+					rec = record(seq, terminal, "")
+					rec.ObservedAt = completedAt
+					rec.GetControlEvent().RunState = succeeded
+				} else {
+					rec = record(seq, requested, "req")
+				}
+				rec.RunId, rec.StreamId = runID, "wal"
+				resp, err := client.PushEvents(ctx, request("worker", &pb.PushEventsRequest{
+					MachineId: "worker", RunId: runID, StreamId: "wal", LeaseEpoch: epoch,
+					Records: []*pb.RecordEnvelope{rec},
+				}))
+				if err != nil || resp.Msg.GetFenced() || resp.Msg.GetAckedSeq() != seq {
+					t.Errorf("iter %d seq %d PushEvents = %+v err=%v", i, seq, resp, err)
+					return
+				}
+			}
+		}()
+		// CompleteRun goroutine racing with PushEvents.
+		go func() {
+			defer wg.Done()
+			if i%2 == 0 {
+				time.Sleep(time.Millisecond)
+			}
+			resp, err := client.CompleteRun(ctx, request("worker", &pb.CompleteRunRequest{
+				MachineId: "worker", RunId: runID, LeaseEpoch: epoch,
+				TerminalState: succeeded, CompletedAt: completedAt,
+			}))
+			if err != nil || !resp.Msg.GetAccepted() || resp.Msg.GetFenced() {
+				t.Errorf("iter %d CompleteRun = %+v err=%v", i, resp, err)
+			}
+		}()
+		// Concurrent reader exercising GetRun & ReadRunEvents snapshots.
+		go func() {
+			defer wg.Done()
+			for range 25 {
+				if _, err := k.GetRun(runID); err != nil {
+					t.Errorf("iter %d GetRun err=%v", i, err)
+					return
+				}
+				if _, _, _, err := k.ReadRunEvents(runID, 0, 50); err != nil {
+					t.Errorf("iter %d ReadRunEvents err=%v", i, err)
+					return
+				}
+			}
+		}()
+		wg.Wait()
+		if err := <-watchErr; err != nil {
+			t.Fatalf("iter %d WatchRun err=%v", i, err)
+		}
+		cancel()
+		if !watchDone || len(watchSeq) != int(total) {
+			t.Fatalf("iter %d watchDone=%t len(watchSeq)=%d want %d", i, watchDone, len(watchSeq), total)
+		}
+		for idx, got := range watchSeq {
+			if got != uint64(idx+1) {
+				t.Fatalf("iter %d watchSeq[%d]=%d want %d", i, idx, got, idx+1)
+			}
+		}
+		snap, err := k.GetRun(runID)
+		if err != nil || snap.State != succeeded || !snap.CompletionReady || len(snap.Pending) != 0 {
+			t.Fatalf("iter %d final snapshot = %+v err=%v", i, snap, err)
+		}
 	}
 }

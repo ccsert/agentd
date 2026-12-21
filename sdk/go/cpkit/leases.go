@@ -2,6 +2,7 @@ package cpkit
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"time"
 
@@ -44,13 +45,38 @@ func (k *Kit) Heartbeat(ctx context.Context, req *connect.Request[pb.HeartbeatRe
 		return connect.NewResponse(res), nil
 	}
 	machine.LastSeen, machine.BundleVersion = now, req.Msg.GetCapabilityBundleVersion()
-	if runtimes := req.Msg.GetRuntimes(); runtimes != nil {
-		machine.Descriptor.Runtimes = proto.CloneOf(req.Msg).GetRuntimes()
+	machine.ActiveRunCount = max(0, req.Msg.GetActiveRunCount())
+	changed := false
+	if desc := machine.Descriptor; desc != nil {
+		if runtimes := req.Msg.GetRuntimes(); runtimes != nil {
+			if !slices.EqualFunc(desc.GetRuntimes(), runtimes, func(a, b *pb.RuntimeDescriptor) bool {
+				return proto.Equal(a, b)
+			}) {
+				desc.Runtimes = cloneRuntimes(runtimes)
+				changed = true
+			}
+		}
+		if labels := req.Msg.GetLabels(); labels != nil {
+			if !maps.Equal(desc.GetLabels(), labels) {
+				desc.Labels = maps.Clone(labels)
+				changed = true
+			}
+		}
+	}
+	if changed {
 		k.notifyLocked()
 	}
 	k.machines[id] = machine
 	k.reconcileLocked(id, req.Msg.GetHeldRunIds(), now)
 	return connect.NewResponse(res), nil
+}
+
+func cloneRuntimes(runtimes []*pb.RuntimeDescriptor) []*pb.RuntimeDescriptor {
+	out := make([]*pb.RuntimeDescriptor, len(runtimes))
+	for i, desc := range runtimes {
+		out[i] = proto.CloneOf(desc)
+	}
+	return out
 }
 
 func (k *Kit) SyncCapabilityBundle(ctx context.Context, req *connect.Request[pb.SyncCapabilityBundleRequest]) (*connect.Response[pb.SyncCapabilityBundleResponse], error) {

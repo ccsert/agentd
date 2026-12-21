@@ -41,9 +41,10 @@ type Kit struct {
 }
 
 type Machine struct {
-	Descriptor    *pb.MachineDescriptor
-	LastSeen      time.Time
-	BundleVersion string
+	Descriptor     *pb.MachineDescriptor
+	LastSeen       time.Time
+	BundleVersion  string
+	ActiveRunCount int32
 }
 
 type Run struct {
