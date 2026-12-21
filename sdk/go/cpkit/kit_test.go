@@ -61,8 +61,15 @@ func register(t *testing.T, ctx context.Context, client agentdv1connect.ControlP
 		MachineId: id, MaxConcurrentRuns: 1, Runtimes: []*pb.RuntimeDescriptor{{RuntimeId: "fixture", Installed: true}},
 	}}
 	result, err := client.RegisterMachine(ctx, request(id, req))
-	if !slices.Contains(must(t, result, err).GetServerCapabilities(), "poll_only") {
+	caps := must(t, result, err).GetServerCapabilities()
+	if !slices.Contains(caps, "poll_only") {
 		t.Fatal("polling was not negotiated")
+	}
+	if !slices.Contains(caps, "sync_capability_bundle") {
+		t.Fatalf("sync_capability_bundle was not negotiated: %v", caps)
+	}
+	if slices.Contains(caps, "heartbeat_only") {
+		t.Fatalf("heartbeat_only unexpectedly advertised for normal registration: %v", caps)
 	}
 }
 
@@ -541,8 +548,10 @@ func TestHeartbeatUpdatesStateAndPreservesMetadata(t *testing.T) {
 			AuthState: pb.RuntimeAuthState_RUNTIME_AUTH_STATE_UNKNOWN,
 		}},
 	}
-	if _, err := client.RegisterMachine(ctx, request("node-1", &pb.RegisterMachineRequest{Machine: regDesc})); err != nil {
-		t.Fatal(err)
+	regResp, err := client.RegisterMachine(ctx, request("node-1", &pb.RegisterMachineRequest{Machine: regDesc}))
+	regCaps := must(t, regResp, err).GetServerCapabilities()
+	if !slices.Contains(regCaps, "sync_capability_bundle") || !slices.Contains(regCaps, "heartbeat_only") {
+		t.Fatalf("heartbeat-only registration missing expected capabilities: %v", regCaps)
 	}
 
 	assertMetadata := func(m Machine) {

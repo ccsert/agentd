@@ -24,9 +24,13 @@ func (k *Kit) RegisterMachine(ctx context.Context, req *connect.Request[pb.Regis
 	machine.Descriptor, machine.LastSeen = proto.CloneOf(desc), time.Now()
 	k.machines[id] = machine
 	k.notifyLocked()
+	caps := []string{"poll_only", "claim_recovery", "fencing", "sync_capability_bundle"}
+	if desc.GetHeartbeatOnly() {
+		caps = append(caps, "heartbeat_only")
+	}
 	return connect.NewResponse(&pb.RegisterMachineResponse{
 		MachineId: id, HeartbeatIntervalSeconds: 5, LeaseTtlSeconds: int32(k.ttl.Seconds()),
-		ServerCapabilities: []string{"poll_only", "claim_recovery", "fencing"},
+		ServerCapabilities: caps,
 	}), nil
 }
 
