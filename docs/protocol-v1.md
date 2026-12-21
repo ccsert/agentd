@@ -431,7 +431,7 @@ RuntimeCapabilities.supports_priority 标记驱动可传递优先服务请求，
 
 活动会话的 GetRun 和 ListRuns 返回当前流已持久化的最近根级用量快照，包括运行时上报的 context_used_tokens 和 context_window_tokens。忽略子代理独立报告，未上报时保持未知。终态使用终态事件。
 
-`ProbeRuntimesRequest` 和 `StreamRuntimeProbesRequest` 追加可选语义的布尔字段 `catalog_only = 4`，仅用于显式 `PROBE_LEVEL_LOCAL`（允许受支持的驱动返回只读 `PARTIAL` 本地缓存预览）与 `PROBE_LEVEL_MODELS`（跳过独立账号与配额补查）级别，忽略 `ACCOUNT` 与 `UNSPECIFIED`，不影响心跳。详见 [模型目录快速读取](model-catalog.md#界面快速读取) 与 [本地模型预览](#本地模型预览local--catalog_only)。
+`ProbeRuntimesRequest` 和 `StreamRuntimeProbesRequest` 追加可选语义的布尔字段 `catalog_only = 4`，仅用于显式 `PROBE_LEVEL_LOCAL`（允许受支持的驱动返回只读 `PARTIAL` 本地缓存预览）与 `PROBE_LEVEL_MODELS`（跳过独立账号与配额补查）级别，忽略 `ACCOUNT` 与 `UNSPECIFIED`，不影响心跳。详见 [模型目录快速读取](model-catalog.md#界面快速读取) 与 [本地模型预览](#local-model-preview)。
 
 ## 空闲会话按轮换模（`DeliverModelInput`）
 
@@ -455,7 +455,7 @@ RuntimeCapabilities.supports_priority 标记驱动可传递优先服务请求，
   - 仅在命令回执确认接受时，与 `command_dedup` 同事务更新 `runs.interaction_policy_proto` 中的 `turn_model`，并保留 `approval_mode`、`user_questions_mode`、`user_configuration_mode`、`service_tier` 等全部非模型字段（任意驱动上报事件都不得修改该配置）。
   - 调用方通过 `GetRun.interaction_policy.turn_model` 读取最新已接受的模型配置，通过事件流中 `USER_INPUT` 事件的 `turn_model` 回放每一轮的模型选择。
 
-## 本地模型预览（`LOCAL` + `catalog_only`）
+## 本地模型预览（`LOCAL` + `catalog_only`） {#local-model-preview}
 
 `ProbeRuntimesRequest` 与 `StreamRuntimeProbesRequest` 的 `catalog_only` 除既有 `MODELS` 级别外，在本机管理接口上还支持显式 `PROBE_LEVEL_LOCAL` 级别（仅限已通过既有传输鉴权的本机请求；非本机监听与 Run Token 权限边界沿用既有 `DaemonServer` 规则）：
 

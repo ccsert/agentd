@@ -45,6 +45,23 @@ func (k *Kit) AbortTurn(ctx context.Context, runID, commandID string, sender *pb
 		Command: &pb.CommandEnvelope_Abort{Abort: &pb.AbortCommand{Reason: reason}}})
 }
 
+// WithdrawInput queues a withdrawal request for a pending queued input and waits for its receipt.
+// Use a stable commandID to resume waiting after cancellation or a timeout.
+func (k *Kit) WithdrawInput(ctx context.Context, runID, commandID string, sender *pb.ActorRef, inputID string) (*pb.CommandResult, error) {
+	if strings.TrimSpace(inputID) == "" {
+		return nil, invalid("input_id is required")
+	}
+	return k.dispatch(ctx, &pb.CommandEnvelope{RunId: runID, CommandId: commandID, Sender: sender,
+		Command: &pb.CommandEnvelope_Withdraw{Withdraw: &pb.WithdrawCommand{InputId: inputID}}})
+}
+
+// CompactSession queues a session compaction request and waits for its receipt.
+// Use a stable commandID to resume waiting after cancellation or a timeout.
+func (k *Kit) CompactSession(ctx context.Context, runID, commandID string, sender *pb.ActorRef, instructions string) (*pb.CommandResult, error) {
+	return k.dispatch(ctx, &pb.CommandEnvelope{RunId: runID, CommandId: commandID, Sender: sender,
+		Command: &pb.CommandEnvelope_Compact{Compact: &pb.CompactCommand{Instructions: instructions}}})
+}
+
 // CancelRun cancels an unclaimed Run immediately or waits for a daemon receipt.
 // An accepted receipt confirms delivery. Use WatchRun for terminal completion.
 func (k *Kit) CancelRun(ctx context.Context, runID, commandID string, sender *pb.ActorRef, reason string, force bool) (*pb.CommandResult, error) {

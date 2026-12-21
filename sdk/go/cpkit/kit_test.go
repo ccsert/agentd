@@ -452,3 +452,69 @@ func TestAbortTurnAndWaitRunEvents(t *testing.T) {
 		t.Fatalf("AbortTurn failed: %v", err)
 	}
 }
+
+func TestWithdrawInputAndCompactSession(t *testing.T) {
+	k, client := testKit(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	register(t, ctx, client, "worker")
+	if _, err := k.StartRun(&pb.RunSpec{RunId: "chat-2", RuntimeId: "fixture"}, "worker"); err != nil {
+		t.Fatal(err)
+	}
+	epoch := claim(t, ctx, client, "worker").GetRuns()[0].GetLease().GetLeaseEpoch()
+	actor := &pb.ActorRef{ActorId: "lead", Kind: "human"}
+
+	if _, err := k.WithdrawInput(ctx, "chat-2", "cmd-w-empty", actor, "  "); connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Fatalf("expected invalid argument for empty input_id, got %v", err)
+	}
+
+	// WithdrawInput
+	wCh := make(chan error, 1)
+	go func() {
+		res, err := k.WithdrawInput(ctx, "chat-2", "cmd-withdraw-1", actor, "in-42")
+		if err == nil && !res.GetAccepted() {
+			err = errors.New("withdraw not accepted")
+		}
+		wCh <- err
+	}()
+	polled, err := client.PollCommands(ctx, request("worker", &pb.PollCommandsRequest{
+		MachineId: "worker", ActiveRunIds: []string{"chat-2"}, WaitSeconds: 2,
+	}))
+	if err != nil || len(polled.Msg.GetCommands()) != 1 || polled.Msg.GetCommands()[0].GetWithdraw().GetInputId() != "in-42" {
+		t.Fatalf("unexpected polled withdraw command: %+v err=%v", polled, err)
+	}
+	if _, err := client.AckCommand(ctx, request("worker", &pb.AckCommandRequest{
+		MachineId: "worker", LeaseEpoch: epoch,
+		Result: &pb.CommandResult{RunId: "chat-2", CommandId: "cmd-withdraw-1", Accepted: true},
+	})); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-wCh; err != nil {
+		t.Fatalf("WithdrawInput failed: %v", err)
+	}
+
+	// CompactSession
+	cCh := make(chan error, 1)
+	go func() {
+		res, err := k.CompactSession(ctx, "chat-2", "cmd-compact-1", actor, "keep decisions")
+		if err == nil && !res.GetAccepted() {
+			err = errors.New("compact not accepted")
+		}
+		cCh <- err
+	}()
+	polled, err = client.PollCommands(ctx, request("worker", &pb.PollCommandsRequest{
+		MachineId: "worker", ActiveRunIds: []string{"chat-2"}, WaitSeconds: 2,
+	}))
+	if err != nil || len(polled.Msg.GetCommands()) != 1 || polled.Msg.GetCommands()[0].GetCompact().GetInstructions() != "keep decisions" {
+		t.Fatalf("unexpected polled compact command: %+v err=%v", polled, err)
+	}
+	if _, err := client.AckCommand(ctx, request("worker", &pb.AckCommandRequest{
+		MachineId: "worker", LeaseEpoch: epoch,
+		Result: &pb.CommandResult{RunId: "chat-2", CommandId: "cmd-compact-1", Accepted: true},
+	})); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-cCh; err != nil {
+		t.Fatalf("CompactSession failed: %v", err)
+	}
+}
