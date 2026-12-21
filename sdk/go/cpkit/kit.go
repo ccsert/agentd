@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -123,12 +125,84 @@ func (k *Kit) bundleLocked(machineID string) *pb.CapabilityBundle {
 	return k.bundles[""]
 }
 
+func (m Machine) Online(now time.Time, staleAfter time.Duration) bool {
+	if m.LastSeen.IsZero() || staleAfter <= 0 {
+		return false
+	}
+	return now.Sub(m.LastSeen) <= staleAfter
+}
+
 func (k *Kit) Machine(machineID string) (Machine, bool) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	machine, ok := k.machines[machineID]
 	machine.Descriptor = proto.CloneOf(machine.Descriptor)
 	return machine, ok
+}
+
+// Machines returns deep-cloned snapshots sorted deterministically by machine ID.
+func (k *Kit) Machines() []Machine {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	type entry struct {
+		id      string
+		key     string
+		machine Machine
+	}
+	entries := make([]entry, 0, len(k.machines))
+	for key, m := range k.machines {
+		id := m.Descriptor.GetMachineId()
+		if id == "" {
+			id = key
+		}
+		m.Descriptor = proto.CloneOf(m.Descriptor)
+		entries = append(entries, entry{id: id, key: key, machine: m})
+	}
+	slices.SortFunc(entries, func(a, b entry) int {
+		if cmp := strings.Compare(a.id, b.id); cmp != 0 {
+			return cmp
+		}
+		return strings.Compare(a.key, b.key)
+	})
+	out := make([]Machine, len(entries))
+	for i, e := range entries {
+		out[i] = e.machine
+	}
+	return out
+}
+
+// ListRuns returns cloned Run snapshots in creation order.
+func (k *Kit) ListRuns() []Run {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	now := time.Now()
+	out := make([]Run, 0, len(k.order))
+	for _, r := range k.order {
+		k.expireLocked(r, now)
+		out = append(out, k.snapshotLocked(r))
+	}
+	return out
+}
+
+func (k *Kit) snapshotLocked(r *run) Run {
+	result := Run{
+		ID: r.spec.GetRunId(), MachineID: r.machine, RuntimeID: r.spec.GetRuntimeId(), Model: r.spec.GetModel(),
+		State: r.state, Completion: proto.CloneOf(r.completion), CompletionReady: r.walDone,
+	}
+	keys := make([]interactionKey, 0, len(r.interactions))
+	for key := range r.interactions {
+		keys = append(keys, key)
+	}
+	slices.SortFunc(keys, func(a, b interactionKey) int {
+		if a.stream != b.stream {
+			return strings.Compare(a.stream, b.stream)
+		}
+		return strings.Compare(a.request, b.request)
+	})
+	for _, key := range keys {
+		result.Pending = append(result.Pending, proto.CloneOf(r.interactions[key]))
+	}
+	return result
 }
 
 // StartRun queues a Run for a compatible machine. Retrying the same explicit

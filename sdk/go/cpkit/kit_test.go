@@ -793,3 +793,180 @@ func TestConcurrentPushEventsAndCompleteRun(t *testing.T) {
 		}
 	}
 }
+
+func TestMachineOnline(t *testing.T) {
+	now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
+	cases := []struct {
+		name       string
+		lastSeen   time.Time
+		staleAfter time.Duration
+		want       bool
+	}{
+		{name: "zero last seen", staleAfter: 10 * time.Second, want: false},
+		{name: "zero stale after", lastSeen: now, staleAfter: 0, want: false},
+		{name: "negative stale after", lastSeen: now, staleAfter: -time.Second, want: false},
+		{name: "exact boundary", lastSeen: now.Add(-10 * time.Second), staleAfter: 10 * time.Second, want: true},
+		{name: "within boundary", lastSeen: now.Add(-9 * time.Second), staleAfter: 10 * time.Second, want: true},
+		{name: "stale beyond boundary", lastSeen: now.Add(-10*time.Second - time.Millisecond), staleAfter: 10 * time.Second, want: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			m := Machine{LastSeen: tc.lastSeen}
+			if got := m.Online(now, tc.staleAfter); got != tc.want {
+				t.Fatalf("Online() = %t, want %t", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestMachinesSortingAndIsolation(t *testing.T) {
+	k, client := testKit(t)
+	ctx := t.Context()
+	for _, id := range []string{"charlie", "alpha", "bravo"} {
+		req := &pb.RegisterMachineRequest{Machine: &pb.MachineDescriptor{
+			MachineId:         id,
+			MaxConcurrentRuns: 1,
+			Labels:            map[string]string{"env": "prod"},
+			Runtimes:          []*pb.RuntimeDescriptor{{RuntimeId: "fixture", Installed: true, Version: "1.0"}},
+		}}
+		if _, err := client.RegisterMachine(ctx, request(id, req)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Inject an entry with a nil Descriptor to verify map-key sorting fallback.
+	k.mu.Lock()
+	k.machines["aardvark"] = Machine{LastSeen: time.Now()}
+	k.mu.Unlock()
+
+	got := k.Machines()
+	wantKeys := []string{"", "alpha", "bravo", "charlie"}
+	if len(got) != len(wantKeys) {
+		t.Fatalf("len(Machines()) = %d, want %d", len(got), len(wantKeys))
+	}
+	for i, wantID := range wantKeys {
+		if got[i].Descriptor.GetMachineId() != wantID {
+			t.Fatalf("Machines()[%d].MachineId = %q, want %q", i, got[i].Descriptor.GetMachineId(), wantID)
+		}
+	}
+	if got[0].Descriptor != nil {
+		t.Fatalf("expected nil descriptor for map-key fallback entry, got %+v", got[0].Descriptor)
+	}
+
+	// Mutating returned descriptor must not affect internal Kit state.
+	got[1].Descriptor.Labels["env"] = "mutated"
+	got[1].Descriptor.Runtimes[0].Version = "mutated"
+	got[1].Descriptor.MachineId = "tampered"
+
+	again, ok := k.Machine("alpha")
+	if !ok {
+		t.Fatal("alpha missing")
+	}
+	if again.Descriptor.GetMachineId() != "alpha" || again.Descriptor.GetLabels()["env"] != "prod" || again.Descriptor.GetRuntimes()[0].GetVersion() != "1.0" {
+		t.Fatalf("internal machine descriptor was mutated: %+v", again.Descriptor)
+	}
+}
+
+func TestListRunsOrderAndIsolation(t *testing.T) {
+	k, client := testKit(t)
+	ctx := t.Context()
+	register(t, ctx, client, "worker")
+
+	if got := k.ListRuns(); len(got) != 0 {
+		t.Fatalf("expected empty ListRuns, got %+v", got)
+	}
+
+	ids := []string{"run-z", "run-a", "run-m"}
+	for _, id := range ids {
+		if _, err := k.StartRun(&pb.RunSpec{RunId: id, RuntimeId: "fixture", Model: "m-" + id}, "worker"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cl := claim(t, ctx, client, "worker").GetRuns()
+	if len(cl) != 1 || cl[0].GetSpec().GetRunId() != "run-z" {
+		t.Fatalf("expected run-z claimed, got %+v", cl)
+	}
+	epoch := cl[0].GetLease().GetLeaseEpoch()
+	reqRec := record(1, requested, "req-1")
+	reqRec.RunId, reqRec.StreamId = "run-z", "wal"
+	if _, err := client.PushEvents(ctx, request("worker", &pb.PushEventsRequest{
+		MachineId: "worker", RunId: "run-z", StreamId: "wal", LeaseEpoch: epoch,
+		Records: []*pb.RecordEnvelope{reqRec},
+	})); err != nil {
+		t.Fatal(err)
+	}
+
+	runs := k.ListRuns()
+	if len(runs) != len(ids) {
+		t.Fatalf("len(ListRuns()) = %d, want %d", len(runs), len(ids))
+	}
+	for i, wantID := range ids {
+		if runs[i].ID != wantID {
+			t.Fatalf("ListRuns()[%d].ID = %q, want %q", i, runs[i].ID, wantID)
+		}
+	}
+	if len(runs[0].Pending) != 1 || runs[0].Pending[0].GetRequestId() != "req-1" {
+		t.Fatalf("expected pending interaction on run-z, got %+v", runs[0].Pending)
+	}
+
+	// Mutating snapshot must not affect internal Kit state.
+	runs[0].Pending[0].RequestId = "mutated"
+	runs[0].Pending[0] = nil
+
+	// Complete run-z and verify Completion snapshot isolation as well.
+	if _, err := client.CompleteRun(ctx, request("worker", &pb.CompleteRunRequest{
+		MachineId: "worker", RunId: "run-z", LeaseEpoch: epoch,
+		TerminalState: succeeded, CompletedAt: timestamppb.Now(),
+	})); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := k.GetRun("run-z")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snap.State != succeeded {
+		t.Fatalf("expected succeeded state, got %s", snap.State)
+	}
+
+	// Re-check pending isolation before completion via a second run.
+	cl2 := claim(t, ctx, client, "worker").GetRuns()
+	if len(cl2) != 1 || cl2[0].GetSpec().GetRunId() != "run-a" {
+		t.Fatalf("expected run-a claimed, got %+v", cl2)
+	}
+	epoch2 := cl2[0].GetLease().GetLeaseEpoch()
+	reqRec2 := record(1, requested, "req-2")
+	reqRec2.RunId, reqRec2.StreamId = "run-a", "wal-2"
+	if _, err := client.PushEvents(ctx, request("worker", &pb.PushEventsRequest{
+		MachineId: "worker", RunId: "run-a", StreamId: "wal-2", LeaseEpoch: epoch2,
+		Records: []*pb.RecordEnvelope{reqRec2},
+	})); err != nil {
+		t.Fatal(err)
+	}
+	list1 := k.ListRuns()
+	list1[0].Completion.RunId = "tampered-completion"
+	list1[1].Pending[0].RequestId = "tampered-req"
+	list2 := k.ListRuns()
+	if list2[0].Completion.GetRunId() != "run-z" {
+		t.Fatalf("Completion snapshot leaked mutation: %+v", list2[0].Completion)
+	}
+	if len(list2[1].Pending) != 1 || list2[1].Pending[0].GetRequestId() != "req-2" {
+		t.Fatalf("Pending snapshot leaked mutation: %+v", list2[1].Pending)
+	}
+
+	// Concurrent ListRuns and StartRun/Machines safety under -race.
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		for range 20 {
+			_ = k.ListRuns()
+			_ = k.Machines()
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for range 20 {
+			_, _ = k.StartRun(&pb.RunSpec{RuntimeId: "fixture"}, "worker")
+		}
+	}()
+	wg.Wait()
+}
