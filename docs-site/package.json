@@ -14,7 +14,7 @@
     "lucide-vue-next": "0.577.0",
     "parse5": "7.3.0",
     "vitepress": "1.6.4",
-    "vue": "3.5.31"
+    "vue": "3.5.48"
   },
   "pnpm": {
     "ignoredBuiltDependencies": ["esbuild"]
