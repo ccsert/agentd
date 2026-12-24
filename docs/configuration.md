@@ -44,7 +44,7 @@
 
 自动回收先按保留期执行 `RunGC`，再统计 Profile 的制品、临时目录、裸仓缓存和托管工作区的文件逻辑大小。Skill 缓存计入制品目录，SQLite 文件独立处理。超过水位线时额外执行一轮回收，保留期缩短为原来的一半，最短保留 24 小时。两轮均保护活跃 Run、正在使用的工作区和待同步记录。SQLite 回收释放的页可复用，自动回收无需压缩数据库文件。水位线用于触发回收。
 
-**Docker 工作区。** `container_image`、`container_workdir` 和 `network_mode` 配置伴生容器及宿主工作目录的绑定挂载。内置 Runtime 仍在宿主环境运行，`network_mode: none` 只限制伴生容器。进程级隔离的部署方式见[架构与安全边界](architecture.md)。
+**Docker 容器内沙箱（`sandbox` 配置块）。** `WORKSPACE_MODE_DOCKER` 将已适配的 Runtime（`codex`、`claude`、`dsh-native`、`pi`、`acp`）直接运行在非 root 隔离容器内；`default_workspace_mode` 支持设为 `docker`。可在 Profile 配置的 `sandbox` 段声明 `default_image`、`allowed_images`、`default_runtime` / `allowed_runtimes`（`runc`、`runsc`、`kata`）、`default_network`（默认 `bridge`）/ `allowed_networks`、`allow_host_gateway`、`container_user`（禁止 `0:0`）、`default_memory_mb` / `max_memory_mb`、`default_cpus` / `max_cpus`、`default_pids_limit` / `max_pids_limit`、`max_sandbox_containers`、`default_session_idle_ttl_seconds`、`proxy_env` 与 `ca_bundle_path`。完整配置与安全约束见[容器内隔离执行规格](sandbox-execution.md)与[架构与安全边界](architecture.md)。
 
 ### 仓库授权和升级顺序
 

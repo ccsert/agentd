@@ -83,14 +83,14 @@ On an active Run, `agentd steer "$run_id" --mode after_turn "Focus on internal/"
 
 Use `--worktree-cleanup on_success --close-after-turn` when the daemon should remove the managed worktree following successful closure. Keep the default `keep` while you intend to inspect files or merge parallel results. `agentd merge-check "$run_a" "$run_b"` previews a three-way merge. For an ordinary directory without Git metadata, pass `--local-worktree --shadow-git` to build the Git baseline outside the original directory.
 
-### Docker workspaces
+### Docker in-container sandboxes
 
 ```bash
-agentd run --runtime codex --docker-image golang:1.26-alpine \
-  --docker-network none "Run the available local tests and summarize failures."
+agentd run --runtime codex --docker-image my-registry/agentd-runtime-codex:latest \
+  --docker-network bridge "Run the available local tests and summarize failures."
 ```
 
-The provider bind-mounts the host working directory into a companion container. Codex and its tools still run in the host environment. `--docker-network none` limits only the companion container. See [operations and hardening](operations.md) for process isolation.
+`WORKSPACE_MODE_DOCKER` executes adapted Runtime CLIs (`codex`, `claude`, `dsh-native`, `pi`, `acp`) directly inside a hardened non-root container with bind-mounted workspace and isolated session storage. Networking defaults to the Profile `sandbox.default_network` (`bridge` by default) and can be set to a custom Docker network or `none`. See [container-isolated execution](sandbox-execution.md) and [operations and hardening](operations.md).
 
 ### Per-Run model provider, Skill, and MCP server
 

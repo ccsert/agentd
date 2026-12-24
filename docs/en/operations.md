@@ -98,11 +98,11 @@ Review the dry-run output, retention policy, and pending sync before collecting 
 
 For a consistent backup, stop and drain the Profile, copy its configuration under restricted access, and use SQLite `.backup` plus `PRAGMA integrity_check` on the copy. Back up the artifact store and separately protect credentials according to their storage policy. Test restoration in a separate Profile before replacing production state. Investigate long-lived readers and transactions if the WAL grows continuously.
 
-### Docker companion containers
+### Docker in-container sandboxes
 
-**Docker workspace security boundary.** `WORKSPACE_MODE_DOCKER` (`agentd run --docker-image`) starts a companion container, bind-mounts a validated host working directory, and keeps the container running with `sleep infinity`. Built-in runtimes such as Codex, Claude, Pi, and ACP still start in the host environment that runs `agentd`. The image, mount destination, and network mode apply only to the companion container. For process isolation in production, deploy `agentd` and the runtime together in a dedicated container or VM, or pair an external WorkspacePlugin that provisions the environment with a DriverPlugin that starts the runtime inside it.
+**Docker in-container isolation (`WORKSPACE_MODE_DOCKER`).** `WORKSPACE_MODE_DOCKER` (`agentd run --docker-image`) runs adapted built-in runtimes (`codex`, `claude`, `dsh-native`, `pi`, `acp`) directly inside hardened non-root containers; unadapted drivers fail closed with `FAILURE_CODE_UNSUPPORTED_OPTION`. On startup, `agentd` reconciles and reaps orphaned containers owned by the Profile, supports both immediate `PER_RUN` teardown and `PER_SESSION` idle reclamation, and reports `node_resources` in `GetStatus` and `Heartbeat`.
 
-Set `container_image`, `container_workdir`, and `network_mode` (default `none`) in `StartRun.spec.workspace`. Use a temporary workspace for local bind mounts. When deploying an isolated environment, avoid mounting the host home or credential directories.
+Set `container_image`, `container_workdir` (default `/workspace`), `network_mode` (defaults to the Profile `sandbox.default_network`, default `bridge`), and `sandbox` (`container_runtime`, `limits`, `extra_mounts`, `lifecycle_mode`, `sandbox_scope_id`) in `StartRun.spec.workspace`. On shared multi-user nodes, enable `PolicyGuardrails.require_isolated_runtime_for_remote: true`, constrain `allowed_images` and `allowed_host_roots`, and never mount host home directories, credential stores, or the Docker socket. See [container-isolated execution](sandbox-execution.md).
 
 ## Plugin lifecycle and SHA-256 allowlist
 

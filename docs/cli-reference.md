@@ -75,7 +75,7 @@
 
 `--watch=false` 会在提交后立即返回，后续需自行管理会话。`--close-after-turn` 需要提示词或附件来触发首轮，并持续观察首轮结果，因此不能与 `--watch=false` 同时使用。
 
-**Docker 工作区。** `--docker-image` 选择伴生容器镜像，`--docker-workdir` 设置宿主工作目录在容器内的挂载路径，`--docker-network` 只设置伴生容器的网络（默认 `none`，也支持 `bridge`）。内置 Runtime 仍在宿主环境执行。生产环境的进程级隔离见[运维与隔离验证](operations.md)。
+**Docker 容器内沙箱。** `--docker-image` 选择容器镜像（须包含目标 Runtime CLI；若 Profile 已配置 `sandbox.default_image` 也可省略并直接传入沙箱标志），`--docker-workdir` 设置宿主工作目录在容器内的挂载路径（默认 `/workspace`），`--docker-network` 设置容器网络（默认取 Profile `sandbox.default_network`，缺省为 `bridge`，支持自定义网络或 `none`）。支持配套沙箱参数：`--sandbox-scope <id>`（按隔离域持久化会话目录以支持跨容器冷恢复）、`--extra-mount <host>:<container>[:ro|rw]`（可重复，挂载团队共享目录）、`--sandbox-runtime <runc|runsc|kata>`、`--sandbox-lifecycle <per_run|per_session>`、`--sandbox-idle-ttl <秒>`、`--sandbox-memory-mb`、`--sandbox-cpus`、`--sandbox-pids`、`--sandbox-writable-rootfs` 与 `--force-new-container`。已适配驱动（`codex`、`claude`、`dsh-native`、`pi`、`acp`）直接在非 root 容器内执行，未适配驱动 fail-closed 拒绝。完整配置见[容器内隔离执行规格](sandbox-execution.md)与[运维与隔离验证](operations.md)。
 
 `agentd sessions` 读取驱动可发现的原生会话。Codex 与 Pi 支持分页，Antigravity 按传入的 `--workdir` 过滤。查询指定项目的 Gemini 历史时，使用 `--workdir` 指明项目目录。Claude 驱动当前未接入原生列表。本机和远程 Run 记录可通过 `agentd runs` 查看。ACP 的 `agentd withdraw` 适用于尚在 agentd 队列中的输入。CLI 与驱动范围见[兼容性矩阵](runtime-compatibility.md)。
 

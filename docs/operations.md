@@ -142,9 +142,9 @@ agentd --profile "$profile" runtime list --level local
 
 可执行文件尚未就位时，`test-acp` 在 `INSTALLED` 列应显示 `false`。把待测可执行文件放在该路径，按实际 CLI 的 stdio 启动方式填写 `args`，然后以 `--runtime test-acp` 和同一临时工作区运行。可移除 Codex 专用配置和参数，改用待测 CLI 支持的网关环境变量或临时配置。完整清单格式见 [Runtime Driver 规范](driver-spec.md)。
 
-**Docker 工作区的安全边界。** `WORKSPACE_MODE_DOCKER`（`agentd run --docker-image`）启动伴生容器，把校验过的宿主工作目录绑定挂载到容器内，并以 `sleep infinity` 保持容器运行。Codex、Claude、Pi 和 ACP 等内置 Runtime 仍在 `agentd` 所在宿主环境启动。容器镜像、挂载路径和网络配置只作用于伴生容器。生产环境需要进程级隔离时，将 `agentd` 和 Runtime 一起部署到独立容器或 VM，或由外置 WorkspacePlugin 准备隔离环境并配合 DriverPlugin 在其中启动 Runtime。
+**Docker 容器内隔离执行（`WORKSPACE_MODE_DOCKER`）。** `WORKSPACE_MODE_DOCKER`（`agentd run --docker-image`）在加固的非 root 容器内直接运行已适配的 Runtime CLI（`codex`、`claude`、`dsh-native`、`pi`、`acp`），未适配驱动 fail-closed 返回 `FAILURE_CODE_UNSUPPORTED_OPTION`。启动时自动清扫本 Profile 遗留的孤儿容器，运行中支持 `PER_RUN` 立即销毁与 `PER_SESSION` 空闲超时回收，并通过 `GetStatus` / `Heartbeat` 上报 `node_resources`。
 
-通过 `StartRun.spec.workspace` 设置 `container_image`、`container_workdir` 和 `network_mode`（默认 `none`）。挂载本地目录时使用临时工作区。部署隔离环境时，避免挂载宿主机 HOME 或凭据目录。
+通过 `StartRun.spec.workspace` 设置 `container_image`、`container_workdir`（默认 `/workspace`）、`network_mode`（默认取 Profile 的 `sandbox.default_network`，缺省为 `bridge`）及 `sandbox`（`container_runtime`、`limits`、`extra_mounts`、`lifecycle_mode`、`sandbox_scope_id`）。服务端多用户节点建议开启 `PolicyGuardrails.require_isolated_runtime_for_remote: true` 并收敛 `allowed_images` 与 `allowed_host_roots`，禁止挂载宿主机 HOME、凭据目录或 Docker Socket。详见[容器内隔离执行规格](sandbox-execution.md)。
 
 ## 5. Pre-1.0 升级与 GoReleaser 发布
 

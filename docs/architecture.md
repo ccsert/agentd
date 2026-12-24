@@ -211,7 +211,7 @@ flowchart LR
 - **本地原地目录模式（仅个人私有直连或显式授权路径允许）**：
   - 严格校验 `cwd` 位于用户配置白名单内，且通过 `filepath.EvalSymlinks` 防止符号链接穿越。
 
-**Docker 工作区的安全边界。** `WORKSPACE_MODE_DOCKER`（`agentd run --docker-image`）启动伴生容器，把校验过的宿主工作目录绑定挂载到容器内，并以 `sleep infinity` 保持容器运行。Codex、Claude、Pi 和 ACP 等内置 Runtime 仍在 `agentd` 所在宿主环境启动。容器镜像、挂载路径和网络配置只作用于伴生容器。生产环境需要进程级隔离时，将 `agentd` 和 Runtime 一起部署到独立容器或 VM，或由外置 WorkspacePlugin 准备隔离环境并配合 DriverPlugin 在其中启动 Runtime。
+**Docker 容器内隔离执行边界（`WORKSPACE_MODE_DOCKER`）。** `WORKSPACE_MODE_DOCKER`（`agentd run --docker-image`）不再采用宿主机跑 Runtime 的旧伴生模式，而是在非 root 隔离容器内通过 `spi.SandboxExecutor`（`docker exec -i`）直接运行已适配的 Runtime CLI 及其全部派生子进程（`codex`、`claude`、`dsh-native`、`pi`、`acp`），未适配驱动在启动前 fail-closed 返回 `FAILURE_CODE_UNSUPPORTED_OPTION`。容器默认强制 `--cap-drop=ALL`、`--security-opt=no-new-privileges:true`、只读根文件系统、CPU/内存/PID 限额与受控网络白名单（默认 `bridge`，支持自定义网络与 `none`，禁止 `container:*`），挂载主工作区、逐 Run 隔离暂存目录（`/run/agentd/{cfg,skills:ro,tmp}`）、按隔离域落盘的会话目录（`/run/agentd/session`）以及校验后的团队共享附加目录（`extra_mounts`），并支持按 Profile 白名单切换 `runc` / `runsc`（gVisor） / `kata`。详见[容器内隔离执行与沙箱调度规格](sandbox-execution.md)。
 
 ### 6.3 诚实安全模型与进程树回收
 - **OS 用户 / 容器 / VM 是唯一真实隔离边界**：`agentd` 不假装某个 CLI 的 `--sandbox` 参数提供租户级安全隔离；在多租户/高敏感场景，建议在不同 OS 用户或独立容器/VM 中运行 `agentd`。

@@ -63,7 +63,7 @@ Common `run` flags include `--workdir`, `--approval auto|ask|auto_safe|unattende
 
 `--secret` and `--provider-api-key-secret` use the [Secret Vault hook](../../cmd/agentd-hook-secret-vault/README.md) to inject credentials into a run. Enable it for the daemon before using these flags.
 
-**Docker workspaces.** `--docker-image` selects the companion container image. `--docker-workdir` sets the mount destination for the host working directory. `--docker-network` configures only the companion container network (`none` by default, or `bridge`). Built-in runtimes still run in the host environment. See [operations and hardening](operations.md) for process isolation in production.
+**Docker in-container sandboxes.** `--docker-image` selects the container image (which must include the target Runtime CLI; may be omitted when the Profile sets `sandbox.default_image`), `--docker-workdir` sets the container mount path for the host working directory (default `/workspace`), and `--docker-network` sets the container network (defaults to Profile `sandbox.default_network`, default `bridge`, supporting custom networks or `none`). Additional sandbox flags include `--sandbox-scope <id>`, `--extra-mount <host>:<container>[:ro|rw]` (repeatable for shared team directories), `--sandbox-runtime <runc|runsc|kata>`, `--sandbox-lifecycle <per_run|per_session>`, `--sandbox-idle-ttl <seconds>`, `--sandbox-memory-mb`, `--sandbox-cpus`, `--sandbox-pids`, `--sandbox-writable-rootfs`, and `--force-new-container`. Adapted drivers (`codex`, `claude`, `dsh-native`, `pi`, `acp`) run directly inside the non-root container; unadapted drivers fail closed. See [container-isolated execution](sandbox-execution.md) and [operations and hardening](operations.md).
 
 ## Workspaces and storage
 

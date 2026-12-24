@@ -138,14 +138,14 @@ agentd merge-check "$run_a" "$run_b"
 
 只需要首轮结果时，可用 `--worktree-cleanup on_success --close-after-turn` 在成功关闭后自动清理工作区。非 Git 目录也可通过 `--local-worktree --shadow-git` 使用目录外影子 Git 快照，绝不在原目录生成 `.git`。
 
-### 5.2 使用 Docker 容器工作区
+### 5.2 使用 Docker 容器内沙箱
 
-该模式把宿主工作目录绑定挂载到伴生容器，Codex 及其工具仍在宿主环境执行。`--docker-network none` 只限制伴生容器。进程级隔离的部署方式见[运维与隔离验证](operations.md)。
+`WORKSPACE_MODE_DOCKER` 在非 root 隔离容器内直接运行已适配的 Runtime CLI（`codex`、`claude`、`dsh-native`、`pi`、`acp`），挂载当前工作目录与隔离会话目录；网络默认遵循 Profile 的 `sandbox.default_network`（缺省 `bridge`），也可按需指定 `--docker-network none` 或自定义网络。完整多用户隔离与团队共享目录配置见[容器内隔离执行规格](sandbox-execution.md)与[运维与隔离验证](operations.md)。
 
 ```bash
 agentd run --runtime codex \
-  --docker-image golang:1.26-alpine \
-  --docker-network none \
+  --docker-image my-registry/agentd-runtime-codex:latest \
+  --docker-network bridge \
   "运行测试并总结失败原因。"
 ```
 

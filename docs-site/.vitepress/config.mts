@@ -50,6 +50,7 @@ const groups = [
     items: [
       ['/architecture', '系统架构规格', 'System architecture'],
       ['/protocol-v1', '协议规格 agentd.v1', 'agentd.v1 protocol specification'],
+      ['/sandbox-execution', '容器隔离执行规格', 'Container-isolated execution'],
       ['/host-interactions', '宿主交互与审批恢复', 'Host interaction recovery'],
       ['/model-catalog', '运行时模型目录探测', 'Runtime model discovery'],
       ['/protocol-reference', 'Protobuf RPC 契约参考', 'Protobuf RPC reference'],
