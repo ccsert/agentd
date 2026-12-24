@@ -52,6 +52,9 @@ func (crashingHook) BeforeStartRun(_ context.Context, _ *v1.BeforeStartRunReques
 }
 
 func TestMain(m *testing.M) {
+	if os.Getenv(chaosFakeDockerEnv) != "" {
+		os.Exit(runChaosFakeDockerCLI())
+	}
 	if peer := os.Getenv("AGENTD_TEST_HOST_PEER"); peer != "" {
 		os.Exit(runHostPeer(peer))
 	}
