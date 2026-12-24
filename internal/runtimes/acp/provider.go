@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"agentd.dev/agentd/internal/runtimes"
 	"agentd.dev/agentd/internal/spi"
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
 )
@@ -64,6 +65,7 @@ func (d *Driver) configureProvider(req spi.OpenRequest, version string) (provide
 		env = []string{"ANTHROPIC_BASE_URL=" + url, "ANTHROPIC_API_KEY=" + key, "ANTHROPIC_AUTH_TOKEN=" + key}
 		npm, pkg = "@ai-sdk/anthropic", "@opencode/ai/providers/anthropic"
 	case pb.ModelWireAPI_MODEL_WIRE_API_UNSPECIFIED, pb.ModelWireAPI_MODEL_WIRE_API_OPENAI_CHAT:
+		baseURL = runtimes.NormalizeOpenAIGatewayURL(baseURL, mp.GetWireApi())
 		env = []string{"OPENAI_BASE_URL=" + baseURL, "OPENAI_API_KEY=" + key}
 		npm, pkg = "@ai-sdk/openai-compatible", "@opencode/ai/providers/openai-compatible"
 	case pb.ModelWireAPI_MODEL_WIRE_API_OPENAI_RESPONSES:
@@ -132,11 +134,21 @@ func (d *Driver) configureProvider(req spi.OpenRequest, version string) (provide
 		_ = os.RemoveAll(dir)
 		return providerConfig{}, fmt.Errorf("write OpenCode provider config: %w", err)
 	}
-	// Inline overrides have precedence over a workspace's local provider
-	// config. Keep explicit config path and directory overrides private.
-	return providerConfig{dir: dir, model: qualifiedModel, env: append(env, "XDG_CONFIG_HOME="+dir,
-		"OPENCODE_CONFIG="+filepath.Join(dir, "opencode", "opencode.json"),
-		"OPENCODE_CONFIG_DIR="+filepath.Join(dir, "opencode"),
+	cfgDir := dir
+	cfgFile := filepath.Join(dir, "opencode", "opencode.json")
+	cfgSubdir := filepath.Join(dir, "opencode")
+	if req.Sandbox != nil {
+		var mapErr error
+		if cfgDir, mapErr = runtimes.MapSandboxPath(req.Sandbox, spi.SandboxStagingConfig, dir); mapErr != nil {
+			_ = os.RemoveAll(dir)
+			return providerConfig{}, mapErr
+		}
+		cfgSubdir = strings.TrimRight(cfgDir, "/") + "/opencode"
+		cfgFile = cfgSubdir + "/opencode.json"
+	}
+	return providerConfig{dir: dir, model: qualifiedModel, env: append(env, "XDG_CONFIG_HOME="+cfgDir,
+		"OPENCODE_CONFIG="+cfgFile,
+		"OPENCODE_CONFIG_DIR="+cfgSubdir,
 		"OPENCODE_CONFIG_CONTENT="+string(config))}, nil
 }
 

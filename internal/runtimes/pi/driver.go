@@ -39,9 +39,10 @@ func NewWithSessionStore(executable, sessionStoreDir string) *Driver {
 	return &Driver{executable: executable, sessionStoreDir: sessionStoreDir}
 }
 
-func (d *Driver) ID() string                { return "pi" }
-func (d *Driver) Family() pb.ProtocolFamily { return pb.ProtocolFamily_PROTOCOL_FAMILY_PI }
-func (d *Driver) Source() string            { return "builtin" }
+func (d *Driver) ID() string                     { return "pi" }
+func (d *Driver) Family() pb.ProtocolFamily      { return pb.ProtocolFamily_PROTOCOL_FAMILY_PI }
+func (d *Driver) Source() string                 { return "builtin" }
+func (d *Driver) SupportsSandboxExecution() bool { return true }
 
 func capabilities() *pb.RuntimeCapabilities {
 	return &pb.RuntimeCapabilities{
@@ -92,11 +93,23 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	if err != nil {
 		return nil, fmt.Errorf("resolve Pi session directory: %w", err)
 	}
+	workdir := req.ResolvedWorkdir
+	if req.Sandbox != nil {
+		workdir = req.Sandbox.Workdir()
+	}
 	if dir != "" {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return nil, fmt.Errorf("create Pi session directory: %w", err)
 		}
-		args = append(args, "--session-dir", dir)
+		sessionDirArg := dir
+		if req.Sandbox != nil {
+			mapped, err := runtimes.MapSandboxPath(req.Sandbox, spi.SandboxStagingSession, dir)
+			if err != nil {
+				return nil, err
+			}
+			sessionDirArg = mapped
+		}
+		args = append(args, "--session-dir", sessionDirArg)
 	}
 	handle := spec.GetNativeSessionHandle()
 	if spec.GetForkSession() && (handle == "" || dir == "") {
@@ -104,15 +117,31 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	}
 	var forkSource string
 	if handle != "" {
-		source, err := sourceSession(dir, req.ResolvedWorkdir, handle)
+		lookupHandle := handle
+		if req.Sandbox != nil && strings.HasPrefix(handle, "/") {
+			mappedHost, err := runtimes.ResolveSandboxPathToHost(req.Sandbox, spi.SandboxStagingSession, handle)
+			if err != nil {
+				return nil, fmt.Errorf("validate Pi session handle: %w", err)
+			}
+			lookupHandle = mappedHost
+		}
+		source, err := sourceSession(dir, workdir, lookupHandle)
 		if err != nil {
 			return nil, fmt.Errorf("validate Pi session handle: %w", err)
+		}
+		sourceArg := source
+		if req.Sandbox != nil {
+			mapped, err := runtimes.MapSandboxPath(req.Sandbox, spi.SandboxStagingSession, source)
+			if err != nil {
+				return nil, err
+			}
+			sourceArg = mapped
 		}
 		flag := "--session"
 		if spec.GetForkSession() {
 			flag, forkSource = "--fork", source
 		}
-		args = append(args, flag, source)
+		args = append(args, flag, sourceArg)
 	}
 	provider, err := configureProvider(req)
 	if err != nil {
@@ -147,7 +176,15 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	}
 	if req.Skills != nil {
 		for _, skill := range req.Skills.Skills {
-			args = append(args, "--skill", skill.Dir)
+			skillDir := skill.Dir
+			if req.Sandbox != nil {
+				mapped, err := runtimes.MapSandboxPath(req.Sandbox, spi.SandboxStagingSkills, skill.Dir)
+				if err != nil {
+					return nil, err
+				}
+				skillDir = mapped
+			}
+			args = append(args, "--skill", skillDir)
 		}
 	}
 	for _, option := range []struct{ flag, value string }{
@@ -166,7 +203,7 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 		return nil, err
 	}
 	started = true
-	if err := s.open(ctx, input, forkSource, req.ResolvedWorkdir); err != nil {
+	if err := s.open(ctx, input, forkSource, workdir, req.Sandbox); err != nil {
 		s.Close(context.Background(), true)
 		return nil, err
 	}
@@ -204,6 +241,9 @@ func runEnvironment(req spi.OpenRequest) ([]string, error) {
 func (d *Driver) spawn(ctx context.Context, path string, req spi.OpenRequest, env []string, configDir string, policy managedPolicy, recording bool, args ...string) (*session, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	if req.Sandbox != nil {
+		return d.spawnSandbox(ctx, path, req, env, configDir, policy, recording, args...)
 	}
 	// The opening request can finish while the run remains active.
 	processCtx, cancelProcess := context.WithCancel(context.WithoutCancel(ctx))

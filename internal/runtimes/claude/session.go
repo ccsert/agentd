@@ -34,8 +34,9 @@ var (
 )
 
 type session struct {
-	cmd       *exec.Cmd
-	stdin     *os.File
+	cmd         *exec.Cmd
+	sandboxProc spi.ManagedProcess
+	stdin       io.WriteCloser
 	events    chan *pb.RecordEnvelope
 	eventsMu  sync.RWMutex
 	stopping  chan struct{}
@@ -138,7 +139,7 @@ func startSession(ctx context.Context, cmd *exec.Cmd, spec *pb.RunSpec, config, 
 		diagnostics: runtimes.NewDiagnosticScrubber(spec),
 		modelID:     spec.GetModel(), providerID: spec.GetModelProvider().GetProviderId(),
 	}
-	out, errOut := &drainablePipe{File: stdout}, &drainablePipe{File: stderr}
+	out, errOut := &drainablePipe{ReadCloser: stdout}, &drainablePipe{ReadCloser: stderr}
 	waited := make(chan error, 1)
 	read := make(chan error, 1)
 	diagnostics := make(chan error, 1)
@@ -154,6 +155,59 @@ func startSession(ctx context.Context, cmd *exec.Cmd, spec *pb.RunSpec, config, 
 	})
 	s.wg.Go(func() { s.supervise(out, errOut, waited, read, diagnostics, config, tempDir) })
 
+	return finishClaudeStart(ctx, s, spec, initial, policy)
+}
+
+func startSandboxSession(ctx context.Context, sb spi.SandboxExecutor, executable string, args []string, env map[string]string, spec *pb.RunSpec, config string, policy *mcpPolicy) (*session, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	initial, err := newInput("", spec.GetInputId(), spec.GetSender(), spec.GetPrompt(), spec.GetInputParts())
+	if err != nil {
+		return nil, &spi.StartupError{Code: pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: err.Error()}
+	}
+	proc, err := sb.StartProcess(ctx, spi.SandboxProcessSpec{
+		Binary: executable, Args: args, Dir: sb.Workdir(), Env: env,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("start sandboxed Claude: %w", err)
+	}
+	nativeID := spec.GetNativeSessionHandle()
+	if spec.GetForkSession() {
+		nativeID = ""
+	}
+	s := &session{
+		sandboxProc: proc, stdin: proc.Stdin(), events: make(chan *pb.RecordEnvelope, 256),
+		stopping: make(chan struct{}), done: make(chan struct{}),
+		streamID: uuid.NewString(), sessionID: spec.GetSessionId(), runID: spec.GetRunId(),
+		resuming: spec.GetNativeSessionHandle() != "", nativeID: nativeID,
+		lockedTools:  spi.NewLockedMCPToolPolicy(spec),
+		approvalMode: spec.GetApprovalMode(), mcpPolicy: policy, verifying: policy != nil,
+		hostMode: spi.EffectiveUserQuestionsMode(spec) == "host", interactions: make(map[string]pendingInteraction),
+		diagnostics: runtimes.NewDiagnosticScrubber(spec),
+		modelID:     spec.GetModel(), providerID: spec.GetModelProvider().GetProviderId(),
+	}
+	out, errOut := &drainablePipe{ReadCloser: proc.Stdout()}, &drainablePipe{ReadCloser: proc.Stderr()}
+	waited := make(chan error, 1)
+	read := make(chan error, 1)
+	diagnostics := make(chan error, 1)
+	s.wg.Go(func() { waited <- proc.Wait() })
+	s.wg.Go(func() {
+		defer proc.Stdout().Close()
+		read <- s.readFrames(out)
+	})
+	s.wg.Go(func() {
+		defer proc.Stderr().Close()
+		_, err := io.Copy(&s.stderr, errOut)
+		diagnostics <- err
+	})
+	s.wg.Go(func() { s.supervise(out, errOut, waited, read, diagnostics, config, "") })
+
+	return finishClaudeStart(ctx, s, spec, initial, policy)
+}
+
+func finishClaudeStart(ctx context.Context, s *session, spec *pb.RunSpec, initial input, policy *mcpPolicy) (*session, error) {
+	var err error
 	if policy != nil {
 		if err := policy.verify(ctx, s); err != nil {
 			s.Close(context.WithoutCancel(ctx), true)
@@ -206,7 +260,7 @@ func (s *session) requestClose(force bool) {
 		s.force = force
 		s.wasBusy = s.busy.Load()
 		// Unblock an in-flight stdin write before the supervisor takes mu.
-		_ = s.stdin.SetWriteDeadline(time.Now())
+		_ = runtimes.SetWriteDeadline(s.stdin, time.Now())
 		close(s.stopping)
 	})
 }
@@ -229,21 +283,21 @@ func (s *session) Close(ctx context.Context, force bool) pb.CleanupState {
 }
 
 type drainablePipe struct {
-	*os.File
+	io.ReadCloser
 	draining atomic.Bool
 }
 
 func (p *drainablePipe) drain() {
 	p.draining.Store(true)
-	_ = p.SetReadDeadline(time.Now().Add(closeGrace))
+	_ = runtimes.SetReadDeadline(p.ReadCloser, time.Now().Add(closeGrace))
 }
 
 func (p *drainablePipe) Read(buf []byte) (int, error) {
 	if p.draining.Load() {
 		// Refresh after record backpressure. The deadline only bounds an idle pipe.
-		_ = p.SetReadDeadline(time.Now().Add(closeGrace))
+		_ = runtimes.SetReadDeadline(p.ReadCloser, time.Now().Add(closeGrace))
 	}
-	return p.File.Read(buf)
+	return p.ReadCloser.Read(buf)
 }
 
 func (s *session) supervise(stdout, stderr *drainablePipe, waited, read <-chan error, diagnostics <-chan error, config, tempDir string) {
@@ -279,7 +333,11 @@ func (s *session) supervise(stdout, stderr *drainablePipe, waited, read <-chan e
 	// Keep Wait independent of the pipes. A descendant may still hold them
 	// open after the CLI has exited, so clean up the group before draining.
 	exitedBeforeTermination := exited
-	s.cleanup = terminateClaudeGroup(s.cmd, closeGrace)
+	if s.sandboxProc != nil {
+		s.cleanup = s.sandboxProc.Terminate(closeGrace)
+	} else {
+		s.cleanup = terminateClaudeGroup(s.cmd, closeGrace)
+	}
 	if !exited {
 		waitErr = <-waited
 	}
@@ -370,7 +428,7 @@ func (s *session) write(ctx context.Context, frame any) error {
 	if end, ok := ctx.Deadline(); ok && end.Before(deadline) {
 		deadline = end
 	}
-	if err := s.stdin.SetWriteDeadline(deadline); err != nil {
+	if err := runtimes.SetWriteDeadline(s.stdin, deadline); err != nil {
 		return fmt.Errorf("set Claude stdin deadline: %w", err)
 	}
 	raw, err := json.Marshal(frame)

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"agentd.dev/agentd/internal/runtimes"
 	"agentd.dev/agentd/internal/spi"
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
 )
@@ -33,7 +34,7 @@ type providerSetup struct {
 func configureProvider(req spi.OpenRequest) (providerSetup, error) {
 	model := req.Spec.GetModel()
 	mp := req.Spec.GetModelProvider()
-	baseURL := strings.TrimSpace(mp.GetBaseUrl())
+	baseURL := runtimes.NormalizeOpenAIGatewayURL(mp.GetBaseUrl(), mp.GetWireApi())
 	if baseURL == "" {
 		return providerSetup{model: model}, nil
 	}
@@ -98,6 +99,15 @@ func configureProvider(req spi.OpenRequest) (providerSetup, error) {
 		_ = os.RemoveAll(dir)
 		return providerSetup{}, fmt.Errorf("write Pi provider config: %w", err)
 	}
-	env = append(env, "PI_CODING_AGENT_DIR="+dir)
+	agentDirEnv := dir
+	if req.Sandbox != nil {
+		mapped, err := runtimes.MapSandboxPath(req.Sandbox, spi.SandboxStagingConfig, dir)
+		if err != nil {
+			_ = os.RemoveAll(dir)
+			return providerSetup{}, err
+		}
+		agentDirEnv = mapped
+	}
+	env = append(env, "PI_CODING_AGENT_DIR="+agentDirEnv)
 	return providerSetup{dir: dir, id: id, model: model, env: env}, nil
 }

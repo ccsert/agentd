@@ -74,7 +74,7 @@ func startSession(cmd *exec.Cmd, nativeID acpsdk.SessionId, hostQuestions bool, 
 		Handler: slog.NewTextHandler(io.Discard, nil),
 		closed:  make(chan struct{}),
 	}
-	s.conn = sessionConn{acpsdk.NewConnection(s.handleClientRequest, promptWriter{File: input, session: s}, diagnosticReader{Reader: output, ready: ready})}
+	s.conn = sessionConn{acpsdk.NewConnection(s.handleClientRequest, promptWriter{WriteCloser: input, session: s}, diagnosticReader{Reader: output, ready: ready})}
 	s.conn.SetLogger(slog.New(diagnostics))
 	close(ready)
 
@@ -93,14 +93,14 @@ func startSession(cmd *exec.Cmd, nativeID acpsdk.SessionId, hostQuestions bool, 
 // promptWriter observes a successful SDK write so that cancel/steering cannot
 // overtake the prompt. The SDK still owns framing and request serialization.
 type promptWriter struct {
-	*os.File
+	io.WriteCloser
 	session *acpSession
 }
 
 func (w promptWriter) Write(p []byte) (int, error) {
 	// SDK writes are synchronous even when the RPC context has a deadline.
-	_ = w.SetWriteDeadline(time.Now().Add(time.Second))
-	n, err := w.File.Write(p)
+	_ = runtimes.SetWriteDeadline(w.WriteCloser, time.Now().Add(time.Second))
+	n, err := w.WriteCloser.Write(p)
 	if err != nil {
 		// A partial JSON-RPC write leaves the peer stream unusable.
 		_ = w.Close()

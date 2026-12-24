@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"agentd.dev/agentd/internal/runtimes"
 	"agentd.dev/agentd/internal/spi"
 	agentdv1 "agentd.dev/agentd/sdk/go/agentd/v1"
 	"github.com/google/uuid"
@@ -37,7 +38,8 @@ func (d *Driver) ID() string { return "claude" }
 func (d *Driver) Family() agentdv1.ProtocolFamily {
 	return agentdv1.ProtocolFamily_PROTOCOL_FAMILY_CLAUDE
 }
-func (d *Driver) Source() string { return "builtin" }
+func (d *Driver) Source() string                 { return "builtin" }
+func (d *Driver) SupportsSandboxExecution() bool { return true }
 
 func (d *Driver) Probe(ctx context.Context, level agentdv1.ProbeLevel) (*agentdv1.RuntimeDescriptor, error) {
 	path, err := exec.LookPath(d.executable)
@@ -122,7 +124,7 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 		return nil, err
 	}
 	instructions := spec.GetSystemInstructions()
-	if skills := req.Skills.PromptSection(); skills != "" {
+	if skills := runtimes.SandboxSkillsPrompt(req); skills != "" {
 		if instructions != "" {
 			instructions += "\n\n"
 		}
@@ -151,7 +153,19 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 		return nil, err
 	}
 	if config != "" {
-		args = append(args, "--mcp-config", config)
+		configArg := config
+		if req.Sandbox != nil {
+			mapped, err := runtimes.MapSandboxPath(req.Sandbox, spi.SandboxStagingConfig, config)
+			if err != nil {
+				_ = os.Remove(config)
+				return nil, err
+			}
+			configArg = mapped
+		}
+		args = append(args, "--mcp-config", configArg)
+	}
+	if req.Sandbox != nil {
+		return d.openSandboxSession(ctx, req, args, providerEnv, config, policy)
 	}
 	cmd := d.newCommand(context.WithoutCancel(ctx), d.executable, args...)
 	cmd.Dir = req.ResolvedWorkdir
@@ -183,6 +197,44 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 		if tempDir != "" {
 			_ = os.RemoveAll(tempDir)
 		}
+		return nil, err
+	}
+	return s, nil
+}
+
+func (d *Driver) openSandboxSession(ctx context.Context, req spi.OpenRequest, args, providerEnv []string, config string, policy *mcpPolicy) (spi.RuntimeSession, error) {
+	cleanupCfg := func() {
+		if config != "" {
+			_ = os.Remove(config)
+		}
+	}
+	_, claudeCfgDir, err := runtimes.EnsureSandboxSessionSubdir(req.Sandbox, "claude")
+	if err != nil {
+		cleanupCfg()
+		return nil, err
+	}
+	_, homeDir, err := runtimes.EnsureSandboxSessionSubdir(req.Sandbox, "claude-home")
+	if err != nil {
+		cleanupCfg()
+		return nil, err
+	}
+	envList, err := spi.MergeRunEnvironment(nil, req.Spec)
+	if err != nil {
+		cleanupCfg()
+		return nil, err
+	}
+	envMap := runtimes.EnvSliceToSandboxMap(envList)
+	for k, v := range runtimes.EnvSliceToSandboxMap(providerEnv) {
+		envMap[k] = v
+	}
+	envMap["CLAUDE_CONFIG_DIR"] = claudeCfgDir
+	envMap["HOME"] = homeDir
+	if _, tmpDir, err := req.Sandbox.ResolveStaging(spi.SandboxStagingTmp); err == nil {
+		envMap["TMPDIR"] = tmpDir
+	}
+	s, err := startSandboxSession(ctx, req.Sandbox, d.executable, args, envMap, req.Spec, config, policy)
+	if err != nil {
+		cleanupCfg()
 		return nil, err
 	}
 	return s, nil

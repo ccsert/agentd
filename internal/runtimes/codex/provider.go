@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"agentd.dev/agentd/internal/runtimes"
 	"agentd.dev/agentd/internal/spi"
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
 )
@@ -25,7 +26,7 @@ type providerLaunch struct {
 
 func configureProvider(req spi.OpenRequest, params *threadParams) (providerLaunch, error) {
 	mp := req.Spec.GetModelProvider()
-	baseURL := strings.TrimSpace(mp.GetBaseUrl())
+	baseURL := runtimes.NormalizeOpenAIGatewayURL(mp.GetBaseUrl(), mp.GetWireApi())
 	if mp.GetWireApi() == pb.ModelWireAPI_MODEL_WIRE_API_OPENAI_CHAT {
 		return providerLaunch{}, &spi.StartupError{Code: pb.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION,
 			Message: "Codex no longer accepts wire_api=chat; use OPENAI_RESPONSES"}
@@ -39,6 +40,10 @@ func configureProvider(req spi.OpenRequest, params *threadParams) (providerLaunc
 		params.ThreadID = handle
 	}
 	if baseURL == "" {
+		if req.Sandbox != nil {
+			env, err := sandboxSessionHomeEnvironment(req.Sandbox)
+			return providerLaunch{env: env, managed: true}, err
+		}
 		if managed {
 			env, err := sessionHomeEnvironment(req.SessionStoreDir)
 			return providerLaunch{env: env, managed: true}, err
@@ -77,8 +82,14 @@ func configureProvider(req spi.OpenRequest, params *threadParams) (providerLaunc
 	params.Model = strings.TrimPrefix(params.Model, id+"/")
 	params.ModelProvider = id
 	env := []string{"AGENTD_MODEL_API_KEY=" + mp.GetApiKey()}
-	if req.SessionStoreDir != "" {
-		home, err := sessionHomeEnvironment(req.SessionStoreDir)
+	if req.SessionStoreDir != "" || req.Sandbox != nil {
+		var home []string
+		var err error
+		if req.Sandbox != nil {
+			home, err = sandboxSessionHomeEnvironment(req.Sandbox)
+		} else {
+			home, err = sessionHomeEnvironment(req.SessionStoreDir)
+		}
 		if err != nil {
 			return providerLaunch{}, err
 		}
@@ -186,6 +197,18 @@ func sessionHomeEnvironment(root string) ([]string, error) {
 		return nil, fmt.Errorf("Codex session directory must be a private directory")
 	}
 	return []string{"CODEX_HOME=" + home, "CODEX_SQLITE_HOME=" + home}, nil
+}
+
+func sandboxSessionHomeEnvironment(sb spi.SandboxExecutor) ([]string, error) {
+	_, codexDir, err := runtimes.EnsureSandboxSessionSubdir(sb, "codex")
+	if err != nil {
+		return nil, err
+	}
+	_, homeDir, err := runtimes.EnsureSandboxSessionSubdir(sb, "codex-home")
+	if err != nil {
+		return nil, err
+	}
+	return []string{"CODEX_HOME=" + codexDir, "CODEX_SQLITE_HOME=" + codexDir, "HOME=" + homeDir}, nil
 }
 
 func tomlString(value string) string {

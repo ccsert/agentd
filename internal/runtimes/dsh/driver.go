@@ -36,11 +36,10 @@ func New(executable string) *Driver {
 	return &Driver{executable: executable}
 }
 
-func (*Driver) ID() string { return "dsh-native" }
-
-func (*Driver) Family() pb.ProtocolFamily { return pb.ProtocolFamily_PROTOCOL_FAMILY_DSH }
-
-func (*Driver) Source() string { return "builtin" }
+func (*Driver) ID() string                     { return "dsh-native" }
+func (*Driver) Family() pb.ProtocolFamily      { return pb.ProtocolFamily_PROTOCOL_FAMILY_DSH }
+func (*Driver) Source() string                 { return "builtin" }
+func (*Driver) SupportsSandboxExecution() bool { return true }
 
 func capabilities(persistent bool) *pb.RuntimeCapabilities {
 	return &pb.RuntimeCapabilities{
@@ -131,6 +130,9 @@ func (d *Driver) OpenSession(ctx context.Context, req spi.OpenRequest) (spi.Runt
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	if req.Sandbox != nil {
+		return d.openSandboxSession(ctx, req)
 	}
 	dir, err := filepath.Abs(req.ResolvedWorkdir)
 	if err != nil {

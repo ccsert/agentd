@@ -3,6 +3,7 @@ package codex
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"time"
@@ -22,6 +23,9 @@ type stopReason struct {
 
 func (d *Driver) spawn(ctx context.Context, path string, req spi.OpenRequest, env []string, configDir string, configArgs ...string) (*session, error) {
 	args := append(d.args("app-server", "--listen", "stdio://"), configArgs...)
+	if req.Sandbox != nil {
+		return d.spawnSandbox(ctx, path, req, env, configDir, args)
+	}
 	cmd := exec.CommandContext(ctx, path, args...)
 	// The supervisor owns process-group termination after an RPC times out.
 	cmd.Cancel = nil
@@ -71,6 +75,77 @@ func (d *Driver) spawn(ctx context.Context, path string, req spi.OpenRequest, en
 	s.lifecycle.Go(func() { s.supervise(cmd, stdin, stdout, configDir, stderr) })
 	return s, nil
 }
+
+func (d *Driver) spawnSandbox(ctx context.Context, path string, req spi.OpenRequest, env []string, configDir string, args []string) (*session, error) {
+	proc, err := req.Sandbox.StartProcess(ctx, spi.SandboxProcessSpec{
+		Binary: path,
+		Args:   args,
+		Dir:    req.Sandbox.Workdir(),
+		Env:    runtimes.EnvSliceToSandboxMap(env),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("start sandboxed codex app-server: %w", err)
+	}
+	stderr := runtimes.AttachStderrTail(proc.Stderr())
+	s := newSession(req)
+	s.workers.Go(func() {
+		s.waitErr = proc.Wait()
+		close(s.exited)
+	})
+	s.workers.Go(func() { s.writeLoop(proc.Stdin()) })
+	s.workers.Go(func() { s.readLoop(proc.Stdout()) })
+	s.workers.Go(s.dispatchQueue)
+	s.lifecycle.Go(func() { s.superviseSandbox(proc, configDir, stderr) })
+	return s, nil
+}
+
+func (s *session) superviseSandbox(proc spi.ManagedProcess, configDir string, stderr *runtimes.StderrTail) {
+	defer close(s.finished)
+	select {
+	case <-s.stop:
+	case <-s.exited:
+		timer := time.NewTimer(cleanupGrace)
+		select {
+		case <-s.readDone:
+		case <-s.stop:
+		case <-timer.C:
+		}
+		timer.Stop()
+		s.processFailure("codex app-server exited unexpectedly")
+	}
+
+	grace := cleanupGrace
+	if s.reason.force {
+		grace = 0
+	}
+	s.cleanup = proc.Terminate(grace)
+	timer := time.NewTimer(cleanupGrace)
+	select {
+	case <-s.readDone:
+	case <-timer.C:
+	}
+	timer.Stop()
+	_ = proc.Stdout().Close()
+	s.workers.Wait()
+	if configDir != "" {
+		if err := os.RemoveAll(configDir); err != nil && s.cleanup == agentdv1.CleanupState_CLEANUP_STATE_CONFIRMED {
+			s.cleanup = agentdv1.CleanupState_CLEANUP_STATE_UNKNOWN
+		}
+	}
+	failure := s.reason.failure
+	if failure.GetCode() == agentdv1.FailureCode_FAILURE_CODE_PROCESS_CRASHED && !runtimes.UpstreamObserved(failure) {
+		if upstream := stderr.Failure(failure.Code); upstream != nil {
+			s.mu.Lock()
+			failure = s.diagnostics.Failure(upstream)
+			s.mu.Unlock()
+		} else if failure.Evidence == "" && s.waitErr != nil {
+			failure.Evidence = s.waitErr.Error()
+		}
+	}
+	s.finish(failure)
+}
+
+var _ io.WriteCloser = (*os.File)(nil)
 
 func (s *session) requestStop(reason stopReason) {
 	s.stopOnce.Do(func() {

@@ -45,7 +45,8 @@ func (d *Driver) ID() string { return "codex" }
 func (d *Driver) Family() agentdv1.ProtocolFamily {
 	return agentdv1.ProtocolFamily_PROTOCOL_FAMILY_CODEX
 }
-func (d *Driver) Source() string { return "builtin" }
+func (d *Driver) Source() string                 { return "builtin" }
+func (d *Driver) SupportsSandboxExecution() bool { return true }
 
 func (d *Driver) args(args ...string) []string {
 	return append(append([]string(nil), d.prefixArgs...), args...)
@@ -232,9 +233,12 @@ func (d *Driver) openSession(ctx context.Context, req spi.OpenRequest, prepared 
 			return nil, &spi.StartupError{Code: agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: err.Error()}
 		}
 	}
-	path, err := exec.LookPath(d.executable)
-	if err != nil {
-		return nil, fmt.Errorf("find codex executable: %w", err)
+	path := d.executable
+	if req.Sandbox == nil {
+		path, err = exec.LookPath(d.executable)
+		if err != nil {
+			return nil, fmt.Errorf("find codex executable: %w", err)
+		}
 	}
 	if req.SessionStoreDir == "" {
 		req.SessionStoreDir = d.sessionStoreDir
@@ -312,7 +316,7 @@ func (s *session) open(ctx context.Context, params threadParams, input delivery,
 	if result.Thread.ID == "" {
 		return fmt.Errorf("codex %s response did not contain a thread ID", method)
 	}
-	if params.Sandbox != "" && !result.confirmed(params) {
+	if params.Sandbox == "workspace-write" && !result.confirmed(params) {
 		return &spi.StartupError{Code: agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION,
 			Message: "Codex did not confirm workspace-write for the selected working directory"}
 	}
@@ -442,11 +446,15 @@ func sessionConfig(req spi.OpenRequest) ([]string, threadParams, error) {
 	default:
 		return nil, threadParams{}, &spi.StartupError{Code: agentdv1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPTION, Message: fmt.Sprintf("unsupported option user_configuration=%q on codex", spec.GetUserConfigurationMode())}
 	}
+	cwd := req.ResolvedWorkdir
+	if req.Sandbox != nil {
+		cwd = req.Sandbox.Workdir()
+	}
 	params := threadParams{
-		ThreadID: spec.GetNativeSessionHandle(), LastTurnID: spec.GetForkAnchor(), Model: spec.GetModel(), Cwd: req.ResolvedWorkdir,
+		ThreadID: spec.GetNativeSessionHandle(), LastTurnID: spec.GetForkAnchor(), Model: spec.GetModel(), Cwd: cwd,
 		BaseInstructions: spec.GetSystemInstructions(), ExcludeTurns: spec.GetNativeSessionHandle() != "",
 	}
-	if skills := req.Skills.PromptSection(); skills != "" {
+	if skills := runtimes.SandboxSkillsPrompt(req); skills != "" {
 		if params.BaseInstructions != "" {
 			params.BaseInstructions += "\n\n"
 		}
@@ -550,6 +558,17 @@ func sessionConfig(req spi.OpenRequest) ([]string, threadParams, error) {
 	if spec.GetRequireWorkspaceWrite() {
 		if err := params.requestWorkspaceWrite(); err != nil {
 			return nil, threadParams{}, err
+		}
+	} else if req.Sandbox != nil && params.Sandbox == "" {
+		// The outer isolated container enforces filesystem, user, capability,
+		// and resource boundaries; Codex's nested bubblewrap/Landlock sandbox
+		// cannot create user namespaces under --cap-drop=ALL/no-new-privileges.
+		// Because "on-request" only prompts on sandbox escapes, non-"auto"
+		// policies must use "untrusted" so untrusted shell/file actions still
+		// route through host approval callbacks.
+		params.Sandbox = "danger-full-access"
+		if params.ApprovalPolicy == "on-request" {
+			params.ApprovalPolicy = "untrusted"
 		}
 	}
 	keys := make([]string, 0, len(env))

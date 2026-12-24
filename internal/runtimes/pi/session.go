@@ -65,7 +65,7 @@ type session struct {
 	cleanup                  pb.CleanupState
 }
 
-func (s *session) open(ctx context.Context, input userInput, forkSource, workdir string) error {
+func (s *session) open(ctx context.Context, input userInput, forkSource, workdir string, sb spi.SandboxExecutor) error {
 	if err := s.begin(ctx); err != nil {
 		return err
 	}
@@ -78,7 +78,7 @@ func (s *session) open(ctx context.Context, input userInput, forkSource, workdir
 		return errors.New("Pi get_state returned no session ID or file")
 	}
 	if forkSource != "" {
-		if err := verifyFork(state, forkSource, workdir); err != nil {
+		if err := verifyFork(state, forkSource, workdir, sb); err != nil {
 			return err
 		}
 	}

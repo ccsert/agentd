@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"agentd.dev/agentd/internal/runtimes"
 	"agentd.dev/agentd/internal/spi"
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
 	"github.com/google/uuid"
@@ -147,8 +148,18 @@ func setupManaged(req spi.OpenRequest, dir string, modelEnv []string) (policy ma
 	if err := writeConfig(dir, "policy.json", policy); err != nil {
 		return policy, nil, nil, err
 	}
-	args = []string{"--agent-dir", dir, "--no-approve", "--no-extensions", "--no-skills",
-		"--no-context-files", "--no-prompt-templates", "--no-themes", "-e", extensionPath}
+	agentDirArg, extArg := dir, extensionPath
+	if req.Sandbox != nil {
+		var mapErr error
+		if agentDirArg, mapErr = runtimes.MapSandboxPath(req.Sandbox, spi.SandboxStagingConfig, dir); mapErr != nil {
+			return policy, nil, nil, mapErr
+		}
+		if extArg, mapErr = runtimes.MapSandboxPath(req.Sandbox, spi.SandboxStagingConfig, extensionPath); mapErr != nil {
+			return policy, nil, nil, mapErr
+		}
+	}
+	args = []string{"--agent-dir", agentDirArg, "--no-approve", "--no-extensions", "--no-skills",
+		"--no-context-files", "--no-prompt-templates", "--no-themes", "-e", extArg}
 	if len(config.Servers) == 0 {
 		args = append(args, "--no-mcp")
 	} else {

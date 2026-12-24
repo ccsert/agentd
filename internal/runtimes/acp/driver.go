@@ -145,6 +145,7 @@ func New(spec Spec) *Driver {
 func (d *Driver) ID() string                      { return d.spec.ID }
 func (d *Driver) Family() agentdv1.ProtocolFamily { return agentdv1.ProtocolFamily_PROTOCOL_FAMILY_ACP }
 func (d *Driver) Source() string                  { return d.spec.Source }
+func (d *Driver) SupportsSandboxExecution() bool  { return true }
 
 func (d *Driver) Probe(ctx context.Context, level agentdv1.ProbeLevel) (*agentdv1.RuntimeDescriptor, error) {
 	// Short probes still need time to tear down the subprocess group and
@@ -230,36 +231,29 @@ func (d *Driver) openSession(ctx context.Context, req spi.OpenRequest, prepared 
 	if err != nil {
 		return nil, err
 	}
-	binPath, err := exec.LookPath(d.spec.Executable)
-	if err != nil {
-		return nil, fmt.Errorf("acp runtime %s executable %q not found: %w", d.spec.ID, d.spec.Executable, err)
-	}
-	cwd, err := d.sessionWorkdir(req.ResolvedWorkdir)
-	if err != nil {
-		return nil, fmt.Errorf("resolve ACP workdir: %w", err)
+	var binPath, cwd string
+	if req.Sandbox != nil {
+		binPath = d.spec.Executable
+		cwd = req.Sandbox.Workdir()
+	} else {
+		binPath, err = exec.LookPath(d.spec.Executable)
+		if err != nil {
+			return nil, fmt.Errorf("acp runtime %s executable %q not found: %w", d.spec.ID, d.spec.Executable, err)
+		}
+		cwd, err = d.sessionWorkdir(req.ResolvedWorkdir)
+		if err != nil {
+			return nil, fmt.Errorf("resolve ACP workdir: %w", err)
+		}
 	}
 
 	hostQuestions := spi.EffectiveUserQuestionsMode(req.Spec) == "host"
 	var version string
-	if d.spec.ID == "opencode" {
+	if d.spec.ID == "opencode" && req.Sandbox == nil {
 		version = d.probeVersion(ctx, binPath)
-	}
-	cmd := exec.CommandContext(context.WithoutCancel(ctx), binPath, d.spec.Args...)
-	cmd.Dir = cwd
-	cmd.Env = d.filterEnvironment(cmd.Environ())
-	env, err := spi.MergeRunEnvironment(cmd.Environ(), req.Spec)
-	if err != nil {
-		return nil, err
 	}
 	provider, err := d.configureProvider(req, version)
 	if err != nil {
 		return nil, err
-	}
-	if env != nil {
-		cmd.Env = env
-	}
-	if len(provider.env) != 0 {
-		cmd.Env = append(cmd.Environ(), provider.env...)
 	}
 	nativeID := handle
 	if fork {
@@ -268,32 +262,54 @@ func (d *Driver) openSession(ctx context.Context, req spi.OpenRequest, prepared 
 	var sess *acpSession
 	var runCtx context.Context
 	var init handshake
-	if prepared != nil {
-		if !hostQuestions || handle != "" || fork || binPath != prepared.path || env != nil || len(servers) != 0 || provider.dir != "" || len(provider.env) != 0 {
-			_ = os.RemoveAll(provider.dir)
-			return nil, spi.ErrWarmUnavailable
-		}
-		if err := prepared.bind(req.Spec); err != nil {
-			return nil, err
-		}
-		sess, init = prepared.session, prepared.init
-	} else {
-		if d.dshProfile() && env == nil && provider.dir == "" && len(provider.env) == 0 {
-			dir, dirErr := runtimes.PreparationDir(req.ScratchDir)
-			if dirErr == nil {
-				args, launchErr := d.dshArgs(ctx, binPath, dir, dshStart)
-				if launchErr == nil {
-					cmd.Args = append([]string{binPath}, args...)
-					provider.dir = dir
-				} else {
-					_ = os.RemoveAll(dir)
-				}
-			}
-		}
-		sess, runCtx, err = startSession(cmd, nativeID, hostQuestions, provider.dir, req.Spec)
+	if req.Sandbox != nil {
+		sess, runCtx, err = d.startSandbox(ctx, req, binPath, cwd, nativeID, hostQuestions, provider)
 		if err != nil {
 			_ = os.RemoveAll(provider.dir)
 			return nil, err
+		}
+	} else {
+		cmd := exec.CommandContext(context.WithoutCancel(ctx), binPath, d.spec.Args...)
+		cmd.Dir = cwd
+		cmd.Env = d.filterEnvironment(cmd.Environ())
+		env, err := spi.MergeRunEnvironment(cmd.Environ(), req.Spec)
+		if err != nil {
+			_ = os.RemoveAll(provider.dir)
+			return nil, err
+		}
+		if env != nil {
+			cmd.Env = env
+		}
+		if len(provider.env) != 0 {
+			cmd.Env = append(cmd.Environ(), provider.env...)
+		}
+		if prepared != nil {
+			if !hostQuestions || handle != "" || fork || binPath != prepared.path || env != nil || len(servers) != 0 || provider.dir != "" || len(provider.env) != 0 {
+				_ = os.RemoveAll(provider.dir)
+				return nil, spi.ErrWarmUnavailable
+			}
+			if err := prepared.bind(req.Spec); err != nil {
+				return nil, err
+			}
+			sess, init = prepared.session, prepared.init
+		} else {
+			if d.dshProfile() && env == nil && provider.dir == "" && len(provider.env) == 0 {
+				dir, dirErr := runtimes.PreparationDir(req.ScratchDir)
+				if dirErr == nil {
+					args, launchErr := d.dshArgs(ctx, binPath, dir, dshStart)
+					if launchErr == nil {
+						cmd.Args = append([]string{binPath}, args...)
+						provider.dir = dir
+					} else {
+						_ = os.RemoveAll(dir)
+					}
+				}
+			}
+			sess, runCtx, err = startSession(cmd, nativeID, hostQuestions, provider.dir, req.Spec)
+			if err != nil {
+				_ = os.RemoveAll(provider.dir)
+				return nil, err
+			}
 		}
 	}
 	opened := false
@@ -392,7 +408,7 @@ func (d *Driver) openSession(ctx context.Context, req spi.OpenRequest, prepared 
 	}
 	sess.dshModelSwitch = d.isDSHPreset()
 	sess.instructions = req.Spec.GetSystemInstructions()
-	for _, section := range []string{req.Skills.PromptSection(), d.toolInstructions(version, servers)} {
+	for _, section := range []string{runtimes.SandboxSkillsPrompt(req), d.toolInstructions(version, servers)} {
 		if section == "" {
 			continue
 		}

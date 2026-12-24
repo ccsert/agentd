@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -36,7 +37,7 @@ type request struct {
 type session struct {
 	stream, runID, sessionID, handle, model, effort, approval, questions string
 	ttl                                                                  time.Duration
-	hostDeadline, persistent, resume                                     bool
+	hostDeadline, persistent, resume, sandbox                            bool
 	events                                                               chan *pb.RecordEnvelope
 	stop, done                                                           chan struct{}
 	once                                                                 sync.Once
@@ -278,11 +279,18 @@ func (s *session) receive(line string) {
 	case "session/resume":
 		s.rpc("session/working-directory/get", map[string]string{"sessionId": s.handle})
 	case "session/working-directory/get":
-		actual, err := os.Stat(result.CWD)
-		expected, err2 := os.Stat(s.waiting.cwd)
-		if err != nil || err2 != nil || !os.SameFile(actual, expected) {
-			s.fail("DSH session workspace mismatch")
-			return
+		if s.sandbox {
+			if path.Clean(result.CWD) != path.Clean(s.waiting.cwd) {
+				s.fail("DSH session workspace mismatch")
+				return
+			}
+		} else {
+			actual, err := os.Stat(result.CWD)
+			expected, err2 := os.Stat(s.waiting.cwd)
+			if err != nil || err2 != nil || !os.SameFile(actual, expected) {
+				s.fail("DSH session workspace mismatch")
+				return
+			}
 		}
 		s.control(&pb.ControlEvent{Kind: pb.ControlEventKind_CONTROL_EVENT_KIND_SESSION_OPENED, Capabilities: s.EffectiveCapabilities()})
 		s.prompt()

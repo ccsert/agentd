@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"agentd.dev/agentd/internal/runtimes"
 	"agentd.dev/agentd/internal/spi"
 	pb "agentd.dev/agentd/sdk/go/agentd/v1"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -159,27 +160,43 @@ func sessionFileHeader(path, cwd string) (sessionEntry, error) {
 	return head, nil
 }
 
-func verifyFork(state sessionInfo, source, workdir string) error {
+func verifyFork(state sessionInfo, source, workdir string, sb spi.SandboxExecutor) error {
 	cwd, err := canonicalPath(workdir)
 	if err != nil {
 		return err
 	}
-	if !filepath.IsAbs(state.File) || samePath(filepath.Base(state.File), filepath.Base(source)) {
+	stateFile := state.File
+	if sb != nil && strings.HasPrefix(stateFile, "/") {
+		mapped, err := runtimes.ResolveSandboxPathToHost(sb, spi.SandboxStagingSession, stateFile)
+		if err != nil {
+			return unsupported("Pi --fork did not return a session file inside the profile session directory")
+		}
+		stateFile = mapped
+	}
+	if !filepath.IsAbs(stateFile) || samePath(filepath.Base(stateFile), filepath.Base(source)) {
 		return unsupported("Pi --fork did not return an independent session file")
 	}
-	dir, dirErr := canonicalPath(filepath.Dir(state.File))
+	dir, dirErr := canonicalPath(filepath.Dir(stateFile))
 	sourceDir, sourceErr := canonicalPath(filepath.Dir(source))
 	if dirErr != nil || sourceErr != nil || !samePath(dir, sourceDir) {
 		return unsupported("Pi --fork did not return a session file inside the profile session directory")
 	}
-	head, err := sessionFileHeader(state.File, cwd)
+	head, err := sessionFileHeader(stateFile, cwd)
 	if err != nil {
 		return fmt.Errorf("validate Pi fork session: %w", err)
 	}
-	if head.ID != state.ID || !filepath.IsAbs(head.ParentSession) {
+	parentPath := head.ParentSession
+	if sb != nil && strings.HasPrefix(parentPath, "/") {
+		mapped, err := runtimes.ResolveSandboxPathToHost(sb, spi.SandboxStagingSession, parentPath)
+		if err != nil {
+			return unsupported("Pi --fork returned a session with a different source")
+		}
+		parentPath = mapped
+	}
+	if head.ID != state.ID || !filepath.IsAbs(parentPath) {
 		return unsupported("Pi --fork did not identify the new session and its source")
 	}
-	parent, parentErr := canonicalPath(head.ParentSession)
+	parent, parentErr := canonicalPath(parentPath)
 	original, originalErr := canonicalPath(source)
 	if parentErr != nil || originalErr != nil || !samePath(parent, original) {
 		return unsupported("Pi --fork returned a session with a different source")
