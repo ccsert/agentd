@@ -29,6 +29,7 @@ var scratchKinds = []struct {
 	{"skills", pb.ManagedArtifactKind_MANAGED_ARTIFACT_KIND_SKILL_PROJECTION},
 	{"runtime-cfg", pb.ManagedArtifactKind_MANAGED_ARTIFACT_KIND_RUNTIME_CONFIG},
 	{"staging", pb.ManagedArtifactKind_MANAGED_ARTIFACT_KIND_STAGING},
+	{"sandboxes", pb.ManagedArtifactKind_MANAGED_ARTIFACT_KIND_STAGING},
 }
 
 func (s *scratchSpace) stagingFile(name string) (*os.File, func(), error) {

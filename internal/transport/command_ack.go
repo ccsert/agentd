@@ -39,6 +39,9 @@ func (t *TunnelClient) pollingReceipt(ctx context.Context, reg *registration, cm
 // An accepted replacement claim can be ahead of the persisted Run while
 // the new workspace and driver are opening. Inspect it without interrupting it.
 func (t *TunnelClient) commandLease(ctx context.Context, reg *registration, cmd *pb.CommandEnvelope) (int64, error) {
+	if cmd.GetRunId() == "" && cmd.GetPrepareRuntime() != nil {
+		return 0, nil
+	}
 	if reg.claims != nil {
 		if _, waiting, epoch := reg.claims.pendingCommandWithEpoch(cmd, false); waiting != nil {
 			return epoch, nil
@@ -90,14 +93,17 @@ func (t *TunnelClient) replayPolledCommand(ctx context.Context, reg *registratio
 func (t *TunnelClient) deliverPolledCommand(ctx context.Context, reg *registration, cmd *pb.CommandEnvelope) error {
 	target := t.commandTarget(reg)
 	ack := spi.CommandAck{Key: spi.CommandReceiptKey(cmd.GetCommandId())}
-	run, err := t.store.GetRun(ctx, cmd.GetRunId())
-	if err != nil && !errors.Is(err, spi.ErrRunNotFound) {
-		return err
+	if cmd.GetRunId() != "" {
+		run, err := t.store.GetRun(ctx, cmd.GetRunId())
+		if err != nil && !errors.Is(err, spi.ErrRunNotFound) {
+			return err
+		}
+		ack.LeaseEpoch = run.LeaseEpoch
 	}
-	ack.LeaseEpoch = run.LeaseEpoch
-	call, cancel := context.WithTimeout(ctx, rpcTimeout)
+	timeout := commandExecutionTimeout(cmd)
+	call, cancel := context.WithTimeout(ctx, timeout)
 	result, err := t.kernel.ExecuteCommandWithDelivery(call, cmd, &core.CommandDelivery{
-		Target: target, LeaseEpoch: ack.LeaseEpoch, RetryAfter: rpcTimeout + time.Second,
+		Target: target, LeaseEpoch: ack.LeaseEpoch, RetryAfter: timeout + time.Second,
 	})
 	cancel()
 	if err != nil {

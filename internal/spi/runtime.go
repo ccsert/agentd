@@ -21,6 +21,7 @@ type OpenRequest struct {
 	ScratchDir      string
 	SessionStoreDir string
 	Host            HostRuntime
+	Sandbox         SandboxExecutor
 	// The kernel owns timed denials. Drivers must still enforce any earlier native deadline.
 	HostManagesInteractionDeadlines bool
 	Skills                          *MaterializedSkills

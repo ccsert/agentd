@@ -49,6 +49,7 @@ type Config struct {
 	LogLevel              string            `koanf:"log_level"`
 	LogFile               string            `koanf:"log_file"`
 	Telemetry             TelemetryConfig   `koanf:"telemetry"`
+	Sandbox               SandboxConfig     `koanf:"sandbox"`
 
 	LocalSyncMode                 string `koanf:"local_sync_mode"`
 	RemoteDispatchMode            string `koanf:"remote_dispatch_mode"`
@@ -132,6 +133,7 @@ func DefaultConfig(profile string) (Config, error) {
 			ServiceName:           DefaultTelemetryServiceName,
 			ExportIntervalSeconds: DefaultTelemetryExportIntervalSeconds,
 		},
+		Sandbox:            defaultSandboxConfig(),
 		LocalSyncMode:      LocalSyncModeOff,
 		RemoteDispatchMode: RemoteDispatchModeIsolatedOnly,
 	}, nil
@@ -249,6 +251,7 @@ func (c Config) ConfigFile(path string) (profile, configPath string, err error) 
 const (
 	DefaultWorkspaceGitWorktree = "git_worktree"
 	DefaultWorkspaceLocalDir    = "local_dir"
+	DefaultWorkspaceDocker      = "docker"
 )
 
 func (c Config) EffectiveDefaultWorkspaceMode() string {

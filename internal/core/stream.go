@@ -252,8 +252,13 @@ drain:
 		fillHandoffDiff(report.RecoveryHandoff, workspace.GetDiffStats())
 	}
 	defer ar.workspaceLease.release()
+	if ar.sandboxStagingDir != "" {
+		defer func() { _ = os.RemoveAll(ar.sandboxStagingDir) }()
+	}
 	if !ar.parked {
-		defer k.cleanupSkills(bg, ar.skills)
+		if ar.prepared.Sandbox == nil || ar.sandboxStagingDir != "" {
+			defer k.cleanupSkills(bg, ar.skills)
+		}
 		if ar.warm != nil {
 			defer closeWarmBridge(ar.warm.bridge)
 		}
@@ -265,6 +270,17 @@ drain:
 			slog.Warn("run workspace cleanup failed", "run_id", ar.runID)
 		}
 		cancel()
+	} else if ar.prepared.Sandbox != nil && !ar.prepared.ManagedWT {
+		if cleaner, ok := ar.workspace.(spi.WorkspaceCleaner); ok {
+			ctx, cancel := context.WithTimeout(bg, 10*time.Second)
+			if err := cleaner.Cleanup(ctx, ar.sessionID, ar.prepared); err != nil {
+				report.CleanupState = agentdv1.CleanupState_CLEANUP_STATE_UNKNOWN
+				slog.Warn("sandbox workspace cleanup failed", "run_id", ar.runID)
+			}
+			cancel()
+		}
+	} else if ar.prepared.Sandbox != nil {
+		k.cleanupWorkspace(bg, ar.workspace, ar.record, ar.prepared, report.GetTerminalState(), ar.snapshotBeforeCleanup, ar.redactor)
 	} else {
 		defer k.cleanupWorkspace(bg, ar.workspace, ar.record, ar.prepared, report.GetTerminalState(), ar.snapshotBeforeCleanup, ar.redactor)
 	}

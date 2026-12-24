@@ -35,9 +35,12 @@ func (c Config) Validate() error {
 		return err
 	}
 	switch mode := c.EffectiveDefaultWorkspaceMode(); mode {
-	case DefaultWorkspaceGitWorktree, DefaultWorkspaceLocalDir:
+	case DefaultWorkspaceGitWorktree, DefaultWorkspaceLocalDir, DefaultWorkspaceDocker:
 	default:
-		return fmt.Errorf("default_workspace_mode %q must be git_worktree or local_dir", mode)
+		return fmt.Errorf("default_workspace_mode %q must be git_worktree, local_dir, or docker", mode)
+	}
+	if err := c.Sandbox.Validate(); err != nil {
+		return err
 	}
 	if c.MaxRemoteConcurrentRuns < 0 {
 		return fmt.Errorf("max_remote_concurrent_runs must be non-negative, got %d", c.MaxRemoteConcurrentRuns)

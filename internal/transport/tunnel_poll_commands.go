@@ -82,7 +82,7 @@ func (p *commandPoller) poll(ctx context.Context) error {
 	// Do not cancel unrelated runs on the first failure. Finish scheduling
 	// this response, then reconnect for unacknowledged commands.
 	var firstErr error
-	for _, batch := range pollCommandBatches(ids, resp.Msg.GetCommands()) {
+	for _, batch := range pollCommandBatches(ids, resp.Msg.GetCommands(), p.inFlight) {
 		if len(p.inFlight) == pollCommandConcurrency {
 			if err := p.finish(ctx); firstErr == nil {
 				firstErr = err
@@ -104,17 +104,25 @@ func (p *commandPoller) poll(ctx context.Context) error {
 
 // Group by run in first-seen order. Check the request snapshot even if the
 // peer ignored its filter and an earlier worker finishes while scheduling.
-func pollCommandBatches(ids []string, commands []*agentdv1.CommandEnvelope) [][]*agentdv1.CommandEnvelope {
+// Node-level PrepareRuntime commands carry an empty run_id and are admitted
+// unless another node-level batch is already in flight.
+func pollCommandBatches(ids []string, commands []*agentdv1.CommandEnvelope, inFlight map[string]bool) [][]*agentdv1.CommandEnvelope {
 	if len(commands) == 0 {
 		return nil
 	}
-	indices := make(map[string]int, len(ids))
+	indices := make(map[string]int, len(ids)+1)
 	for _, id := range ids {
 		indices[id] = -1
+	}
+	if !inFlight[""] {
+		indices[""] = -1
 	}
 	var batches [][]*agentdv1.CommandEnvelope
 	for _, cmd := range commands {
 		id := cmd.GetRunId()
+		if id == "" && cmd.GetPrepareRuntime() == nil {
+			continue
+		}
 		i, ok := indices[id]
 		if !ok {
 			continue

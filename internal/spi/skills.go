@@ -56,6 +56,12 @@ func (m *MaterializedSkills) Cleanup() error {
 }
 
 func (m *MaterializedSkills) PromptSection() string {
+	return m.PromptSectionWithRoot("")
+}
+
+// PromptSectionWithRoot renders the loaded skills index. When sandboxRoot is
+// non-empty, SKILL.md paths are formatted relative to that POSIX sandbox path.
+func (m *MaterializedSkills) PromptSectionWithRoot(sandboxRoot string) string {
 	if m == nil || len(m.Skills) == 0 {
 		return ""
 	}
@@ -66,7 +72,11 @@ func (m *MaterializedSkills) PromptSection() string {
 		if description := strings.Join(strings.Fields(skill.Description), " "); description != "" {
 			fmt.Fprintf(&out, " — %s", description)
 		}
-		fmt.Fprintf(&out, "\n  SKILL.md: %s\n", skill.SkillFile)
+		skillFile := skill.SkillFile
+		if sandboxRoot != "" {
+			skillFile = strings.TrimRight(sandboxRoot, "/") + "/" + skill.Name + "/" + skillFilename
+		}
+		fmt.Fprintf(&out, "\n  SKILL.md: %s\n", skillFile)
 	}
 	out.WriteString("\nThese are materialized skill files. When a skill is needed, use its listed SKILL.md if the native skill catalog does not expose it. Do not assume a skill name is a callable tool.\n")
 	return out.String()
@@ -75,6 +85,7 @@ func (m *MaterializedSkills) PromptSection() string {
 // SkillMaterializeOptions configures skill projection and kernel-verified remote caches.
 type SkillMaterializeOptions struct {
 	ScratchRoot  string
+	OutputDir    string
 	AllowedRoots []string
 	// SourceDirs maps skill name -> kernel-verified local directory (e.g. remote bundle cache).
 	// Entries here bypass AllowedRoots because they were validated and cached by the kernel.
@@ -102,23 +113,39 @@ func MaterializeSkillsWithOptions(skills []*agentdv1.SkillSpec, opts SkillMateri
 	if len(skills) == 0 {
 		return nil, nil
 	}
-	var parent string
-	if opts.ScratchRoot != "" {
-		parent = filepath.Join(opts.ScratchRoot, "skills")
-		if err := os.MkdirAll(parent, 0o700); err != nil {
-			return nil, fmt.Errorf("create skill projection root: %w", err)
+	var root string
+	if opts.OutputDir != "" {
+		if err := os.MkdirAll(opts.OutputDir, 0o700); err != nil {
+			return nil, fmt.Errorf("create skill output directory: %w", err)
 		}
-		info, err := os.Lstat(parent)
+		info, err := os.Lstat(opts.OutputDir)
 		if err != nil {
-			return nil, fmt.Errorf("inspect skill projection root: %w", err)
+			return nil, fmt.Errorf("inspect skill output directory: %w", err)
 		}
 		if !info.IsDir() || info.Mode().Perm()&0o077 != 0 && runtime.GOOS != "windows" {
-			return nil, errors.New("skill projection root must be a private directory")
+			return nil, errors.New("skill output directory must be a private directory")
 		}
-	}
-	root, err := os.MkdirTemp(parent, "agentd-skills-*")
-	if err != nil {
-		return nil, fmt.Errorf("create skills directory: %w", err)
+		root = opts.OutputDir
+	} else {
+		var parent string
+		if opts.ScratchRoot != "" {
+			parent = filepath.Join(opts.ScratchRoot, "skills")
+			if err := os.MkdirAll(parent, 0o700); err != nil {
+				return nil, fmt.Errorf("create skill projection root: %w", err)
+			}
+			info, err := os.Lstat(parent)
+			if err != nil {
+				return nil, fmt.Errorf("inspect skill projection root: %w", err)
+			}
+			if !info.IsDir() || info.Mode().Perm()&0o077 != 0 && runtime.GOOS != "windows" {
+				return nil, errors.New("skill projection root must be a private directory")
+			}
+		}
+		var err error
+		root, err = os.MkdirTemp(parent, "agentd-skills-*")
+		if err != nil {
+			return nil, fmt.Errorf("create skill projection directory: %w", err)
+		}
 	}
 	result := &MaterializedSkills{RootDir: root, Skills: make([]MaterializedSkill, 0, len(skills))}
 	defer func() {

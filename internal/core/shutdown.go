@@ -68,6 +68,9 @@ func (k *Kernel) finishShutdown(runs []*activeRun) {
 		k.closeWarm(entry)
 	}
 	k.wg.Wait()
+	closeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	k.closeSandboxes(closeCtx)
+	cancel()
 	k.storage.snapshots.pruneSnapshotImports(time.Now(), false)
 	for _, ar := range runs {
 		k.shutdownErr = errors.Join(k.shutdownErr, ar.finishErr)

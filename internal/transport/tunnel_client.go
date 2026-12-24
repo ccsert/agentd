@@ -178,7 +178,7 @@ func (t *TunnelClient) register(ctx context.Context) (*registration, error) {
 	if err != nil {
 		return nil, err
 	}
-	runtimes = t.registrationInventory(ctx, runtimes)
+	runtimes = t.kernel.EnrichSandboxRuntimes(ctx, t.registrationInventory(ctx, runtimes))
 	host, _ := os.Hostname()
 	trust := agentdv1.TrustTier_TRUST_TIER_PERSONAL
 	if t.cfg.TrustTier == "shared_isolated" {
@@ -248,7 +248,8 @@ func (t *TunnelClient) heartbeat(ctx context.Context, reg *registration) (*agent
 	return &agentdv1.HeartbeatRequest{
 		MachineId: reg.machineID, HeldRunIds: ids, Labels: t.cfg.Labels,
 		ActiveRunCount: int32(active), CapabilityBundleVersion: t.kernel.CapabilityBundleVersion(),
-		Runtimes: t.runtimeSnapshot(ctx),
+		Runtimes:      t.kernel.EnrichSandboxRuntimes(ctx, t.runtimeSnapshot(ctx)),
+		NodeResources: t.kernel.NodeResources(ctx),
 	}, nil
 }
 

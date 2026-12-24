@@ -113,8 +113,17 @@ func (t *TunnelClient) claimRuns(ctx context.Context, reg *registration) error {
 	return nil
 }
 
+const prepareCommandTimeout = 2 * time.Minute
+
+func commandExecutionTimeout(cmd *agentdv1.CommandEnvelope) time.Duration {
+	if cmd.GetPrepareRuntime() != nil {
+		return prepareCommandTimeout
+	}
+	return rpcTimeout
+}
+
 func (t *TunnelClient) executeCommand(ctx context.Context, cmd *agentdv1.CommandEnvelope) (*agentdv1.CommandResult, error) {
-	ctx, cancel := context.WithTimeout(ctx, rpcTimeout)
+	ctx, cancel := context.WithTimeout(ctx, commandExecutionTimeout(cmd))
 	defer cancel()
 	return t.kernel.ExecuteCommand(ctx, cmd)
 }

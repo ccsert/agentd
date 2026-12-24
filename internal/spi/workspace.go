@@ -31,6 +31,7 @@ type PreparedWorkspace struct {
 	DeleteBranch     bool
 	ContainerID      string
 	ContainerWorkdir string
+	Sandbox          SandboxExecutor
 	WriteConflictKey string
 	// Opaque identity of the original remote and managed cache. Never a credential.
 	RepositoryBinding string
@@ -240,6 +241,22 @@ func (r *WorkspaceRegistry) Names() []string {
 	}
 	sort.Strings(names)
 	return names
+}
+
+// Providers returns all registered workspace providers in deterministic name order.
+func (r *WorkspaceRegistry) Providers() []WorkspaceProvider {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	names := make([]string, 0, len(r.byName))
+	for name := range r.byName {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	out := make([]WorkspaceProvider, 0, len(names))
+	for _, name := range names {
+		out = append(out, r.byName[name])
+	}
+	return out
 }
 
 type WorkspaceMergeApplier interface {

@@ -12,6 +12,7 @@ type StorageConfig struct {
 	Stores                *spi.ArtifactStoreRegistry
 	ScratchDir            string
 	SessionStoreDir       string
+	SandboxSessionsDir    string
 	ArtifactsDir          string
 	WorktreesDir          string
 	AllowedArtifactHosts  []string
@@ -20,12 +21,13 @@ type StorageConfig struct {
 }
 
 type kernelStorage struct {
-	scratch         scratchSpace
-	snapshots       snapshotManager
-	skills          skillSyncer
-	sessionStoreDir string
-	artifactsDir    string
-	worktreesDir    string
+	scratch            scratchSpace
+	snapshots          snapshotManager
+	skills             skillSyncer
+	sessionStoreDir    string
+	sandboxSessionsDir string
+	artifactsDir       string
+	worktreesDir       string
 }
 
 // WithStorage configures storage before the kernel begins accepting requests.
@@ -33,6 +35,7 @@ func (k *Kernel) WithStorage(cfg StorageConfig) *Kernel {
 	hosts := slices.Clone(cfg.AllowedArtifactHosts)
 	k.storage.scratch.dir = cfg.ScratchDir
 	k.storage.sessionStoreDir = cfg.SessionStoreDir
+	k.storage.sandboxSessionsDir = cfg.SandboxSessionsDir
 	k.storage.artifactsDir = cfg.ArtifactsDir
 	k.storage.worktreesDir = cfg.WorktreesDir
 	k.storage.skills.scratchDir = cfg.ScratchDir
@@ -50,6 +53,8 @@ func (k *Kernel) WithStorage(cfg StorageConfig) *Kernel {
 func (k *Kernel) scratchDir() string { return k.storage.scratch.dir }
 
 func (k *Kernel) sessionStoreDir() string { return k.storage.sessionStoreDir }
+
+func (k *Kernel) sandboxSessionsDir() string { return k.storage.sandboxSessionsDir }
 
 func (k *Kernel) storagePolicy() *pb.PolicyGuardrails {
 	_, bundle := k.hybridSnapshot()

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"time"
 
 	"agentd.dev/agentd/internal/spi"
@@ -56,6 +57,11 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 	if !ok {
 		return nil, fmt.Errorf("%w: %q", ErrRuntimeNotRegistered, spec.GetRuntimeId())
 	}
+	_, activeBundle := k.hybridSnapshot()
+	k.applySandboxBundleDefaults(spec, activeBundle, provider)
+	if err := checkSandboxPolicy(spec, drv, provider, originForEpoch(leaseEpoch), guard); err != nil {
+		return nil, err
+	}
 	if tier := spec.GetServiceTier(); tier != "" || spec.GetRequireWorkspaceWrite() {
 		if tier != "" && tier != "priority" {
 			return nil, fmt.Errorf("%w: invalid service tier", ErrInvalidSessionRequest)
@@ -74,10 +80,48 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 	includeWorkspacePatch := spec.GetIncludeWorkspacePatch()
 	var prepared spi.PreparedWorkspace
 	var ownsWorkspace, pendingSession bool
+	var sandboxStaging spi.SandboxStagingPaths
+	var sandboxStagingDir string
+	ownsSandboxStaging := false
+	defer func() {
+		if ownsSandboxStaging && sandboxStagingDir != "" {
+			_ = os.RemoveAll(sandboxStagingDir)
+		}
+	}()
+	var skills *spi.MaterializedSkills
+	var skillCachePaths []string
+	ownsSkills := false
+	defer func() {
+		if ownsSkills {
+			k.cleanupSkills(ctx, skills)
+		}
+	}()
+	sandboxed := isSandboxProvider(provider)
+	if sandboxed {
+		var err error
+		sandboxStaging, sandboxStagingDir, err = k.prepareSandboxStaging(spec, guard)
+		if err != nil {
+			return nil, err
+		}
+		ownsSandboxStaging = true
+		skills, skillCachePaths, err = k.storage.skills.materializeRunSkillsIn(ctx, spec.GetSkills(), sandboxStaging.SkillsDir, guard, redactor)
+		if err != nil {
+			var rejected *PolicyError
+			if errors.As(err, &rejected) {
+				return nil, &PolicyError{Code: rejected.Code, Message: scrub(redactor, rejected.Message)}
+			}
+			return nil, fmt.Errorf("%w: %w", ErrWorkspacePrecondition, scrubAgentOpenError(redactor, err))
+		}
+		ownsSkills = skills != nil
+	}
 	snapshot := workspaceSnapshotPolicy(spec, guard)
 	if provider != nil {
+		prepCtx := ctx
+		if sandboxed {
+			prepCtx = spi.WithSandboxStaging(ctx, sandboxStaging)
+		}
 		var err error
-		prepared, err = k.prepareRunWorkspace(ctx, spec, provider, lease, originForEpoch(leaseEpoch), policy, guard, redactor)
+		prepared, err = k.prepareRunWorkspace(prepCtx, spec, provider, lease, originForEpoch(leaseEpoch), policy, guard, redactor)
 		if err != nil {
 			return nil, err
 		}
@@ -139,19 +183,16 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 		return nil, scrubAgentOpenError(redactor, err)
 	}
 
-	skills, skillCachePaths, err := k.storage.skills.materializeRunSkills(ctx, spec.GetSkills(), guard, redactor)
-	ownsSkills := skills != nil
-	defer func() {
-		if ownsSkills {
-			k.cleanupSkills(ctx, skills)
+	if !sandboxed {
+		skills, skillCachePaths, err = k.storage.skills.materializeRunSkills(ctx, spec.GetSkills(), guard, redactor)
+		ownsSkills = skills != nil
+		if err != nil {
+			var rejected *PolicyError
+			if errors.As(err, &rejected) {
+				return nil, &PolicyError{Code: rejected.Code, Message: scrub(redactor, rejected.Message)}
+			}
+			return nil, fmt.Errorf("%w: %w", ErrWorkspacePrecondition, scrubAgentOpenError(redactor, err))
 		}
-	}()
-	if err != nil {
-		var rejected *PolicyError
-		if errors.As(err, &rejected) {
-			return nil, &PolicyError{Code: rejected.Code, Message: scrub(redactor, rejected.Message)}
-		}
-		return nil, fmt.Errorf("%w: %w", ErrWorkspacePrecondition, scrubAgentOpenError(redactor, err))
 	}
 
 	if err := k.trackSkills(ctx, spec, skills); err != nil {
@@ -159,14 +200,21 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 	}
 
 	_, perRunWorkspace := provider.(spi.RunWorkspaceProvider)
+	scratchDir := k.scratchDir()
+	sessionStoreDir := k.sessionStoreDir()
+	if sandboxed {
+		scratchDir = sandboxStaging.ConfigDir
+		sessionStoreDir = sandboxStaging.SessionDir
+	}
 	request := spi.OpenRequest{
 		Spec:                            driverInputSpec(specWithProjectedSkills(spec)),
 		ResolvedWorkdir:                 prepared.Path,
 		Host:                            &sessionHost{redactor: redactor, bus: k.bus},
+		Sandbox:                         prepared.Sandbox,
 		HostManagesInteractionDeadlines: true,
 		Skills:                          skills,
-		ScratchDir:                      k.scratchDir(),
-		SessionStoreDir:                 k.sessionStoreDir(),
+		ScratchDir:                      scratchDir,
+		SessionStoreDir:                 sessionStoreDir,
 	}
 	origin := originForEpoch(leaseEpoch)
 	sess, err := k.openPrepared(ctx, drv, request, origin)
@@ -267,7 +315,8 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 
 	ar := &activeRun{
 		scopeToken: scopeToken, broker: broker, skills: skills, skillCachePaths: skillCachePaths, warm: warm,
-		appliedSkills: meta.AppliedSkills, workspaceSummary: meta.WorkspaceSummary,
+		sandboxStagingDir: sandboxStagingDir,
+		appliedSkills:     meta.AppliedSkills, workspaceSummary: meta.WorkspaceSummary,
 		includeWorkspacePatch: includeWorkspacePatch,
 		outputSchema:          schema, strictOutputSchema: spec.GetStrictOutputSchema(),
 		watchdog: runWatchdog{
@@ -285,6 +334,7 @@ func (k *Kernel) openRun(ctx context.Context, spec *agentdv1.RunSpec, leaseEpoch
 		hookContext: runHookContext(spec, meta.Origin), redactor: redactor, stop: make(chan struct{}), done: make(chan struct{}),
 	}
 	ownsSkills = false
+	ownsSandboxStaging = false
 	ar.hookContext.StreamId = streamID
 	if duration := spec.GetMaxDurationSeconds(); duration > 0 {
 		ar.deadline = started.Add(time.Duration(duration) * time.Second)

@@ -15,6 +15,7 @@ type activeRun struct {
 	scopeToken            string
 	broker                spi.AgentBrokerSession
 	skills                *spi.MaterializedSkills
+	sandboxStagingDir     string
 	prepared              spi.PreparedWorkspace
 	workspaceLease        *workspaceLease
 	snapshotBeforeCleanup snapshotCleanupConfig

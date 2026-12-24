@@ -181,6 +181,25 @@ type CommandDelivery struct {
 // result and its delivery reference. Local and streaming callers pass nil.
 func (k *Kernel) ExecuteCommandWithDelivery(ctx context.Context, cmd *agentdv1.CommandEnvelope, delivery *CommandDelivery) (*agentdv1.CommandResult, error) {
 	runID, commandID := cmd.GetRunId(), cmd.GetCommandId()
+	if prep, ok := cmd.GetCommand().(*agentdv1.CommandEnvelope_PrepareRuntime); ok {
+		if commandID == "" {
+			return nil, errors.New("command_id is required")
+		}
+		p := prep.PrepareRuntime
+		resp := k.PrepareRuntimeSpec(ctx, &agentdv1.PrepareRuntimeRequest{
+			RuntimeId: p.GetRuntimeId(), ContainerImage: p.GetContainerImage(),
+			ContainerRuntime: p.GetContainerRuntime(), Count: p.GetCount(),
+			TtlSeconds: p.GetTtlSeconds(), PullIfMissing: p.GetPullIfMissing(),
+		})
+		res := &agentdv1.CommandResult{
+			CommandId: commandID, RunId: runID, Accepted: resp.GetAccepted(),
+			ProcessedAt: timestamppb.Now(),
+		}
+		if !resp.GetAccepted() && resp.GetMessage() != "" {
+			res.Failure = &agentdv1.FailureDetail{Code: agentdv1.FailureCode_FAILURE_CODE_POLICY_REJECTED, Message: resp.GetMessage()}
+		}
+		return res, nil
+	}
 	if runID == "" || commandID == "" {
 		return nil, errors.New("run_id and command_id are required")
 	}

@@ -367,9 +367,9 @@ func TestWorkspaceModeAndSkillsConfig(t *testing.T) {
 	if cfg.EffectiveDefaultWorkspaceMode() != "git_worktree" || cfg.SkillsDir != filepath.Join(home, ".agentd", "skills") {
 		t.Fatalf("unexpected defaults: mode %q, skills_dir %q", cfg.EffectiveDefaultWorkspaceMode(), cfg.SkillsDir)
 	}
-	for _, mode := range []string{"", "git_worktree", "local_dir", "docker", " "} {
+	for _, mode := range []string{"", "git_worktree", "local_dir", "docker", "unknown", " "} {
 		cfg.DefaultWorkspaceMode = mode
-		valid := mode == "" || mode == "git_worktree" || mode == "local_dir"
+		valid := mode == "" || mode == "git_worktree" || mode == "local_dir" || mode == "docker"
 		if err := cfg.Validate(); (err == nil) != valid {
 			t.Errorf("Validate mode %q = %v, want valid %t", mode, err, valid)
 		}

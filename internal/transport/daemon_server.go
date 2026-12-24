@@ -138,7 +138,7 @@ func (s *DaemonServer) GetStatus(ctx context.Context, req *connect.Request[agent
 	var runtimes []*agentdv1.RuntimeDescriptor
 	if req == nil || !req.Msg.GetSkipRuntimeProbe() {
 		var err error
-		runtimes, err = s.kernel.Runtimes().ProbeAll(ctx, agentdv1.ProbeLevel_PROBE_LEVEL_LOCAL, nil)
+		runtimes, err = s.kernel.ProbeRuntimesWithSandboxes(ctx, agentdv1.ProbeLevel_PROBE_LEVEL_LOCAL, nil)
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInternal, err)
 		}
@@ -172,6 +172,7 @@ func (s *DaemonServer) GetStatus(ctx context.Context, req *connect.Request[agent
 		WorkspaceGrantsEnabled:  s.grants != nil,
 		LocalAuthEnabled:        new(s.localAuthToken != ""),
 		HeartbeatProbeLevel:     heartbeatProbeLevel(s.cfg).Enum(),
+		NodeResources:           s.kernel.NodeResources(ctx),
 	}), nil
 }
 
@@ -191,7 +192,7 @@ func (s *DaemonServer) ProbeRuntimes(ctx context.Context, req *connect.Request[a
 		}
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
-	return connect.NewResponse(&agentdv1.ProbeRuntimesResponse{Runtimes: runtimes}), nil
+	return connect.NewResponse(&agentdv1.ProbeRuntimesResponse{Runtimes: s.kernel.EnrichSandboxRuntimes(ctx, runtimes)}), nil
 }
 
 func (s *DaemonServer) StreamRuntimeProbes(ctx context.Context, req *connect.Request[agentdv1.StreamRuntimeProbesRequest], stream *connect.ServerStream[agentdv1.StreamRuntimeProbesResponse]) error {

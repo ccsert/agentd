@@ -83,6 +83,10 @@ func (s *skillSyncer) skillCacheRoot() string {
 }
 
 func (s *skillSyncer) materializeRunSkills(ctx context.Context, skills []*pb.SkillSpec, guard *pb.PolicyGuardrails, r *Redactor) (*spi.MaterializedSkills, []string, error) {
+	return s.materializeRunSkillsIn(ctx, skills, "", guard, r)
+}
+
+func (s *skillSyncer) materializeRunSkillsIn(ctx context.Context, skills []*pb.SkillSpec, outputDir string, guard *pb.PolicyGuardrails, r *Redactor) (*spi.MaterializedSkills, []string, error) {
 	if len(skills) == 0 {
 		return nil, nil, nil
 	}
@@ -90,7 +94,7 @@ func (s *skillSyncer) materializeRunSkills(ctx context.Context, skills []*pb.Ski
 	roots := slices.Clone(s.allowedRoots)
 	s.rootsMu.RUnlock()
 	opts := spi.SkillMaterializeOptions{
-		ScratchRoot: s.scratchDir, AllowedRoots: roots, SourceDirs: make(map[string]string), SourceKinds: make(map[string]string),
+		ScratchRoot: s.scratchDir, OutputDir: outputDir, AllowedRoots: roots, SourceDirs: make(map[string]string), SourceKinds: make(map[string]string),
 	}
 	var cachePaths []string
 	for _, skill := range skills {
