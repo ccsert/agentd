@@ -275,9 +275,9 @@ func newRunCmd(flags *globalFlags) *cobra.Command {
 	f.StringVar(&opts.repoURL, "repo-url", "", "repository URL for a Git worktree")
 	f.StringVar(&opts.baseRef, "base-ref", "", "Git worktree base ref")
 	f.StringVar(&opts.branch, "branch", "", "Git worktree checkout branch")
-	f.StringVar(&opts.dockerImage, "docker-image", "", "companion container image (built-in runtimes run on the host)")
-	f.StringVar(&opts.dockerNetwork, "docker-network", "", "companion container network only: none | bridge (runtime uses the host network)")
-	f.StringVar(&opts.dockerWorkdir, "docker-workdir", "", "host workdir mount path in the companion container (runtime uses the host path)")
+	f.StringVar(&opts.dockerImage, "docker-image", "", "container image for isolated in-container runtime execution")
+	f.StringVar(&opts.dockerNetwork, "docker-network", "", "container network (defaults to Profile sandbox.default_network, e.g. bridge, none, or custom)")
+	f.StringVar(&opts.dockerWorkdir, "docker-workdir", "", "host workdir mount path inside the container (default /workspace)")
 	f.StringArrayVar(&opts.attachments, "attach", nil, "attach a file reference (repeatable)")
 	f.StringArrayVar(&opts.secrets, "secret", nil, "request a vault secret by name (repeatable)")
 	f.BoolVar(&opts.autoVaultSecrets, "auto-vault-secrets", false, "store recognized secrets and replace them with placeholders before sending input")
@@ -312,6 +312,7 @@ func (opts *runOptions) bindRunExtensions(cmd *cobra.Command) {
 	f.StringArrayVar(&opts.skills, "skill", nil, "skill directory, Markdown file, or profile skill name (repeatable)")
 	f.StringArrayVar(&opts.mcp, "mcp", nil, "MCP server name=https://host/path, name=stdio:command,arg, or @file.json (repeatable)")
 	opts.bindRunReliability(cmd)
+	opts.bindRunSandbox(cmd)
 	cmd.MarkFlagsMutuallyExclusive("workdir", "cwd")
 	cmd.MarkFlagsMutuallyExclusive("repo-url", "repo")
 	cmd.MarkFlagsMutuallyExclusive("provider-api-key-env", "provider-api-key-secret")
@@ -348,6 +349,9 @@ func (opts runOptions) applyRunExtensions(cmd *cobra.Command, flags *globalFlags
 		if err != nil {
 			return err
 		}
+	}
+	if err := opts.applyRunSandbox(spec); err != nil {
+		return err
 	}
 	return opts.applyRunReliability(cmd, spec)
 }

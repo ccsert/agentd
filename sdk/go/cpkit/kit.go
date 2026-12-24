@@ -47,6 +47,7 @@ type Machine struct {
 	LastSeen       time.Time
 	BundleVersion  string
 	ActiveRunCount int32
+	NodeResources  *pb.NodeResources
 }
 
 type Run struct {
@@ -146,6 +147,7 @@ func (k *Kit) Machine(machineID string) (Machine, bool) {
 	defer k.mu.Unlock()
 	machine, ok := k.machines[machineID]
 	machine.Descriptor = proto.CloneOf(machine.Descriptor)
+	machine.NodeResources = proto.CloneOf(machine.NodeResources)
 	return machine, ok
 }
 
@@ -165,6 +167,7 @@ func (k *Kit) Machines() []Machine {
 			id = key
 		}
 		m.Descriptor = proto.CloneOf(m.Descriptor)
+		m.NodeResources = proto.CloneOf(m.NodeResources)
 		entries = append(entries, entry{id: id, key: key, machine: m})
 	}
 	slices.SortFunc(entries, func(a, b entry) int {

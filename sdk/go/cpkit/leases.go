@@ -50,6 +50,9 @@ func (k *Kit) Heartbeat(ctx context.Context, req *connect.Request[pb.HeartbeatRe
 	}
 	machine.LastSeen, machine.BundleVersion = now, req.Msg.GetCapabilityBundleVersion()
 	machine.ActiveRunCount = max(0, req.Msg.GetActiveRunCount())
+	if req.Msg.GetNodeResources() != nil {
+		machine.NodeResources = proto.CloneOf(req.Msg.GetNodeResources())
+	}
 	changed := false
 	if desc := machine.Descriptor; desc != nil {
 		if runtimes := req.Msg.GetRuntimes(); runtimes != nil {

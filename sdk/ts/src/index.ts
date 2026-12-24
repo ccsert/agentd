@@ -15,6 +15,7 @@ export function createControlPlaneClient(transport: Transport): Client<typeof Co
 export * from "./gen/agentd/v1/hook_plugin_pb.js";
 export * from "./gen/agentd/v1/workspace_plugin_pb.js";
 export * from "./client.js";
+export * from "./session.js";
 export * from "./stream.js";
 export * from "./observe.js";
 export type { ChildLink, SessionNode, SessionTree } from "./session-tree.js";
