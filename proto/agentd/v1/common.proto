@@ -218,6 +218,51 @@ message WorkspaceSnapshotRef {
   google.protobuf.Timestamp expires_at = 15;
 }
 
+enum SandboxLifecycleMode {
+  SANDBOX_LIFECYCLE_MODE_UNSPECIFIED = 0;
+  SANDBOX_LIFECYCLE_MODE_PER_RUN = 1;
+  SANDBOX_LIFECYCLE_MODE_PER_SESSION = 2;
+}
+
+message SandboxMount {
+  string host_path = 1;
+  string container_path = 2;
+  bool read_only = 3;
+}
+
+message ContainerResourceLimits {
+  int64 memory_mb = 1;
+  double cpus = 2;
+  int32 pids_limit = 3;
+  optional bool read_only_rootfs = 4;
+}
+
+message ContainerSandboxSpec {
+  string container_runtime = 1;
+  ContainerResourceLimits limits = 2;
+  repeated SandboxMount extra_mounts = 3;
+  SandboxLifecycleMode lifecycle_mode = 4;
+  int32 idle_ttl_seconds = 5;
+  string sandbox_scope_id = 6;
+  bool force_new_container = 7;
+}
+
+message SandboxImageProfile {
+  string image = 1;
+  repeated string runtime_ids = 2;
+  string container_runtime = 3;
+  ContainerResourceLimits default_limits = 4;
+}
+
+message NodeResources {
+  int64 memory_total_bytes = 1;
+  int64 memory_available_bytes = 2;
+  int32 cpu_count = 3;
+  int32 active_sandbox_containers = 4;
+  int32 max_sandbox_containers = 5;
+  repeated string supported_container_runtimes = 6;
+}
+
 message WorkspaceSpec {
   WorkspaceMode mode = 1;
   string repo_url = 2;
@@ -244,6 +289,7 @@ message WorkspaceSpec {
   string storage_driver = 23;
   int32 write_lock_wait_seconds = 24;
   bool resume_managed_worktree = 25;
+  ContainerSandboxSpec sandbox = 26;
 }
 
 message McpServerSpec {
@@ -360,6 +406,8 @@ message RuntimeDescriptor {
   string default_model = 16;
   ModelCatalogState model_catalog_state = 17;
   ModelCatalogIssue model_catalog_issue = 18;
+  repeated string execution_targets = 19;
+  string sandbox_image_digest = 20;
 }
 
 message MachineDescriptor {
@@ -523,6 +571,15 @@ message CompactCommand {
   string instructions = 1;
 }
 
+message PrepareRuntimeCommand {
+  string runtime_id = 1;
+  string container_image = 2;
+  string container_runtime = 3;
+  int32 count = 4;
+  int32 ttl_seconds = 5;
+  bool pull_if_missing = 6;
+}
+
 message CommandEnvelope {
   string command_id = 1;
   string run_id = 2;
@@ -536,6 +593,7 @@ message CommandEnvelope {
     AnswerInteractionCommand answer_interaction = 13;
     CancelRunCommand cancel_run = 14;
     CompactCommand compact = 15;
+    PrepareRuntimeCommand prepare_runtime = 16;
   }
 }
 
@@ -695,6 +753,9 @@ message PolicyGuardrails {
   int32 default_tool_idle_timeout_seconds = 17;
   int32 default_interaction_timeout_seconds = 18;
   int32 max_interaction_timeout_seconds = 19;
+  bool require_isolated_runtime_for_remote = 20;
+  repeated string allowed_container_images = 21;
+  repeated string allowed_container_runtimes = 22;
 }
 
 message CapabilityBundle {
@@ -707,6 +768,7 @@ message CapabilityBundle {
   map<string, string> metadata = 7;
   repeated ModelProviderConfig model_providers = 8;
   repeated SkillSpec skills = 9;
+  repeated SandboxImageProfile sandbox_images = 10;
 }
 
 enum SessionPhase {

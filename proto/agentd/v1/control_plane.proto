@@ -29,6 +29,7 @@ message HeartbeatRequest {
   map<string, string> labels = 4;
   int32 active_run_count = 5;
   string capability_bundle_version = 6;
+  NodeResources node_resources = 7;
 }
 
 message HeartbeatResponse {

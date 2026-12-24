@@ -142,6 +142,7 @@ type HeartbeatRequest struct {
 	Labels                  map[string]string      `protobuf:"bytes,4,rep,name=labels,proto3" json:"labels,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	ActiveRunCount          int32                  `protobuf:"varint,5,opt,name=active_run_count,json=activeRunCount,proto3" json:"active_run_count,omitempty"`
 	CapabilityBundleVersion string                 `protobuf:"bytes,6,opt,name=capability_bundle_version,json=capabilityBundleVersion,proto3" json:"capability_bundle_version,omitempty"`
+	NodeResources           *NodeResources         `protobuf:"bytes,7,opt,name=node_resources,json=nodeResources,proto3" json:"node_resources,omitempty"`
 	unknownFields           protoimpl.UnknownFields
 	sizeCache               protoimpl.SizeCache
 }
@@ -216,6 +217,13 @@ func (x *HeartbeatRequest) GetCapabilityBundleVersion() string {
 		return x.CapabilityBundleVersion
 	}
 	return ""
+}
+
+func (x *HeartbeatRequest) GetNodeResources() *NodeResources {
+	if x != nil {
+		return x.NodeResources
+	}
+	return nil
 }
 
 type HeartbeatResponse struct {
@@ -1924,7 +1932,7 @@ const file_agentd_v1_control_plane_proto_rawDesc = "" +
 	"machine_id\x18\x01 \x01(\tR\tmachineId\x12<\n" +
 	"\x1aheartbeat_interval_seconds\x18\x02 \x01(\x05R\x18heartbeatIntervalSeconds\x12*\n" +
 	"\x11lease_ttl_seconds\x18\x03 \x01(\x05R\x0fleaseTtlSeconds\x12/\n" +
-	"\x13server_capabilities\x18\x04 \x03(\tR\x12serverCapabilities\"\xef\x02\n" +
+	"\x13server_capabilities\x18\x04 \x03(\tR\x12serverCapabilities\"\xb0\x03\n" +
 	"\x10HeartbeatRequest\x12\x1d\n" +
 	"\n" +
 	"machine_id\x18\x01 \x01(\tR\tmachineId\x12 \n" +
@@ -1933,7 +1941,8 @@ const file_agentd_v1_control_plane_proto_rawDesc = "" +
 	"\bruntimes\x18\x03 \x03(\v2\x1c.agentd.v1.RuntimeDescriptorR\bruntimes\x12?\n" +
 	"\x06labels\x18\x04 \x03(\v2'.agentd.v1.HeartbeatRequest.LabelsEntryR\x06labels\x12(\n" +
 	"\x10active_run_count\x18\x05 \x01(\x05R\x0eactiveRunCount\x12:\n" +
-	"\x19capability_bundle_version\x18\x06 \x01(\tR\x17capabilityBundleVersion\x1a9\n" +
+	"\x19capability_bundle_version\x18\x06 \x01(\tR\x17capabilityBundleVersion\x12?\n" +
+	"\x0enode_resources\x18\a \x01(\v2\x18.agentd.v1.NodeResourcesR\rnodeResources\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xe7\x01\n" +
@@ -2142,91 +2151,93 @@ var file_agentd_v1_control_plane_proto_goTypes = []any{
 	nil,                                  // 27: agentd.v1.HeartbeatRequest.LabelsEntry
 	(*MachineDescriptor)(nil),            // 28: agentd.v1.MachineDescriptor
 	(*RuntimeDescriptor)(nil),            // 29: agentd.v1.RuntimeDescriptor
-	(*timestamppb.Timestamp)(nil),        // 30: google.protobuf.Timestamp
-	(*RunSpec)(nil),                      // 31: agentd.v1.RunSpec
-	(*LeaseRef)(nil),                     // 32: agentd.v1.LeaseRef
-	(*RecordEnvelope)(nil),               // 33: agentd.v1.RecordEnvelope
-	(*CommandEnvelope)(nil),              // 34: agentd.v1.CommandEnvelope
-	(*CommandResult)(nil),                // 35: agentd.v1.CommandResult
-	(RunState)(0),                        // 36: agentd.v1.RunState
-	(CleanupState)(0),                    // 37: agentd.v1.CleanupState
-	(*UsageMetrics)(nil),                 // 38: agentd.v1.UsageMetrics
-	(*FailureDetail)(nil),                // 39: agentd.v1.FailureDetail
-	(*SkillReceipt)(nil),                 // 40: agentd.v1.SkillReceipt
-	(*WorkspaceSummary)(nil),             // 41: agentd.v1.WorkspaceSummary
-	(*StructuredOutputResult)(nil),       // 42: agentd.v1.StructuredOutputResult
-	(*RecoveryHandoff)(nil),              // 43: agentd.v1.RecoveryHandoff
-	(*RunSummary)(nil),                   // 44: agentd.v1.RunSummary
-	(*CapabilityBundle)(nil),             // 45: agentd.v1.CapabilityBundle
-	(LocalSyncMode)(0),                   // 46: agentd.v1.LocalSyncMode
+	(*NodeResources)(nil),                // 30: agentd.v1.NodeResources
+	(*timestamppb.Timestamp)(nil),        // 31: google.protobuf.Timestamp
+	(*RunSpec)(nil),                      // 32: agentd.v1.RunSpec
+	(*LeaseRef)(nil),                     // 33: agentd.v1.LeaseRef
+	(*RecordEnvelope)(nil),               // 34: agentd.v1.RecordEnvelope
+	(*CommandEnvelope)(nil),              // 35: agentd.v1.CommandEnvelope
+	(*CommandResult)(nil),                // 36: agentd.v1.CommandResult
+	(RunState)(0),                        // 37: agentd.v1.RunState
+	(CleanupState)(0),                    // 38: agentd.v1.CleanupState
+	(*UsageMetrics)(nil),                 // 39: agentd.v1.UsageMetrics
+	(*FailureDetail)(nil),                // 40: agentd.v1.FailureDetail
+	(*SkillReceipt)(nil),                 // 41: agentd.v1.SkillReceipt
+	(*WorkspaceSummary)(nil),             // 42: agentd.v1.WorkspaceSummary
+	(*StructuredOutputResult)(nil),       // 43: agentd.v1.StructuredOutputResult
+	(*RecoveryHandoff)(nil),              // 44: agentd.v1.RecoveryHandoff
+	(*RunSummary)(nil),                   // 45: agentd.v1.RunSummary
+	(*CapabilityBundle)(nil),             // 46: agentd.v1.CapabilityBundle
+	(LocalSyncMode)(0),                   // 47: agentd.v1.LocalSyncMode
 }
 var file_agentd_v1_control_plane_proto_depIdxs = []int32{
 	28, // 0: agentd.v1.RegisterMachineRequest.machine:type_name -> agentd.v1.MachineDescriptor
 	29, // 1: agentd.v1.HeartbeatRequest.runtimes:type_name -> agentd.v1.RuntimeDescriptor
 	27, // 2: agentd.v1.HeartbeatRequest.labels:type_name -> agentd.v1.HeartbeatRequest.LabelsEntry
-	30, // 3: agentd.v1.HeartbeatResponse.server_time:type_name -> google.protobuf.Timestamp
-	31, // 4: agentd.v1.ClaimedRun.spec:type_name -> agentd.v1.RunSpec
-	32, // 5: agentd.v1.ClaimedRun.lease:type_name -> agentd.v1.LeaseRef
-	5,  // 6: agentd.v1.ClaimRunsResponse.runs:type_name -> agentd.v1.ClaimedRun
-	32, // 7: agentd.v1.RenewLeaseResponse.lease:type_name -> agentd.v1.LeaseRef
-	33, // 8: agentd.v1.PushEventsRequest.records:type_name -> agentd.v1.RecordEnvelope
-	34, // 9: agentd.v1.PollCommandsResponse.commands:type_name -> agentd.v1.CommandEnvelope
-	35, // 10: agentd.v1.AckCommandRequest.result:type_name -> agentd.v1.CommandResult
-	36, // 11: agentd.v1.CompleteRunRequest.terminal_state:type_name -> agentd.v1.RunState
-	37, // 12: agentd.v1.CompleteRunRequest.cleanup_state:type_name -> agentd.v1.CleanupState
-	38, // 13: agentd.v1.CompleteRunRequest.usage:type_name -> agentd.v1.UsageMetrics
-	39, // 14: agentd.v1.CompleteRunRequest.failure:type_name -> agentd.v1.FailureDetail
-	30, // 15: agentd.v1.CompleteRunRequest.completed_at:type_name -> google.protobuf.Timestamp
-	40, // 16: agentd.v1.CompleteRunRequest.applied_skills:type_name -> agentd.v1.SkillReceipt
-	41, // 17: agentd.v1.CompleteRunRequest.workspace_summary:type_name -> agentd.v1.WorkspaceSummary
-	42, // 18: agentd.v1.CompleteRunRequest.structured_output:type_name -> agentd.v1.StructuredOutputResult
-	43, // 19: agentd.v1.CompleteRunRequest.recovery_handoff:type_name -> agentd.v1.RecoveryHandoff
-	2,  // 20: agentd.v1.AttachRequest.heartbeat:type_name -> agentd.v1.HeartbeatRequest
-	9,  // 21: agentd.v1.AttachRequest.push_events:type_name -> agentd.v1.PushEventsRequest
-	35, // 22: agentd.v1.AttachRequest.command_result:type_name -> agentd.v1.CommandResult
-	15, // 23: agentd.v1.AttachRequest.complete_run:type_name -> agentd.v1.CompleteRunRequest
-	3,  // 24: agentd.v1.AttachResponse.heartbeat:type_name -> agentd.v1.HeartbeatResponse
-	5,  // 25: agentd.v1.AttachResponse.assign_run:type_name -> agentd.v1.ClaimedRun
-	34, // 26: agentd.v1.AttachResponse.command:type_name -> agentd.v1.CommandEnvelope
-	10, // 27: agentd.v1.AttachResponse.events_ack:type_name -> agentd.v1.PushEventsResponse
-	16, // 28: agentd.v1.AttachResponse.complete_ack:type_name -> agentd.v1.CompleteRunResponse
-	44, // 29: agentd.v1.SyncLocalRunRequest.run:type_name -> agentd.v1.RunSummary
-	33, // 30: agentd.v1.PushLocalEventsRequest.records:type_name -> agentd.v1.RecordEnvelope
-	45, // 31: agentd.v1.SyncCapabilityBundleResponse.bundle:type_name -> agentd.v1.CapabilityBundle
-	28, // 32: agentd.v1.EnrollMachineRequest.machine:type_name -> agentd.v1.MachineDescriptor
-	46, // 33: agentd.v1.EnrollMachineResponse.recommended_local_sync_mode:type_name -> agentd.v1.LocalSyncMode
-	45, // 34: agentd.v1.EnrollMachineResponse.capability_bundle:type_name -> agentd.v1.CapabilityBundle
-	25, // 35: agentd.v1.ControlPlaneService.EnrollMachine:input_type -> agentd.v1.EnrollMachineRequest
-	0,  // 36: agentd.v1.ControlPlaneService.RegisterMachine:input_type -> agentd.v1.RegisterMachineRequest
-	2,  // 37: agentd.v1.ControlPlaneService.Heartbeat:input_type -> agentd.v1.HeartbeatRequest
-	17, // 38: agentd.v1.ControlPlaneService.Attach:input_type -> agentd.v1.AttachRequest
-	4,  // 39: agentd.v1.ControlPlaneService.ClaimRuns:input_type -> agentd.v1.ClaimRunsRequest
-	7,  // 40: agentd.v1.ControlPlaneService.RenewLease:input_type -> agentd.v1.RenewLeaseRequest
-	9,  // 41: agentd.v1.ControlPlaneService.PushEvents:input_type -> agentd.v1.PushEventsRequest
-	11, // 42: agentd.v1.ControlPlaneService.PollCommands:input_type -> agentd.v1.PollCommandsRequest
-	13, // 43: agentd.v1.ControlPlaneService.AckCommand:input_type -> agentd.v1.AckCommandRequest
-	15, // 44: agentd.v1.ControlPlaneService.CompleteRun:input_type -> agentd.v1.CompleteRunRequest
-	19, // 45: agentd.v1.ControlPlaneService.SyncLocalRun:input_type -> agentd.v1.SyncLocalRunRequest
-	21, // 46: agentd.v1.ControlPlaneService.PushLocalEvents:input_type -> agentd.v1.PushLocalEventsRequest
-	23, // 47: agentd.v1.ControlPlaneService.SyncCapabilityBundle:input_type -> agentd.v1.SyncCapabilityBundleRequest
-	26, // 48: agentd.v1.ControlPlaneService.EnrollMachine:output_type -> agentd.v1.EnrollMachineResponse
-	1,  // 49: agentd.v1.ControlPlaneService.RegisterMachine:output_type -> agentd.v1.RegisterMachineResponse
-	3,  // 50: agentd.v1.ControlPlaneService.Heartbeat:output_type -> agentd.v1.HeartbeatResponse
-	18, // 51: agentd.v1.ControlPlaneService.Attach:output_type -> agentd.v1.AttachResponse
-	6,  // 52: agentd.v1.ControlPlaneService.ClaimRuns:output_type -> agentd.v1.ClaimRunsResponse
-	8,  // 53: agentd.v1.ControlPlaneService.RenewLease:output_type -> agentd.v1.RenewLeaseResponse
-	10, // 54: agentd.v1.ControlPlaneService.PushEvents:output_type -> agentd.v1.PushEventsResponse
-	12, // 55: agentd.v1.ControlPlaneService.PollCommands:output_type -> agentd.v1.PollCommandsResponse
-	14, // 56: agentd.v1.ControlPlaneService.AckCommand:output_type -> agentd.v1.AckCommandResponse
-	16, // 57: agentd.v1.ControlPlaneService.CompleteRun:output_type -> agentd.v1.CompleteRunResponse
-	20, // 58: agentd.v1.ControlPlaneService.SyncLocalRun:output_type -> agentd.v1.SyncLocalRunResponse
-	22, // 59: agentd.v1.ControlPlaneService.PushLocalEvents:output_type -> agentd.v1.PushLocalEventsResponse
-	24, // 60: agentd.v1.ControlPlaneService.SyncCapabilityBundle:output_type -> agentd.v1.SyncCapabilityBundleResponse
-	48, // [48:61] is the sub-list for method output_type
-	35, // [35:48] is the sub-list for method input_type
-	35, // [35:35] is the sub-list for extension type_name
-	35, // [35:35] is the sub-list for extension extendee
-	0,  // [0:35] is the sub-list for field type_name
+	30, // 3: agentd.v1.HeartbeatRequest.node_resources:type_name -> agentd.v1.NodeResources
+	31, // 4: agentd.v1.HeartbeatResponse.server_time:type_name -> google.protobuf.Timestamp
+	32, // 5: agentd.v1.ClaimedRun.spec:type_name -> agentd.v1.RunSpec
+	33, // 6: agentd.v1.ClaimedRun.lease:type_name -> agentd.v1.LeaseRef
+	5,  // 7: agentd.v1.ClaimRunsResponse.runs:type_name -> agentd.v1.ClaimedRun
+	33, // 8: agentd.v1.RenewLeaseResponse.lease:type_name -> agentd.v1.LeaseRef
+	34, // 9: agentd.v1.PushEventsRequest.records:type_name -> agentd.v1.RecordEnvelope
+	35, // 10: agentd.v1.PollCommandsResponse.commands:type_name -> agentd.v1.CommandEnvelope
+	36, // 11: agentd.v1.AckCommandRequest.result:type_name -> agentd.v1.CommandResult
+	37, // 12: agentd.v1.CompleteRunRequest.terminal_state:type_name -> agentd.v1.RunState
+	38, // 13: agentd.v1.CompleteRunRequest.cleanup_state:type_name -> agentd.v1.CleanupState
+	39, // 14: agentd.v1.CompleteRunRequest.usage:type_name -> agentd.v1.UsageMetrics
+	40, // 15: agentd.v1.CompleteRunRequest.failure:type_name -> agentd.v1.FailureDetail
+	31, // 16: agentd.v1.CompleteRunRequest.completed_at:type_name -> google.protobuf.Timestamp
+	41, // 17: agentd.v1.CompleteRunRequest.applied_skills:type_name -> agentd.v1.SkillReceipt
+	42, // 18: agentd.v1.CompleteRunRequest.workspace_summary:type_name -> agentd.v1.WorkspaceSummary
+	43, // 19: agentd.v1.CompleteRunRequest.structured_output:type_name -> agentd.v1.StructuredOutputResult
+	44, // 20: agentd.v1.CompleteRunRequest.recovery_handoff:type_name -> agentd.v1.RecoveryHandoff
+	2,  // 21: agentd.v1.AttachRequest.heartbeat:type_name -> agentd.v1.HeartbeatRequest
+	9,  // 22: agentd.v1.AttachRequest.push_events:type_name -> agentd.v1.PushEventsRequest
+	36, // 23: agentd.v1.AttachRequest.command_result:type_name -> agentd.v1.CommandResult
+	15, // 24: agentd.v1.AttachRequest.complete_run:type_name -> agentd.v1.CompleteRunRequest
+	3,  // 25: agentd.v1.AttachResponse.heartbeat:type_name -> agentd.v1.HeartbeatResponse
+	5,  // 26: agentd.v1.AttachResponse.assign_run:type_name -> agentd.v1.ClaimedRun
+	35, // 27: agentd.v1.AttachResponse.command:type_name -> agentd.v1.CommandEnvelope
+	10, // 28: agentd.v1.AttachResponse.events_ack:type_name -> agentd.v1.PushEventsResponse
+	16, // 29: agentd.v1.AttachResponse.complete_ack:type_name -> agentd.v1.CompleteRunResponse
+	45, // 30: agentd.v1.SyncLocalRunRequest.run:type_name -> agentd.v1.RunSummary
+	34, // 31: agentd.v1.PushLocalEventsRequest.records:type_name -> agentd.v1.RecordEnvelope
+	46, // 32: agentd.v1.SyncCapabilityBundleResponse.bundle:type_name -> agentd.v1.CapabilityBundle
+	28, // 33: agentd.v1.EnrollMachineRequest.machine:type_name -> agentd.v1.MachineDescriptor
+	47, // 34: agentd.v1.EnrollMachineResponse.recommended_local_sync_mode:type_name -> agentd.v1.LocalSyncMode
+	46, // 35: agentd.v1.EnrollMachineResponse.capability_bundle:type_name -> agentd.v1.CapabilityBundle
+	25, // 36: agentd.v1.ControlPlaneService.EnrollMachine:input_type -> agentd.v1.EnrollMachineRequest
+	0,  // 37: agentd.v1.ControlPlaneService.RegisterMachine:input_type -> agentd.v1.RegisterMachineRequest
+	2,  // 38: agentd.v1.ControlPlaneService.Heartbeat:input_type -> agentd.v1.HeartbeatRequest
+	17, // 39: agentd.v1.ControlPlaneService.Attach:input_type -> agentd.v1.AttachRequest
+	4,  // 40: agentd.v1.ControlPlaneService.ClaimRuns:input_type -> agentd.v1.ClaimRunsRequest
+	7,  // 41: agentd.v1.ControlPlaneService.RenewLease:input_type -> agentd.v1.RenewLeaseRequest
+	9,  // 42: agentd.v1.ControlPlaneService.PushEvents:input_type -> agentd.v1.PushEventsRequest
+	11, // 43: agentd.v1.ControlPlaneService.PollCommands:input_type -> agentd.v1.PollCommandsRequest
+	13, // 44: agentd.v1.ControlPlaneService.AckCommand:input_type -> agentd.v1.AckCommandRequest
+	15, // 45: agentd.v1.ControlPlaneService.CompleteRun:input_type -> agentd.v1.CompleteRunRequest
+	19, // 46: agentd.v1.ControlPlaneService.SyncLocalRun:input_type -> agentd.v1.SyncLocalRunRequest
+	21, // 47: agentd.v1.ControlPlaneService.PushLocalEvents:input_type -> agentd.v1.PushLocalEventsRequest
+	23, // 48: agentd.v1.ControlPlaneService.SyncCapabilityBundle:input_type -> agentd.v1.SyncCapabilityBundleRequest
+	26, // 49: agentd.v1.ControlPlaneService.EnrollMachine:output_type -> agentd.v1.EnrollMachineResponse
+	1,  // 50: agentd.v1.ControlPlaneService.RegisterMachine:output_type -> agentd.v1.RegisterMachineResponse
+	3,  // 51: agentd.v1.ControlPlaneService.Heartbeat:output_type -> agentd.v1.HeartbeatResponse
+	18, // 52: agentd.v1.ControlPlaneService.Attach:output_type -> agentd.v1.AttachResponse
+	6,  // 53: agentd.v1.ControlPlaneService.ClaimRuns:output_type -> agentd.v1.ClaimRunsResponse
+	8,  // 54: agentd.v1.ControlPlaneService.RenewLease:output_type -> agentd.v1.RenewLeaseResponse
+	10, // 55: agentd.v1.ControlPlaneService.PushEvents:output_type -> agentd.v1.PushEventsResponse
+	12, // 56: agentd.v1.ControlPlaneService.PollCommands:output_type -> agentd.v1.PollCommandsResponse
+	14, // 57: agentd.v1.ControlPlaneService.AckCommand:output_type -> agentd.v1.AckCommandResponse
+	16, // 58: agentd.v1.ControlPlaneService.CompleteRun:output_type -> agentd.v1.CompleteRunResponse
+	20, // 59: agentd.v1.ControlPlaneService.SyncLocalRun:output_type -> agentd.v1.SyncLocalRunResponse
+	22, // 60: agentd.v1.ControlPlaneService.PushLocalEvents:output_type -> agentd.v1.PushLocalEventsResponse
+	24, // 61: agentd.v1.ControlPlaneService.SyncCapabilityBundle:output_type -> agentd.v1.SyncCapabilityBundleResponse
+	49, // [49:62] is the sub-list for method output_type
+	36, // [36:49] is the sub-list for method input_type
+	36, // [36:36] is the sub-list for extension type_name
+	36, // [36:36] is the sub-list for extension extendee
+	0,  // [0:36] is the sub-list for field type_name
 }
 
 func init() { file_agentd_v1_control_plane_proto_init() }

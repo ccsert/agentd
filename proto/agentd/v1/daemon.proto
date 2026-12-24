@@ -30,6 +30,7 @@ message GetStatusResponse {
   bool workspace_grants_enabled = 9;
   int64 process_id = 10;
   bool can_set_local_concurrency = 11;
+  NodeResources node_resources = 12;
 }
 
 message SetLocalConcurrencyRequest {
@@ -637,10 +638,17 @@ message InterruptTurnResponse {
 
 message PrepareRuntimeRequest {
   string runtime_id = 1;
+  string container_image = 2;
+  string container_runtime = 3;
+  int32 count = 4;
+  int32 ttl_seconds = 5;
+  bool pull_if_missing = 6;
 }
 
 message PrepareRuntimeResponse {
   bool accepted = 1;
+  int32 prepared_count = 2;
+  string message = 3;
 }
 
 service DaemonService {
