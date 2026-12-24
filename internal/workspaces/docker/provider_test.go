@@ -55,12 +55,15 @@ func TestPrepareContainerLifecycle(t *testing.T) {
 	run := calls[1]
 	name := "agentd-ws-" + shortHash(sessionID)
 	for flag, want := range map[string]string{
-		"--name": name, "--network": "none", "--cap-drop": "ALL",
+		"--name": name, "--network": "bridge", "--cap-drop": "ALL",
 		"--security-opt": "no-new-privileges:true", "--workdir": "/workspace", "-e": "WORKSPACE_TOKEN",
 	} {
 		if got := flagValue(run.Args, flag); got != want {
 			t.Errorf("%s: got %q, want %q", flag, got, want)
 		}
+	}
+	if workspace.Sandbox == nil || workspace.Sandbox.Workdir() != "/workspace" {
+		t.Fatalf("expected isolated SandboxExecutor attached to PreparedWorkspace")
 	}
 	if !slices.Contains(run.Args, "agentd.managed=true") || !slices.Contains(run.Args, "agentd.session="+sessionID) ||
 		!slices.Equal(run.Args[len(run.Args)-3:], []string{"alpine:3.22", "sleep", "infinity"}) {
@@ -78,14 +81,14 @@ func TestPrepareContainerLifecycle(t *testing.T) {
 	reopened := NewWithOptions(Options{WorkspacesDir: p.workspacesDir, DockerBinary: p.dockerBin})
 	reopened.dockerPrefixArgs = p.dockerPrefixArgs
 	reused, err := reopened.Prepare(t.Context(), sessionID, spec)
-	if err != nil || reused != workspace {
+	if err != nil || reused.ContainerID != workspace.ContainerID || reused.Path != workspace.Path || reused.Sandbox == nil {
 		t.Fatalf("reuse = %+v, %v", reused, err)
 	}
 	state := readState(t, fake)
 	state.Running = false
 	writeJSON(t, fakeStatePath(fake, name), state)
 	restarted, err := p.Prepare(t.Context(), sessionID, spec)
-	if err != nil || restarted != workspace {
+	if err != nil || restarted.ContainerID != workspace.ContainerID || restarted.Path != workspace.Path || restarted.Sandbox == nil {
 		t.Fatalf("restart = %+v, %v", restarted, err)
 	}
 	var cleaner spi.WorkspaceCleaner = p
@@ -300,7 +303,7 @@ func TestPrepareAndCleanupFailClosed(t *testing.T) {
 		if _, err := p.Prepare(t.Context(), sessionID, &agentdv1.WorkspaceSpec{}); err != nil {
 			t.Fatal(err)
 		}
-		for _, spec := range []*agentdv1.WorkspaceSpec{{ContainerWorkdir: "/new"}, {NetworkMode: "bridge"}} {
+		for _, spec := range []*agentdv1.WorkspaceSpec{{ContainerWorkdir: "/new"}, {NetworkMode: "none"}} {
 			if _, err := p.Prepare(t.Context(), sessionID, spec); err == nil || !strings.Contains(err.Error(), "settings differ") {
 				t.Fatalf("accepted incompatible workspace settings: %v", err)
 			}
@@ -331,9 +334,11 @@ func TestPrepareAndCleanupFailClosed(t *testing.T) {
 type fakeCall struct {
 	Args  []string
 	Token string
+	Env   map[string]string
 }
 
 type fakeContainer struct {
+	ID      string
 	Running bool
 	Labels  map[string]string
 }
@@ -365,7 +370,13 @@ func TestDockerFakeCLI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := json.NewEncoder(log).Encode(fakeCall{Args: args, Token: os.Getenv("WORKSPACE_TOKEN")}); err != nil {
+	capturedEnv := make(map[string]string)
+	for i := 0; i+1 < len(args); i++ {
+		if args[i] == "-e" && !strings.Contains(args[i+1], "=") {
+			capturedEnv[args[i+1]] = os.Getenv(args[i+1])
+		}
+	}
+	if err := json.NewEncoder(log).Encode(fakeCall{Args: args, Token: os.Getenv("WORKSPACE_TOKEN"), Env: capturedEnv}); err != nil {
 		t.Fatal(err)
 	}
 	if err := log.Close(); err != nil {
@@ -402,7 +413,11 @@ func TestDockerFakeCLI(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		fmt.Printf("%s|%t|%s\n", fakeID, state.Running, labels)
+		cid := state.ID
+		if cid == "" {
+			cid = fakeID
+		}
+		fmt.Printf("%s|%t|%s\n", cid, state.Running, labels)
 	case "run":
 		if os.Getenv(fakeCaseEnv) == "run fails" {
 			fmt.Fprintln(os.Stderr, "backend rejected env:", os.Getenv("WORKSPACE_TOKEN"))
@@ -415,16 +430,52 @@ func TestDockerFakeCLI(t *testing.T) {
 				state.Labels[k] = v
 			}
 		}
-		writeJSON(t, fakeStatePath(dir, flagValue(args, "--name")), state)
-		fmt.Println(fakeID)
+		name := flagValue(args, "--name")
+		cid := fakeID
+		if strings.HasPrefix(name, "agentd-sb-standby-") || (os.Getenv(fakeCaseEnv) == "unique-id" && name != "") {
+			sum := shortHash(name)
+			cid = strings.Repeat(sum[:8], 8)
+		}
+		state.ID = cid
+		if name != "" {
+			writeJSON(t, fakeStatePath(dir, name), state)
+		}
+		fmt.Println(cid)
 	case "start":
 		name := args[1]
 		state := readStateFor(t, dir, name)
 		state.Running = true
 		writeJSON(t, fakeStatePath(dir, name), state)
+	case "exec":
+		fmt.Printf("EXEC_OK|TOKEN=%s|ARGS=%s\n", os.Getenv("EXEC_SECRET"), strings.Join(args, " "))
+		buf := make([]byte, 64)
+		n, _ := os.Stdin.Read(buf)
+		if n > 0 {
+			fmt.Printf("ECHO=%s", string(buf[:n]))
+		}
+	case "ps":
+		entries, _ := filepath.Glob(filepath.Join(dir, "agentd-*.json"))
+		for _, p := range entries {
+			st := readStateFor(t, dir, strings.TrimSuffix(filepath.Base(p), ".json"))
+			if st.ID != "" {
+				fmt.Println(st.ID)
+			} else {
+				fmt.Println(fakeID)
+			}
+		}
+	case "image":
+		if len(args) >= 2 && args[1] == "inspect" {
+			if os.Getenv(fakeCaseEnv) == "image missing" {
+				fmt.Fprintln(os.Stderr, "Error: No such image")
+				os.Exit(1)
+			}
+			fmt.Println("sha256:1111222233334444")
+		}
+	case "pull":
+		fmt.Println("Pulled")
 	case "rm":
 		name := fakeContainerName(t, dir, args[2])
-		if err := os.Remove(fakeStatePath(dir, name)); err != nil {
+		if err := os.Remove(fakeStatePath(dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			t.Fatal(err)
 		}
 	default:
@@ -435,10 +486,24 @@ func TestDockerFakeCLI(t *testing.T) {
 
 func fakeContainerName(t *testing.T, dir, name string) string {
 	t.Helper()
-	if name == fakeID {
-		entries, err := filepath.Glob(filepath.Join(dir, "agentd-ws-*.json"))
-		if err != nil || len(entries) > 1 {
+	if containerID.MatchString(name) {
+		entries, err := filepath.Glob(filepath.Join(dir, "agentd-*.json"))
+		if err != nil {
 			t.Fatalf("cannot resolve fake container ID: %v %v", entries, err)
+		}
+		for _, p := range entries {
+			data, err := os.ReadFile(p)
+			if err != nil {
+				continue
+			}
+			var st fakeContainer
+			if json.Unmarshal(data, &st) != nil {
+				continue
+			}
+			base := strings.TrimSuffix(filepath.Base(p), ".json")
+			if st.ID == name || (st.ID == "" && name == fakeID) {
+				return base
+			}
 		}
 		if len(entries) == 1 {
 			return strings.TrimSuffix(filepath.Base(entries[0]), ".json")

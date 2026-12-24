@@ -37,7 +37,6 @@ import (
 	"agentd.dev/agentd/internal/telemetry"
 	"agentd.dev/agentd/internal/transport"
 	"agentd.dev/agentd/internal/version"
-	"agentd.dev/agentd/internal/workspaces/docker"
 	"agentd.dev/agentd/internal/workspaces/ephemeral"
 	"agentd.dev/agentd/internal/workspaces/gitworktree"
 	"agentd.dev/agentd/internal/workspaces/localdir"
@@ -127,11 +126,7 @@ func buildBuiltinRuntimes(cfg config.Config) *spi.RuntimeRegistry {
 
 // BuildWorkspaces composes the workspace/sandbox provider registry.
 func BuildWorkspaces(cfg config.Config) *spi.WorkspaceRegistry {
-	mode := agentdv1.WorkspaceMode_WORKSPACE_MODE_GIT_WORKTREE
-	if cfg.EffectiveDefaultWorkspaceMode() == config.DefaultWorkspaceLocalDir {
-		mode = agentdv1.WorkspaceMode_WORKSPACE_MODE_LOCAL_DIR
-	}
-	reg := spi.NewWorkspaceRegistry(mode)
+	reg := spi.NewWorkspaceRegistry(resolveDefaultWorkspaceMode(cfg))
 	reg.MustRegister(localdir.New(cfg.AllowedWorkspaceRoot))
 	reg.MustRegister(ephemeral.New(cfg.EffectiveScratchDir()))
 	gitRoots := cfg.AllowedWorkspaceRoot
@@ -144,7 +139,7 @@ func BuildWorkspaces(cfg config.Config) *spi.WorkspaceRegistry {
 		WithRepoCredentialResolver(storeRepoCredentialResolver{store: credentials.NewStore(cfg.Profile, cfg.DataDir)}).
 		WithCABundlePath(cfg.RepoCABundlePath)
 	reg.MustRegister(gitProvider)
-	reg.MustRegister(docker.New(cfg.WorktreesDir(), cfg.AllowedWorkspaceRoot))
+	reg.MustRegister(buildDockerWorkspaceProvider(cfg))
 	return reg
 }
 
@@ -207,8 +202,8 @@ func ComposeWithLockWait(ctx context.Context, cfg config.Config, logger *slog.Lo
 		WithMaxRecordPayloadBytes(cfg.EffectiveMaxRecordPayloadBytes()).
 		WithAgentBroker(mcpbroker.NewAgentBrokerFactory()).WithWarmMCPBridge(mcpbroker.OpenWarmMCPBridge).WithStorage(core.StorageConfig{
 		Stores: stores, ScratchDir: cfg.EffectiveScratchDir(), ArtifactsDir: cfg.EffectiveArtifactsDir(),
-		SessionStoreDir: cfg.RuntimeSessionsDir(),
-		WorktreesDir:    cfg.WorktreesDir(), MaxSnapshotBytes: cfg.EffectiveMaxSnapshotBytes(),
+		SessionStoreDir: cfg.RuntimeSessionsDir(), SandboxSessionsDir: cfg.SandboxSessionsDir(),
+		WorktreesDir: cfg.WorktreesDir(), MaxSnapshotBytes: cfg.EffectiveMaxSnapshotBytes(),
 		AllowedArtifactHosts: cfg.AllowedArtifactHosts, AllowedWorkspaceRoots: cfg.AllowedWorkspaceRoot,
 	})
 	if len(cfg.AllowedWorkspaceRoot) > 0 {
@@ -260,6 +255,7 @@ func ComposeWithLockWait(ctx context.Context, cfg config.Config, logger *slog.Lo
 	} else if swept > 0 {
 		logger.Info("removed stale scratch entries", "count", swept)
 	}
+	reconcileAppSandboxes(ctx, kernel, logger)
 
 	ready = true
 	return application, nil
@@ -328,6 +324,8 @@ func (a *Application) Run(ctx context.Context, localOnly bool) (runErr error) {
 	}
 
 	g, gctx := errgroup.WithContext(ctx)
+	stopReclaim := startSandboxIdleReclaimer(gctx, a.Kernel, a.Logger)
+	defer stopReclaim()
 	if a.Config.AutoGCEnabled {
 		scheduler := autoGCScheduler{config: a.Config, runGC: a.Kernel.RunGC, logger: a.Logger}
 		stopGC := scheduler.start(gctx, a.Config.AutoGCInterval())
