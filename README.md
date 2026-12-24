@@ -45,7 +45,7 @@ Use `agentd watch <run_id> --follow=false` to replay the recorded events, `agent
 | Use case | What agentd provides |
 | --- | --- |
 | Run agents locally | A daemon and CLI in one static binary, with local authentication, dynamic workspace grants for desktop hosts (`--workspace-grants`), idle resident session capacity release, and pre-warmed local sessions. |
-| Run tasks in parallel | Local directories, ephemeral per-Run workspaces, Git linked and Shadow Git worktrees, and Docker companion containers. Inspect diffs, check merges, apply verified local/shadow merges, and verify remote branch pushes (`workspace-push`). |
+| Run tasks in parallel | Local directories, ephemeral per-Run workspaces, Git linked and Shadow Git worktrees, and hardened non-root Docker in-container sandboxes (`runc` / `runsc` / `kata`, `extra_mounts`, scoped cold resume). Inspect diffs, check merges, apply verified local/shadow merges, and verify remote branch pushes (`workspace-push`). |
 | Record and recover runs | A sequenced event stream backed by SQLite WAL, with mandatory credential redaction, cursor-based replay, interaction projection, `command_ack_outbox`, terminal anti-fencing guards, and structured recovery handoffs. |
 | Connect a control plane | Outbound full tunnels, local-first hybrid sync, or opt-in lightweight `--heartbeat-only` mode, plus the embeddable `sdk/go/cpkit` polling control-plane kit. |
 | Extend the execution host | YAML registration for ACP runtimes and out-of-process gRPC plugins for drivers, workspaces, and lifecycle hooks with staged drain-safe reloads. |
@@ -62,16 +62,16 @@ Go, TypeScript, and Java SDKs share the [`agentd.v1` Protobuf contract](proto/ag
 
 | Integration | Start here |
 | --- | --- |
-| Go | [Local session SDK (`local`)](sdk/go/local/README.md) · [Minimal chat client](examples/go-local-chat/main.go) · [Polling control-plane kit (`cpkit`)](sdk/go/cpkit/README.md) · [Responses adapter (`responsebridge`)](sdk/go/responsebridge) · [Generated RPC types](sdk/go/agentd/v1) · [Minimal control plane example](examples/minimal-control-plane/README.md) |
-| TypeScript | [TypeScript SDK (`@agentd/sdk`)](sdk/ts) (includes `observeRun`, `diagnoseRun`, `SessionTree`) · [Direct client example](examples/ts-direct-client/README.md) |
-| Java 17+ | [Java SDK](sdk/java) · [Direct client example](examples/java-direct-client/README.md) |
+| Go | [High-level session SDK (`session`)](sdk/go/session) · [Local session SDK (`local`)](sdk/go/local/README.md) · [Minimal chat client](examples/go-local-chat/main.go) · [Polling control-plane kit (`cpkit`)](sdk/go/cpkit/README.md) · [Responses adapter (`responsebridge`)](sdk/go/responsebridge) · [Generated RPC types](sdk/go/agentd/v1) · [Minimal control plane example](examples/minimal-control-plane/README.md) |
+| TypeScript | [TypeScript SDK (`@agentd/sdk`)](sdk/ts) (includes `runTurn`, `createSession`, `observeRun`, `diagnoseRun`, `SessionTree`) · [Direct client example](examples/ts-direct-client/README.md) |
+| Java 17+ | [Java SDK](sdk/java) (includes `AgentSession`) · [Direct client example](examples/java-direct-client/README.md) |
 | Plugins | [Plugin examples](examples/plugins/README.md) · [Secret Vault hook](cmd/agentd-hook-secret-vault/README.md) |
 
 [SDK guide](docs/en/sdk-guide.md) · [Integration and machine enrollment](docs/en/integration-modes.md) · [Generated RPC reference](https://ccsert.github.io/agentd/en/protocol-reference)
 
 ## Project resources
 
-- **Operate** · [CLI](docs/en/cli-reference.md), [Profile configuration](docs/en/configuration.md), [operations and hardening](docs/en/operations.md).
+- **Operate** · [CLI](docs/en/cli-reference.md), [Profile configuration](docs/en/configuration.md), [container sandboxes](docs/en/sandbox-execution.md) ([reference Dockerfile](examples/sandbox-image/Dockerfile)), [operations and hardening](docs/en/operations.md).
 - **Understand** · [Architecture](docs/en/architecture.md), [protocol](docs/en/protocol-v1.md), [driver and extension spec](docs/en/driver-spec.md).
 - **Follow development** · [Releases](https://github.com/ccsert/agentd/releases), [changelog](CHANGELOG.md), [roadmap and non-goals](docs/ROADMAP.md).
 - **Contribute** · [Contribution guide](CONTRIBUTING.md), [file an issue](https://github.com/ccsert/agentd/issues/new/choose), [private security reporting](SECURITY.md), [code of conduct](CODE_OF_CONDUCT.md).

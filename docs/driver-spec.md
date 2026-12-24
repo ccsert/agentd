@@ -313,3 +313,7 @@ Codex 驱动仅在显式要求工作区写入时，为新建、恢复及分叉�
 
 ### 驱动持有的待发送队列
 可选 spi.InputQueueSession.WithInputQueue 在与实际出队相同的锁或串行执行器内提供有序快照并提交至多一次变更。回调只作内存校验，不做外部调用。文字替换必须同步更新真实请求体，保留输入、发送者和命令身份。多模态条目不可替换文字，移动时保留全部原始数据。已出队的输入不可更改。驱动不拥有的上游原生队列不实现该接口。
+
+### 容器内隔离执行扩展 SPI（`spi.SandboxExecutor` / `spi.SandboxProvisioner`）
+- **驱动侧声明**：支持在隔离容器内执行的内置驱动通过 `SupportsSandboxExecution() bool` 显式声明能力，并在 `req.Sandbox != nil` 时将 `StartProcess` 委托给 `spi.SandboxExecutor`、通过 `ResolveStaging` 映射 `/run/agentd/{cfg,skills,session,tmp}`；未适配驱动由内核在启动前 fail-closed 返回 `FAILURE_CODE_UNSUPPORTED_OPTION`。
+- **工作区侧实现**：容器沙箱提供方（如 `internal/workspaces/docker`）在 `PreparedWorkspace.Sandbox` 返回 `spi.SandboxExecutor`，并可实现可选接口 `spi.SandboxProvisioner`（镜像预拉、有界 standby 槽位、按 Digest 缓存的容器内 `ProbeImageRuntimes`、启动期 `ReapOrphans` 与 `SandboxMetrics`）以及 `spi.SandboxIdleReclaimer`（定时回收过期 standby / 空闲 `PER_SESSION` 容器并在关闭时 `CloseSandboxes`）。详见[容器内隔离执行规格](sandbox-execution.md)。

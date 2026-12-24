@@ -30,8 +30,9 @@ The authorizer receives the machine ID and Authorization header on each machine 
 
 ### Fleet and Run snapshots
 
-- `Machines()` returns a sorted snapshot of registered machines, including heartbeat `ActiveRunCount` and `Labels`. `Machine(machineID)` looks up a single machine.
+- `Machines()` returns a sorted snapshot of registered machines, including heartbeat `ActiveRunCount`, `Labels`, and `NodeResources` (host memory, CPU count, active/max sandbox containers, and supported OCI runtimes). `Machine(machineID)` looks up a single machine.
 - `Machine.Online(now, staleAfter)` reports whether a machine has a recent heartbeat within the staleness window.
+- `SelectSandboxMachine(req)` picks the best online machine matching required runtime/OCI runtime/labels, minimum available memory, and sandbox container headroom.
 - `ListRuns()` returns a sorted snapshot of tracked Runs.
 - Completed Runs are guarded against retroactive fencing when the same machine calls `ClaimRuns` again.
 
@@ -58,7 +59,7 @@ The kit stores state and acknowledges events in memory. A process restart replac
 
 将 `Handler` 注册到应用的 HTTP 路由，使用 `Authorize` 校验机器身份和 Bearer 凭据。套件负责远程 Run 的轮询、Bundle、租约、命令和事件投影：
 
-- **车队与任务快照**：`Machines()`、`Machine(machineID)`、`Machine.Online(now, staleAfter)` 与 `ListRuns()` 返回当前节点与任务快照，并实时跟踪心跳中的 `ActiveRunCount` 与 `Labels`。同一机器已完成的 Run 在后续 `ClaimRuns` 中不会被误围栏。
+- **车队与任务快照**：`Machines()`、`Machine(machineID)`、`Machine.Online(now, staleAfter)`、`SelectSandboxMachine(req)` 与 `ListRuns()` 返回当前节点与任务快照，并实时跟踪心跳中的 `ActiveRunCount`、`Labels` 与 `NodeResources`（宿主机内存/CPU、活跃与上限沙箱容器数、可用 OCI 运行时），支持按资源余量筛选沙箱节点。同一机器已完成的 Run 在后续 `ClaimRuns` 中不会被误围栏。
 - **远程交互控制**：`StartRun`、`DeliverInput`、`AbortTurn`、`WithdrawInput`、`CompactSession`、`AnswerInteraction` 和 `CancelRun`。为需要重试的 Run 和命令提供稳定 ID，并给等待操作设置截止时间。
 - **能力包管理**：`SetBundle(machineID, bundle)` 为指定机器或默认（`""`）下发版本化能力包（新版本空条目可清除节点缓存）；`Bundle(machineID)` 返回生效能力包的深拷贝（无覆盖时回退默认能力包，未设置返回 `nil`）。
 - **事件流与游标轮询**：`WatchRun` 负责回调式实时跟读；`ReadRunEvents(runID, afterIndex, limit)` 支持非阻塞游标拉取；`WaitRunEvents(ctx, runID, afterIndex, limit)` 支持长轮询等待新事件或终态（内置防虚假唤醒保护）。

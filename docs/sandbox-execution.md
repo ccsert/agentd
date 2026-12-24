@@ -68,7 +68,7 @@ message ContainerResourceLimits {
   int64 memory_mb = 1;
   double cpus = 2;
   int32 pids_limit = 3;
-  bool read_only_rootfs = 4;
+  optional bool read_only_rootfs = 4; // 省略时默认 true（安全只读）；显式传 false 启用可写 rootfs
 }
 
 message ContainerSandboxSpec {
@@ -140,15 +140,15 @@ Docker 容器启动后无法动态追加挂载。因此在 `WORKSPACE_MODE_DOCKE
 
 首期容器内执行完整适配以下 5 个内置驱动（均为纯 stdio 协议）；其余未适配驱动收到 `WORKSPACE_MODE_DOCKER` 请求时在启动前 **fail-closed 返回 `FAILURE_CODE_UNSUPPORTED_OPTION`**，严禁静默退回宿主机执行：
 
-| 驱动 ID / 协议族 | 容器内工作路径与配置映射 | 隔离会话持久化路径（`/run/agentd/session/...`） | 跨容器冷 `resume` 说明 |
+| 驱动 ID / 协议族 | 容器内工作路径与配置映射 | 隔离会话持久化路径（`/run/agentd/session/...`） | 跨容器冷 `resume` 与实测说明 |
 |---|---|---|---|
-| **`codex`** | `cwd=/workspace`；临时 `config.toml` 与 Skill 路径映射至 `/run/agentd/cfg`、`/run/agentd/skills` | `CODEX_HOME` & `CODEX_SQLITE_HOME` → `/run/agentd/session/codex` | 路径由环境变量完全控制，实机验证后确认跨容器原生 `thread/resume` |
-| **`claude`** | `cwd=/workspace`；`--mcp-config` 指向 `/run/agentd/cfg/...`、`TMPDIR=/run/agentd/tmp` | `CLAUDE_CONFIG_DIR` → `/run/agentd/session/claude` | 容器内固定 `cwd=/workspace` 避免项目哈希漂移，实机验证后确认跨容器 `--resume` |
-| **`dsh-native`** | `cwd=/workspace`；继续遵守 `dsh` 只读预设与凭据边界 | `DSH_HOME` → `/run/agentd/session/dsh-native/<hash(/workspace)>` | 固定 `/workspace` 保持目录分区稳定，实机验证后确认 `session/resume` |
-| **`pi`** | `cwd=/workspace`；`PI_CODING_AGENT_DIR=/run/agentd/cfg/pi`、`--skill` 映射至 `/run/agentd/skills` | `--session-dir` → `/run/agentd/session/pi` | 临时配置与持久会话存储已解耦，实机验证后确认跨容器恢复 |
-| **`acp`**（含 `opencode`、`dsh`、`gemini`、`qwen` 等） | `cwd=/workspace`；`XDG_CONFIG_HOME=/run/agentd/cfg/acp`、`OPENCODE_CONFIG_CONTENT` 写容器路径 | `HOME` / `XDG_DATA_HOME` / `XDG_STATE_HOME` / `DSH_HOME` / `GEMINI_CLI_HOME` → `/run/agentd/session/acp` | 遵循 XDG/HOME 规范的 ACP CLI 均映射到隔离持久目录；具体上游 CLI 版本的跨容器冷恢复能力以实机回环结果为准并诚实声明 |
+| **`codex`** | `cwd=/workspace`；临时 `config.toml` 与 Skill 路径映射至 `/run/agentd/cfg`、`/run/agentd/skills`；容器内禁用嵌套 bubblewrap（外层容器兜底），非 `auto` 审批模式自动提升为 `untrusted` + `approvalsReviewer=user` 确保审批回调生效 | `CODEX_HOME` & `CODEX_SQLITE_HOME` → `/run/agentd/session/codex` | 已在真实 Docker + 统一网关实测通过多租户隔离、审批回调、结构化输出与原生 `thread/resume` |
+| **`claude`** | `cwd=/workspace`；`--mcp-config` 指向 `/run/agentd/cfg/...`、`TMPDIR=/run/agentd/tmp` | `CLAUDE_CONFIG_DIR` → `/run/agentd/session/claude` | 固定 `/workspace` 避免项目哈希漂移；已在真实 Docker（Go/TS/Java SDK）实测通过跨容器 `--resume`、常驻 `DeliverInput` 与 HTTP MCP |
+| **`dsh-native`** | `cwd=/workspace`；继续遵守 `dsh` 只读预设与凭据边界 | `DSH_HOME` → `/run/agentd/session/dsh-native/<hash(/workspace)>` | 已通过沙箱路径映射与驱动协议单测；DeepSeek 云端实机对话待接入官方账号后复验 |
+| **`pi`** | `cwd=/workspace`；`PI_CODING_AGENT_DIR=/run/agentd/cfg/pi`、`--skill` 映射至 `/run/agentd/skills`；双向映射 `/run/agentd/session/pi/*.jsonl` 句柄 | `--session-dir` → `/run/agentd/session/pi` | 已在 macOS 与 Linux x86_64 真实 Docker 实测通过跨容器冷 `resume` 与 `fork_session` |
+| **`acp`**（含 `opencode`、`dsh`、`gemini`、`qwen` 等） | `cwd=/workspace`；`XDG_CONFIG_HOME=/run/agentd/cfg/acp`、`OPENCODE_CONFIG_CONTENT` 写容器路径 | `HOME` / `XDG_DATA_HOME` / `XDG_STATE_HOME` / `DSH_HOME` / `GEMINI_CLI_HOME` → `/run/agentd/session/acp` | `opencode` 已在真实 Docker 实测通过 `PER_SESSION` 热复用、`force_new_container` 替换与跨容器冷恢复 |
 
-> 实施阶段将逐一通过真实容器回环测试验证 5 个驱动的冷恢复行为；若特定上游 CLI 版本存在额外本地状态依赖或限制，按实测结果补齐或诚实标注，不做未经验证的兼容性承诺。
+> `runsc`（gVisor）与 `kata` 运行时参数拼装与白名单护栏已由单测覆盖，生产启用前建议在安装对应运行时的 Linux 宿主机完成目标镜像实测。
 
 ---
 
@@ -160,13 +160,13 @@ Docker 容器启动后无法动态追加挂载。因此在 `WORKSPACE_MODE_DOCKE
 
 - Profile 配置 `sandbox.default_network`（默认 `bridge`，可改为运维创建的自定义 Docker 网络名或高敏离线用的 `none`）与 `sandbox.allowed_networks` 允许列表；
 - 可选配置 `sandbox.allow_host_gateway: true`（为容器注入 `host.docker.internal:host-gateway` 以便访问宿主机侧代理或网关）；
-- 支持运维在 Profile 中配置透传代理环境变量（`HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY`）与只读挂载企业自定义 CA 证书包；
+- 支持运维在 Profile 中配置透传代理环境变量（`HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY`，自动同步镜像小写 `http_proxy` / `https_proxy` / `no_proxy` 兼容各类 Linux 工具）与只读挂载企业自定义 CA 证书包（挂载至 `/run/agentd/certs/ca-bundle.crt:ro` 并自动注入 `SSL_CERT_FILE`、`NODE_EXTRA_CA_CERTS`、`GIT_SSL_CAINFO`、`CURL_CA_BUNDLE`、`REQUESTS_CA_BUNDLE`）；
 - **跨租户网络防串底线**：始终禁止调用方传入 `container:<id>` 网络模式；`host` 网络默认拒绝（避免共享宿主机 `127.0.0.1` 回环监听端口），仅当运维在 Profile `allowed_networks` 显式放行时才允许。
 
 ### 6.2 容器安全与权限基线（Fail-Closed）
 
 1. **非 root 与 UID/GID 对齐**：Profile 通过 `sandbox.container_user` 配置统一非 root `uid:gid`（默认跟随运行 `agentd` 的宿主机非 root UID:GID，或运维指定的统一服务账号如 `1000:1000`，**严格禁止 `0:0`**），确保宿主机目录、共享 NFS 卷与容器内进程三边权限一致。
-2. **最小权限与只读根文件系统**：强制 `--cap-drop=ALL`、`--security-opt=no-new-privileges:true`、`--pids-limit`、`--memory`、`--cpus`；默认开启 `--read-only`，仅主工作区、显式可写 `extra_mounts`、`/run/agentd/session` 与 `/run/agentd/tmp` 可写。
+2. **最小权限、只读根文件系统与容量上限**：强制 `--cap-drop=ALL`、`--security-opt=no-new-privileges:true`、`--pids-limit`、`--memory`、`--cpus`（超上限 fail-closed 拒绝）；`read_only_rootfs` 为 `optional bool`，默认开启 `--read-only` + `--tmpfs /tmp`（显式传 `false` 或 CLI `--sandbox-writable-rootfs` 可放开），仅主工作区、显式可写 `extra_mounts`、`/run/agentd/session` 与 `/run/agentd/tmp` 可写。并发建容器前通过原子占位严格守卫 `max_sandbox_containers`，满额时自动按“最早过期 standby → 最久空闲 `PER_SESSION`”顺序驱逐让位，不让闲置容器饿死活跃任务。
 3. **零宿主机敏感凭据暴露**：严禁挂载宿主机 `~/.agentd`、`$HOME`、`/var/run/docker.sock`、宿主机 SSH/Git 凭据或全局 `scratch_dir`/`sessions/`；不向容器透传宿主机全量环境变量。
 4. **可插拔强隔离引擎**：通过 Profile 配置 `sandbox.allowed_runtimes` 与 `sandbox.default_runtime` 支持一键切换 `runc`、`runsc`（gVisor，无需 KVM）或 `kata`（独立内核 MicroVM），无需改动上层业务协议。
 
@@ -198,7 +198,8 @@ sandbox:
   default_pids_limit: 256
   max_sandbox_containers: 32
   default_session_idle_ttl_seconds: 300
-  proxy_env:
+  ca_bundle_path: ""                       # 可选企业 CA 证书包，只读挂载至 /run/agentd/certs/ca-bundle.crt 并注入 5 项 CA 环境变量
+  proxy_env:                               # 自动大小写双向镜像
     HTTPS_PROXY: ""
     NO_PROXY: ""
 ```

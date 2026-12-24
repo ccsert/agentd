@@ -45,7 +45,7 @@
 | 场景 | agentd 提供的能力 |
 | --- | --- |
 | 本机运行 Agent | 单个静态二进制提供守护进程和 CLI，支持本机鉴权、桌面宿主动态目录授权（`--workspace-grants`）、空闲常驻会话容量释放与首轮前进程准备。 |
-| 并行执行任务 | 支持本机目录、逐 Run 临时目录（`ephemeral`）、Git 链接/影子 Worktree 与 Docker 伴生容器；支持差异查看、三方合并预检、受检本地/影子回写与 `workspace-push` 远端验证。 |
+| 并行执行任务 | 支持本机目录、逐 Run 临时目录（`ephemeral`）、Git 链接/影子 Worktree 与非 root Docker 容器内隔离沙箱（`runc` / `runsc` / `kata`、`extra_mounts`、按隔离域跨容器冷恢复）；支持差异查看、三方合并预检、受检本地/影子回写与 `workspace-push` 远端验证。 |
 | 记录与恢复任务 | 通过 SQLite WAL 保存有序事件流，支持强制凭据脱敏、游标回放、交互投影、`command_ack_outbox`、终态防误围栏与结构化恢复交接。 |
 | 接入远程控制面 | 支持出站全功能隧道、本地优先混合同步与显式 `--heartbeat-only` 轻量心跳模式，并提供可嵌入的 `sdk/go/cpkit` 轮询控制面套件。 |
 | 扩展执行节点 | 通过 YAML 注册 ACP Runtime，或用进程外 gRPC 插件扩展驱动、工作区与生命周期钩子，支持引用计数排空热重载。 |
@@ -62,16 +62,16 @@ Go、TypeScript 和 Java SDK 共享 [`agentd.v1` Protobuf 契约](proto/agentd/v
 
 | 接入方式 | 参考入口 |
 | --- | --- |
-| Go | [本机会话 SDK（`local`）](sdk/go/local/README.md) · [最小对话客户端](examples/go-local-chat/main.go) · [轮询控制面套件（`cpkit`）](sdk/go/cpkit/README.md) · [Responses 适配器（`responsebridge`）](sdk/go/responsebridge) · [生成的 RPC 类型](sdk/go/agentd/v1) · [最小控制面示例](examples/minimal-control-plane/README.md) |
-| TypeScript | [TypeScript SDK（`@agentd/sdk`）](sdk/ts)（含 `observeRun`、`diagnoseRun`、`SessionTree`） · [直连客户端示例](examples/ts-direct-client/README.md) |
-| Java 17+ | [Java SDK](sdk/java) · [直连客户端示例](examples/java-direct-client/README.md) |
+| Go | [高阶会话 SDK（`session`）](sdk/go/session) · [本机会话 SDK（`local`）](sdk/go/local/README.md) · [最小对话客户端](examples/go-local-chat/main.go) · [轮询控制面套件（`cpkit`）](sdk/go/cpkit/README.md) · [Responses 适配器（`responsebridge`）](sdk/go/responsebridge) · [生成的 RPC 类型](sdk/go/agentd/v1) · [最小控制面示例](examples/minimal-control-plane/README.md) |
+| TypeScript | [TypeScript SDK（`@agentd/sdk`）](sdk/ts)（含 `runTurn`、`createSession`、`observeRun`、`diagnoseRun`、`SessionTree`） · [直连客户端示例](examples/ts-direct-client/README.md) |
+| Java 17+ | [Java SDK](sdk/java)（含 `AgentSession`） · [直连客户端示例](examples/java-direct-client/README.md) |
 | 插件 | [插件示例](examples/plugins/README.md) · [Secret Vault 钩子](cmd/agentd-hook-secret-vault/README.md) |
 
 [SDK 指南](docs/sdk-guide.md) · [接入模式与机器入网](docs/integration-modes.md) · [生成的 RPC 契约参考](https://ccsert.github.io/agentd/protocol-reference)
 
 ## 项目资源
 
-- **使用与运维** · [CLI 命令](docs/cli-reference.md)、[Profile 配置](docs/configuration.md)、[运维与隔离](docs/operations.md)。
+- **使用与运维** · [CLI 命令](docs/cli-reference.md)、[Profile 配置](docs/configuration.md)、[容器内隔离沙箱](docs/sandbox-execution.md)（[官方非 root 镜像模板](examples/sandbox-image/Dockerfile)）、[运维与隔离](docs/operations.md)。
 - **设计与接入** · [系统架构](docs/architecture.md)、[协议规格](docs/protocol-v1.md)、[驱动与扩展](docs/driver-spec.md)。
 - **项目进展** · [发布记录](https://github.com/ccsert/agentd/releases)、[变更日志](CHANGELOG.md)、[路线图与范围边界](docs/ROADMAP.md)。
 - **参与贡献** · [贡献指南](CONTRIBUTING.md)、[提交 Issue](https://github.com/ccsert/agentd/issues/new/choose)、[私下报告安全问题](SECURITY.md)、[行为准则](CODE_OF_CONDUCT.md)。

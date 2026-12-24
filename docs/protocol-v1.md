@@ -472,9 +472,18 @@ DaemonService.InterruptTurn 接收 run_id、command_id、stream_id、after_seq�
 
 已接受的排队输入在先于驱动回显写入 USER_INPUT 时附带 attributes["queued"] = "true"。该值表示初始投递结果。后续根 TURN_STARTED.input_id 表示对应消息已开始处理。按输入标识关联，无须重复写入文本。不能根据历史标记重试投递。
 
-## 本机进程准备
+## 本机进程与沙箱预备（`PrepareRuntime`）
 
-DaemonService.PrepareRuntime 只接收 runtime_id。accepted 表示已安排或已有相同准备工作，不保证进程就绪。只有本机 StartRunRequest.allow_prepared_process 显式允许且配置兼容时才可以消费。StartRunResponse.used_prepared_process 仅表示本次实际命中，不参与幂等摘要。旧服务忽略该优化。准备本身不创建运行、工作区或对话，不调用模型，不接受消息、模型凭据或目录。现有会话续接、分叉、租约、权限和显式选模规则保持不变。
+`DaemonService.PrepareRuntime`（以及控制面下行 `CommandEnvelope.prepare_runtime`）支持两类有界预备语义：
+
+1. **本机空进程预热**（仅传 `runtime_id`）：在私有空目录初始化句柄以加速首轮响应。`accepted` 表示已安排或已有相同准备工作，不保证进程就绪；仅当本机 `StartRunRequest.allow_prepared_process` 显式允许且配置兼容时消费，`StartRunResponse.used_prepared_process` 不参与幂等摘要。准备本身不创建运行、工作区或对话，不调用模型，不接受消息、模型凭据或目录。
+2. **容器沙箱预备**（设置 `container_image` / `container_runtime` / `count` / `ttl_seconds` / `pull_if_missing`）：按 Profile 白名单预拉镜像并可选启动有界 TTL 空壳 `standby` 容器（受 `max_sandbox_containers` 原子上限约束，到期或新任务满载时自动回收）。
+
+### 容器内隔离执行与节点资源水位（`ContainerSandboxSpec` / `NodeResources`）
+
+- `WorkspaceSpec.sandbox`（`ContainerSandboxSpec`）为 `WORKSPACE_MODE_DOCKER` 增量声明 `container_runtime`、`limits`（`memory_mb`、`cpus`、`pids_limit`、`optional bool read_only_rootfs`）、`extra_mounts`、`lifecycle_mode`（`PER_RUN` / `PER_SESSION`）、`idle_ttl_seconds`、`sandbox_scope_id` 与 `force_new_container`。
+- `PolicyGuardrails` 增量支持 `require_isolated_runtime_for_remote`、`allowed_container_images` 与 `allowed_container_runtimes`；`CapabilityBundle` 增量支持 `sandbox_images`。
+- `HeartbeatRequest` 与 `GetStatusResponse` 增量上报 `NodeResources`（宿主机总/可用内存、CPU 核数、活跃/上限沙箱容器数与支持的 OCI 运行时列表）。详见[容器内隔离执行规格](sandbox-execution.md)。
 
 ### 生成中的临时正文
 

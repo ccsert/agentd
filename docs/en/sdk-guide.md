@@ -190,7 +190,7 @@ Embed the polling protocol handler from `sdk/go/cpkit` in a Go control plane. Th
 
 | `cpkit` area | Methods |
 | --- | --- |
-| Fleet & Run snapshots | `Machines()`, `Machine(id)`, `Machine.Online(now, staleAfter)`, `ListRuns()`, `GetRun(runID)` |
+| Fleet & Run snapshots | `Machines()`, `Machine(id)`, `Machine.Online(now, staleAfter)`, `Machine.NodeResources`, `SelectSandboxMachine(req)`, `ListRuns()`, `GetRun(runID)` |
 | Interactive commands | `StartRun`, `DeliverInput`, `AbortTurn`, `WithdrawInput`, `CompactSession`, `AnswerInteraction`, `CancelRun` |
 | Event consumption | `WatchRun`, `ReadRunEvents(runID, afterIndex, limit)`, `WaitRunEvents(ctx, runID, afterIndex, limit)` |
 | Policy bundles | `SetBundle(machineID, bundle)` (empty entries with a newer version clear cached bundles), `Bundle(machineID)` (deep copy of effective bundle, falling back to default `""`, or `nil`) |
@@ -225,6 +225,8 @@ function inspect(records: RecordEnvelope[]) {
 | Use case | API / package | Notes |
 | --- | --- | --- |
 | Desktop host & dynamic grants | `sdk/go/local` | `EnsureLocal`, `Grant`, `Discover`/`Models`, `NewSession`, `Activity` |
+| High-level sandbox session facades | `sdk/go/session` · TS `runTurn` / `createSession` · Java `AgentSession` | Encapsulate `StartRun`, resumable streaming, automatic `native_session_handle` cold resume across containers, `extra_mounts`, and single-URL unified gateway auto-adaptation |
+| Resource-aware sandbox node scheduling | `sdk/go/cpkit` (`SelectSandboxMachine`) | Pick the best online host using heartbeat `NodeResources`, container slot headroom, available memory, and OCI runtime allowlists |
 | Native inventory & anchored fork | `GetRuntimeInventory` / `ForkRun` (`fork_anchor`) | Per-section completeness; check `supports_fork_anchor` before forking |
 | Live effort & idle model switch | `SetReasoningEffort` / `DeliverModelInput` | Switch effort or `TurnModelOptions` on idle sessions without restarting |
 | Turn-scoped interrupt & queue edits | `InterruptTurn` / `UpdateQueuedInput` | Keep queued inputs on interrupt; edit/withdraw/move under dequeue lock |

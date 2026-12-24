@@ -205,7 +205,7 @@ Go 控制面可通过 `sdk/go/cpkit` 嵌入轮询协议处理器。套件负责�
 
 | `cpkit` 能力 | 公开方法 |
 | --- | --- |
-| 车队与任务快照 | `Machines()`、`Machine(id)`、`Machine.Online(now, staleAfter)`、`ListRuns()`、`GetRun(runID)` |
+| 车队与任务快照 | `Machines()`、`Machine(id)`、`Machine.Online(now, staleAfter)`、`Machine.NodeResources`、`SelectSandboxMachine(req)`、`ListRuns()`、`GetRun(runID)` |
 | 交互式远程控制 | `StartRun`、`DeliverInput`、`AbortTurn`、`WithdrawInput`、`CompactSession`、`AnswerInteraction`、`CancelRun` |
 | 事件消费与长轮询 | `WatchRun`、`ReadRunEvents(runID, afterIndex, limit)`、`WaitRunEvents(ctx, runID, afterIndex, limit)` |
 | 能力包下发 | `SetBundle(machineID, bundle)`、`Bundle(machineID)`（深拷贝读取生效包，无覆盖回退默认，未设置返回 `nil`；新版本空条目可清除节点缓存） |
@@ -241,6 +241,8 @@ function inspect(records: RecordEnvelope[]) {
 | 场景 | RPC / SDK 入口 | 说明 |
 | --- | --- | --- |
 | 桌面宿主与动态目录授权 | `sdk/go/local`（`EnsureLocal` / `Grant` / `NewSession` / `Activity`） | 管理专用 Profile 私有连接、临时/持久授权、会话事件续读与按钮提示 |
+| 容器沙箱高阶会话门面（Go / TS / Java） | `sdk/go/session` · TS `runTurn` / `createSession` · Java `AgentSession` | 统一封装 `StartRun`、流式续读、`native_session_handle` 跨容器冷恢复、`extra_mounts` 与单 URL 统一网关自动适配（`wire_api=UNSPECIFIED`） |
+| 沙箱多节点资源感知调度 | `sdk/go/cpkit`（`SelectSandboxMachine`） | 基于心跳 `NodeResources`、容器余量、可用内存与 OCI 运行时白名单挑选最优在线沙箱节点 |
 | 原生清单与按轮分叉 | `GetRuntimeInventory` / `ForkRun`（`fork_anchor`） | 分别报告 `skills`/`commands`/`mcp_servers`/`tools` 完整性；先确认 `supports_fork_anchor` |
 | 空闲会话在线调档与换模 | `SetReasoningEffort` / `DeliverModelInput` | 不重启底层进程切换推理档位或按轮切换 `TurnModelOptions` |
 | 单轮定向中断与队列编辑 | `InterruptTurn` / `UpdateQueuedInput` | 仅中断已观测根轮次并保留队列；同锁编辑、撤回或移动待发输入 |

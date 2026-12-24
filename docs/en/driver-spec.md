@@ -157,6 +157,8 @@ In explicit ask mode, each injected HTTP MCP tools/call requires a one-time host
 | `spi.ProcessPreparer` | Initializes an isolated empty process ahead of `OpenSession` (`PrepareRuntime`). Never creates a native session or submits input. DSH applies a 600 ms default-catalog request cap and defers legacy `settings.yaml` migration until real startup. |
 | `spi.AssistantPreviewSource` | Streams replaceable, Redactor-filtered in-flight assistant answer previews (DSH `agent/assistant-stream`) without entering WAL or remote sync. |
 | `spi.InputQueueSession` | Exposes snapshots and atomic single-action edits, withdrawals, or moves (`UpdateQueuedInput`) under the exact driver dequeue lock. |
+| `spi.SandboxExecutor` / `SupportsSandboxExecution` | Optional execution boundary attached to `spi.OpenRequest.Sandbox` by container workspace providers (`docker`), providing `Workdir()`, `ResolveStaging(kind)`, and `StartProcess(ctx, spec)` with secret-safe `-e KEY` env forwarding. Adapted drivers opt in via `SupportsSandboxExecution() == true`; unadapted drivers fail closed with `FAILURE_CODE_UNSUPPORTED_OPTION`. |
+| `spi.SandboxProvisioner` / `spi.SandboxIdleReclaimer` | Optional workspace provider interfaces for allowlisted image pulls and bounded standby slots (`Provision`), digest-cached in-container probing (`ProbeImageRuntimes`), startup orphan reaping (`ReapOrphans`), telemetry (`SandboxMetrics`), periodic idle eviction (`ReclaimIdle`), and shutdown teardown (`CloseSandboxes`). |
 
 Additional driver guarantees:
 
